@@ -4,7 +4,7 @@
 
 ## 推荐优先验证的组合
 
-以 Vue 3、TypeScript、Vite 实现一套工作台。浏览器直接运行，桌面用 Electron 加载同一前端构建产物。默认三栏，优先用 Dockview 验证自由停靠，独立维护文书身份与路径。论证画布优先比较 Vue Flow 和 X6。以下判断依据官方文档及仓库，工作量与风险为本项目的工程判断。
+以 Vue 3、TypeScript、Vite 实现一套工作台。浏览器直接运行，桌面用 Electron 加载同一前端构建产物。默认三栏，支持分隔线调节比例，独立维护文书身份与路径。论证画布优先比较 Vue Flow 和 X6。以下判断依据官方文档及仓库，工作量与风险为本项目的工程判断。
 
 **选择依据**　四人团队中只有一位成员初期专职完整工作台。最频繁的操作是选取裁判理由、命名及连接论证要素、对照版本。三个视图共同编辑一份有身份的文书。每个视图独立持有一份可改数据会使撤销、自动保存和回放互相冲突。平台复用的价值取决于能否减少这些操作的维护成本。
 
@@ -13,12 +13,12 @@
 | 候选 | 直接得到的能力与证据 | ARG 仍需承担的成本及适用条件 |
 |---|---|---|
 | Vue 组合，对照 | [Vue](https://github.com/vuejs/core)、[Vite](https://github.com/vitejs/vite)、[Reka UI](https://github.com/unovue/reka-ui) 均为 MIT。[Splitter](https://reka-ui.com/docs/components/splitter) 支持拖动、键盘调整、保存布局 | 自行维护当前文书、路径、选择、焦点、关闭保护与恢复。适合固定区域，页面结构可完全由产品决定 |
-| Vue + Dockview，首选验证 | [开源功能表](https://dockview.dev/docs/overview/licence/)包括 Vue 3、可停靠网格、嵌套布局、自定义标签。[许可按包区分](https://github.com/dockview/dockview/blob/master/LICENCE.md)，核心与 Vue 包为 MIT，Enterprise 为商业许可 | 需处理面板销毁与重建、焦点、布局失效后的复位；面板状态不能充当文书状态 |
+| Vue + Dockview，可选 | [开源功能表](https://dockview.dev/docs/overview/licence/)包括 Vue 3、可停靠网格、嵌套布局、自定义标签。[许可按包区分](https://github.com/dockview/dockview/blob/master/LICENCE.md)，核心与 Vue 包为 MIT，Enterprise 为商业许可 | 需处理面板销毁与重建、焦点、布局失效后的复位；面板状态不能充当文书状态 |
 | Eclipse Theia | [架构](https://theia-ide.org/docs/architecture/)提供浏览器和桌面同源方案、前后端进程及依赖注入。[Widget](https://theia-ide.org/docs/widgets/)提供停靠和生命周期，内容可自定。[框架许可](https://github.com/eclipse-theia/theia/blob/master/README.md)列出 EPL-2.0 及次级许可 | 需要验证 Vue 挂载与卸载、框架后端与业务 API 分工、移除开发工具后剩余价值。若需要大量独立工具窗与命令贡献，优先于直接维护 IDE 分支 |
 | Code-OSS 分支 | [仓库](https://github.com/microsoft/vscode)标明源码 MIT；[代码结构](https://github.com/microsoft/vscode/wiki/Source-Code-Organization)说明平台服务、编辑器、工作台与桌面入口。可复用编辑器组、菜单、命令与多端工作台 | 深度改造导航和文档模型会提高跟随上游的合并成本。若走[自定义编辑器](https://code.visualstudio.com/api/extension-guides/custom-editors)路线，还要协调 Webview、文档和宿主历史。现阶段没有兼容 VS Code 扩展的需求 |
 | 其他复用层 | [OpenSumi](https://github.com/opensumi/core) 面向 IDE 产品；[monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api)提供替换 Monaco 服务的途径，二者仓库均标 MIT | 前者仍需适配 IDE 宿主，后者在需要 Monaco 服务时有意义。法律文书的格式、选区和关系标注仍需独立验证 |
 
-**取舍变化**　原建议按固定三栏估算。负责人选择自由停靠后，比较条件改为同一操作链：将画布拖至原文下方、把列表并入另一组、关闭后重新打开、重启还原。轻量方案需自行组合拖放、分区树、落点预览、空组回收、尺寸约束与持久化。若引入另一套停靠库，应按停靠框架重新比较。
+**取舍变化**　曾按自由停靠比较两条路线。现以分栏调节、尺寸约束和切换文书时的状态保持为准。下文涉及嵌套和拖放的成本仅在重新引入自由停靠时适用。
 
 ## 2 一套前端怎样覆盖两端
 
@@ -54,7 +54,7 @@
 
 ## 4 负责人决策与停止条件
 
-负责人选定方案 A。外层标签切换整份文书，内部用 Dockview 开源版停靠。跨文书混排与两级分屏会增加边框、焦点和路径辨识成本，缺少足够的业务收益。建议提供恢复默认三栏入口。若核心操作失败，先定位适配问题，再复议替代方案。
+负责人选定方案 A。外层标签切换整份文书，内部调节三栏比例。跨文书混排与两级分屏会增加边框、焦点和路径辨识成本，缺少足够的业务收益。建议提供恢复默认三栏入口。若核心操作失败，先定位适配问题，再复议替代方案。
 
 记录项包括可复现输入、浏览器和系统版本、共用代码与端侧差异、误选次数、样例恢复结果、首屏和交互耗时、内存、包体、升级所需补丁。没有这些证据前不宣称性能达标或成本最低。
 
@@ -71,4 +71,4 @@
 
 [Dockview 功能表](https://dockview.dev/docs/overview/licence/)将保存与恢复布局列入免费功能，布局历史列入 Enterprise。建议用初始布局实现复位。文书撤销独立于布局历史，拖动面板不应挤占标注撤销。仅保存视图位置与必要引用，恢复时重新读取有权访问的内容。
 
-**验收场景**　打开不同组织的两份同名文书。将甲的画布移至原文下方，切换乙，确认路径、列表、原文与画布一起切换。乙的面板不能拖入甲。返回甲，布局与选区仍在；撤销只影响甲的标注。关闭面板和复位布局不改变论证图节点坐标。Agent 核对版本与引用，负责人评审拖动手感、误操作恢复和视觉一致性。
+**验收场景**　打开不同组织的两份同名文书。拉宽甲的画布，切换乙，确认路径、列表、原文与画布一起切换。乙的面板不能拖入甲。返回甲，布局与选区仍在；撤销只影响甲的标注。调整分栏不改变论证图节点坐标。Agent 核对版本与引用，负责人评审拖动手感、误操作恢复和视觉一致性。
