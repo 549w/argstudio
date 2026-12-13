@@ -45,15 +45,23 @@
 
 目标是用户只看见微信登录。ARG 保留内部用户、会话、权限及归属记录，不自建密码。设备间交接和微信无法使用时的恢复策略需在定案前确认。
 
-- 小程序用[小程序登录](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html)。Web 走[网站应用微信登录](https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_Login/Wechat_Login.html)，须分别核准网站应用和登录权限。桌面端建议在系统浏览器打开已获准的 ARG 网站，用户确认本次设备登录，由服务端将结果交回发起端。仅在平台允许该用途且真机验证通过后采用。
+- 小程序用[小程序登录](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html)。Web 的官方 OAuth 路线走[网站应用微信登录](https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_Login/Wechat_Login.html)，须分别核准网站应用和登录权限。桌面端建议在系统浏览器打开已获准的 ARG 网站，用户确认本次设备登录，由服务端将结果交回发起端。仅在平台允许该用途且真机验证通过后采用。
 - 两个应用绑定同一开放平台账号并实际取得相同 [UnionID](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/union-id.html) 时映射至同一 ARG 用户。不同应用的 OpenID 不可直接比较。若身份无法可靠关联，保留邀请、停止自动合并与重复建号。不得用微信昵称猜测。
 - 在[网站应用审核规范](https://developers.weixin.qq.com/doc/oplatform/Website_App/operation.html)及实际后台核对主体、官网、备案、登记表和类目，不能由小程序审核通过推定网站可用。未核实个人主体资格或仅微信登录能否过审。若受阻，再评审替代入口，不擅自加入密码、短信或第三方扫码中转。
 - 验收时分别从电脑和微信首次进入，用同一身份接受任务并核对任务列表，再换另一微信确认无交叉。另测取消、过期、缺失 UnionID 和无法联网。已获准保留的桌面离线工作不依赖每次在线扫码，联网操作仍需验证会话和权限。
 
 ### 6.1 申请与排期判断（2026-12-13）
 
-负责人已完成小程序账号注册，尚未备案。未核实账号主体、可用网站及微信开放平台权限。桌面本机编辑免登录，不依赖平台审核。云端认证保留微信优先方向。
+负责人已注册个人主体小程序，尚未完成小程序备案。已有个人备案域名，无可用企业主体。官网与开放平台权限仍待核实。桌面本机编辑免登录，不依赖平台审核。云端认证保留微信优先方向。
 
 - [工信部备案通知第七条](https://www.miit.gov.cn/zwgk/zcwj/wjfb/tz/art/2023/art_920db564162e4312916a01bed6540ad8.html)规定省级通信管理局收到齐全准确的材料后，二十个工作日内予以备案。材料准备、平台初审、补正和版本发布审核另计。
 - 网站应用另核实主体、官网、网站备案信息和登记表。[微信审核规范](https://developers.weixin.qq.com/doc/oplatform/Website_App/operation.html)第八节涉及主办单位、公章与认证主体一致性。境内个人能否满足要求须由平台确认。不能据已有小程序账号承诺网站登录。
 - 建议先用两个工作日核验申请入口与材料缺口。此为团队排期建议，不是审核时限。若资格未明，使用隔离测试身份验证多端交接，不将测试入口带入正式环境。是否提供其他正式登录方式仍由负责人决定。
+
+### 6.2 同产品设备确认（优先核验，未获平台确认）
+
+另一条路线仅在微信小程序内识别微信身份。电脑展示带一次性请求标识的[小程序码](https://developers.weixin.qq.com/miniprogram/dev/server/API/qrcode-link/qr-code/api_getunlimitedqrcode.html)，用户确认具体设备后，ARG 后端为该请求建立本产品会话。没有第二个微信应用身份需要匹配，因此流程本身不依赖 UnionID。不得仅凭扫码放行，不向电脑下发微信凭证。取消、超时、重复确认及另一台电脑均不得获得该会话。
+
+[Authing 接入文档](https://docs.authing.cn/v2/guides/wechat-ecosystem/wechat-miniprogram-qrcode/)及[开源实例](https://github.com/likeyun/Xcx_ScanLogin)说明存在实践，不能证明微信批准个人主体采用。按[平台服务条款](https://developers.weixin.qq.com/miniprogram/product/service.html)第 4.4、4.9 条核实跨端身份用途及授权。按[运营规范](https://developers.weixin.qq.com/miniprogram/product/)检查独立功能、用户告知、审核一致性和身份展示。即使只传 ARG 会话，仍需判断建立会话时使用小程序身份的目的是否获准。
+
+先按[咨询稿](../../onboarding/wechat-registration.md)向平台区分首次建号、已有用户确认、Web 与 Electron。若获准且验证通过，优先采用这条路线。若仅能使用官方 OAuth 或答复不明确，保留测试环境联调，回到负责人评审正式入口。不能以技术可运行代替平台判断。
