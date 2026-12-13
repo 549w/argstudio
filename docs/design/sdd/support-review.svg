@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1120 888" width="1120" height="888" font-family="PingFang SC, sans-serif" fill="#183544">
+<title>劳务合同案 · 匹配如何支持结论</title>
+<defs>
+ <marker id="arrow" markerWidth="6" markerHeight="6" refX="5.5" refY="3" orient="auto"><path fill="#233e4c" d="M0 0L6 3 0 6Z"/></marker>
+ <marker id="tip" markerWidth="5" markerHeight="5" refX="4.8" refY="2.5" orient="auto"><path fill="#007568" d="M0 0L5 2.5 0 5Z"/></marker>
+ <g id="row">
+  <rect x="32" width="1056" height="196" rx="14" fill="white" stroke="#d9e4e5"/>
+  <g fill="white" stroke="#233e4c" stroke-width="2">
+   <path d="M384 54H454V142H384M454 98H674" fill="none" marker-end="url(#arrow)"/>
+   <circle cx="454" cy="98" r="15"/><circle cx="573" cy="98" r="15"/>
+   <path d="M446 98h16m-8 -8v16M565 98h16m-8 -8v16"/>
+   <rect x="314" y="33" width="70" height="42" rx="5"/><rect x="314" y="121" width="70" height="42" rx="5"/>
+   <rect x="675" y="77" width="104" height="42" rx="5"/><rect x="934" y="77" width="116" height="42" rx="5"/>
+  </g>
+  <g font-size="18" text-anchor="middle"><text x="349" y="60">P4</text><text x="349" y="148">P5</text><text x="727" y="104">P2 规则</text><text x="992" y="104">P6 结论</text></g>
+  <g font-size="15" font-weight="600"><text x="470" y="130">J 组合</text><text x="548" y="130">M 匹配</text></g>
+ </g>
+</defs>
+<rect width="1120" height="888" fill="#f0f5f5"/>
+<text x="42" y="38" fill="#007568" font-size="15" font-weight="600">ARG　 /　 图示评审　 02　　 §6.3.4　劳务合同案</text>
+<text x="42" y="85" font-size="32" font-weight="600">谁在支持「被告应按约给付劳务报酬」？</text>
+<text x="1075" y="82" text-anchor="end" font-family="Menlo, monospace" font-size="20">S(M(J(P4,P5),P2),P6)</text>
+<g font-size="16"><text x="44" y="123">P4　双方系劳务合同关系　　 P5　原告已依约提供劳务　　 P2　当事人应当按照约定全面履行自己的义务</text>
+<text x="44" y="157" fill="#007568">●　支持关系 S 的起点　　　绿色箭头指向被支持的命题　　　深色箭头指向被匹配的规则</text></g>
+<g transform="translate(0 178)">
+ <use xlink:href="#row"/>
+ <text x="56" y="63" font-weight="600" font-size="21">A　从规则出发</text>
+ <text x="56" y="101" font-size="16">沿用指南的简写。</text><text x="56" y="128" font-size="16">读者需知道 P2 代表整次匹配。</text>
+ <path d="M779 98H933" stroke="#007568" stroke-width="3" marker-end="url(#tip)"/><circle cx="779" cy="98" r="6" fill="#007568"/>
+ <text x="828" y="84" fill="#007568">S 支持</text>
+</g>
+<g transform="translate(0 388)">
+ <use xlink:href="#row"/>
+ <text x="56" y="63" font-weight="600" font-size="21">B　从匹配出发</text>
+ <text x="56" y="101" font-size="16">由 M 直接引出支持线。</text><text x="56" y="128" font-size="16">P2 保持为匹配的对象。</text>
+ <path d="M573 83V52Q573 38 587 38H978Q992 38 992 52V76" stroke="#007568" fill="none" stroke-width="3" marker-end="url(#tip)"/><circle cx="573" cy="83" r="6" fill="#007568"/>
+ <text x="759" y="28" fill="#007568">S 支持</text>
+</g>
+<g transform="translate(0 598)">
+ <use xlink:href="#row"/>
+ <text x="56" y="63" font-weight="600" font-size="21">C　从整体出发</text>
+ <text x="56" y="101" font-size="16">用虚框圈出整次匹配。</text><text x="56" y="128" font-size="16">框表示范围，不增加关系。</text>
+ <rect x="294" y="15" width="509" height="166" rx="12" stroke="#426e79" stroke-width="1.8" fill="none" stroke-dasharray="6 4"/>
+ <path d="M803 98H933" stroke="#007568" stroke-width="3" marker-end="url(#tip)"/><circle cx="803" cy="98" r="6" fill="#007568"/>
+ <text x="838" y="84" fill="#007568">S 支持</text>
+</g>
+<text x="44" y="832" font-size="16">读图检验　如果没有 P5，能否仅凭 P2 得出本案的 P6？哪幅图最不容易让你这样理解？</text>
+<text x="44" y="862" font-size="14" fill="#526974">指南 v1.2 §6.3.4 例 5、§7 表 9–10 R3　 ·　命题略写　 ·　沿用已确认的 J、M 独立图元</text>
+</svg>
