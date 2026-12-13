@@ -1,0 +1,106 @@
+# ==============================
+# Operating systems
+# ==============================
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# ==============================
+# IDEs and editors
+# ==============================
+.idea/
+.vscode/
+*.swp
+*.swo
+*.iml
+
+# ==============================
+# Node.js / Vue / Electron
+# ==============================
+node_modules/
+dist/
+dist-electron/
+out/
+release/
+.vite/
+.cache/
+.turbo/
+.pnpm-store/
+*.tsbuildinfo
+
+# ==============================
+# WeChat Mini Program
+# ==============================
+miniprogram_npm/
+project.private.config.json
+
+# ==============================
+# Python
+# ==============================
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ==============================
+# Java
+# ==============================
+target/
+build/
+.gradle/
+*.class
+
+# ==============================
+# Environment and secrets
+# ==============================
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# ==============================
+# Local data and runtime
+# ==============================
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+tmp/
+uploads/
+backups/
+runtime/
+
+# ==============================
+# Testing and coverage
+# ==============================
+coverage/
+.coverage
+htmlcov/
+playwright-report/
+test-results/
+
+# ==============================
+# Local AI agent configuration
+# ==============================
+.codex/
+.qoder/
+.cursor/
+.claude/settings.local.json
+
+# ==============================
+# Generated documentation
+# ==============================
+/docs/generated/
