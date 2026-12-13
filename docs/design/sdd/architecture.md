@@ -20,7 +20,7 @@
 
 ### 5.2 技术选型评审
 
-第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，验证 Vue 与 Electron，Dockview 为可选组件。见[论证画布评审](graph-options.md)，已确认采用 X6 原生 SVG 图元与 elkjs 主动排版。ARG 维护论证模型，外部契约与持久化均独立于 X6。已复核发布包，集成与性能尚待实测。服务端语言与数据库产品另议。
+第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，验证 Vue 与 Electron，Dockview 为可选组件。见[论证画布评审](graph-options.md)，已确认采用 X6 原生 SVG 图元与 elkjs 主动排版。ARG 维护论证模型，外部契约与持久化均独立于 X6。已复核发布包，集成与性能尚待实测。后端建议采用 TypeScript、NestJS 与 PostgreSQL，见[后端选型评审](backend-options.md)，待确认。
 
 ## 6 数据与持久化
 
