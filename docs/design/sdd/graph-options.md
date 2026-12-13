@@ -1,17 +1,32 @@
 # 论证画布技术评审 02
 
-2026-12-13 · DD-007、008、022、023、038、040 · 选型建议，尚无原型或性能实测。[返回架构](architecture.md)
+2026-12-13 · [返回架构](architecture.md) · 选型建议，待负责人确认。已查阅官方资料及 npm 发布包，未运行编辑器或性能测试。版本号记录本次核验对象，实施时按锁文件复验。
 
-## 先验证哪一条路线
+## 推荐与范围
 
-首轮建议用 X6 的原生 SVG 图元复现指南 §6、§7。ARG 维护命题和关系身份，图引擎负责呈现与操作。先让两条候选路线使用相同的显式关系节点，再检验是否需要边到边连接。避免为演示某个库的特性改变论证语义。
+Web 与 Electron 共用 **Vue 3 + TypeScript + AntV X6 3.1.8**。正文图元用原生 SVG。用户主动排版时按需加载 **elkjs 0.12.2**，在 Worker 中执行 ELK Layered。小程序不承载编辑器。**LogicFlow** 为首个备选，Vue Flow 留作 Vue 组件集成对照。只实现一个编辑器。
 
-| 候选 | 能复用什么 | 需要验证什么 |
+按 SRC-01 §3.6、§5.1.1 和 DD-007、008、022、023 排序，优先保证关系身份和草稿可编辑，其次是纸面图与屏幕语义一致，再比较前端接入、升级和验证代价。项目以编号、符号、连线为主，少量富交互菜单由 Vue 在画布外承接。若将来节点主要是表单或复杂 Vue 卡片，应重评此权重。
+
+## 发布包复核
+
+| 方案与包声明许可 | 可以复用 | 对 ARG 的实际代价 |
 |---|---|---|
-| [AntV X6](https://github.com/antvis/X6) · MIT | [3.x 升级指南](https://x6.antv.antgroup.com/en/tutorial/update)列出选择、对齐辅助、虚拟渲染等能力。[导出插件](https://x6.antv.antgroup.com/en/tutorial/plugins/export)覆盖 SVG、PNG、JPEG。[边锚点](https://x6.antv.antgroup.com/en/api/registry/edge-anchor)支持连接到另一条边 | Vue 切换文书时事件能否清理，拖动后箭头能否持续命中关系圆点，虚拟渲染时能否导出视口外内容 |
-| [Vue Flow](https://github.com/bcakmakoglu/vue-flow) · MIT | 自定义节点、边和连接线，便于沿用 Vue 交互组件。可将支持关系画成带连接点的独立节点 | [下一版示例](https://next.vueflow.dev/examples)展示借助 html-to-image 生成 PNG。不能据此认定所选稳定版已具备可移植矢量导出。需核查导出是否要维护第二套图形表示 |
-| [LogicFlow](https://github.com/didi/LogicFlow) · Apache-2.0 | [架构说明](https://07.logic-flow.cn/article/article01.html)介绍自定义节点、边与数据转换 | 参考页为旧版，暂不据此承诺现版导出能力。前两项达不到要求时再评估 |
-| JointJS | [官方 SVG 导出示例](https://docs.jointjs.com/learn/features/export-import/svg/)使用 JointJS+ | 不把 Plus 示例计作免费版现成功能，暂缓投入 |
+| [X6 3.1.8](https://www.npmjs.com/package/@antv/x6/v/3.1.8) · MIT | [连接示例](https://x6.antv.antgroup.com/en/examples/showcase/practices)含吸附、校验和目标高亮。内含选择、对齐、导航和[导出插件](https://x6.antv.antgroup.com/en/tutorial/plugins/export)。SVG 序列化前可处理克隆 | Vue 需负责挂载、事件回收、切文书销毁和增量同步。导出依赖已挂载视图，需检查异步渲染和视口外图元 |
+| [LogicFlow core 2.2.5](https://www.npmjs.com/package/@logicflow/core/v/2.2.5) + [extension 2.3.1](https://www.npmjs.com/package/@logicflow/extension/v/2.3.1) · Apache-2.0 | 自定义锚点、源端和目标端规则。Snapshot 可导出 SVG、PNG、JPEG，支持 partial=false。扩展声明兼容 core ^2.2.5 | 默认 SVG 克隆把样式放入 foreignObject，需验证目标排版软件，必要时内联样式。整图导出可作为 X6 失败时的对照 |
+| [Vue Flow core 1.48.2](https://github.com/bcakmakoglu/vue-flow/releases/tag/v1.48.2) · MIT | Vue 插槽和[多连接点](https://vueflow.dev/learn/customization/handles)便于制作关系组件，动态调整后需更新节点内部尺寸 | [官方图片示例](https://vueflow.dev/examples)用 html-to-image 输出 PNG。核心类型中的 toObject 导出数据。未找到等价的纯矢量整图接口，需另行验证节点、边、字体与标记的统一导出 |
+| [JointJS core 4.3.5](https://www.npmjs.com/package/@joint/core/v/4.3.5) · MPL-2.0 | 可定制 SVG 图形 | [官方 SVG 导出](https://docs.jointjs.com/learn/features/export-import/svg/)属于 JointJS+，不能按开源核心现成功能估算。自行序列化也需承担兼容测试 |
+
+源码复核位置均相对 npm 包根目录。X6 的 `src/graph/options.ts` 默认异步渲染、关闭虚拟渲染和边到边连接，吸附需显式配置。先保持非虚拟模式。其 `src/renderer/scheduler.ts` 在限制渲染区时会卸载视图，`src/plugin/export/index.ts` 的 toSVG 克隆当前 SVG，再处理样式和 beforeSerialize。只扩大 viewBox 无法补齐未挂载内容。应等当前版本渲染完成再导出。若实测必须虚拟化，优先用同一图元定义在独立的全量视图导出，核对覆盖后销毁。LogicFlow 的 `es/tools/snapshot/index.js` 中 cloneSvg 默认添加样式，另见核心 `es/model/node/BaseNodeModel.d.ts`。Vue Flow 核对了 `dist/types/store.d.ts` 和样式分层。
+
+维护上按实际用到的接口复测。[X6 发布记录](https://github.com/antvis/x6/releases)有端口重绘后边更新的修复，[LogicFlow 发布记录](https://github.com/didi/LogicFlow/releases)有大图快照修复。升级时固定样例重测这两处。许可按发布包声明登记，分发时保留相应声明并复查传递依赖。
+
+## 给开发成员和 Agent 的边界
+
+- ARG 文书持有身份、操作数、草稿、版本和持久化布局。X6 维护当前可见图形。文书接口和数据库不传 X6 JSON。列表和拖线调用同一编辑命令，画布回显不重复发命令。业务撤销由文书统一处理，不并行启用两套历史。
+- J、M 用可连接图元。S 的起点实心圆可作为带独立身份的锚点，视觉上贴合来源对象。A 反对 S 时连接该锚点。辅助连线和端口只记录所属关系及操作数位置，不生成额外命题。先验证此映射，避免把任意边上的几何落点当作语义。拖线时提示可用目标，放下后按 DD-008 保留可解释的残缺草稿。
+- [ELK Layered](https://eclipse.dev/elk/reference/algorithms/org-eclipse-elk-layered.html)能表达端口约束和正交布线，适合控制同一关系多个操作数的方向。先取位置，再按需要采用折点，避免两个路由器重复改线。[elkjs](https://github.com/kieler/elkjs) 的 Worker 入口需分别验证浏览器路径和桌面打包路径。包声明 EPL-2.0 OR GPL-3.0-or-later。若小图收益有限而集成或延迟不达标，用 [Dagre 3.1.5](https://github.com/dagrejs/dagre)（MIT）对照，排版失败可独立换库。
+- Agent 按锁定版本的类型生成适配、事件清理和回归断言。避免混用旧版独立插件示例。前端成员核对拖拽、吸附和误选，负责人审查缩印与真实操作。无需为备选库预建通用插件框架。
 
 ## 用一个案例验收三件事
 
@@ -23,7 +38,7 @@
 
 在同一台机器的 Web 与 Electron 上，用原样例和复制放大的 10 倍、50 倍合成图分别测量。记录实际命题数、关系数和图元数，区分冷启动、拖动帧时间、编辑到三视图更新 p95、排版耗时、导出耗时、反复切换后的内存。合成图只测压力，不代表真实案件规模。沿用第 9 章建议的局部更新 p95 目标。未实测不排名。
 
-优先验收语义、可编辑性和导出保真。若 X6 通过，且无明显交互或维护问题，无需再完整实现第二套编辑器。若失败，使用相同案例复测 Vue Flow。Agent 负责可重复的断言与对比材料，产品负责人决定图元取舍、手感与最终视觉。
+优先验收语义、可编辑性和导出保真。若 X6 通过，且无明显交互或维护问题，无需再完整实现第二套编辑器。若最小复现确认关系命中不稳定、无法完整导出，或必须维护引擎分支才能满足上述要求，先用相同案例复测 LogicFlow。若主要障碍在 Vue 组件生命周期，再评估 Vue Flow。Agent 负责可重复的断言与对比材料，产品负责人决定图元取舍、手感与最终视觉。
 
 ## 组合与匹配的视觉评审
 

@@ -20,7 +20,7 @@
 
 ### 5.2 技术选型评审
 
-第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，验证 Vue 与 Electron，Dockview 为可选组件。见[论证画布评审](graph-options.md)，建议优先验证 X6，以 Vue Flow 对照。未运行原型，具体版本和适配性待验证。服务端语言与数据库产品另议。
+第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，验证 Vue 与 Electron，Dockview 为可选组件。见[论证画布评审](graph-options.md)，建议采用 X6 原生 SVG 图元与 elkjs 主动排版，优先备选 LogicFlow。已复核发布包，尚未实测或定版。服务端语言与数据库产品另议。
 
 ## 6 数据与持久化
 
