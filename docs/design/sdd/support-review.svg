@@ -17,7 +17,7 @@
  </g>
 </defs>
 <rect width="1120" height="888" fill="#f0f5f5"/>
-<text x="42" y="38" fill="#007568" font-size="15" font-weight="600">ARG　 /　 图示评审　 02　　 §6.3.4　劳务合同案</text>
+<text x="42" y="38" fill="#007568" font-size="15" font-weight="600">ARG　 /　 连线语义　 02　　 §6.3.4　劳务合同案</text>
 <text x="42" y="85" font-size="32" font-weight="600">谁在支持「被告应按约给付劳务报酬」？</text>
 <text x="1075" y="82" text-anchor="end" font-family="Menlo, monospace" font-size="20">S(M(J(P4,P5),P2),P6)</text>
 <g font-size="16"><text x="44" y="123">P4　双方系劳务合同关系　　 P5　原告已依约提供劳务　　 P2　当事人应当按照约定全面履行自己的义务</text>
@@ -25,25 +25,25 @@
 <g transform="translate(0 178)">
  <use xlink:href="#row"/>
  <text x="56" y="63" font-weight="600" font-size="21">A　从规则出发</text>
- <text x="56" y="101" font-size="16">沿用指南的简写。</text><text x="56" y="128" font-size="16">读者需知道 P2 代表整次匹配。</text>
+ <text x="56" y="101" font-size="16">P2 直接支持 P6。</text><text x="56" y="128" font-size="16">在 ARG 中表示 S(P2,P6)。</text>
  <path d="M779 98H933" stroke="#007568" stroke-width="3" marker-end="url(#tip)"/><circle cx="779" cy="98" r="6" fill="#007568"/>
  <text x="828" y="84" fill="#007568">S 支持</text>
 </g>
 <g transform="translate(0 388)">
  <use xlink:href="#row"/>
  <text x="56" y="63" font-weight="600" font-size="21">B　从匹配出发</text>
- <text x="56" y="101" font-size="16">由 M 直接引出支持线。</text><text x="56" y="128" font-size="16">P2 保持为匹配的对象。</text>
+ <text x="56" y="101" font-size="16">本案 R3 的实际连线。</text><text x="56" y="128" font-size="16">M 支持 P6，P2 是匹配对象。</text>
  <path d="M573 83V52Q573 38 587 38H978Q992 38 992 52V76" stroke="#007568" fill="none" stroke-width="3" marker-end="url(#tip)"/><circle cx="573" cy="83" r="6" fill="#007568"/>
  <text x="759" y="28" fill="#007568">S 支持</text>
 </g>
 <g transform="translate(0 598)">
  <use xlink:href="#row"/>
  <text x="56" y="63" font-weight="600" font-size="21">C　从整体出发</text>
- <text x="56" y="101" font-size="16">用虚框圈出整次匹配。</text><text x="56" y="128" font-size="16">框表示范围，不增加关系。</text>
+ <text x="56" y="101" font-size="16">看起来由框内整体提供支持。</text><text x="56" y="128" font-size="16">虚框未定义整体的逻辑结构。</text>
  <rect x="294" y="15" width="509" height="166" rx="12" stroke="#426e79" stroke-width="1.8" fill="none" stroke-dasharray="6 4"/>
  <path d="M803 98H933" stroke="#007568" stroke-width="3" marker-end="url(#tip)"/><circle cx="803" cy="98" r="6" fill="#007568"/>
  <text x="838" y="84" fill="#007568">S 支持</text>
 </g>
-<text x="44" y="832" font-size="16">读图检验　如果没有 P5，能否仅凭 P2 得出本案的 P6？哪幅图最不容易让你这样理解？</text>
+<text x="44" y="832" font-size="16">本案 R3　支持关系的第一个参数是 M(J(P4,P5),P2)，因此支持线从 M 出发，指向 P6（图 B）。</text>
 <text x="44" y="862" font-size="14" fill="#526974">指南 v1.2 §6.3.4 例 5、§7 表 9–10 R3　 ·　命题略写　 ·　沿用已确认的 J、M 独立图元</text>
 </svg>
