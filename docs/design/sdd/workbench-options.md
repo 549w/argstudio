@@ -43,7 +43,7 @@
 | 样例 | [Vue Flow](https://github.com/bcakmakoglu/vue-flow)（MIT） | [AntV X6](https://github.com/antvis/X6)（MIT） | 通过标准 |
 |---|---|---|---|
 | A(P3,S(P1,P2)) | 自定义实心圆作为 S 的可连接节点 | [EdgeAnchor](https://x6.antv.antgroup.com/en/api/registry/edge-anchor) 可让边连到另一条边，还需对齐实心圆 | 移动 P1 后 A 仍指向 S，选中可定位 S，不能错误指向 P2 |
-| S(M(J(P4,P5),P2),P6) | 自定义节点和连线，比较分离与共用图元 | 用相同语义数据映射到图元，控制锚点 | 单独选中 M 不误选 J，删除再撤销恢复身份，导出后仍能阅读层次 |
+| S(M(J(P4,P5),P2),P6) | 自定义节点和连线，分别绘制 J 和 M | 用相同语义数据映射到图元，控制锚点 | 单独选中 M 不误选 J，删除再撤销恢复身份，导出后仍能阅读层次 |
 | I(P1,P2) 与两个独立论证 | 两者都需定制同框编号与选择 | 同左 | 同框仍可回到两个原文位置，自动排版不改变关系 |
 
 自动排版可选 [elkjs](https://github.com/kieler/elkjs)（[EPL-2.0](https://github.com/kieler/elkjs/blob/master/LICENSE.md)），用于按方向及端口计算位置。仅显式触发时运行，布局结果只更新几何信息。分别核对 SVG、PNG、JPG 的字号、箭头和裁切，避免只凭画布截图验收。
