@@ -20,7 +20,7 @@
 
 ### 5.2 技术选型评审
 
-微信小程序建议采用原生 TypeScript、WXML、WXSS，按需使用 TDesign，复用 NestJS 业务服务。见[小程序技术选型评审](miniprogram-options.md)，待负责人确认。
+微信小程序确定采用原生 TypeScript、WXML、WXSS，按需使用 TDesign MiniProgram，复用 NestJS 业务服务。见[小程序技术选型评审](miniprogram-options.md)，登录方案待核验。
 
 第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，验证 Vue 与 Electron，Dockview 为可选组件。见[论证画布评审](graph-options.md)，已确认采用 X6 原生 SVG 图元与 elkjs 主动排版。ARG 维护论证模型，外部契约与持久化均独立于 X6。已复核发布包，集成与性能尚待实测。后端选型依据见[后端选型评审](backend-options.md)。Prisma、部署方式和异步作业机制仍为候选。
 
