@@ -1,0 +1,15 @@
+# 微信小程序成员开工指南
+
+给 Agent 的首条指令（工程初始化后使用）
+
+> 阅读根目录 AGENTS.md、docs/collaboration.md 和本文件。核对分支、目标基础库、共享契约与 Mock。仅修改微信小程序及其测试。先完成邀请到接受的交接场景，运行可用自动化并给我一份真机验证步骤。未经授权不上传、不申请发布或接触正式密钥。
+
+**范围**　[SDD §4.5](../design/sdd/workbench.md)、[微信技术评审](../design/sdd/miniprogram-options.md)。原生 TypeScript、WXML、WXSS、TDesign，接入统一 NestJS。小程序不做复杂任务创建和管理、完整论证图编辑、标注规范管理、复杂裁定工作台。
+
+**首个交付**　查看邀请、确认接受、列表显示、进度刷新。用 Mock 覆盖过期、错账号、重复点击、请求超时后重查及拒绝订阅。转发明确设置中性封面。身份关联待负责人定案，不能默认创建第二个账号。
+
+**自动化与交接**
+
+1. Agent 检查类型、构建 npm、验证无浏览器或服务端专属依赖。依据 [miniprogram-ci](https://developers.weixin.qq.com/miniprogram/dev/devtools/ci.html) 配置可复现构建。预览和上传涉及凭据时交负责人。
+2. 在装有微信开发者工具的环境，用 [miniprogram-automator](https://developers.weixin.qq.com/miniprogram/dev/devtools/auto/quick-start.html) 驱动页面导航与列表断言。记录工具版本、测试账号类型、失败步骤及脱敏截图。环境不具备时明确未运行。
+3. 队友用真机和两个身份在聊天里转发，检查封面、错误接收者、同人电脑续接、拒绝提醒、关闭调试后联网。PR 分列模拟器与真机证据，标记待组长核验的项目。
