@@ -1,0 +1,157 @@
+import { createServer } from "node:http";
+import { isDeepStrictEqual } from "node:util";
+import { pathToFileURL } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import api from "../packages/contracts/openapi.json" with { type: "json" };
+import schema from "../packages/contracts/document.schema.json" with { type: "json" };
+import sample from "../docs/design/examples/labor.json" with { type: "json" };
+import type { components, operations } from "../packages/contracts/api.d.ts";
+
+type Model = components["schemas"];
+type Write<K extends "saveVersion" | "submitVersion"> =
+  operations[K]["requestBody"]["content"]["application/json"];
+const ajv = new Ajv2020({ strict: false });
+ajv.addSchema(schema, "document.schema.json");
+ajv.addSchema(api, "arg");
+const validateWrite = <T,>(kind: string) =>
+  ajv.compile<T>({
+    $ref:
+      "arg#/paths/~1assignments~1{id}~1" +
+      kind +
+      "/post/requestBody/content/application~1json/schema",
+  });
+const save = validateWrite<Write<"saveVersion">>("versions");
+const submit = validateWrite<Write<"submitVersion">>("submissions");
+const documentValid = ajv.compile<Model["Document"]>({
+  $ref: "document.schema.json",
+});
+
+function validReferences(d: Model["Document"]) {
+  const size = Array.from(d.source.text).length;
+  const ranges = [d.source.reasoningSpan, ...d.annotations.map((a) => a.span)];
+  const all = [...d.annotations, ...d.relations];
+  const ids = new Set(all.map((item) => item.id));
+  return (
+    ids.size === all.length &&
+    ranges.every(([a, b]) => a < b && b <= size) &&
+    d.relations.every((r) =>
+      r.args.every((id) => id === null || ids.has(id)),
+    ) &&
+    Object.keys(d.layout).every((id) => ids.has(id))
+  );
+}
+
+// Development fixture only. Start with the question, never the annotated answer.
+export function createMock() {
+  const initial: unknown = {
+    ...sample,
+    annotations: [],
+    relations: [],
+    layout: {},
+  };
+  if (!documentValid(initial)) throw Error("Invalid question fixture");
+  let document: Model["Document"] = initial;
+  const task = { taskId: "t1", title: "劳务合同案练习", space: "个人" };
+  const assignment = () => ({
+    ...task,
+    id: "a1",
+    documentId: document.documentId,
+    versionId: document.versionId,
+  });
+  let accepted = false;
+  const versions = new Set([document.versionId]);
+  const receipts = new Map<string, { request: unknown; result: unknown }>();
+  return createServer(async (req, res) => {
+    const reply = (status: number, data: unknown) => {
+      res.writeHead(status, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify(data));
+    };
+    const error = (status: number, code: Model["Error"]["code"]) =>
+      reply(status, { code });
+    const route = req.method + " " + req.url;
+    if (!req.headers.authorization) return error(401, "UNAUTHENTICATED");
+    if (req.headers.authorization !== "Bearer demo-student")
+      return error(403, "FORBIDDEN");
+    if (route === "GET /invitations/demo")
+      return reply(200, { ...task, status: accepted ? "accepted" : "pending" });
+    if (route === "POST /invitations/demo/accept") {
+      accepted = true;
+      return reply(200, assignment());
+    }
+    if (req.url?.startsWith("/invitations/")) return error(410, "UNAVAILABLE");
+    if (route === "GET /assignments")
+      return reply(200, accepted ? [assignment()] : []);
+    if (!accepted) return error(403, "FORBIDDEN");
+    if (route === "GET /assignments/a1")
+      return reply(200, { assignment: assignment(), document });
+    const isSave = route === "POST /assignments/a1/versions";
+    if (!isSave && route !== "POST /assignments/a1/submissions")
+      return error(404, "NOT_FOUND");
+    let body: unknown;
+    try {
+      let raw = "";
+      req.setEncoding("utf8");
+      for await (const part of req) {
+        raw += part;
+        if (raw.length > 1_000_000) return error(413, "INVALID_REQUEST");
+      }
+      body = JSON.parse(raw);
+    } catch {
+      return error(400, "INVALID_REQUEST");
+    }
+    const request = { route, body };
+    function replay(id: string) {
+      const old = receipts.get(id);
+      if (!old) return false;
+      if (isDeepStrictEqual(old.request, request)) reply(200, old.result);
+      else error(409, "OPERATION_CONFLICT");
+      return true;
+    }
+    function record(
+      id: string,
+      result: Model["Workspace"] | Model["Submission"],
+    ) {
+      receipts.set(id, { request, result });
+      reply(200, result);
+    }
+    if (isSave) {
+      if (!save(body)) return error(400, "INVALID_REQUEST");
+      if (replay(body.operationId)) return;
+      const next = body.document;
+      if (next.versionId !== document.versionId)
+        return error(409, "VERSION_CONFLICT");
+      if (
+        next.documentId !== document.documentId ||
+        !isDeepStrictEqual(next.source, document.source) ||
+        !isDeepStrictEqual(next.notation, document.notation) ||
+        !validReferences(next)
+      )
+        return error(400, "INVALID_REQUEST");
+      document = {
+        ...next,
+        versionId: "ver-" + String(versions.size + 7).padStart(2, "0"),
+      };
+      versions.add(document.versionId);
+      return record(body.operationId, { assignment: assignment(), document });
+    }
+    if (!submit(body)) return error(400, "INVALID_REQUEST");
+    if (replay(body.operationId)) return;
+    if (!versions.has(body.versionId)) return error(409, "VERSION_CONFLICT");
+    record(body.operationId, {
+      id: "s" + (receipts.size + 1),
+      assignmentId: "a1",
+      versionId: body.versionId,
+    });
+  });
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  createMock().listen(4310, "127.0.0.1", () =>
+    process.stdout.write("ARG Mock http://127.0.0.1:4310\n"),
+  );
+}

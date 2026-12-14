@@ -6,16 +6,25 @@
     "node": "^24.14.0 || ^26.0.0"
   },
   "scripts": {
-    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.mjs apps packages tests",
-    "lint": "eslint eslint.config.mjs \"{apps,packages,tests}/**/*.{js,mjs,cjs,ts,mts,cts}\"",
+    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.mjs apps packages tests scripts",
+    "lint": "eslint eslint.config.mjs \"{scripts,apps,packages,tests}/**/*.{js,mjs,cjs,ts,mts,cts}\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test"
+    "check": "pnpm run contracts:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run check:deps && pnpm run test",
+    "contracts:generate": "openapi-typescript packages/contracts/openapi.json -o packages/contracts/api.d.ts --array-length",
+    "contracts:check": "pnpm run contracts:generate --check",
+    "mock": "node scripts/mock.mts",
+    "check:deps": "depcruise -c scripts/boundaries.mjs apps packages"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "ajv": "^8.20.0",
+    "dependency-cruiser": "^17.4.3",
     "eslint": "^10.17.0",
+    "openapi-typescript": "^7.13.0",
+    "pg": "^8.23.1",
     "prettier": "^3.10.2",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.75.0",

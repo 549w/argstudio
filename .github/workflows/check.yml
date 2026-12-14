@@ -1,0 +1,46 @@
+name: ARG checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: arg
+          POSTGRES_PASSWORD: local-test
+          POSTGRES_DB: arg_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arg -d arg_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Review contract changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files=(packages/contracts/openapi.json packages/contracts/document.schema.json)
+          if ! git diff --quiet "$BASE" HEAD -- "${files[@]}"; then
+            echo "::warning::请后端、工作台和小程序共同核对字段、错误语义与旧数据兼容性。"
+            echo "公共契约有变化，请在 PR 说明受影响端及兼容方案。" >> "$GITHUB_STEP_SUMMARY"
+            git diff --no-color "$BASE" HEAD -- "${files[@]}"
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.4.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+        env:
+          ARG_TEST_PG: "1"
+          PGHOST: 127.0.0.1
+          PGDATABASE: arg_test
+          PGUSER: arg
+          PGPASSWORD: local-test

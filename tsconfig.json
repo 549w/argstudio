@@ -8,8 +8,15 @@
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,
     "types": ["node"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true
   },
-  "include": ["tests/**/*.ts", "apps/**/*.ts", "packages/**/*.ts"],
+  "include": [
+    "tests/**/*.ts",
+    "apps/**/*.ts",
+    "packages/**/*.ts",
+    "scripts/**/*.mts"
+  ],
   "exclude": ["**/node_modules", "**/dist", "**/miniprogram_npm"]
 }

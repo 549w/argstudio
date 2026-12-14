@@ -2,7 +2,7 @@
 
 ## 工程初始化
 
-当前提供 pnpm 工作区、基础检查和设计资料。各应用只有私有包清单，尚无启动命令。公共契约由负责人主导评审，团队不要自行约定跨端字段。
+当前提供 pnpm 工作区、基础检查和设计资料。各应用只有私有包清单，尚无启动命令。三位成员可独立初始化各自应用，共用[首轮联调契约与演示步骤](packages/contracts/README.md)。
 
 使用 Node.js 24（至少 24.14）或 26，pnpm 12.4.2。在仓库根目录运行
 
@@ -11,7 +11,9 @@ pnpm install --frozen-lockfile
 pnpm check
 ```
 
-`pnpm check` 依次运行 Prettier、ESLint、TypeScript 和 Vitest。可单独运行 `pnpm test`。当前测试检查包名、私有标记及内部直接依赖。应用不能作为其他包的依赖。引用共享包使用 `workspace:` 协议。源码跨目录导入、间接依赖、接口兼容性与数据库边界仍待验证，见[协作验收清单](docs/collaboration.md#协作仓库初始化验收清单)。
+另开终端运行 `pnpm mock`。它只监听本机 4310 端口。各端用相同的演示身份和分派。应用初始化后，由模块负责人把实际启动命令补回对应指南。
+
+`pnpm check` 检查契约生成结果、格式、Lint、类型、依赖边界和测试。默认跳过 PostgreSQL 探测。仅在独立测试实例上配置 PGHOST、PGUSER 和必要凭据，使用已建好的空库运行 `ARG_TEST_PG=1 PGDATABASE=arg_test pnpm check`。CI 使用临时 PostgreSQL 17。参见[验收清单](docs/collaboration.md#协作仓库初始化验收清单)。
 
 | 目录 | 职责 |
 |---|---|
