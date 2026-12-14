@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#233444;font:16px/1.85 system-ui,"PingFang SC",sans-serif}main{max-width:1200px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;padding:36px 20px}nav{position:sticky;top:30px;align-self:start;max-height:95vh;overflow:auto}a{display:block;color:#275961;text-decoration:none;padding:5px 8px;font-size:14px}a:hover{background:#e0ede8}article{background:white;padding:5%;border-top:5px solid #14675f;min-width:0;overflow-wrap:anywhere}h1,h2,h3{line-height:1.4;color:#153449;break-after:avoid}h1{font-size:31px}h2{margin-top:2em;padding-top:1em;border-top:1px solid #ccd9d6}h3,strong{color:#12645c}nav b,small{display:block;color:#12645c;letter-spacing:2px;padding:8px}small{padding:0}.grid{overflow:auto}table{border-collapse:collapse;font-size:14px;line-height:1.65;width:100%;min-width:540px}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #dae4e3}th{background:#e5efeb}td:first-child{min-width:7em}tr:nth-child(even){background:#f7f9fa}tr,figure{break-inside:avoid}img{max-width:100%}figure{margin:1em 0}figcaption{font-size:13px;color:#536775}pre{white-space:pre-wrap} @media(max-width:850px){main{display:block;padding:10px}nav{position:static;margin-bottom:14px}nav a{display:inline-block}}@media print{main,article{display:block;padding:0}nav{display:none}body{background:white;font-size:10pt}table{font-size:9pt;min-width:0}.grid{overflow:visible}h2{break-before:page}}
 </style><main><nav><b>ARG　/　SDD 0.2</b><a href="#ch1">1 引言</a><a href="#ch2">2 产品与协作场景</a><a href="#ch3">3 领域模型与状态</a><a href="#ch4">4 工作台与交互</a><a href="#ch5">5 体系结构</a><a href="#ch6">6 数据与持久化</a><a href="#ch7">7 模块职责与关键算法</a><a href="#ch8">8 协作接口</a><a href="#ch9">9 质量属性与安全</a><a href="#ch10">10 验证计划与追踪矩阵</a><a href="#ch11">11 决策与演化</a><a href="#pending">待决专题 · 02</a></nav><article><small>ARG　 /　 SOFTWARE DESIGN　 ·　 2026.12</small><h1 id="arg-法律论证标注与教学支持系统软件设计说明书">ARG 法律论证标注与教学支持系统软件设计说明书</h1>
-<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.43</p>
+<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.44</p>
 <h2 id="ch1">1 引言</h2>
 <p>读者包括产品负责人、法学合作方、三端开发者和测试人员。本文说明一份裁判文书如何被多人独立解释、共同裁定并复用于教学。业务范围见 SRC-01 v1.1 及其问答，领域规则见 SRC-02 v1.2，教学目标沿用 SRC-03。来源登记见基线 §0.1。</p>
 <p><strong>阅读约定</strong>　基线已确认项继续有效。正文中超出基线的设计均为本稿建议，供场景评审，尚未获批。标有“待决”的条件会改变业务结果，开发者不可自行选一个默认值。未进行技术原型或用户测试。</p>
@@ -316,13 +316,13 @@
 </tr>
 <tr>
 <td>最终确认</td>
-<td>最后一轮提交已结束，有裁定权，目标及所审版本仍有效</td>
+<td>最后一轮提交已结束，有裁定权，目标及所审版本仍有效，结果版本通过语法校验</td>
 <td>逐份点击，固定最终版本</td>
 <td>并发确认仅一次成功，保留另一方的草稿并提示核对新定稿</td>
 </tr>
 <tr>
 <td>修订定稿</td>
-<td>有裁定权，从已有定稿继续编辑</td>
+<td>有裁定权，从已有定稿继续编辑且新版本通过语法校验</td>
 <td>确认新版本后更新当前定稿，永久保留历次定稿与裁定记录</td>
 <td>仅保存草稿不改变当前定稿，不要求回退阶段</td>
 </tr>
@@ -518,7 +518,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>结构不完整的草稿可保存和重开。导出前按目标版本绑定的标注规范校验。空端点等语法错误阻止该文书导出，提示并定位问题。JSON、Excel、PNG、JPG、SVG 和批量打包均适用。仅与教学参考答案不一致不构成语法错误。</p>
+<p>结构不完整的草稿可保存和重开。提交时提示并定位语法错误，允许继续提交。首次定稿、修订定稿和导出前均须按目标版本绑定的标注规范通过语法校验。校验失败保留草稿，已有定稿不变。空端点等语法错误阻止该文书导出，提示并定位问题。JSON、Excel、PNG、JPG、SVG 和批量打包均适用。仅与教学参考答案不一致不构成语法错误。</p>
 <p>每份 JSON 完整保存授权原文、文书元数据、标注规范及版本、命题及字符范围、标签、含嵌套引用的论证关系和画布布局。排除组织成员、权限、任务分派、他人提交、操作历史、教学答案关联与评价。</p>
 <p>仅 JSON 承担完整还原。可直接导入单份 JSON，或从 ZIP 批量读取各文书的 JSON。每份成果在文书库中生成独立可编辑的普通文书，可继续标注或用于新任务，不改变原定稿。Excel 和图片仅供查阅与展示。</p>
 <p>建议导入时先校验格式、指南版本和引用闭合，再预览并创建独立文书，重映射身份。遇到未知关系不可静默丢弃。导入不授予原组织身份、任务权限或定稿资格。若缺失必要原文，提示无法完整还原。授权范围与最低可交换内容冲突时拒绝该项并说明缺失。导出支持命名、进度、压缩下载和记录下载者。生成与下载分别检查权限。原有定稿只读。新导出默认选取当前定稿，建议受理时固定版本集合，避免生成期间因修订而换版。</p>
@@ -592,7 +592,7 @@
 <tr>
 <td>提交（任务文书、阶段、版本、操作标识）</td>
 <td>原子记录提交、保护引用、更新进度及待发事件</td>
-<td>禁止提交他人副本或错题版本。相同标识不同内容拒绝，重试验证身份后返回原结果</td>
+<td>语法错误仅提醒。禁止提交他人副本或错题版本。相同标识不同内容拒绝，重试验证身份后返回原结果</td>
 </tr>
 <tr>
 <td>调整提交安排（任务或阶段、操作、截止时间、操作标识）</td>
@@ -602,12 +602,12 @@
 <tr>
 <td>裁定（目标阶段、所审版本集合、结果版本、预期状态）</td>
 <td>确认统一版本或逐份定稿，写入责任人</td>
-<td>所审集合或当前定稿发生变化时保留草稿并提示核对，不覆盖并发决定</td>
+<td>定稿时拒绝存在语法错误的结果版本，返回错误位置。所审集合或当前定稿发生变化时保留草稿并提示核对，不覆盖并发决定</td>
 </tr>
 <tr>
 <td>确认修订（任务文书、预期当前定稿、新版本）</td>
 <td>复核裁定权，追加确认记录并切换当前定稿，不影响已有教学引用</td>
-<td>当前定稿已变化时保留草稿，提示核对后再确认</td>
+<td>新版本语法错误时保留草稿和原定稿。当前定稿已变化时保留草稿，提示核对后再确认</td>
 </tr>
 <tr>
 <td>获取反馈（练习、学生版本）</td>
@@ -912,7 +912,7 @@
 <p>回放验收（T-12、24）。学生进入练习时核对告知内容，依次建关系、撤销、重做，教师拖动时间轴核对各步状态。关闭记录后重复操作，确认不新增回放事件且仍能保存和提交。离线同步与留存期限待定。</p>
 <p>AI 验收（T-11）。生成候选后逐项拒绝、修改、采纳并撤销，核对三栏与保存结果一致。暂停测试后从旧页面发起请求，验证不会调用模型，已有标注仍可手动编辑。模型选型、外发字段、预算限额及批改失败策略待验证。</p>
 <p>成果交换验收（T-03、16、25）。分别导入劳务合同案 JSON 和包含该案的多文书 ZIP。核对 S(M(J(P4,P5),P2),P6) 的支持起点仍是匹配关系，布局与字符范围一致。编辑新文书后原定稿不变。仅含 Excel 或图片的包提示缺少 JSON，不生成空文书。</p>
-<p>编辑验收（T-07）。删除 P4 后保留 J(□,P5) 及引用它的 M 和 S。保存重开后空位仍可定位，各格式均不得导出该文书。重新连接并通过语法校验后可导出。另在删除后立即撤销，核对原连接恢复。</p>
+<p>编辑验收（T-07）。删除 P4 后保留 J(□,P5) 及引用它的 M 和 S。保存重开后空位仍可定位，提示后可提交。直接定稿或用该版本修订定稿均失败，原定稿不变，各格式均不得导出该文书。重新连接并通过语法校验后可导出。另在删除后立即撤销，核对原连接恢复。</p>
 <p>以下问题留给负责人逐项评审。表中例子用于检验候选方案，不能直接用作验收标准。基线 §10 另列工程验证事项。</p>
 <div class="grid"><table>
 <thead>
@@ -926,7 +926,7 @@
 <tr>
 <td>标注编辑 · T-07、08</td>
 <td>删除一条已被多层关系引用的命题，随后修订原文</td>
-<td>原文修订后如何恢复定位，语法错误是否阻止提交或定稿</td>
+<td>原文修订后如何恢复定位并处理受影响的标注</td>
 </tr>
 <tr>
 <td>交付范围 · T-17、22</td>
