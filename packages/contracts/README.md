@@ -20,3 +20,5 @@ curl -H "$auth" "$url/assignments/a1"
 - [劳务案](../../docs/design/examples/labor.json)展示已标注内容。初始分派清空标注、关系和布局。区间按 Unicode 码点从零计，左闭右开。关系可引用另一关系，草稿空端点用 null。结构校验不能代替定稿与导出前的语法诊断。
 
 [完整请求与断言](../../tests/handoff.test.ts)可用 `pnpm exec vitest run tests/handoff.test.ts` 独立运行。
+
+后端牵头维护公共 API，工作台和小程序两位负责人共同设计、验证。按本次分工连续完成实现、自测和可用的联调。首个场景只用于串通各端，无需逐接口、逐页面或逐阶段等批准。见[接口协作](../../docs/collaboration.md#接口协作)。

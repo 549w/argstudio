@@ -35,7 +35,7 @@
 
 ## 四人和 Agent 的协作方式
 
-- 负责人先审查 OpenAPI、版本内容 Schema、错误语义和样例。工作台与小程序据此使用 Mock，后端对同一契约做响应测试。NestJS 的[类型反射](https://docs.nestjs.com/openapi/types-and-parameters)对接口和泛型有限制，递归与联合结构须显式描述。禁止三端平行手写并各自修改公共协议。
+- 按现行协作规范，由后端牵头、两名前端共同设计与验证 OpenAPI、版本内容 Schema、错误语义和样例。工作台与小程序据此使用 Mock，后端对同一契约做响应测试。NestJS 的[类型反射](https://docs.nestjs.com/openapi/types-and-parameters)对接口和泛型有限制，递归与联合结构须显式描述。禁止三端平行手写并各自修改公共协议。
 - Prisma 负责常规访问与迁移，复核生成 SQL。用[事务](https://docs.prisma.io/docs/orm/v7/prisma-client/queries/transactions)贯穿同一用例，各模块仅经公开操作参与，禁止绕开事务使用全局连接。复杂锁和报表可局部用参数化 SQL。数据库类型不进入客户端包。
 - 开发成员向 Agent 提供模块边界、允许修改的文件、标准样例和失败路径。CI 检查依赖方向、契约变更、历史版本往返和数据库迁移。共享规则仍需独立的人工标定预期，避免两端同时算错却互相通过。
 - 首期同一发布物处理 API 与后台作业。进程重启后从库中找回未完成作业，必要时以 [SKIP LOCKED](https://www.postgresql.org/docs/current/sql-select.htm) 协调多个消费者，仅用于作业领取。耗 CPU 的大文件处理移出请求线程。用真实长案和一批同时提交测量延迟、连接占用和作业积压，再判断独立 Worker、Redis 或消息中间件是否必要。
