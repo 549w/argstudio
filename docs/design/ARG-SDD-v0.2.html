@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#233444;font:16px/1.85 system-ui,"PingFang SC",sans-serif}main{max-width:1200px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;padding:36px 20px}nav{position:sticky;top:30px;align-self:start;max-height:95vh;overflow:auto}a{display:block;color:#275961;text-decoration:none;padding:5px 8px;font-size:14px}a:hover{background:#e0ede8}article{background:white;padding:5%;border-top:5px solid #14675f;min-width:0;overflow-wrap:anywhere}h1,h2,h3{line-height:1.4;color:#153449;break-after:avoid}h1{font-size:31px}h2{margin-top:2em;padding-top:1em;border-top:1px solid #ccd9d6}h3,strong{color:#12645c}nav b,small{display:block;color:#12645c;letter-spacing:2px;padding:8px}small{padding:0}.grid{overflow:auto}table{border-collapse:collapse;font-size:14px;line-height:1.65;width:100%;min-width:540px}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #dae4e3}th{background:#e5efeb}td:first-child{min-width:7em}tr:nth-child(even){background:#f7f9fa}tr,figure{break-inside:avoid}img{max-width:100%}figure{margin:1em 0}figcaption{font-size:13px;color:#536775}pre{white-space:pre-wrap} @media(max-width:850px){main{display:block;padding:10px}nav{position:static;margin-bottom:14px}nav a{display:inline-block}}@media print{main,article{display:block;padding:0}nav{display:none}body{background:white;font-size:10pt}table{font-size:9pt;min-width:0}.grid{overflow:visible}h2{break-before:page}}
 </style><main><nav><b>ARG　/　SDD 0.2</b><a href="#ch1">1 引言</a><a href="#ch2">2 产品与协作场景</a><a href="#ch3">3 领域模型与状态</a><a href="#ch4">4 工作台与交互</a><a href="#ch5">5 体系结构</a><a href="#ch6">6 数据与持久化</a><a href="#ch7">7 模块职责与关键算法</a><a href="#ch8">8 协作接口</a><a href="#ch9">9 质量属性与安全</a><a href="#ch10">10 验证计划与追踪矩阵</a><a href="#ch11">11 决策与演化</a><a href="#pending">交付范围</a></nav><article><small>ARG　 /　 SOFTWARE DESIGN　 ·　 2026.12</small><h1 id="arg-法律论证标注与教学支持系统软件设计说明书">ARG 法律论证标注与教学支持系统软件设计说明书</h1>
-<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.47</p>
+<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.48</p>
 <h2 id="ch1">1 引言</h2>
 <p>读者包括产品负责人、法学合作方、三端开发者和测试人员。本文说明一份裁判文书如何被多人独立解释、共同裁定并复用于教学。业务范围见 SRC-01 v1.1 及其问答，领域规则见 SRC-02 v1.2，教学目标沿用 SRC-03。来源登记见基线 §0.1。</p>
 <p><strong>阅读约定</strong>　基线已确认项继续有效。正文中超出基线的设计均为本稿建议，供场景评审，尚未获批。标有“待决”的条件会改变业务结果，开发者不可自行选一个默认值。未进行技术原型或用户测试。</p>
@@ -339,6 +339,7 @@
 <p>例如甲交 V7，丙已查看，甲在截止前又交 V8，随后只保存 V9。丙正式裁定以 V8 为准，V7 可追溯，V9 仍是草稿。甲事后发现错误可线下联系丙，丙在裁定副本中修正，原提交保持不变。</p>
 <h2 id="ch4">4 工作台与交互</h2>
 <h3 id="41-从文书进入操作">4.1 从文书进入操作</h3>
+<p>功能先行，视觉后置。开工时复用现有组件，集中管理常用样式变量，分离业务状态与视觉呈现。无需等完整设计系统、Storybook 或标杆页面。核心交互尽早由负责人试用，功能基本可用后，负责人结合真实文书和任务数据统一打磨视觉。</p>
 <p><strong>单文书可调布局。</strong> 外层标签切换整份文书，路径栏始终跟随活动文书。内部默认三栏，拖动分隔线调整比例，不拆分外层标签组。面板布局属于用户工作环境；论证图内的节点布局属于文书内容。裁定中的并排比对限于同一文书的提交版本。</p>
 <p>桌面首次启动直接进入欢迎页。无需登录即可导入、标注、绘图、保存和重开本机文书。使用同步、任务协作或云端 AI 时再登录。登录后直接使用以用户为中心的统一工作台，无需选组织。标签仅显示文书名，独立路径栏随当前标签切换，例如“法律方法课程 › 任务 › 练习一 › 劳务合同纠纷案”。从最近打开或通知进入也呈现资源实际位置，侧栏收起时路径仍可见。原始素材来源另见详情。建议已登录时全局新建默认显示“保存到我的文书库”，从组织库发起时显示具体库名，可就地改选。</p>
 <p>创建任务可从我的／组织文书库中选择、从已有任务选择或从本地上传。例如在“民法研究组”创建任务，从“我的文书库”选取案例，选择器标示来源，返回任务后主按钮仍显示“发布到民法研究组”。另一个标签页里打开“法律写作课”不改变这个目标。若目标失效，保留输入并提示用户，不自动改投其他空间。</p>

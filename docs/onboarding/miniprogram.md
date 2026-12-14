@@ -13,3 +13,5 @@
 1. Agent 检查类型、构建 npm、验证无浏览器或服务端专属依赖。依据 [miniprogram-ci](https://developers.weixin.qq.com/miniprogram/dev/devtools/ci.html) 配置可复现构建。预览和上传涉及凭据时交负责人。
 2. 在装有微信开发者工具的环境，用 [miniprogram-automator](https://developers.weixin.qq.com/miniprogram/dev/devtools/auto/quick-start.html) 驱动页面导航与列表断言。记录工具版本、测试账号类型、失败步骤及脱敏截图。环境不具备时明确未运行。
 3. 队友用真机和两个身份在聊天里转发，检查封面、错误接收者、同人电脑续接、拒绝提醒、关闭调试后联网。PR 分列模拟器与真机证据，标记待组长核验的项目。
+
+**视觉交接**　按[前端开发规范](../collaboration.md#前端开发与视觉交接)，优先使用 TDesign 默认组件和微信原生交互，在小程序内集中维护主题覆盖。用长任务名、同名组织和失效邀请验证窄屏可读性。调整主题后，确认仍能辨认目标空间、接受状态和下一步操作。
