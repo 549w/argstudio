@@ -1,0 +1,24 @@
+{
+  "name": "argstudio",
+  "private": true,
+  "packageManager": "pnpm@12.4.2",
+  "engines": {
+    "node": "^24.14.0 || ^26.0.0"
+  },
+  "scripts": {
+    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.mjs apps packages tests",
+    "lint": "eslint eslint.config.mjs \"{apps,packages,tests}/**/*.{js,mjs,cjs,ts,mts,cts}\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^4.1.12"
+  }
+}

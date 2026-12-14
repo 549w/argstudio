@@ -46,7 +46,7 @@
 
 ## 分工开工入口
 
-工程初始化时分别补齐[后端](onboarding/server.md)、[工作台](onboarding/workbench.md)、[微信小程序](onboarding/miniprogram.md)的实际目录、依赖版本、启动与测试命令及样例路径。当前为设计期草案，尚未搭建工程。三份指南共用“手机接受邀请，电脑打开同一分派”作为首条联调场景。
+工程初始化时分别补齐[后端](onboarding/server.md)、[工作台](onboarding/workbench.md)、[微信小程序](onboarding/miniprogram.md)的实际目录、依赖版本、启动与测试命令及样例路径。已建立工作区和基础检查，应用启动与接口联调仍待初始化。三份指南共用“手机接受邀请，电脑打开同一分派”作为首条联调场景。
 
 ## 前端开发与视觉交接
 
