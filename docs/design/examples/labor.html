@@ -31,7 +31,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-f
 <dt>source.revisionId · text · reasoningSpan</dt><dd>原文修订号、全文和说理范围。从全文首字符按 Unicode 码点从零计数，含起点、不含终点。换行 LF 计一个字符。命题用同一坐标系，文本从原文截取。</dd>
 <dt>metadata</dt><dd>kind 文书类型，caseNumber 案号，court 法院，courtLevel 法院层级，trial 审级，date 裁判日期，category 案件性质，cause 案由，outcome 裁判结果类型。</dd>
 <dt>notation.version · labels · relations</dt><dd>指南版本、本案标签字典、关系字典。仅列本案所用条目，完整规则、非命题和其他文书类型留待契约评审。</dd>
-<dt>annotations[].id · span · label</dt><dd>稳定身份、单个连续原文区间、标签代码。span 可跨行、跨句、跨段，不支持拼接。null 表示未分类，关系仍引用该标记的 ID。原文插入文字可能改变区间或展示编号，既有关系仍按身份引用。</dd>
+<dt>annotations[].id · span · label</dt><dd>稳定身份、单个连续原文区间、标签代码。span 可跨行、跨句、跨段，不支持拼接。不同标记的范围可以嵌套或交叉，编辑时提示重叠。null 表示未分类，关系仍引用该标记的 ID。原文插入文字可能改变区间或展示编号，既有关系仍按身份引用。</dd>
 <dt>relations[].id · kind · args</dt><dd>稳定身份、关系代码和参与对象的 ID 列表。J 组合多个成员，M 依次引用事实侧和规则，S、A 依次引用来源和目标。候选约定为空端点保留 null，占位可保存和提交，禁止定稿和导出。</dd>
 <dt>layout</dt><dd>以稳定 ID 索引画布中心坐标 [x,y]，向右、向下为正。示意坐标不影响语义。此页按依赖树展示，不预演最终画布造型。</dd></dl></details>
 <details><summary>完整 JSON　/　含全文、标注和布局</summary><pre id="raw"></pre></details>
