@@ -1,5 +1,5 @@
 {
-  "formatVersion": "draft-01",
+  "formatVersion": "draft-02",
   "documentId": "doc-labor",
   "versionId": "ver-07",
   "source": {
@@ -35,7 +35,7 @@
       "A": "反对"
     }
   },
-  "propositions": [
+  "annotations": [
     {
       "id": "p101",
       "span": [

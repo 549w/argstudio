@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#233444;font:16px/1.85 system-ui,"PingFang SC",sans-serif}main{max-width:1200px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;padding:36px 20px}nav{position:sticky;top:30px;align-self:start;max-height:95vh;overflow:auto}a{display:block;color:#275961;text-decoration:none;padding:5px 8px;font-size:14px}a:hover{background:#e0ede8}article{background:white;padding:5%;border-top:5px solid #14675f;min-width:0;overflow-wrap:anywhere}h1,h2,h3{line-height:1.4;color:#153449;break-after:avoid}h1{font-size:31px}h2{margin-top:2em;padding-top:1em;border-top:1px solid #ccd9d6}h3,strong{color:#12645c}nav b,small{display:block;color:#12645c;letter-spacing:2px;padding:8px}small{padding:0}.grid{overflow:auto}table{border-collapse:collapse;font-size:14px;line-height:1.65;width:100%;min-width:540px}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #dae4e3}th{background:#e5efeb}td:first-child{min-width:7em}tr:nth-child(even){background:#f7f9fa}tr,figure{break-inside:avoid}img{max-width:100%}figure{margin:1em 0}figcaption{font-size:13px;color:#536775}pre{white-space:pre-wrap} @media(max-width:850px){main{display:block;padding:10px}nav{position:static;margin-bottom:14px}nav a{display:inline-block}}@media print{main,article{display:block;padding:0}nav{display:none}body{background:white;font-size:10pt}table{font-size:9pt;min-width:0}.grid{overflow:visible}h2{break-before:page}}
 </style><main><nav><b>ARG　/　SDD 0.2</b><a href="#ch1">1 引言</a><a href="#ch2">2 产品与协作场景</a><a href="#ch3">3 领域模型与状态</a><a href="#ch4">4 工作台与交互</a><a href="#ch5">5 体系结构</a><a href="#ch6">6 数据与持久化</a><a href="#ch7">7 模块职责与关键算法</a><a href="#ch8">8 协作接口</a><a href="#ch9">9 质量属性与安全</a><a href="#ch10">10 验证计划与追踪矩阵</a><a href="#ch11">11 决策与演化</a><a href="#pending">交付范围</a></nav><article><small>ARG　 /　 SOFTWARE DESIGN　 ·　 2026.12</small><h1 id="arg-法律论证标注与教学支持系统软件设计说明书">ARG 法律论证标注与教学支持系统软件设计说明书</h1>
-<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.49</p>
+<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.50</p>
 <h2 id="ch1">1 引言</h2>
 <p>读者包括产品负责人、法学合作方、三端开发者和测试人员。本文说明一份裁判文书如何被多人独立解释、共同裁定并复用于教学。业务范围见 SRC-01 v1.1 及其问答，领域规则见 SRC-02 v1.2，教学目标沿用 SRC-03。来源登记见基线 §0.1。</p>
 <p><strong>阅读约定</strong>　基线已确认项继续有效。正文中超出基线的设计均为本稿建议，供场景评审，尚未获批。标有“待决”的条件会改变业务结果，开发者不可自行选一个默认值。未进行技术原型或用户测试。</p>
@@ -220,7 +220,7 @@
 <p><strong>个人留存与离组。</strong> 小王提交 V7 后将自己的 V7 复制到个人库。个人副本可独立修改，不改变任务中的 V7，也不带走教师评价、回放或答案。若没有主动复制，离组时不补建个人文书。已有个人副本不依赖组织成员身份。建议在组织内将原贡献者显示为“已离组”，保留提交署名；历史主页可见性与本人能否继续打开原任务分别判断。</p>
 <h3 id="32-标注内容">3.2 标注内容</h3>
 <p>原始判决书、指导性案例、参考案例分别使用基线 DD-005 的字段集。案例信息可以引用全文片段。标注区中的原文引用必须同时指明文本修订和坐标范围。建议以 Unicode 码点的零基半开区间记录，约定导入后固定换行，后续显示换行不改变索引。例“甲𠮷乙”的 [1,2) 取出“𠮷”，在使用 UTF-16 的界面映射到 [1,3)。字符索引表示文字在某版原文中的位置。仅修改命题内部文字时，更新命题文本和范围，保留其身份、标签及关联关系。法律语义是否仍成立由用户判断。修订个人文书时，未标注文字的增删只调整后续标注的位置。一次删除跨越多个命题时，逐个保留仍有文字的命题及其剩余选区，移除文字已全部删除的命题，直接引用它的关系留下空端点。一次撤销恢复全文、选区、身份、标签和连接。个人修改原文时保留旧版，无法可靠定位的标记转入待核对列表。</p>
-<p>切割按指南 §2.3 提示句号、分号、子句、引号与过渡词规则。未定性质的片段可以先编号。命题、非命题与未分类片段须可区分，禁止仅因暂未打标签就推断为 Non-O。非命题包括 IS、AS、SS、JG、JD、Non-O。命题包括 SF、GF、SM（普通 SM 与 SM-C）、GM（L、I、U、M、O 五种子类）。同一规范判断只取一个子类。按指南优先选明确类别，无法归类才用 GM-O。</p>
+<p>切割按指南 §2.3 提示句号、分号、子句、引号与过渡词规则。命题、非命题和未分类片段共用文本标记对象。未分类标记可先编号、参与关系构建。补填或修改标签保留标记身份和已有连接。改为非命题后若关系违反规范，定位并提示，保留草稿，按原有规则阻止定稿和导出。命题、非命题与未分类片段须可区分，禁止仅因暂未打标签就推断为 Non-O。非命题包括 IS、AS、SS、JG、JD、Non-O。命题包括 SF、GF、SM（普通 SM 与 SM-C）、GM（L、I、U、M、O 五种子类）。同一规范判断只取一个子类。按指南优先选明确类别，无法归类才用 GM-O。</p>
 <p>建议为标记及关系分配稳定身份，按原文顺序计算展示编号。相同起点与重叠选区的排序待决。跨副本比对须依据来源和语义，两个同号命题未必对应。</p>
 <div class="grid"><table>
 <thead>
@@ -913,7 +913,7 @@
 <p>回放验收（T-12、24）。学生进入练习时核对告知内容，依次建关系、撤销、重做，教师拖动时间轴核对各步状态。关闭记录后重复操作，确认不新增回放事件且仍能保存和提交。离线同步与留存期限待定。</p>
 <p>AI 验收（T-11）。生成候选后逐项拒绝、修改、采纳并撤销，核对三栏与保存结果一致。暂停测试后从旧页面发起请求，验证不会调用模型，已有标注仍可手动编辑。模型选型、外发字段、预算限额及批改失败策略待验证。</p>
 <p>成果交换验收（T-03、16、25）。分别导入劳务合同案 JSON 和包含该案的多文书 ZIP。核对 S(M(J(P4,P5),P2),P6) 的支持起点仍是匹配关系，布局与字符范围一致。编辑新文书后原定稿不变。仅含 Excel 或图片的包提示缺少 JSON，不生成空文书。</p>
-<p>编辑验收（T-07）。删除 P4 后保留 J(□,P5) 及引用它的 M 和 S。保存重开后空位仍可定位，提示后可提交。直接定稿或用该版本修订定稿均失败，原定稿不变，各格式均不得导出该文书。重新连接并通过语法校验后可导出。另在删除后立即撤销，核对原连接恢复。</p>
+<p>编辑验收（T-07）。P4、P5 未分类时建立 J，再补 SM、SF，核对标记身份以及 J、M、S 的引用不变。将 P5 改为非命题，确认违规连接保留且能定位。恢复 SF 后，删除 P4 后保留 J(□,P5) 及引用它的 M 和 S。保存重开后空位仍可定位，提示后可提交。直接定稿或用该版本修订定稿均失败，原定稿不变，各格式均不得导出该文书。重新连接并通过语法校验后可导出。另在删除后立即撤销，核对原连接恢复。</p>
 <p>原文修订验收（T-08）。在同一句话出现两次的文书中只标注第二处，在前方插入“𠮷”和换行。保存重开并经 JSON 往返后，核对高亮仍在第二处。另一次连续删除覆盖三个命题的尾部、全部和首部，核对两侧保留、中间移除、引用留空。一次撤销后逐项比较编辑前后的文字、范围、身份、标签与连接。</p>
 <p>按完整功能规划开发，以下优先级用于工期紧张时分配资源。调整交付深度时保留既有设计，逐项说明限制和未验证内容。</p>
 <p>核心功能需端到端可用。Web 端覆盖文书管理与版本历史、标注编辑器与论证画布、组织与任务权限、科研协作与裁定、成果交换、教学练习与规则批改。重点打磨编辑器和画布。</p>

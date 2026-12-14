@@ -7,11 +7,11 @@ header{border-top:4px solid #006c61;padding:18px 0}small,summary{color:#006c61;f
 section,details{padding:20px;background:white;border-radius:12px;margin:12px 0}main{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}main section{min-width:0;margin:0}button,summary{cursor:pointer}button{border:none;background:#eef2f1;padding:7px 10px;color:inherit;font:inherit;border-radius:6px;margin:2px}button:hover{outline:1px solid #288679}button.active{background:#006c61;color:white}#passage button{display:inline;padding:2px;margin:0;border-radius:3px;text-align:left;background:transparent;line-height:2.1}#passage .lit{background:#fff0bf}#passage .active{color:#006c61;background:#ccf2e7}sup{font:11px monospace;color:#00766b}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-family:monospace;font-size:14px}#raw,#obj{background:#112e39;color:#dbf7eb;padding:15px;border-radius:8px;max-height:490px;overflow:auto}#tree div{border-left:2px solid #9dc9bc;margin-left:12px;padding-left:9px}#tree button{font-size:14px;text-align:left}#formula{display:block;color:#006c61;font-weight:bold;overflow-wrap:anywhere}dt{font-weight:bold;margin-top:12px;color:#006c61}dd{margin:0}p{margin:7px 0}.map{white-space:pre-wrap;line-height:1.9} @media(max-width:740px){main{grid-template-columns:1fr}section,details{padding:14px}}
 </style>
-<header><small>ARG　/　数据契约评审　 ·　草案 01</small><h1>余某、徐某劳务合同纠纷案</h1>南京市鼓楼区人民法院　·　2023 年 12 月 28 日　·　部分支持</header>
+<header><small>ARG　/　数据契约评审　 ·　草案 02</small><h1>余某、徐某劳务合同纠纷案</h1>南京市鼓楼区人民法院　·　2023 年 12 月 28 日　·　部分支持</header>
 <section><h2>谁在支持「被告应当给付劳务报酬」？</h2>
 <p>选择关系或原文片段。浅黄色标出所选关系涉及的命题，右侧树形图可逐层展开阅读。试着在 R3 和 R7 之间切换，观察 P6 怎样从结论变成下一步的前提。</p>
-<nav id="tabs"></nav></section>
-<main><section><h2>裁判理由　·　13 个命题</h2><div id="passage"></div><details><summary>查看判决书全文</summary><pre id="full"></pre></details>
+<label><input id="draft" type="checkbox"> 试看 P4、P5 尚未分类时的组合关系</label><p id="note"></p><nav id="tabs"></nav></section>
+<main><section><h2>裁判理由　·　13 个文本标记</h2><div id="passage"></div><details><summary>查看判决书全文</summary><pre id="full"></pre></details>
 <small>读图提示</small><p>R3 的起点是 R2 这个匹配关系。若从 P2 直接连向 P6，就遗漏了事实与规则的匹配。下方展示选中项的实际存储内容，P、R 编号只用于阅读。</p><pre id="obj"></pre></section>
 <section><h2 id="heading"></h2><code id="formula"></code><p id="desc"></p><div id="tree"></div><p id="refs"></p></section></main>
 <section><h2>领域模型　·　谁维护什么</h2>
@@ -31,14 +31,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-f
 <dt>source.revisionId · text · reasoningSpan</dt><dd>原文修订号、全文和说理范围。从全文首字符按 Unicode 码点从零计数，含起点、不含终点。换行 LF 计一个字符。命题用同一坐标系，文本从原文截取。</dd>
 <dt>metadata</dt><dd>kind 文书类型，caseNumber 案号，court 法院，courtLevel 法院层级，trial 审级，date 裁判日期，category 案件性质，cause 案由，outcome 裁判结果类型。</dd>
 <dt>notation.version · labels · relations</dt><dd>指南版本、本案标签字典、关系字典。仅列本案所用条目，完整规则、非命题和其他文书类型留待契约评审。</dd>
-<dt>propositions[].id · span · label</dt><dd>稳定身份、原文区间、标签代码。原文插入文字可能改变区间或展示编号，既有关系仍按身份引用。</dd>
+<dt>annotations[].id · span · label</dt><dd>稳定身份、原文区间、标签代码。null 表示未分类，关系仍引用该标记的 ID。原文插入文字可能改变区间或展示编号，既有关系仍按身份引用。</dd>
 <dt>relations[].id · kind · args</dt><dd>稳定身份、关系代码和参与对象的 ID 列表。J 组合多个成员，M 依次引用事实侧和规则，S、A 依次引用来源和目标。候选约定为空端点保留 null，占位可保存和提交，禁止定稿和导出。</dd>
 <dt>layout</dt><dd>以稳定 ID 索引画布中心坐标 [x,y]，向右、向下为正。示意坐标不影响语义。此页按依赖树展示，不预演最终画布造型。</dd></dl></details>
 <details><summary>完整 JSON　/　含全文、标注和布局</summary><pre id="raw"></pre></details>
 <p>来源：仓库指南 v1.2 文书一、表 1、表 9–10。去除段首方向标记，按段落换行。表 10 中 R1 类型栏写作“支持”，本稿依公式 J 及 R2 嵌套解释为组合。案情取自指南匿名示例，未另查裁判原件。</p>
 <script type="application/json" id="sample">
 {
-  "formatVersion": "draft-01",
+  "formatVersion": "draft-02",
   "documentId": "doc-labor",
   "versionId": "ver-07",
   "source": {
@@ -74,7 +74,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-f
       "A": "反对"
     }
   },
-  "propositions": [
+  "annotations": [
     {
       "id": "p101",
       "span": [
@@ -362,11 +362,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-f
 const el=id=>document.getElementById(id);
 const d=JSON.parse(el("sample").textContent), chars=Array.from(d.source.text);
 const nodes={},names={},buttons={};
-const title=n=>n.kind?d.notation.relations[n.kind]:n.label;
+const title=n=>n.kind?d.notation.relations[n.kind]:(n.label??"未分类");
 const phrase=n=>chars.slice(...n.span).join("");
 const expr=n=>n.kind?n.kind+"("+n.args.map(k=>expr(nodes[k])).join(", ")+")":names[n.id];
 const button=(id,label)=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>select(id);return b};
-for(const [list,prefix] of [[d.propositions,"P"],[d.relations,"R"]])list.forEach((n,i)=>{
+for(const [list,prefix] of [[d.annotations,"P"],[d.relations,"R"]])list.forEach((n,i)=>{
  const id=n.id;nodes[id]=n;names[id]=prefix+(i+1);
  const b=buttons[id]=button(id,n.kind?names[id]+" "+title(n):phrase(n));
  if(!n.kind){const s=document.createElement("sup");s.textContent=names[id]+" ";b.prepend(s)}
@@ -375,7 +375,7 @@ for(const [list,prefix] of [[d.propositions,"P"],[d.relations,"R"]])list.forEach
 function select(id){
  const n=nodes[id];el("heading").textContent=names[id]+"　"+title(n);
  el("formula").textContent=expr(n);el("obj").textContent=JSON.stringify(n,null,2);
- el("desc").textContent=n.kind?({J:"成员共同成立",M:"第一项匹配第二项",S:"第一项支持第二项",A:"第一项反对第二项"})[n.kind]:d.notation.labels[n.label]+" · ["+n.span.join(", ")+")";
+ el("desc").textContent=n.kind?({J:"成员共同成立",M:"第一项匹配第二项",S:"第一项支持第二项",A:"第一项反对第二项"})[n.kind]:(d.notation.labels[n.label]??"未分类")+" · ["+n.span.join(", ")+")";
  for(const b of Object.values(buttons)) b.className="";
  function branch(x){
   const k=x.id,box=document.createElement("div");buttons[k].className=k===id?"active":"lit";
@@ -386,5 +386,12 @@ function select(id){
  const refs=d.relations.filter(x=>x.args.includes(id));if(!refs.length)el("refs").textContent+=" · 无";
  for(const x of refs)el("refs").append(button(x.id,names[x.id]));
 }
+const pair=d.annotations.slice(3,5), labels=pair.map(x=>x.label);
+el("draft").onchange=()=>{
+ const draft=el("draft").checked;
+ pair.forEach((x,i)=>{x.label=draft?null:labels[i]});
+ el("note").textContent=draft?"P4、P5 的 label 为 null，R1 仍引用 p122、p129。点击树中的 P4 或 P5 查看。":"已恢复表 9 的标签，R1 的两个引用保持不变。";
+ el("raw").textContent=JSON.stringify(d,null,2);select(d.relations[0].id);
+};
 el("full").textContent=d.source.text;el("raw").textContent=el("sample").textContent.trim();select(d.relations[2].id);
 </script></html>
