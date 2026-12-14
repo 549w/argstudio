@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARG · 软件设计说明书 v0.2</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#233444;font:16px/1.85 system-ui,"PingFang SC",sans-serif}main{max-width:1200px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;padding:36px 20px}nav{position:sticky;top:30px;align-self:start;max-height:95vh;overflow:auto}a{display:block;color:#275961;text-decoration:none;padding:5px 8px;font-size:14px}a:hover{background:#e0ede8}article{background:white;padding:5%;border-top:5px solid #14675f;min-width:0;overflow-wrap:anywhere}h1,h2,h3{line-height:1.4;color:#153449;break-after:avoid}h1{font-size:31px}h2{margin-top:2em;padding-top:1em;border-top:1px solid #ccd9d6}h3,strong{color:#12645c}nav b,small{display:block;color:#12645c;letter-spacing:2px;padding:8px}small{padding:0}.grid{overflow:auto}table{border-collapse:collapse;font-size:14px;line-height:1.65;width:100%;min-width:540px}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #dae4e3}th{background:#e5efeb}td:first-child{min-width:7em}tr:nth-child(even){background:#f7f9fa}tr,figure{break-inside:avoid}img{max-width:100%}figure{margin:1em 0}figcaption{font-size:13px;color:#536775}pre{white-space:pre-wrap} @media(max-width:850px){main{display:block;padding:10px}nav{position:static;margin-bottom:14px}nav a{display:inline-block}}@media print{main,article{display:block;padding:0}nav{display:none}body{background:white;font-size:10pt}table{font-size:9pt;min-width:0}.grid{overflow:visible}h2{break-before:page}}
-</style><main><nav><b>ARG　/　SDD 0.2</b><a href="#ch1">1 引言</a><a href="#ch2">2 产品与协作场景</a><a href="#ch3">3 领域模型与状态</a><a href="#ch4">4 工作台与交互</a><a href="#ch5">5 体系结构</a><a href="#ch6">6 数据与持久化</a><a href="#ch7">7 模块职责与关键算法</a><a href="#ch8">8 协作接口</a><a href="#ch9">9 质量属性与安全</a><a href="#ch10">10 验证计划与追踪矩阵</a><a href="#ch11">11 决策与演化</a><a href="#pending">待决专题 · 04</a></nav><article><small>ARG　 /　 SOFTWARE DESIGN　 ·　 2026.12</small><h1 id="arg-法律论证标注与教学支持系统软件设计说明书">ARG 法律论证标注与教学支持系统软件设计说明书</h1>
-<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.40</p>
+</style><main><nav><b>ARG　/　SDD 0.2</b><a href="#ch1">1 引言</a><a href="#ch2">2 产品与协作场景</a><a href="#ch3">3 领域模型与状态</a><a href="#ch4">4 工作台与交互</a><a href="#ch5">5 体系结构</a><a href="#ch6">6 数据与持久化</a><a href="#ch7">7 模块职责与关键算法</a><a href="#ch8">8 协作接口</a><a href="#ch9">9 质量属性与安全</a><a href="#ch10">10 验证计划与追踪矩阵</a><a href="#ch11">11 决策与演化</a><a href="#pending">待决专题 · 03</a></nav><article><small>ARG　 /　 SOFTWARE DESIGN　 ·　 2026.12</small><h1 id="arg-法律论证标注与教学支持系统软件设计说明书">ARG 法律论证标注与教学支持系统软件设计说明书</h1>
+<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.41</p>
 <h2 id="ch1">1 引言</h2>
 <p>读者包括产品负责人、法学合作方、三端开发者和测试人员。本文说明一份裁判文书如何被多人独立解释、共同裁定并复用于教学。业务范围见 SRC-01 v1.1 及其问答，领域规则见 SRC-02 v1.2，教学目标沿用 SRC-03。来源登记见基线 §0.1。</p>
 <p><strong>阅读约定</strong>　基线已确认项继续有效。正文中超出基线的设计均为本稿建议，供场景评审，尚未获批。标有“待决”的条件会改变业务结果，开发者不可自行选一个默认值。未进行技术原型或用户测试。</p>
@@ -125,7 +125,7 @@
 </tr>
 </tbody>
 </table></div>
-<p><strong>评审范围</strong>　四项待决产品问题集中列于 §11.2。团队评审可先核对上述主线，无需等待匹配算法、AI 服务或成果格式定案。</p>
+<p><strong>评审范围</strong>　三项待决产品问题集中列于 §11.2。团队评审可先核对上述主线，无需等待匹配算法、模型选型或成果格式定案。</p>
 <h2 id="ch3">3 领域模型与状态</h2>
 <h3 id="31-谁维护哪一个事实">3.1 谁维护哪一个事实</h3>
 <p><strong>直接邀请。</strong> 甲乙都没有加入组织。甲创建任务并邀请乙标注文书一，乙可直接接受。角色是预定义权限组，标注者角色说明可执行的操作，分派指明可以处理哪份文书。邀请本身不授予甲的个人库访问权。</p>
@@ -371,6 +371,7 @@
 </tr>
 </tbody>
 </table></div>
+<p>用户点击“AI 辅助标注”后，原文逐步高亮候选命题，左侧列表显示候选标签，右侧画布呈现候选论证结构。三处同步区分候选与正式标注。用户可逐项采纳、修改后采纳或拒绝。只有确认采纳的内容才写入文书，采纳操作支持撤销。</p>
 <p>从原文选区设标签、从列表菜单建立关系、从画布拖拽连线都修改同一文书。拖动已有图元仅改变布局。新增节点放在邻近空位，整图排版由用户触发。建议一次排版可整体撤销。保存状态区区分本机已保存、正在同步、云端已保存和冲突待处理。</p>
 <h3 id="42-一次容易出错的交接">4.2 一次容易出错的交接</h3>
 <p>甲在切割时已建立 R3。提示“提前标注会保留在原稿中，不会自动带入统一版本”，允许继续。丙完成统一切割后，建议显示“统一版本已就绪。你的原稿已保留”，提供查看差异入口。若甲再次移动边界，提示“此处与统一切割不同，请核对”，不禁止编辑。诊断可定位具体关系，避免反复弹窗打断操作。</p>
@@ -565,6 +566,7 @@
 </tr>
 </tbody>
 </table></div>
+<p>NestJS 后端先接入一家模型供应商，通过服务端配置指定供应商、模型和密钥，保留替换能力。答辩期间限时免费开放测试，项目组可在预算接近用尽时暂停。暂停后服务端停止发起新调用，客户端显示“AI 服务已暂停测试”。手动标注、保存、规则批改和人工裁定照常可用。不提供充值、会员、用户计费或用户自备密钥功能。</p>
 <p>教学和工作流调用文书的版本读取能力。文书模块不读取教学答案。模型建议经校验、用户确认后才进入普通编辑路径。替换画布时，固定相同版本验证列表、导出、批改结果均不改变。新增一个标签子类时，应可发布新规范而不改旧任务和历史诊断。</p>
 <p><strong>规则批改候选</strong>　先核对文本修订与规范，按选区精确匹配唯一命题。重叠或一对多的片段先标为待复核。对已配对项比较标签，再从内到外比较关系。S、M、A 保留方向，J、I 比较成员集合。两条独立支持不能匹配一个组合支持。缺少命题映射时标出上游原因，防止将所有外层关系重复判错。分别报告匹配、缺失、多出和待复核数量。分项匹配率的分母和多解匹配算法待定，科研切割一致率不得直接充当学生分项匹配率。</p>
 <p><strong>过程回放候选</strong>　从起始版本依序应用编辑事件，撤销也作为动作显示。发现缺号时标出时间段，遇到下一完整版本再恢复。对没有回放授权的请求不返回事件。模型不可用时保留编辑和已保存数据，提示教师批改未完成，不擅自切换批改政策。</p>
@@ -902,9 +904,10 @@
 </tbody>
 </table></div>
 <p>这些测试尚未执行。首轮可先做重复提交和版本冲突，两者最可能改变三端共同依赖的接口。</p>
-<h3 id="pending">11.2 本轮保留的四项产品决策</h3>
+<h3 id="pending">11.2 本轮保留的三项产品决策</h3>
 <p>教学评价范围已确认（T-10）。用学生将一条命题拆为两条的案例验证，系统应展示差异并允许复核，不生成总分或排名。匹配算法另行验证。</p>
 <p>回放验收（T-12、24）。学生进入练习时核对告知内容，依次建关系、撤销、重做，教师拖动时间轴核对各步状态。关闭记录后重复操作，确认不新增回放事件且仍能保存和提交。离线同步与留存期限待定。</p>
+<p>AI 验收（T-11）。生成候选后逐项拒绝、修改、采纳并撤销，核对三栏与保存结果一致。暂停测试后从旧页面发起请求，验证不会调用模型，已有标注仍可手动编辑。模型选型、外发字段、预算限额及批改失败策略待验证。</p>
 <p>以下问题留给负责人逐项评审。表中例子用于检验候选方案，不能直接用作验收标准。基线 §10 另列工程验证事项。</p>
 <div class="grid"><table>
 <thead>
@@ -915,11 +918,6 @@
 </tr>
 </thead>
 <tbody>
-<tr>
-<td>AI 服务 · T-11</td>
-<td>课堂集中批改时模型超时或额度耗尽</td>
-<td>哪些内容可外发、谁承担费用、失败时是否切换为规则批改</td>
-</tr>
 <tr>
 <td>科研成果交换 · T-03、16、25</td>
 <td>合作者要在另一环境复用定稿，原任务还有其他人的提交</td>
