@@ -1,5 +1,7 @@
 # ARG — Argument Studio
 
+[三端开发任务书与交接](docs/onboarding/README.md) · 按当前分工阅读对应任务书全文，联调样例只用于自测。
+
 ## 工程初始化
 
 当前提供 pnpm 工作区、基础检查和设计资料。各应用只有私有包清单，尚无启动命令。三位成员可独立初始化各自应用，共用[首轮联调契约与演示步骤](packages/contracts/README.md)。
