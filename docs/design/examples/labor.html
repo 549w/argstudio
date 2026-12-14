@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARG · 一份文书的内部结构</title>
+<style>
+*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:3vw;background:#f4f4f0;color:#193743;font:16px/1.7 system-ui,sans-serif}
+header{border-top:4px solid #006c61;padding:18px 0}small,summary{color:#006c61;font-weight:600}h1{font: bold clamp(24px,4vw,36px) serif;margin:9px 0}h2{font-size:18px;margin:0 0 12px}
+section,details{padding:20px;background:white;border-radius:12px;margin:12px 0}main{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}main section{min-width:0;margin:0}button,summary{cursor:pointer}button{border:none;background:#eef2f1;padding:7px 10px;color:inherit;font:inherit;border-radius:6px;margin:2px}button:hover{outline:1px solid #288679}button.active{background:#006c61;color:white}#passage button{display:inline;padding:2px;margin:0;border-radius:3px;text-align:left;background:transparent;line-height:2.1}#passage .lit{background:#fff0bf}#passage .active{color:#006c61;background:#ccf2e7}sup{font:11px monospace;color:#00766b}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-family:monospace;font-size:14px}#raw,#obj{background:#112e39;color:#dbf7eb;padding:15px;border-radius:8px;max-height:490px;overflow:auto}#tree div{border-left:2px solid #9dc9bc;margin-left:12px;padding-left:9px}#tree button{font-size:14px;text-align:left}#formula{display:block;color:#006c61;font-weight:bold;overflow-wrap:anywhere}dt{font-weight:bold;margin-top:12px;color:#006c61}dd{margin:0}p{margin:7px 0}.map{white-space:pre-wrap;line-height:1.9} @media(max-width:740px){main{grid-template-columns:1fr}section,details{padding:14px}}
+</style>
+<header><small>ARG　/　数据契约评审　 ·　草案 01</small><h1>余某、徐某劳务合同纠纷案</h1>南京市鼓楼区人民法院　·　2023 年 12 月 28 日　·　部分支持</header>
+<section><h2>谁在支持「被告应当给付劳务报酬」？</h2>
+<p>选择关系或原文片段。浅黄色标出所选关系涉及的命题，右侧树形图可逐层展开阅读。试着在 R3 和 R7 之间切换，观察 P6 怎样从结论变成下一步的前提。</p>
+<nav id="tabs"></nav></section>
+<main><section><h2>裁判理由　·　13 个命题</h2><div id="passage"></div><details><summary>查看判决书全文</summary><pre id="full"></pre></details>
+<small>读图提示</small><p>R3 的起点是 R2 这个匹配关系。若从 P2 直接连向 P6，就遗漏了事实与规则的匹配。下方展示选中项的实际存储内容，P、R 编号只用于阅读。</p><pre id="obj"></pre></section>
+<section><h2 id="heading"></h2><code id="formula"></code><p id="desc"></p><div id="tree"></div><p id="refs"></p></section></main>
+<section><h2>领域模型　·　谁维护什么</h2>
+<pre class="map">文书 doc-labor
+ └─ 内容版本 ver-07
+     ├─ 原文 text-01 ← 命题定位
+     ├─ 案例信息
+     ├─ 规范 v1.2 ← 标签与关系类型
+     ├─ 命题 ← 关系也能引用其他关系
+     └─ 布局 → 命题和关系的稳定 ID
+
+任务提交 ──引用──→ 内容版本
+教学答案 ──引用──→ 内容版本</pre>
+组织权限、提交记录、裁定、教学评价、操作回放和同步冲突各自由外围模块管理。这里展示一个普通文书版本，不包含这些记录。</section>
+<details open><summary>字段说明　/　存储提案</summary>
+<dl><dt>formatVersion · documentId · versionId</dt><dd>JSON 格式版本、文书身份、这次保存的内容版本。示例 ID 人工指定，跨系统导入时重新分配并保持引用一致。</dd>
+<dt>source.revisionId · text · reasoningSpan</dt><dd>原文修订号、全文和说理范围。从全文首字符按 Unicode 码点从零计数，含起点、不含终点。换行 LF 计一个字符。命题用同一坐标系，文本从原文截取。</dd>
+<dt>metadata</dt><dd>kind 文书类型，caseNumber 案号，court 法院，courtLevel 法院层级，trial 审级，date 裁判日期，category 案件性质，cause 案由，outcome 裁判结果类型。</dd>
+<dt>notation.version · labels · relations</dt><dd>指南版本、本案标签字典、关系字典。仅列本案所用条目，完整规则、非命题和其他文书类型留待契约评审。</dd>
+<dt>propositions[].id · span · label</dt><dd>稳定身份、原文区间、标签代码。原文插入文字可能改变区间或展示编号，既有关系仍按身份引用。</dd>
+<dt>relations[].id · kind · args</dt><dd>稳定身份、关系代码和参与对象的 ID 列表。J 组合多个成员，M 依次引用事实侧和规则，S、A 依次引用来源和目标。候选约定为空端点保留 null，占位可保存和提交，禁止定稿和导出。</dd>
+<dt>layout</dt><dd>以稳定 ID 索引画布中心坐标 [x,y]，向右、向下为正。示意坐标不影响语义。此页按依赖树展示，不预演最终画布造型。</dd></dl></details>
+<details><summary>完整 JSON　/　含全文、标注和布局</summary><pre id="raw"></pre></details>
+<p>来源：仓库指南 v1.2 文书一、表 1、表 9–10。去除段首方向标记，按段落换行。表 10 中 R1 类型栏写作“支持”，本稿依公式 J 及 R2 嵌套解释为组合。案情取自指南匿名示例，未另查裁判原件。</p>
+<script type="application/json" id="sample">
+{
+  "formatVersion": "draft-01",
+  "documentId": "doc-labor",
+  "versionId": "ver-07",
+  "source": {
+    "revisionId": "text-01",
+    "text": "余某、徐某劳务合同纠纷民事一审民事判决书\n江苏省南京市鼓楼区人民法院\n民事判决书\n(2023)苏0106民初18909号\n原告：余某。\n被告：徐某。\n原告余某与被告徐某劳务合同纠纷一案,本院于2023年12月8日立案后，依法适用小额诉讼程序，公开开庭进行了审理。原告余某到庭参加诉讼。被告徐某经本院传票传唤，无正当理由未到庭参加诉讼。本案现已审理终结。\n原告余某向本院提出诉讼请求：被告向原告支付劳务报酬11600元。事实和理由：2019年至2021年底期间，原告接受被告的雇请，在南京市鼓楼区干活，期间陆续支付了一部分的劳务报酬。工程结束后，双方结算确认原告的劳务报酬尚余17000元尾款未支付。2022年1月10日，被告签署欠条一份，表明：今欠原告人工工资17000元。2022年1月17日，原告再次受被告雇佣在南京某6幢做搬运材料的工作，劳务报酬共计600元。至此，被告欠原告劳务报酬共计17600元。2022年1月30日，被告通过微信向原告转账支付劳务报酬6000元。直至今日，被告仍欠付原告劳务报酬共计11600元，原告多次催讨，被告不接电话、不回微信消息试图逃避责任。为维护原告的合法权益，特向法院提起诉讼，望判如所请。\n被告徐某未到庭。\n本院经审理认定事实如下：2022年1月10日，被告向原告出具一份欠条，内容如下：今欠余某人工工资壹万柒仟元正(17000元)。\n2022年1月30日，案外人徐某(原告称其系徐某之子)通过微信转账向原告支付6000元。\n庭审中，原告称：另外600元系欠条出具后提供劳务的报酬，相应证据有被告在微信中向原告发送的一个定位，该定位就是提供劳务的地址。\n本院认为，依法成立的合同，自成立时生效。当事人应当按照约定全面履行自己的义务。当事人一方未支付价款、报酬、租金、利息，或者不履行其他金钱债务的，对方可以请求其支付。本案中，原、被告之间系劳务合同关系，原告已依约提供劳务，被告应按照原、被告之间的约定给付劳务报酬。根据原告提交的欠条、微信转账记录可以认定，被告尚欠原告劳务报酬11000元，被告应向原告支付该11000元。原告主张另有劳务报酬600元，但其提供的证据不足以证明其主张，对其主张被告支付该600元劳务报酬的请求，本院不予支持。\n综上所述，依照《中华人民共和国民法典》第五百零二条、第五百零九条、第五百七十九条，《中华人民共和国民事诉讼法》第四十条第二款、第六十七条第一款、第一百四十七条、第一百六十五条规定，判决如下：\n一、被告徐某于本判决生效之日起三日内支付原告余某劳务报酬11000元；\n二、驳回原告余某的其他诉讼请求。\n如果未按本判决指定的期间履行给付金钱义务，应当依照《中华人民共和国民事诉讼法》第二百六十条规定，加倍支付迟延履行期间的债务利息。\n案件受理费45元，由原告余某负担7.50元，由被告徐某负担37.50元。\n本判决为终审判决。\n审判员 XX\n二〇二三年十二月二十八日\n书记员 XXX",
+    "reasoningSpan": [
+      704,
+      943
+    ]
+  },
+  "metadata": {
+    "kind": "原始判决书",
+    "caseNumber": "(2023)苏0106民初18909号",
+    "court": "江苏省南京市鼓楼区人民法院",
+    "courtLevel": "基层法院",
+    "trial": "一审",
+    "date": "2023-12-28",
+    "category": "民事",
+    "cause": "劳务合同纠纷",
+    "outcome": "部分支持"
+  },
+  "notation": {
+    "version": "1.2",
+    "labels": {
+      "GM-L": "法律条文",
+      "SM": "个别规范判断",
+      "SF": "个别事实判断"
+    },
+    "relations": {
+      "J": "组合",
+      "M": "匹配",
+      "S": "支持",
+      "A": "反对"
+    }
+  },
+  "propositions": [
+    {
+      "id": "p101",
+      "span": [
+        704,
+        719
+      ],
+      "label": "GM-L"
+    },
+    {
+      "id": "p108",
+      "span": [
+        719,
+        738
+      ],
+      "label": "GM-L"
+    },
+    {
+      "id": "p115",
+      "span": [
+        738,
+        781
+      ],
+      "label": "GM-L"
+    },
+    {
+      "id": "p122",
+      "span": [
+        781,
+        799
+      ],
+      "label": "SM"
+    },
+    {
+      "id": "p129",
+      "span": [
+        799,
+        809
+      ],
+      "label": "SF"
+    },
+    {
+      "id": "p136",
+      "span": [
+        809,
+        830
+      ],
+      "label": "SM"
+    },
+    {
+      "id": "p143",
+      "span": [
+        830,
+        851
+      ],
+      "label": "SF"
+    },
+    {
+      "id": "p150",
+      "span": [
+        851,
+        868
+      ],
+      "label": "SF"
+    },
+    {
+      "id": "p157",
+      "span": [
+        868,
+        884
+      ],
+      "label": "SM"
+    },
+    {
+      "id": "p164",
+      "span": [
+        884,
+        899
+      ],
+      "label": "SF"
+    },
+    {
+      "id": "p171",
+      "span": [
+        899,
+        915
+      ],
+      "label": "SF"
+    },
+    {
+      "id": "p178",
+      "span": [
+        915,
+        936
+      ],
+      "label": "SM"
+    },
+    {
+      "id": "p185",
+      "span": [
+        936,
+        943
+      ],
+      "label": "SM"
+    }
+  ],
+  "relations": [
+    {
+      "id": "r201",
+      "kind": "J",
+      "args": [
+        "p122",
+        "p129"
+      ]
+    },
+    {
+      "id": "r206",
+      "kind": "M",
+      "args": [
+        "r201",
+        "p108"
+      ]
+    },
+    {
+      "id": "r211",
+      "kind": "S",
+      "args": [
+        "r206",
+        "p136"
+      ]
+    },
+    {
+      "id": "r216",
+      "kind": "S",
+      "args": [
+        "p143",
+        "p150"
+      ]
+    },
+    {
+      "id": "r221",
+      "kind": "J",
+      "args": [
+        "p150",
+        "p136"
+      ]
+    },
+    {
+      "id": "r226",
+      "kind": "M",
+      "args": [
+        "r221",
+        "p115"
+      ]
+    },
+    {
+      "id": "r231",
+      "kind": "S",
+      "args": [
+        "r226",
+        "p157"
+      ]
+    },
+    {
+      "id": "r236",
+      "kind": "S",
+      "args": [
+        "p164",
+        "p178"
+      ]
+    },
+    {
+      "id": "r241",
+      "kind": "A",
+      "args": [
+        "p171",
+        "p164"
+      ]
+    },
+    {
+      "id": "r246",
+      "kind": "S",
+      "args": [
+        "p171",
+        "p185"
+      ]
+    }
+  ],
+  "layout": {
+    "p101": [
+      90,
+      60
+    ],
+    "p108": [
+      410,
+      180
+    ],
+    "p115": [
+      740,
+      420
+    ],
+    "p122": [
+      210,
+      60
+    ],
+    "p129": [
+      350,
+      60
+    ],
+    "p136": [
+      300,
+      420
+    ],
+    "p143": [
+      70,
+      300
+    ],
+    "p150": [
+      70,
+      540
+    ],
+    "p157": [
+      490,
+      780
+    ],
+    "p164": [
+      300,
+      980
+    ],
+    "p171": [
+      70,
+      980
+    ],
+    "p178": [
+      520,
+      980
+    ],
+    "p185": [
+      70,
+      1220
+    ],
+    "r201": [
+      280,
+      180
+    ],
+    "r206": [
+      280,
+      260
+    ],
+    "r211": [
+      300,
+      340
+    ],
+    "r216": [
+      70,
+      420
+    ],
+    "r221": [
+      300,
+      540
+    ],
+    "r226": [
+      490,
+      540
+    ],
+    "r231": [
+      490,
+      660
+    ],
+    "r236": [
+      410,
+      980
+    ],
+    "r241": [
+      180,
+      980
+    ],
+    "r246": [
+      70,
+      1100
+    ]
+  }
+}
+</script>
+<script>
+const el=id=>document.getElementById(id);
+const d=JSON.parse(el("sample").textContent), chars=Array.from(d.source.text);
+const nodes={},names={},buttons={};
+const title=n=>n.kind?d.notation.relations[n.kind]:n.label;
+const phrase=n=>chars.slice(...n.span).join("");
+const expr=n=>n.kind?n.kind+"("+n.args.map(k=>expr(nodes[k])).join(", ")+")":names[n.id];
+const button=(id,label)=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>select(id);return b};
+for(const [list,prefix] of [[d.propositions,"P"],[d.relations,"R"]])list.forEach((n,i)=>{
+ const id=n.id;nodes[id]=n;names[id]=prefix+(i+1);
+ const b=buttons[id]=button(id,n.kind?names[id]+" "+title(n):phrase(n));
+ if(!n.kind){const s=document.createElement("sup");s.textContent=names[id]+" ";b.prepend(s)}
+ el(n.kind?"tabs":"passage").append(b);
+});
+function select(id){
+ const n=nodes[id];el("heading").textContent=names[id]+"　"+title(n);
+ el("formula").textContent=expr(n);el("obj").textContent=JSON.stringify(n,null,2);
+ el("desc").textContent=n.kind?({J:"成员共同成立",M:"第一项匹配第二项",S:"第一项支持第二项",A:"第一项反对第二项"})[n.kind]:d.notation.labels[n.label]+" · ["+n.span.join(", ")+")";
+ for(const b of Object.values(buttons)) b.className="";
+ function branch(x){
+  const k=x.id,box=document.createElement("div");buttons[k].className=k===id?"active":"lit";
+  const b=button(k,names[k]+" · "+(x.kind?title(x):phrase(x)));if(k===id)b.className="active";
+  box.append(b);for(const arg of x.args||[])box.append(branch(nodes[arg]));return box;
+ }
+ el("tree").replaceChildren(branch(n));el("refs").textContent="直接引用此项的关系";
+ const refs=d.relations.filter(x=>x.args.includes(id));if(!refs.length)el("refs").textContent+=" · 无";
+ for(const x of refs)el("refs").append(button(x.id,names[x.id]));
+}
+el("full").textContent=d.source.text;el("raw").textContent=el("sample").textContent.trim();select(d.relations[2].id);
+</script></html>
