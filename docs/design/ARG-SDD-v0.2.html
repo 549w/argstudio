@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#233444;font:16px/1.85 system-ui,"PingFang SC",sans-serif}main{max-width:1200px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;padding:36px 20px}nav{position:sticky;top:30px;align-self:start;max-height:95vh;overflow:auto}a{display:block;color:#275961;text-decoration:none;padding:5px 8px;font-size:14px}a:hover{background:#e0ede8}article{background:white;padding:5%;border-top:5px solid #14675f;min-width:0;overflow-wrap:anywhere}h1,h2,h3{line-height:1.4;color:#153449;break-after:avoid}h1{font-size:31px}h2{margin-top:2em;padding-top:1em;border-top:1px solid #ccd9d6}h3,strong{color:#12645c}nav b,small{display:block;color:#12645c;letter-spacing:2px;padding:8px}small{padding:0}.grid{overflow:auto}table{border-collapse:collapse;font-size:14px;line-height:1.65;width:100%;min-width:540px}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #dae4e3}th{background:#e5efeb}td:first-child{min-width:7em}tr:nth-child(even){background:#f7f9fa}tr,figure{break-inside:avoid}img{max-width:100%}figure{margin:1em 0}figcaption{font-size:13px;color:#536775}pre{white-space:pre-wrap} @media(max-width:850px){main{display:block;padding:10px}nav{position:static;margin-bottom:14px}nav a{display:inline-block}}@media print{main,article{display:block;padding:0}nav{display:none}body{background:white;font-size:10pt}table{font-size:9pt;min-width:0}.grid{overflow:visible}h2{break-before:page}}
 </style><main><nav><b>ARG　/　SDD 0.2</b><a href="#ch1">1 引言</a><a href="#ch2">2 产品与协作场景</a><a href="#ch3">3 领域模型与状态</a><a href="#ch4">4 工作台与交互</a><a href="#ch5">5 体系结构</a><a href="#ch6">6 数据与持久化</a><a href="#ch7">7 模块职责与关键算法</a><a href="#ch8">8 协作接口</a><a href="#ch9">9 质量属性与安全</a><a href="#ch10">10 验证计划与追踪矩阵</a><a href="#ch11">11 决策与演化</a><a href="#pending">交付范围</a></nav><article><small>ARG　 /　 SOFTWARE DESIGN　 ·　 2026.12</small><h1 id="arg-法律论证标注与教学支持系统软件设计说明书">ARG 法律论证标注与教学支持系统软件设计说明书</h1>
-<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.48</p>
+<p>v0.2 · 2026-12-14 · 团队评审稿 · 依据 设计基线 v0.49</p>
 <h2 id="ch1">1 引言</h2>
 <p>读者包括产品负责人、法学合作方、三端开发者和测试人员。本文说明一份裁判文书如何被多人独立解释、共同裁定并复用于教学。业务范围见 SRC-01 v1.1 及其问答，领域规则见 SRC-02 v1.2，教学目标沿用 SRC-03。来源登记见基线 §0.1。</p>
 <p><strong>阅读约定</strong>　基线已确认项继续有效。正文中超出基线的设计均为本稿建议，供场景评审，尚未获批。标有“待决”的条件会改变业务结果，开发者不可自行选一个默认值。未进行技术原型或用户测试。</p>
@@ -49,7 +49,7 @@
 <p>文书中心展示来源任务、分派者和组织。一个来源关联两个任务时，分别展示可访问的工作入口。用户在科研任务里提交，不会让同源教学练习显示为已完成。分享链接只定位资源。未经授权的用户不能从链接预览中取得正文、他人姓名或答案。</p>
 <p>负责人的首轮评审可只读上面的例子和第 4 章。技术选型另用同一案例比较投入与效果。全过程以手工标注、人工确认和可追溯成果为验收依据。</p>
 <h3 id="23-团队首轮评审">2.3 团队首轮评审</h3>
-<p>先读 §2 的劳务案，再按分工走查下表。评审时只需记录遇到的第一个无法判断的行为、对应章节、预期和影响。设计分歧集中交给负责人处理。无需先搭环境。</p>
+<p>模块负责人沿用已确认的技术栈和产品决策，自主设计模块内部实现与界面。新增跨端能力前先查已有定义和在途工作，相关成员共同维护一份契约和验证样例。组长把握核心语义、重大变更和最终合并。先读 §2 的劳务案，再按分工走查下表。评审时只需记录遇到的第一个无法判断的行为、对应章节、预期和影响。跨端细节先协商，影响既有决策或无法协调的分歧再交组长。无需先搭环境。</p>
 <div class="grid"><table>
 <thead>
 <tr>

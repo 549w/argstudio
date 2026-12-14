@@ -1,6 +1,6 @@
 # 法律论证标注与教学支持系统 — 设计决策基线
 
-> Design Baseline v0.48 · 2026-12-14 · 前端开发与视觉验收节奏
+> Design Baseline v0.49 · 2026-12-14 · 模块自治与既有决策复用
 >
 > 产品负责人：蒋泓宇。用途：将负责人的设计讨论转化为可追踪、可审查、可供 Work/Codex 与开发成员共同使用的设计输入。
 
@@ -453,7 +453,7 @@
 
 ### DD-042 — 契约先行与工程初始化 [CONFIRMED / PROPOSED]
 
-- 负责人先确定 SDD 的设计基线、核心领域模型、文书数据契约、API、权限与状态规则，再建立使三位成员及 Agent 可独立开发的工程环境。
+- 模块负责人沿用已确认的技术栈和产品决策，自主设计模块内部实现与界面。新增跨端能力前先查已有定义和在途工作，相关成员共同维护一份契约和验证样例。组长把握核心语义、重大变更和最终合并。负责人确定核心领域模型、文书数据契约及 API、权限与状态的业务边界。具体接口和 Mock 按场景由相关成员协商补齐，见[职责边界](../collaboration.md#决策复用与职责边界)。
 - 先发布完整 SDD 团队评审稿，说明接口业务语义。OpenAPI、文书 Schema、错误定义、标准样例与 Mock 在评审后协作初始化时分批建立。仓库初始化须落实自动化架构与契约检查，见[验收清单](../collaboration.md#协作仓库初始化验收清单)。
 - PROPOSED 工程资产：OpenAPI、JSON Schema/类型定义、Mock API、标准测试文书/夹具、组件库与标杆页面、AGENTS.md、自动化检查、端到端测试、PR/Issue 模板。
 - 候选 Monorepo：`apps/workbench`、`apps/miniprogram`、`apps/server`；`packages/domain`、`packages/contracts`、`packages/ui`、`packages/design-tokens`、`packages/annotation-engine`；`docs`、`tests`、`infra`、`.github`。目录须按最终技术选型裁剪，不是固定架构。
