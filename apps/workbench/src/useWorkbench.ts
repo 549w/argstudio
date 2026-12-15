@@ -1,0 +1,341 @@
+import { computed, reactive, ref } from "vue";
+import type { ArgumentDocument } from "@arg/annotation-engine";
+import type { components } from "@arg/contracts";
+import { ApiError, assignmentApi } from "./api";
+import {
+  loadLibrary,
+  persistLibrary,
+  localCopy,
+  type LocalEntry,
+} from "./library";
+
+type Assignment = components["schemas"]["Assignment"];
+type History = { undo: ArgumentDocument[]; redo: ArgumentDocument[] };
+
+export function useWorkbench() {
+  const library = ref<LocalEntry[]>([]);
+  const owner = ref("local");
+  const token = ref("");
+  const tabs = ref<string[]>([]);
+  const activeId = ref<string | null>(null);
+  const assignments = ref<Assignment[]>([]);
+  const histories = reactive(new Map<string, History>());
+  const notice = ref("");
+  const localStatus = ref("");
+  const requestBusy = ref(false);
+  const initialized = ref(false);
+  const active = computed(() =>
+    library.value.find(({ id }) => id === activeId.value),
+  );
+  const history = computed(() =>
+    activeId.value === null ? undefined : histories.get(activeId.value),
+  );
+  let pendingWrite = Promise.resolve();
+
+  function error(error: unknown) {
+    notice.value =
+      error instanceof TypeError ||
+      (error instanceof Error && error.name === "TimeoutError")
+        ? "无法连接服务，请检查网络并重试"
+        : error instanceof Error
+          ? error.message
+          : "操作失败，请稍后重试";
+  }
+
+  function persist() {
+    const account = owner.value;
+    const snapshot = JSON.parse(JSON.stringify(library.value)) as LocalEntry[];
+    const write = pendingWrite.then(() => persistLibrary(account, snapshot));
+    pendingWrite = write.catch(() => undefined);
+    localStatus.value = "正在本机保存";
+    void write.then(
+      () => {
+        if (owner.value === account) localStatus.value = "已保存到本机";
+      },
+      (failure) => {
+        if (owner.value !== account) return;
+        localStatus.value = "本机保存失败";
+        error(failure);
+      },
+    );
+    return write;
+  }
+
+  async function load(nextOwner: string) {
+    await pendingWrite;
+    library.value = await loadLibrary(nextOwner);
+    owner.value = nextOwner;
+    tabs.value = [];
+    activeId.value = null;
+    histories.clear();
+    localStatus.value = "";
+    initialized.value = true;
+  }
+
+  function open(id: string) {
+    if (!tabs.value.includes(id)) tabs.value.push(id);
+    activeId.value = id;
+  }
+
+  function close(id: string) {
+    const index = tabs.value.indexOf(id);
+    if (index < 0) return;
+    tabs.value.splice(index, 1);
+    if (activeId.value === id)
+      activeId.value =
+        tabs.value[Math.min(index, tabs.value.length - 1)] ?? null;
+  }
+
+  function add(title: string, doc: ArgumentDocument) {
+    const id = doc.documentId;
+    library.value.unshift({ id, title, document: doc, updated: Date.now() });
+    open(id);
+    void persist().catch(() => undefined);
+  }
+
+  function duplicate(entry: LocalEntry, title = entry.title + "（副本）") {
+    add(title, localCopy(entry.document));
+  }
+
+  function checkpoint(entry: LocalEntry) {
+    if (entry.assignment) return;
+    entry.checkpoints ??= [];
+    if (
+      !entry.checkpoints.some(
+        ({ document }) => document.versionId === entry.document.versionId,
+      )
+    ) {
+      entry.checkpoints.unshift({ time: Date.now(), document: entry.document });
+      void persist().catch(() => undefined);
+    }
+  }
+
+  function change(entry: LocalEntry, doc: ArgumentDocument) {
+    if (
+      doc.source.revisionId !== entry.document.source.revisionId ||
+      doc.notation.version !== entry.document.notation.version
+    )
+      checkpoint(entry);
+    entry.document = {
+      ...doc,
+      versionId: entry.assignment
+        ? entry.document.versionId
+        : crypto.randomUUID(),
+    };
+    if (entry.assignment) entry.dirty = true;
+    entry.updated = Date.now();
+    void persist().catch(() => undefined);
+  }
+
+  function edit(doc: ArgumentDocument) {
+    const entry = active.value;
+    if (!entry) return;
+    if (!histories.has(entry.id))
+      histories.set(entry.id, { undo: [], redo: [] });
+    const stack = histories.get(entry.id)!;
+    stack.undo.push(entry.document);
+    if (stack.undo.length > 60) stack.undo.shift();
+    stack.redo = [];
+    change(entry, doc);
+  }
+
+  function travel(direction: "undo" | "redo") {
+    const entry = active.value;
+    const stack = history.value;
+    if (!entry || !stack) return;
+    const content = stack[direction].pop();
+    if (!content) return;
+    stack[direction === "undo" ? "redo" : "undo"].push(entry.document);
+    change(entry, content);
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (requestBusy.value) return;
+    requestBusy.value = true;
+    notice.value = "";
+    try {
+      await action();
+    } catch (failure) {
+      error(failure);
+    } finally {
+      requestBusy.value = false;
+    }
+  }
+
+  function signIn(credential: string, account: string) {
+    return run(async () => {
+      const remote = await assignmentApi(credential).list();
+      await load(account);
+      assignments.value = remote;
+      token.value = credential;
+    });
+  }
+
+  function signOut() {
+    return run(async () => {
+      await load("local");
+      token.value = "";
+      assignments.value = [];
+    });
+  }
+
+  function refresh() {
+    if (!token.value) return;
+    return run(async () => {
+      assignments.value = await assignmentApi(token.value).list();
+    });
+  }
+
+  function openAssignment(assignment: Assignment) {
+    return run(async () => {
+      const workspace = await assignmentApi(token.value).open(assignment.id);
+      const id = `assignment-${assignment.id}`;
+      const entry = library.value.find((item) => item.id === id);
+      if (!entry) {
+        library.value.unshift({
+          id,
+          title: workspace.assignment.title,
+          assignment: workspace.assignment,
+          document: workspace.document,
+          updated: Date.now(),
+          savedVersion: workspace.document.versionId,
+        });
+      } else {
+        entry.assignment = workspace.assignment;
+        if (!entry.dirty && !entry.pendingSave) {
+          entry.document = workspace.document;
+          entry.savedVersion = workspace.document.versionId;
+          entry.conflict = undefined;
+        } else if (
+          entry.document.versionId !== workspace.document.versionId &&
+          !entry.pendingSave
+        ) {
+          entry.conflict = workspace.document;
+        }
+      }
+      open(id);
+      await persist();
+    });
+  }
+
+  async function storeRemote(entry: LocalEntry) {
+    if (!entry.assignment || !token.value || entry.conflict)
+      throw new Error("请登录并处理版本冲突，再同步");
+    while (entry.dirty || entry.pendingSave) {
+      entry.pendingSave ??= {
+        operationId: crypto.randomUUID(),
+        document: JSON.parse(
+          JSON.stringify(entry.document),
+        ) as ArgumentDocument,
+      };
+      const pending = entry.pendingSave;
+      await persist();
+      try {
+        const remote = await assignmentApi(token.value).save(
+          entry.assignment.id,
+          pending,
+        );
+        entry.dirty =
+          JSON.stringify(entry.document) !== JSON.stringify(pending.document);
+        entry.document = entry.dirty
+          ? { ...entry.document, versionId: remote.document.versionId }
+          : remote.document;
+        entry.assignment = remote.assignment;
+        entry.savedVersion = remote.document.versionId;
+        entry.pendingSave = undefined;
+        await persist();
+      } catch (failure) {
+        if (
+          failure instanceof ApiError &&
+          failure.code === "VERSION_CONFLICT"
+        ) {
+          const remote = await assignmentApi(token.value).open(
+            entry.assignment.id,
+          );
+          entry.conflict = remote.document;
+          entry.pendingSave = undefined;
+          await persist();
+        }
+        if (failure instanceof ApiError && failure.code === "INVALID_REQUEST") {
+          entry.pendingSave = undefined;
+          await persist();
+        }
+        throw failure;
+      }
+    }
+  }
+
+  function sync(entry: LocalEntry) {
+    return run(async () => {
+      await storeRemote(entry);
+      notice.value = `云端已保存 ${entry.savedVersion ?? ""}`;
+    });
+  }
+
+  function submit(entry: LocalEntry) {
+    return run(async () => {
+      if (!entry.assignment || !token.value)
+        throw new Error("请登录后提交云端分派");
+      if (!entry.pendingSubmission) {
+        await storeRemote(entry);
+        entry.pendingSubmission = {
+          operationId: crypto.randomUUID(),
+          versionId: entry.savedVersion ?? entry.document.versionId,
+        };
+        await persist();
+      }
+      entry.submission = await assignmentApi(token.value).submit(
+        entry.assignment.id,
+        entry.pendingSubmission,
+      );
+      entry.pendingSubmission = undefined;
+      await persist();
+      notice.value = `已提交 ${entry.submission.versionId}`;
+    });
+  }
+
+  function resolveConflict(entry: LocalEntry) {
+    if (!entry.conflict) return;
+    const cloud = entry.conflict;
+    duplicate(entry, entry.title + "（离线草稿）");
+    entry.document = cloud;
+    entry.savedVersion = cloud.versionId;
+    entry.dirty = false;
+    entry.conflict = undefined;
+    entry.pendingSave = undefined;
+    histories.delete(entry.id);
+    void persist().catch(() => undefined);
+    notice.value = "已保留离线副本，原分派已切换到云端版本";
+  }
+
+  return {
+    library,
+    token,
+    owner,
+    tabs,
+    activeId,
+    assignments,
+    active,
+    history,
+    localStatus,
+    notice,
+    requestBusy,
+    initialized,
+    load,
+    error,
+    open,
+    close,
+    add,
+    duplicate,
+    checkpoint,
+    edit,
+    travel,
+    signIn,
+    signOut,
+    refresh,
+    openAssignment,
+    sync,
+    submit,
+    resolveConflict,
+  };
+}
