@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect } from "vitest";
@@ -388,4 +391,79 @@ pg(
       (await call("/documents/" + own.documentId, "other")).document,
     ).toEqual(own);
   },
+);
+
+pg(
+  "JSON and ZIP round trips preserve nested links; draft holes and revoked downloads fail",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const before = process.env.GUIDE_DIR;
+    const dir = await mkdtemp(join(tmpdir(), "arg-guide-"));
+    onTestFinished(async () => {
+      if (before) process.env.GUIDE_DIR = before;
+      else delete process.env.GUIDE_DIR;
+      await rm(dir, { recursive: true, force: true });
+    });
+    process.env.GUIDE_DIR = dir;
+    await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
+    await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
+    const { paths, item } = await publish(call, {}, ["other"]);
+    const path = paths[0]!;
+    const uploaded = await call(path + "/versions", "other", {
+      operationId: "edit",
+      document: sample,
+    });
+    const source = {
+      assignment: uploaded.assignment.id,
+      version: uploaded.document.versionId,
+    };
+    const entries = [{ name: "劳务", source }];
+    for (const format of ["json", "zip"]) {
+      const job = await call("/exports", "other", { format, entries });
+      const link = "/exports/" + job.id;
+      await call(link + "/build", "other", {});
+      await call(link + "/download", "teacher", {}, 403);
+      const result = await call(link + "/download", "other", {});
+      const body =
+        format === "json"
+          ? {
+              document: JSON.parse(
+                Buffer.from(result.base64, "base64").toString(),
+              ),
+            }
+          : { zip: result.base64 };
+      const [copy] = await call("/imports", "other", body);
+      expect(copy).toEqual({
+        ...uploaded.document,
+        documentId: copy.documentId,
+        versionId: copy.versionId,
+      });
+      expect(copy.documentId).not.toBe(sample.documentId);
+      expect((await call(link, "other")).downloads).toHaveLength(1);
+      if (format === "zip") {
+        await call(item + "/revoke", "teacher", { actor: "other" });
+        await call(link + "/download", "other", {}, 403);
+      }
+    }
+    const broken = structuredClone(sample);
+    broken.relations[0]!.args.length = 1;
+    const bad = await call("/documents", "teacher", { document: broken });
+    await call(
+      "/exports",
+      "teacher",
+      {
+        format: "json",
+        entries: [
+          {
+            name: "bad",
+            source: { library: bad.documentId, version: bad.versionId },
+          },
+        ],
+      },
+      422,
+    );
+    await call("/imports", "teacher", { zip: "YWJj" }, 400);
+  },
+  15000,
 );
