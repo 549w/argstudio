@@ -410,6 +410,16 @@ button.brand {
   border-color: transparent;
   white-space: normal;
 }
+
+.origin-note {
+  padding: 0.5rem 1rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.roster-evidence {
+  padding-block: 0.75rem;
+}
 .resource-row .row-arrow {
   margin-left: auto;
   color: var(--accent);

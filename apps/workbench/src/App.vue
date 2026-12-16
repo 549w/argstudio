@@ -16,10 +16,14 @@ import {
   readFile,
   textDocument,
 } from "./files";
-import { localCopy } from "./library";
+import { localCopy, type LocalEntry } from "./library";
 import { useWorkbench } from "./useWorkbench";
 import { exercisePolicy, recordExerciseEdit } from "./teachingReplay";
 import WorkflowLab from "./WorkflowLab.vue";
+import {
+  groupParticipatingTasks,
+  waitingTaskFixture,
+} from "./taskParticipation";
 
 const DocumentEditor = defineAsyncComponent(
   () => import("./DocumentEditor.vue"),
@@ -51,44 +55,44 @@ const device = ref("");
 const importing = ref(false);
 const title = ref("");
 const paste = ref("");
-const scope = ref("");
 const query = ref("");
 const sidebar = ref(true);
 const desktop = Boolean(window.argDesktop);
-const folders = computed(() => [
-  ...new Set(assignments.value.map(({ space }) => space)),
-]);
-const assignedTasks = computed(() => {
-  const groups = new Map<string, typeof assignments.value>();
-  for (const item of assignments.value) {
-    if (scope.value && item.space !== scope.value) continue;
-    const group = groups.get(item.taskId) ?? [];
-    group.push(item);
-    groups.set(item.taskId, group);
-  }
-  return [...groups.values()];
-});
-const localDocs = computed(() =>
-  library.value.filter(
-    (entry) =>
-      !entry.assignment &&
-      (!query.value ||
-        entry.title
-          .toLocaleLowerCase()
-          .includes(query.value.toLocaleLowerCase())),
+const participationFixture =
+  demoEnabled &&
+  new URLSearchParams(location.search).get("task-fixture") === "1";
+const assignedTasks = computed(() =>
+  groupParticipatingTasks(
+    assignments.value,
+    participationFixture ? [waitingTaskFixture] : [],
   ),
 );
-const currentTasks = computed(() =>
-  library.value.filter((entry) => entry.assignment),
+const taskTitleCounts = computed(() => {
+  const counts = new Map<string, number>();
+  for (const { title } of assignedTasks.value)
+    counts.set(title, (counts.get(title) ?? 0) + 1);
+  return counts;
+});
+const personalDocuments = computed(() =>
+  library.value.filter((entry) => !entry.assignment),
+);
+const localDocs = computed(() =>
+  personalDocuments.value.filter(
+    (entry) =>
+      !query.value ||
+      entry.title.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()),
+  ),
 );
 const recent = computed(() =>
   [...library.value].sort((a, b) => b.updated - a.updated).slice(0, 5),
 );
-const path = computed(() =>
-  active.value?.assignment
-    ? [active.value.assignment.space, "我参与的任务", active.value.title]
-    : ["文书中心", "本机文书", active.value?.title ?? ""],
-);
+const path = computed(() => {
+  const entry = active.value;
+  if (!entry) return [];
+  return entry.assignment
+    ? ["我参与的任务", entry.assignment.title, entry.title]
+    : ["我的文书", entry.title];
+});
 const practice = computed(() =>
   active.value
     ? exercisePolicy(owner.value, active.value.document.documentId)
@@ -99,6 +103,14 @@ function go(next: typeof page.value) {
   activeId.value = null;
   page.value = next;
   if (next === "tasks" && token.value) void workbench.refresh();
+}
+
+function openRecent(entry: LocalEntry) {
+  if (entry.assignment && token.value && navigator.onLine) {
+    void workbench.openAssignment(entry.assignment);
+    return;
+  }
+  workbench.open(entry.id);
 }
 
 function sample() {
@@ -309,7 +321,7 @@ onUnmounted(() => {
               :class="{ current: !active && page === 'library' }"
               @click="go('library')"
             >
-              <span aria-hidden="true">▤</span> 文书中心
+              <span aria-hidden="true">▤</span> 我的文书
             </button>
             <button
               :class="{ current: !active && page === 'tasks' }"
@@ -330,7 +342,7 @@ onUnmounted(() => {
               v-for="entry in recent"
               :key="entry.id"
               :class="{ current: entry.id === activeId }"
-              @click="workbench.open(entry.id)"
+              @click="openRecent(entry)"
               :title="entry.title"
             >
               <span aria-hidden="true">▧</span>{{ entry.title }}
@@ -374,7 +386,10 @@ onUnmounted(() => {
         <template v-if="active">
           <div class="editor-toolbar">
             <nav class="breadcrumbs" aria-label="文书路径">
-              <span v-for="part in path" :key="part">{{ part }}</span>
+              <span v-for="(part, index) in path" :key="index">{{ part }}</span>
+              <small v-if="active.assignment" class="muted"
+                >分派 {{ active.assignment.id }}</small
+              >
             </nav>
             <div class="toolbar-actions">
               <button
@@ -396,7 +411,7 @@ onUnmounted(() => {
                 :disabled="requestBusy"
                 @click="workbench.duplicate(active)"
               >
-                另存本机
+                另存到我的文书
               </button>
               <button
                 v-if="!active.assignment"
@@ -425,6 +440,10 @@ onUnmounted(() => {
                 {{ active.pendingSubmission ? "重试原提交" : "提交版本" }}
               </button>
             </div>
+          </div>
+          <div v-if="active.origin" class="origin-note">
+            来源任务 {{ active.origin.taskTitle }} ·
+            {{ active.origin.taskId }} · 分派 {{ active.origin.assignmentId }}
           </div>
           <div v-if="active.conflict" class="banner">
             云端 {{ active.conflict.versionId }} 与本机草稿不同。<button
@@ -487,7 +506,7 @@ onUnmounted(() => {
               <div class="section-heading">
                 <h2>最近打开</h2>
                 <button class="quiet" @click="go('library')">
-                  查看文书中心 →
+                  查看我的文书 →
                 </button>
               </div>
               <p v-if="!recent.length" class="empty-message">
@@ -497,13 +516,15 @@ onUnmounted(() => {
                 v-for="entry in recent"
                 :key="entry.id"
                 class="resource-row"
-                @click="workbench.open(entry.id)"
+                @click="openRecent(entry)"
               >
                 <span class="resource-icon">▤</span
                 ><span
                   ><strong>{{ entry.title }}</strong
                   ><small>{{
-                    entry.assignment?.space || "本机文书"
+                    entry.assignment
+                      ? `任务分派 · ${entry.assignment.id}`
+                      : "我的文书"
                   }}</small></span
                 ><span class="row-arrow">→</span>
               </button>
@@ -511,7 +532,7 @@ onUnmounted(() => {
           </template>
           <template v-if="page === 'library'">
             <div class="section-heading">
-              <h1>文书中心</h1>
+              <h1>我的文书</h1>
               <button :disabled="!localDocs.length" @click="archive">
                 批量导出当前列表
               </button>
@@ -533,28 +554,18 @@ onUnmounted(() => {
               :key="entry.id"
               class="resource-row"
             >
-              <span class="resource-icon">▤</span
-              ><button class="resource-title" @click="workbench.open(entry.id)">
-                {{ entry.title }}</button
-              ><button class="quiet" @click="workbench.duplicate(entry)">
+              <span class="resource-icon">▤</span>
+              <button class="resource-title" @click="workbench.open(entry.id)">
+                {{ entry.title }}
+                <small v-if="entry.origin"
+                  >来源任务 {{ entry.origin.taskTitle }} · 分派
+                  {{ entry.origin.assignmentId }}</small
+                >
+              </button>
+              <button class="quiet" @click="workbench.duplicate(entry)">
                 复制
               </button>
             </div>
-            <template v-if="currentTasks.length">
-              <h2>已打开的分派</h2>
-              <button
-                v-for="entry in currentTasks"
-                :key="entry.id"
-                class="resource-row"
-                @click="workbench.open(entry.id)"
-              >
-                <span class="resource-icon">☷</span
-                ><span
-                  ><strong>{{ entry.title }}</strong
-                  ><small>{{ entry.assignment?.space }}</small></span
-                >
-              </button>
-            </template>
           </template>
           <template v-if="page === 'tasks'">
             <div class="section-heading">
@@ -588,30 +599,28 @@ onUnmounted(() => {
                 登录
               </button>
               <template v-else>
-                <div class="filter-strip">
-                  <label
-                    >所属空间
-                    <select v-model="scope">
-                      <option value="">全部空间</option>
-                      <option v-for="name in folders" :key="name">
-                        {{ name }}
-                      </option>
-                    </select></label
-                  >
-                </div>
                 <p v-if="!assignedTasks.length" class="empty-message">
-                  当前空间暂无任务。使用演示身份时，请先通过小程序或契约样例接受邀请，再刷新。
+                  暂无已接受的任务。接受邀请后可在这里刷新。
                 </p>
                 <section
                   v-for="group in assignedTasks"
-                  :key="group[0]?.taskId"
+                  :key="group.id"
                   class="task-group"
                 >
                   <h2>
-                    {{ group[0]?.title }} <small>{{ group[0]?.space }}</small>
+                    {{ group.title }}
+                    <small v-if="(taskTitleCounts.get(group.title) ?? 0) > 1"
+                      >任务 {{ group.id }}</small
+                    >
                   </h2>
+                  <p v-if="!group.assignments.length" class="empty-message">
+                    已接受 · 待创建者分派文书
+                    <small v-if="group.id === waitingTaskFixture.id">
+                      · 联调样例</small
+                    >
+                  </p>
                   <button
-                    v-for="assignment in group"
+                    v-for="assignment in group.assignments"
                     :key="assignment.id"
                     class="resource-row"
                     :disabled="requestBusy"
@@ -621,7 +630,7 @@ onUnmounted(() => {
                     ><span
                       ><strong>{{ assignment.title }}</strong
                       ><small
-                        >{{ assignment.space }} ·
+                        >分派 {{ assignment.id }} ·
                         {{ assignment.versionId }}</small
                       ></span
                     ><span class="row-arrow">打开 →</span>
@@ -633,7 +642,7 @@ onUnmounted(() => {
               v-else
               :key="owner"
               :owner="owner"
-              :documents="localDocs"
+              :documents="personalDocuments"
               @open="workbench.open"
               @exercise="workbench.add"
             />
@@ -772,6 +781,7 @@ onUnmounted(() => {
               workbench.add(
                 active.title + '（历史副本）',
                 localCopy(version.document),
+                active.origin,
               );
               dialog = null;
             "

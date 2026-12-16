@@ -1,15 +1,15 @@
 import { computed, reactive, ref } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import type { components } from "@arg/contracts";
 import { ApiError, assignmentApi } from "./api";
 import {
   loadLibrary,
   persistLibrary,
   localCopy,
   type LocalEntry,
+  type TaskOrigin,
 } from "./library";
+import type { Assignment } from "./taskParticipation";
 
-type Assignment = components["schemas"]["Assignment"];
 type History = { undo: ArgumentDocument[]; redo: ArgumentDocument[] };
 
 export function useWorkbench() {
@@ -86,15 +86,29 @@ export function useWorkbench() {
         tabs.value[Math.min(index, tabs.value.length - 1)] ?? null;
   }
 
-  function add(title: string, doc: ArgumentDocument) {
+  function add(title: string, doc: ArgumentDocument, origin?: TaskOrigin) {
     const id = doc.documentId;
-    library.value.unshift({ id, title, document: doc, updated: Date.now() });
+    library.value.unshift({
+      id,
+      title,
+      document: doc,
+      origin,
+      updated: Date.now(),
+    });
     open(id);
     void persist().catch(() => undefined);
   }
 
   function duplicate(entry: LocalEntry, title = entry.title + "（副本）") {
-    add(title, localCopy(entry.document));
+    const assignment = entry.assignment;
+    const origin = assignment
+      ? {
+          taskId: assignment.taskId,
+          taskTitle: assignment.title,
+          assignmentId: assignment.id,
+        }
+      : entry.origin;
+    add(title, localCopy(entry.document), origin);
   }
 
   function checkpoint(entry: LocalEntry) {

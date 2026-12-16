@@ -6,6 +6,7 @@ import { compareVersions } from "./review";
 import { readFile } from "./files";
 import { localCopy } from "./library";
 import ReplayPanel from "./ReplayPanel.vue";
+import TaskRoster from "./TaskRoster.vue";
 
 type Attempt = {
   title: string;
@@ -16,7 +17,12 @@ type Attempt = {
 type LocalTask = {
   id: string;
   title: string;
-  sources: { id: string; title: string; doc: ArgumentDocument }[];
+  sources: {
+    id: string;
+    title: string;
+    doc: ArgumentDocument;
+    fromTask?: string;
+  }[];
   participants: string;
   reviewer: string;
   deadline: string;
@@ -60,6 +66,7 @@ const focused = ref("");
 const creating = ref(false);
 const title = ref("");
 const sources = ref<string[]>([]);
+const reusedSources = ref<string[]>([]);
 const attachments = ref<LocalTask["sources"]>([]);
 const stages = ref(false);
 const teaching = ref(false);
@@ -152,14 +159,30 @@ function create() {
   const chosen = props.documents
     .filter(({ id }) => sources.value.includes(id))
     .map(({ id, title, document }) => ({ id, title, doc: snapshot(document) }));
-  if (!title.value.trim() || !(chosen.length || attachments.value.length)) {
+  const reused = tasks.value.flatMap((previous) =>
+    previous.sources.flatMap((source) =>
+      reusedSources.value.includes(JSON.stringify([previous.id, source.id]))
+        ? [
+            {
+              ...snapshot(source),
+              id: crypto.randomUUID(),
+              fromTask: previous.title,
+            },
+          ]
+        : [],
+    ),
+  );
+  if (
+    !title.value.trim() ||
+    !(chosen.length || reused.length || attachments.value.length)
+  ) {
     message.value = "填写任务名并加入至少一份文书";
     return;
   }
   const entry: LocalTask = {
     id: crypto.randomUUID(),
     title: title.value.trim(),
-    sources: [...chosen, ...attachments.value],
+    sources: [...chosen, ...reused, ...attachments.value],
     participants: participants.value,
     reviewer: reviewer.value,
     deadline: "",
@@ -180,6 +203,7 @@ function create() {
   creating.value = false;
   title.value = participants.value = reviewer.value = "";
   sources.value = [];
+  reusedSources.value = [];
   attachments.value = [];
   message.value = "";
 }
@@ -298,11 +322,25 @@ function decide(kind: string) {
       <h2>新建任务草稿</h2>
       <label class="field">任务名称<input v-model="title" required /></label>
       <fieldset>
-        <legend>从本机库选择</legend>
+        <legend>从我的文书选择</legend>
         <label v-for="entry in documents" :key="entry.id" class="check"
           ><input v-model="sources" type="checkbox" :value="entry.id" />
           {{ entry.title }}</label
         >
+      </fieldset>
+      <fieldset v-if="tasks.length">
+        <legend>从已有本机任务选择</legend>
+        <template v-for="prior in tasks" :key="prior.id">
+          <label v-for="source in prior.sources" :key="source.id" class="check">
+            <input
+              v-model="reusedSources"
+              type="checkbox"
+              :value="JSON.stringify([prior.id, source.id])"
+            />
+            {{ prior.title }} · {{ source.title }} · 版本
+            {{ source.doc.versionId }}
+          </label>
+        </template>
       </fieldset>
       <label class="field"
         >从本机文件导入<input
@@ -315,7 +353,9 @@ function decide(kind: string) {
       <label class="field"
         >标注者名单<input v-model="participants" placeholder="用逗号分隔姓名"
       /></label>
-      <label class="field">裁定者<input v-model="reviewer" /></label>
+      <label class="field"
+        >裁定者名单<input v-model="reviewer" placeholder="用逗号分隔姓名"
+      /></label>
       <label class="check"
         ><input v-model="stages" type="checkbox" />
         启用独立切割和统一切割</label
@@ -422,6 +462,7 @@ function decide(kind: string) {
           <h3>文书与分派</h3>
           <div v-for="item in task.sources" :key="item.id" class="definition">
             {{ item.title }} · {{ item.doc.metadata.kind }}
+            <small v-if="item.fromTask"> · 来源任务 {{ item.fromTask }}</small>
             <button
               v-if="documents.some(({ id }) => id === item.id)"
               class="quiet"
@@ -432,7 +473,9 @@ function decide(kind: string) {
           </div>
           <label class="field"
             >标注者名单<input v-model="task.participants" /></label
-          ><label class="field">裁定者<input v-model="task.reviewer" /></label>
+          ><label class="field"
+            >裁定者名单<input v-model="task.reviewer"
+          /></label>
           <label class="field"
             >提交截止<input v-model="task.deadline" type="datetime-local"
           /></label>
@@ -557,6 +600,12 @@ function decide(kind: string) {
             {{ decision.reason }}
           </p>
         </section>
+        <TaskRoster
+          v-if="task.teaching"
+          :key="task.id"
+          :owner="owner"
+          :task-id="task.id"
+        />
         <section v-if="task.teaching" class="workflow-card stack">
           <h3>教学设置</h3>
           <label class="field"

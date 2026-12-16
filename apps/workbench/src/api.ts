@@ -1,4 +1,5 @@
 import type { components, operations } from "@arg/contracts";
+import { readAssignment } from "./taskParticipation";
 
 type Schema = components["schemas"];
 type Save =
@@ -48,11 +49,20 @@ export function assignmentApi(token: string) {
     return response.json() as Promise<T>;
   }
   const route = (id: string) => `/assignments/${encodeURIComponent(id)}`;
+  async function workspace(path: string, body?: Save) {
+    const result = await request<Schema["Workspace"]>(path, body);
+    return {
+      assignment: readAssignment(result.assignment),
+      document: result.document,
+    };
+  }
   return {
-    list: () => request<Schema["Assignment"][]>("/assignments"),
-    open: (id: string) => request<Schema["Workspace"]>(route(id)),
-    save: (id: string, body: Save) =>
-      request<Schema["Workspace"]>(`${route(id)}/versions`, body),
+    list: async () =>
+      (await request<Schema["Assignment"][]>("/assignments")).map(
+        readAssignment,
+      ),
+    open: (id: string) => workspace(route(id)),
+    save: (id: string, body: Save) => workspace(`${route(id)}/versions`, body),
     submit: (id: string, body: Submit) =>
       request<Schema["Submission"]>(`${route(id)}/submissions`, body),
   };

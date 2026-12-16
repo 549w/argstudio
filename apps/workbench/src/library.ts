@@ -1,12 +1,20 @@
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import type { components } from "@arg/contracts";
+import { readAssignment, type Assignment } from "./taskParticipation";
+
+export type TaskOrigin = {
+  taskId: string;
+  taskTitle: string;
+  assignmentId: string;
+};
 
 export type LocalEntry = {
   id: string;
   title: string;
   document: ArgumentDocument;
   updated: number;
-  assignment?: components["schemas"]["Assignment"];
+  assignment?: Assignment;
+  origin?: TaskOrigin;
   savedVersion?: string;
   dirty?: boolean;
   submission?: components["schemas"]["Submission"];
@@ -31,7 +39,12 @@ export async function loadLibrary(owner: string): Promise<LocalEntry[]> {
   const stored = window.argDesktop
     ? await window.argDesktop.readLibrary(owner)
     : localStorage.getItem(`arg.library.${owner}`);
-  return stored ? (JSON.parse(stored) as LocalEntry[]) : [];
+  if (!stored) return [];
+  return (JSON.parse(stored) as LocalEntry[]).map((entry) =>
+    entry.assignment
+      ? { ...entry, assignment: readAssignment(entry.assignment) }
+      : entry,
+  );
 }
 
 export async function persistLibrary(owner: string, entries: LocalEntry[]) {
