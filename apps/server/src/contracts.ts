@@ -51,6 +51,8 @@ const suggestion = shape({
   model: str,
 });
 const responses: Record<string, unknown> = {
+  uploadMaterials: arr(shape({ id: str, name: str })),
+  readMaterial: shape({ name: str, base64: str }),
   wechatLogin: shape({ token: str, id: str }),
   logout: ok,
   spaces: arr(

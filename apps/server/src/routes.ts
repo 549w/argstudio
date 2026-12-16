@@ -1,3 +1,4 @@
+import { uploads } from "./uploads.ts";
 import { exchange } from "./exchange.ts";
 import { ai } from "./ai.ts";
 import { teaching } from "./teaching.ts";
@@ -15,4 +16,5 @@ export const routes = [
   ...ai,
   ...teaching,
   ...exchange,
+  ...uploads,
 ];

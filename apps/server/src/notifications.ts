@@ -1,0 +1,104 @@
+import type { Pool } from "pg";
+import { transaction } from "./db.ts";
+import { announce } from "./access.ts";
+// Poll current rows, not timer snapshots. Rescheduling advances epoch under the same lock.
+export async function deadlines(pool: Pool) {
+  return transaction(pool, async (db) => {
+    const cases = await db.query(
+      "select * from cases where not closed and deadline<=clock_timestamp()+interval '24 hours' and (deadline<=clock_timestamp() or reminded_epoch is distinct from epoch) order by id limit 50 for update skip locked",
+    );
+    for (const c of cases.rows) {
+      if (c.deadline.getTime() <= Date.now()) {
+        await db.query(
+          "update cases set closed=true,epoch=epoch+1 where id=$1",
+          [c.id],
+        );
+        await announce(db, c, "closed");
+      } else {
+        await db.query("update cases set reminded_epoch=epoch where id=$1", [
+          c.id,
+        ]);
+        await announce(db, c, "due");
+      }
+    }
+    return cases.rowCount;
+  });
+}
+type Message = { openid: string; id: string; kind: string };
+async function send({ openid, id, kind }: Message) {
+  const {
+    WECHAT_ACCESS_TOKEN: token,
+    WECHAT_TEMPLATE_ID: template,
+    WECHAT_TEMPLATE_FIELD: field,
+  } = process.env;
+  if (!token || !template || !field) return false;
+  const resp = await fetch(
+    "https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=" +
+      encodeURIComponent(token),
+    {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        touser: openid,
+        template_id: template,
+        page: "pages/index/index?notice=" + encodeURIComponent(id),
+        data: {
+          [field]: {
+            value: kind === "due" ? "任务即将截止" : "任务进度已更新",
+          },
+        },
+      }),
+    },
+  );
+  return resp.ok && (await resp.json()).errcode === 0;
+}
+export async function deliver(pool: Pool, adapter = send) {
+  return transaction(pool, async (db) => {
+    const row = (
+      await db.query(`select n.id,n.kind,p.wechat from notices n join people p on p.id=n.actor
+ join subscriptions s on s.actor=n.actor and s.allowed join tasks t on t.id=n.task
+ where n.delivery='pending' and n.next_try<=now() and p.wechat is not null
+ and (n.copy is null or exists(select from assignments a where a.id=n.copy and a.active))
+ and (t.space is null or exists(select from members m where m.space=t.space and m.actor=n.actor and m.active))
+ order by n.next_try limit 1 for update of n skip locked`)
+    ).rows[0];
+    if (!row) return false;
+    const [app, openid] = row.wechat.split(":");
+    const sent =
+      app === process.env.WECHAT_APP_ID &&
+      !!openid &&
+      (await adapter({ id: row.id, kind: row.kind, openid }).catch(
+        () => false,
+      ));
+    await db.query(
+      "update notices set delivery=case when $2 then 'sent' when attempts>=4 then 'failed' else 'pending' end,attempts=attempts+1,next_try=now()+interval '5 minutes' where id=$1",
+      [row.id, sent],
+    );
+    return true;
+  });
+}
+export function schedule(pool: Pool) {
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await deadlines(pool);
+      if (
+        process.env.WECHAT_ACCESS_TOKEN &&
+        process.env.WECHAT_TEMPLATE_ID &&
+        process.env.WECHAT_TEMPLATE_FIELD
+      ) {
+        for (let i = 0; i < 10; i++) if (!(await deliver(pool))) break;
+      }
+    } catch {
+      console.error("Scheduled task failed");
+    } finally {
+      busy = false;
+    }
+  }, 30000);
+  timer.unref();
+  return timer;
+}

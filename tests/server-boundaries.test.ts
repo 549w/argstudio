@@ -14,7 +14,8 @@ const write: Record<string, string> = {
   review: "decisions cases reviews revisions assignments",
   teaching: "grades lessons events",
   exchange: "downloads exports",
-  notifications: "notices subscriptions",
+  notifications: "cases notices subscriptions",
+  uploads: "uploads",
 };
 const read: Record<string, string> = {
   identity: "people",
@@ -33,12 +34,13 @@ function check(name: string, sql: string) {
   const readers = [...allowed, ...(read[name] ?? "").split(" ")];
   for (const m of sql
     .toLowerCase()
+    .replace(/\bis\s+(?:not\s+)?distinct\s+from\b/g, "!=")
     .matchAll(
       /\b(delete\s+from|insert\s+into|update|from|join|alter\s+table|truncate)\s+([a-z_]\w*(?:\.\w+)?)/g,
     )) {
     const [, verb, table] = m;
     if (
-      (verb === "update" && ["of", "set"].includes(table!)) ||
+      (verb === "update" && ["of", "set", "skip"].includes(table!)) ||
       table === "lateral"
     )
       continue;

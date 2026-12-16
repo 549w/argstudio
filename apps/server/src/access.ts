@@ -50,6 +50,7 @@ export async function itemAccess(
     ]);
     result.closed = true;
     result.epoch++;
+    await announce(db, result, "closed");
   }
   return result;
 }
