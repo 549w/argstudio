@@ -55,7 +55,7 @@ export function createMock() {
     taskId: "t1",
     title: "劳务合同案练习",
     space: "个人",
-    role: "student",
+    role: "student" as const,
     inviter: "demo-teacher",
     stage: "annotation",
     closed: false,
