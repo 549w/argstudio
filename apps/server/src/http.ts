@@ -1,0 +1,49 @@
+import { z } from "zod";
+import type { Db } from "./db.ts";
+export const id = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .regex(/^[\p{L}\p{N}_.-]+$/u);
+export const title = z.string().trim().min(1).max(240);
+export const empty = z.strictObject({});
+export type Context = {
+  db: Db;
+  user: string;
+  params: Record<string, string>;
+  token: string;
+};
+export interface Endpoint {
+  path: string;
+  method: "get" | "post";
+  name: string;
+  schema: z.ZodType;
+  run: (ctx: Context, input: unknown) => Promise<unknown>;
+}
+export function endpoint<S extends z.ZodType>(
+  method: Endpoint["method"],
+  path: string,
+  name: string,
+  schema: S,
+  run: (ctx: Context, input: z.output<S>) => Promise<unknown>,
+): Endpoint {
+  return {
+    method,
+    path,
+    name,
+    schema,
+    run: (ctx, body) => run(ctx, schema.parse(body)),
+  };
+}
+export const get = (
+  path: string,
+  name: string,
+  run: (ctx: Context) => Promise<unknown>,
+) => endpoint("get", path, name, empty, run);
+export const post = <S extends z.ZodType>(
+  path: string,
+  name: string,
+  schema: S,
+  run: (ctx: Context, input: z.output<S>) => Promise<unknown>,
+) => endpoint("post", path, name, schema, run);
