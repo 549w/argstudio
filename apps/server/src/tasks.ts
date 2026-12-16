@@ -51,14 +51,15 @@ export async function resolve(
   requireThat(d);
   return d.result;
 }
-async function taskOwner(db: Db, task: string, user: string) {
+async function taskOwner(db: Db, task: string, user: string, govern = false) {
   const t = (
-    await db.query(
-      "select * from tasks where id=$1 and owner_id=$2 for update",
-      [task, user],
-    )
+    await db.query("select * from tasks where id=$1 for update", [task])
   ).rows[0];
   requireThat(t);
+  if (t.owner_id !== user) {
+    requireThat(govern && t.space);
+    await spaceAccess(db, t.space, user, "manageTasks");
+  }
   if (t.space) await spaceAccess(db, t.space, user);
   return t;
 }
@@ -86,6 +87,7 @@ async function addItem(
     ],
   );
   if (b.answer) {
+    requireThat(t.teacher === user);
     const answer = await resolve(db, user, b.answer);
     valid(same(answer.source, d.source) && same(answer.notation, d.notation));
     const settings =
@@ -177,15 +179,18 @@ export const tasks = [
       for (const m of b.materials) {
         const d = await resolve(db, user, m.from);
         if (!items.length)
-          await db.query("insert into tasks values($1,$2,$3,$4,$5,$6,$7)", [
-            task,
-            b.title,
-            user,
-            b.space,
-            b.workflow,
-            !!b.teaching,
-            d.notation,
-          ]);
+          await db.query(
+            "insert into tasks values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end)",
+            [
+              task,
+              b.title,
+              user,
+              b.space,
+              b.workflow,
+              !!b.teaching,
+              d.notation,
+            ],
+          );
         items.push(await addItem(db, task, user, m, d, b.teaching));
       }
       return {
@@ -222,7 +227,7 @@ export const tasks = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select distinct t.id,t.title,t.space,t.owner_id=$1 as created,t.teaching,t.workflow from tasks t join cases c on c.task=t.id left join assignments a on a.item=c.id and a.active and a.actor=$1 where (t.owner_id=$1 or a.id is not null) and (t.space is null or exists(select from members m where m.actor=$1 and m.space=t.space and m.active))",
+          "select distinct t.id,t.title,t.space,t.owner_id=$1 as created,t.teaching,t.workflow from tasks t join cases c on c.task=t.id left join assignments a on a.item=c.id and a.active and a.actor=$1 where (t.owner_id=$1 or t.teacher=$1 or a.id is not null or exists(select from spaces s where s.id=t.space and s.owner_id=$1)) and (t.space is null or exists(select from members m where m.actor=$1 and m.space=t.space and m.active))",
           [user],
         )
       ).rows,
@@ -231,14 +236,14 @@ export const tasks = [
     "/tasks/:task/progress",
     "taskProgress",
     async ({ db, user, params: p }) => {
-      await taskOwner(db, p.task!, user);
+      await taskOwner(db, p.task!, user, true);
       const rows = [];
       for (const { id } of (
         await db.query("select id from cases where task=$1 order by id", [
           p.task,
         ])
       ).rows) {
-        const item = await itemAccess(db, id, user, true);
+        const item = await itemAccess(db, id, user, "schedule");
         const participants = [];
         for (const a of (
           await db.query(
@@ -268,10 +273,9 @@ export const tasks = [
     "delegateTask",
     z.strictObject({ actor: id }),
     async ({ db, user, params: p }, b) => {
-      const t = await taskOwner(db, p.task!, user);
+      const t = await taskOwner(db, p.task!, user, true);
       if (t.space) await spaceAccess(db, t.space, b.actor);
-      // Teaching ownership would reveal all answers.
-      requireThat(!t.teaching);
+      // Reassignment changes scheduling duties only.
       await db.query("update tasks set owner_id=$1 where id=$2", [
         b.actor,
         p.task,
@@ -295,7 +299,7 @@ export const tasks = [
     "revokeAccess",
     z.strictObject({ actor: id }),
     async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, true);
+      const c = await itemAccess(db, p.item!, user, "schedule");
       await db.query(
         "update invitations set revoked=true where item=$1 and actor=$2",
         [c.id, b.actor],
@@ -316,7 +320,7 @@ export const tasks = [
       deadline: z.iso.datetime().nullable().optional(),
     }),
     async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, true);
+      const c = await itemAccess(db, p.item!, user, "schedule");
       current(c.epoch === b.epoch);
       if (b.action === "reschedule")
         valid(!c.closed && b.deadline !== undefined);

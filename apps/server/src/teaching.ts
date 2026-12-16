@@ -48,7 +48,7 @@ export async function automatic(db: Db, c: Item, work: Doc, sid: string) {
   if (!c.teaching) return;
   const l = await lesson(db, c);
   if (l.policy.grading === "rules")
-    await record(db, sid, c.owner_id, await grade(l, work));
+    await record(db, sid, c.teacher!, await grade(l, work));
 }
 const event = z.strictObject({
   seq: z.int().positive().max(2147483647),
@@ -74,7 +74,7 @@ export const teaching = [
     "replaceAnswer",
     z.strictObject({ expected: id, answer: from }),
     async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, true),
+      const c = await itemAccess(db, p.item!, user, "teacher"),
         l = await lesson(db, c);
       current(l.answer.versionId === b.expected);
       const d = await resolve(db, user, b.answer);
@@ -104,7 +104,7 @@ export const teaching = [
     "configureLesson",
     policy,
     async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, true);
+      const c = await itemAccess(db, p.item!, user, "teacher");
       const l = await lesson(db, c);
       await db.query("update lessons set policy=$1,released=$2 where item=$3", [
         b,
@@ -119,7 +119,7 @@ export const teaching = [
     "releaseLesson",
     empty,
     async ({ db, user, params: p }) => {
-      const c = await itemAccess(db, p.item!, user, true);
+      const c = await itemAccess(db, p.item!, user, "teacher");
       const l = await lesson(db, c);
       valid(l.policy.feedback === "manual");
       if (!l.released) {
@@ -159,7 +159,7 @@ export const teaching = [
       ).rows[0];
       const report =
         existing?.report ??
-        (await record(db, s.id, item.owner_id, await grade(l, s.body))).report;
+        (await record(db, s.id, item.teacher!, await grade(l, s.body))).report;
       return { answer: report.reference ?? l.answer, report };
     },
   ),
@@ -171,7 +171,7 @@ export const teaching = [
       review: z.string().trim().min(1).max(4000).optional(),
     }),
     async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, true),
+      const c = await itemAccess(db, p.item!, user, "teacher"),
         l = await lesson(db, c);
       const s = await findSubmission(db, c.id, b.submission);
       if (b.review) {
@@ -191,7 +191,7 @@ export const teaching = [
     "/items/:item/grades/:submission",
     "gradeHistory",
     async ({ db, user, params: p }) => {
-      const c = await itemAccess(db, p.item!, user, true),
+      const c = await itemAccess(db, p.item!, user, "teacher"),
         l = await lesson(db, c),
         s = await findSubmission(db, c.id, p.submission!);
       return {
@@ -229,7 +229,7 @@ export const teaching = [
     "/items/:item/replay/:copy",
     "replay",
     async ({ db, user, params: p }) => {
-      const c = await itemAccess(db, p.item!, user, true);
+      const c = await itemAccess(db, p.item!, user, "teacher");
       await lesson(db, c);
       requireThat(
         (
@@ -273,7 +273,7 @@ export const teaching = [
           p.task,
         ])
       ).rows) {
-        const c = await itemAccess(db, id, user, true);
+        const c = await itemAccess(db, id, user, "teacher");
         await lesson(db, c);
         const students = (
           await db.query(

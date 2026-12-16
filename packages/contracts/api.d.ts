@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/spaces/{space}/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["memberDefaults"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/wechat": {
         parameters: {
             query?: never;
@@ -1037,6 +1053,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    memberDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    edit: boolean;
+                    invite: boolean;
+                    create: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     wechatLogin: {
         parameters: {
             query?: never;
@@ -1335,6 +1392,8 @@ export interface operations {
                     admin: boolean;
                     active: boolean;
                     rights: {
+                        admin?: boolean;
+                        manageTasks?: boolean;
                         edit: boolean;
                         invite: boolean;
                         create: boolean;

@@ -25,7 +25,7 @@
     "start": "node dist/main.js",
     "dev": "node src/main.ts",
     "migrate": "node src/migrate.ts",
-    "test": "vitest run ../../tests/server*.test.ts --root ../..",
+    "test": "vitest run --root ../.. tests/server",
     "contracts": "node src/contracts.ts"
   }
 }

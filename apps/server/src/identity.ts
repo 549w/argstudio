@@ -18,11 +18,11 @@ export async function spaceAccess(
   db: Db,
   space: string,
   user: string,
-  right?: keyof Capabilities | "owner" | "admin",
+  right?: keyof Capabilities | "owner" | "admin" | "manageTasks",
 ) {
   const row = (
     await db.query(
-      "select s.owner_id,m.admin,m.rights from spaces s join members m on m.space=s.id where s.id=$1 and m.actor=$2 and m.active for share of m",
+      "select s.owner_id,s.defaults,m.admin,m.rights from spaces s join members m on m.space=s.id where s.id=$1 and m.actor=$2 and m.active for share of m,s",
       [space, user],
     )
   ).rows[0];
@@ -30,7 +30,10 @@ export async function spaceAccess(
     row &&
       (!right ||
         row.owner_id === user ||
-        (right !== "owner" && (row.admin || row.rights[right]))),
+        (right !== "owner" &&
+          (right === "admin" || right === "manageTasks"
+            ? row.admin && row.rights[right] === true
+            : row.rights[right] && (row.admin || row.defaults[right])))),
   );
   return row.owner_id as string;
 }
@@ -69,6 +72,20 @@ async function platform(code: string) {
   requireThat(false, 401, "UNAUTHENTICATED");
 }
 export const identity = [
+  post(
+    "/spaces/:space/defaults",
+    "memberDefaults",
+    z.strictObject({
+      edit: z.boolean(),
+      invite: z.boolean(),
+      create: z.boolean(),
+    }),
+    async ({ db, user, params: p }, b) => {
+      await spaceAccess(db, p.space!, user, "owner");
+      await db.query("update spaces set defaults=$1 where id=$2", [b, p.space]);
+      return { ok: true };
+    },
+  ),
   post(
     "/sessions/wechat",
     "wechatLogin",
@@ -109,7 +126,7 @@ export const identity = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select s.id,s.title,s.owner_id,m.admin,m.rights from spaces s join members m on s.id=m.space where m.actor=$1 and m.active",
+          "select s.id,s.title,s.owner_id,s.defaults,m.admin,m.rights from spaces s join members m on s.id=m.space where m.actor=$1 and m.active",
           [user],
         )
       ).rows,
@@ -182,6 +199,8 @@ export const identity = [
       admin: z.boolean(),
       active: z.boolean(),
       rights: z.strictObject({
+        admin: z.boolean().optional(),
+        manageTasks: z.boolean().optional(),
         edit: z.boolean(),
         invite: z.boolean(),
         create: z.boolean(),

@@ -8,6 +8,7 @@ export type Item = {
   title: string;
   owner_id: string;
   teaching: boolean;
+  teacher: string | null;
   workflow: boolean;
   question: Doc;
   starting_point: Doc | null;
@@ -30,15 +31,20 @@ export async function itemAccess(
   db: Db,
   item: string,
   user: string,
-  manager = false,
+  manager: boolean | "schedule" | "teacher" = false,
 ): Promise<Item> {
   const result = (
     await db.query(
-      "select c.*,t.title,t.space,t.owner_id,t.workflow,t.teaching,coalesce(s.title,'个人') space_name from cases c join tasks t on c.task=t.id left join spaces s on t.space=s.id where c.id=$1 for update of c",
+      "select c.*,t.title,t.space,t.owner_id,t.teacher,t.workflow,t.teaching,coalesce(s.title,'个人') space_name from cases c join tasks t on c.task=t.id left join spaces s on t.space=s.id where c.id=$1 for update of c",
       [item],
     )
   ).rows[0];
-  requireThat(result && (!manager || result.owner_id === user));
+  requireThat(result);
+  if (manager === "teacher") requireThat(result.teacher === user);
+  else if (manager && result.owner_id !== user) {
+    requireThat(manager === "schedule" && result.space);
+    await spaceAccess(db, result.space, user, "manageTasks");
+  }
   if (result.space) await spaceAccess(db, result.space, user);
   if (
     !result.closed &&

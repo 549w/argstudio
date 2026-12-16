@@ -58,6 +58,7 @@ const responses: Record<string, unknown> = {
   spaces: arr(
     shape({ id: str, title: str, owner_id: str, admin: bool, rights: obj }),
   ),
+  memberDefaults: ok,
   createSpace: key,
   listMembers: arr(
     shape({ actor: str, display: str, admin: bool, rights: obj }),

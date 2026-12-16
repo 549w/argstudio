@@ -22,7 +22,7 @@ const read: Record<string, string> = {
   documents: "members",
   access: "spaces tasks people invitations assignments submissions",
   assignments: "tasks people members cases invitations",
-  tasks: "people members decisions",
+  tasks: "people members decisions spaces",
   review: "submissions",
   ai: "lessons",
   teaching: "assignments submissions revisions cases",
@@ -57,13 +57,16 @@ test("repository and raw SQL boundaries reject unregistered writes and cross-mod
   ).toThrow();
   expect(() => check("assignments", "update people set display=$1")).toThrow();
   expect(() => check("documents", "select * from revisions")).not.toThrow();
-  for (const file of readdirSync("apps/server/src").filter((x) =>
-    x.endsWith(".ts"),
-  )) {
+  for (const file of readdirSync(
+    new URL("../apps/server/src/", import.meta.url),
+  ).filter((x) => x.endsWith(".ts"))) {
     const name = file.slice(0, -3);
     const tree = ts.createSourceFile(
       file,
-      readFileSync("apps/server/src/" + file, "utf8"),
+      readFileSync(
+        new URL("../apps/server/src/" + file, import.meta.url),
+        "utf8",
+      ),
       ts.ScriptTarget.Latest,
       true,
     );

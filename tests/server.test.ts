@@ -552,3 +552,37 @@ pg(
     expect((await call(paths[0]!, "other")).assignment.closed).toBe(true);
   },
 );
+
+pg(
+  "space governance can change scheduling but never inherits teacher access",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const org = await call("/spaces", "other", { title: "Research" });
+    const url = "/spaces/" + org.id;
+    const invitation = await call(url + "/invites", "other", {
+      actor: "teacher",
+    });
+    await call("/joins/" + invitation.code, "teacher", {});
+    await call(url + "/defaults", "other", {
+      edit: false,
+      invite: true,
+      create: true,
+    });
+    await call(
+      "/documents",
+      "teacher",
+      { space: org.id, document: sample },
+      403,
+    );
+    const teaching = { mode: "practice", grading: "rules", feedback: "manual" };
+    const { item, result } = await publish(call, { space: org.id, teaching }, [
+      "other",
+    ]);
+    await call(item + "/schedule", "other", { epoch: 0, action: "close" });
+    await call("/tasks/" + result.id + "/owner", "other", { actor: "other" });
+    await call(item + "/release", "other", {}, 403);
+    await call(item + "/release", "teacher", {});
+    await call("/tasks/" + result.id + "/learning", "other", undefined, 403);
+  },
+);
