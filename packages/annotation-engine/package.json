@@ -1,9 +1,4 @@
 {
   "name": "@arg/annotation-engine",
-  "private": true,
-  "type": "module",
-  "exports": "./src/index.ts",
-  "dependencies": {
-    "@arg/contracts": "workspace:*"
-  }
+  "private": true
 }

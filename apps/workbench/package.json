@@ -1,28 +1,4 @@
 {
   "name": "@arg/workbench",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite --host 127.0.0.1",
-    "build": "vue-tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1",
-    "typecheck": "vue-tsc --noEmit"
-  },
-  "dependencies": {
-    "@antv/x6": "3.1.8",
-    "@arg/annotation-engine": "workspace:*",
-    "@arg/contracts": "workspace:*",
-    "ajv": "^8.20.0",
-    "elkjs": "0.12.2",
-    "fflate": "^0.8.2",
-    "mammoth": "^1.11.0",
-    "pdfjs-dist": "^5.4.624",
-    "vue": "^3.5.30",
-    "write-excel-file": "^2.3.10"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.0",
-    "vite": "^7.3.1",
-    "vue-tsc": "^3.1.0"
-  }
+  "private": true
 }
