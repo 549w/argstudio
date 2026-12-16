@@ -267,6 +267,63 @@
           }
         }
       }
+    },
+    "/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Notification"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，见 README",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "operationId": "currentUser",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identity"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误，见 README",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "security": [
@@ -298,6 +355,27 @@
           "status": {
             "type": "string",
             "enum": ["pending", "accepted"]
+          },
+          "inviter": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": ["annotator", "reviewer", "student"]
+          },
+          "deadline": {
+            "type": ["string", "null"]
+          },
+          "organizationId": {
+            "type": ["string", "null"]
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          },
+          "closed": {
+            "type": "boolean"
           }
         },
         "required": ["taskId", "title", "space", "status"]
@@ -327,6 +405,34 @@
             "minLength": 1
           },
           "versionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "inviter": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": ["annotator", "reviewer", "student"]
+          },
+          "deadline": {
+            "type": ["string", "null"]
+          },
+          "organizationId": {
+            "type": ["string", "null"]
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "submittedVersionId": {
+            "type": ["string", "null"]
+          },
+          "taskDocumentId": {
             "type": "string",
             "minLength": 1
           }
@@ -385,11 +491,67 @@
               "NOT_FOUND",
               "INVALID_REQUEST",
               "VERSION_CONFLICT",
-              "OPERATION_CONFLICT"
+              "OPERATION_CONFLICT",
+              "CLOSED",
+              "INVALID_SYNTAX",
+              "AI_PAUSED",
+              "PROVIDER_UNAVAILABLE",
+              "INTERNAL_ERROR",
+              "LIMIT_EXCEEDED"
             ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": ["code"]
+      },
+      "Notification": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "assignmentId": {
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["id", "taskId", "kind", "read", "createdAt"]
+      },
+      "Identity": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["id", "displayName"]
       }
     },
     "securitySchemes": {

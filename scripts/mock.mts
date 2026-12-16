@@ -51,10 +51,23 @@ export function createMock() {
   };
   if (!documentValid(initial)) throw Error("Invalid question fixture");
   let document: Model["Document"] = initial;
-  const task = { taskId: "t1", title: "劳务合同案练习", space: "个人" };
+  const task = {
+    taskId: "t1",
+    title: "劳务合同案练习",
+    space: "个人",
+    role: "student",
+    inviter: "demo-teacher",
+    stage: "annotation",
+    closed: false,
+    organizationId: null,
+    deadline: null,
+  };
+  let submittedVersionId: string | null = null;
   const assignment = () => ({
     ...task,
     id: "a1",
+    taskDocumentId: "td1",
+    submittedVersionId,
     documentId: document.documentId,
     versionId: document.versionId,
   });
@@ -75,6 +88,24 @@ export function createMock() {
     if (!req.headers.authorization) return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
       return error(403, "FORBIDDEN");
+    if (route === "GET /me")
+      return reply(200, { id: "demo-student", displayName: "学生" });
+    if (route === "GET /notifications")
+      return reply(
+        200,
+        accepted
+          ? [
+              {
+                id: "n1",
+                taskId: "t1",
+                kind: "assigned",
+                assignmentId: "a1",
+                createdAt: "2026-12-14T00:00:00Z",
+                read: false,
+              },
+            ]
+          : [],
+      );
     if (route === "GET /invitations/demo")
       return reply(200, { ...task, status: accepted ? "accepted" : "pending" });
     if (route === "POST /invitations/demo/accept") {
@@ -140,6 +171,7 @@ export function createMock() {
     if (!submit(body)) return error(400, "INVALID_REQUEST");
     if (replay(body.operationId)) return;
     if (!versions.has(body.versionId)) return error(409, "VERSION_CONFLICT");
+    submittedVersionId = body.versionId;
     record(body.operationId, {
       id: "s" + (receipts.size + 1),
       assignmentId: "a1",

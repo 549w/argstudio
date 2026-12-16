@@ -22,3 +22,7 @@ curl -H "$auth" "$url/assignments/a1"
 [完整请求与断言](../../tests/handoff.test.ts)可用 `pnpm exec vitest run tests/handoff.test.ts` 独立运行。
 
 后端牵头维护公共 API，工作台和小程序两位负责人共同设计、验证。按本次分工连续完成实现、自测和可用的联调。首个场景只用于串通各端，无需逐接口、逐页面或逐阶段等批准。见[接口协作](../../docs/collaboration.md#接口协作)。
+
+## 后端联调增量
+
+沿用上方身份。GET /me 返回 id 和 displayName，跨端按 id 识别用户。GET /notifications 返回站内事件及 taskId、assignmentId，点击后重新获取授权。邀请及分派增加 inviter、role、organizationId、stage、closed、deadline。个人空间 organizationId 为空，deadline 为空表示手动结束。分派的 submittedVersionId 独立于当前 versionId，未交时为空。Mock 仅演示劳务案和固定身份。

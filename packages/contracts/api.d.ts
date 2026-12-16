@@ -100,6 +100,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["currentUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -111,6 +143,13 @@ export interface components {
             space: string;
             /** @enum {string} */
             status: "pending" | "accepted";
+            inviter?: string;
+            /** @enum {string} */
+            role?: "annotator" | "reviewer" | "student";
+            deadline?: string | null;
+            organizationId?: string | null;
+            stage?: string;
+            closed?: boolean;
         };
         Assignment: {
             id: string;
@@ -119,6 +158,15 @@ export interface components {
             space: string;
             documentId: string;
             versionId: string;
+            inviter?: string;
+            /** @enum {string} */
+            role?: "annotator" | "reviewer" | "student";
+            deadline?: string | null;
+            organizationId?: string | null;
+            stage?: string;
+            closed?: boolean;
+            submittedVersionId?: string | null;
+            taskDocumentId?: string;
         };
         Workspace: {
             assignment: components["schemas"]["Assignment"];
@@ -131,7 +179,20 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "FORBIDDEN" | "UNAVAILABLE" | "NOT_FOUND" | "INVALID_REQUEST" | "VERSION_CONFLICT" | "OPERATION_CONFLICT";
+            code: "UNAUTHENTICATED" | "FORBIDDEN" | "UNAVAILABLE" | "NOT_FOUND" | "INVALID_REQUEST" | "VERSION_CONFLICT" | "OPERATION_CONFLICT" | "CLOSED" | "INVALID_SYNTAX" | "AI_PAUSED" | "PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR" | "LIMIT_EXCEEDED";
+            issues?: string[];
+        };
+        Notification: {
+            id: string;
+            taskId: string;
+            kind: string;
+            read: boolean;
+            assignmentId?: string | null;
+            createdAt: string;
+        };
+        Identity: {
+            id: string;
+            displayName: string;
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -377,6 +438,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description 业务错误，见 README */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"][];
+                };
+            };
+            /** @description 业务错误，见 README */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    currentUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
                 };
             };
             /** @description 业务错误，见 README */

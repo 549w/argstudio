@@ -71,6 +71,7 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
     expect(check(payload), JSON.stringify(check.errors)).toBe(true);
     return payload;
   }
+  expect(await call("/me")).toMatchObject({ id: "demo-student" });
   const invitation = "/invitations/demo",
     accept = invitation + "/accept",
     item = "/assignments/a1";
@@ -85,6 +86,9 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
     call(accept, "POST"),
   ]);
   expect(one).toEqual(two);
+  expect(await call("/notifications")).toMatchObject([
+    { taskId: "t1", assignmentId: "a1" },
+  ]);
   expect(await call("/assignments")).toEqual([one]);
   const first = await call(item);
   expect(first.document).toMatchObject({
@@ -107,6 +111,7 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
   };
   const save = { ...write, document: draft };
   const second = await call(item + "/versions", "POST", save);
+  expect(second.assignment.submittedVersionId).toBe("ver-07");
   expect(second.document.versionId).toBe("ver-08");
   expect(await call(item + "/versions", "POST", save)).toEqual(second);
   await call(
