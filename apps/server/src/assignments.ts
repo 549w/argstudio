@@ -1,3 +1,4 @@
+import { automatic } from "./teaching.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { digest, type Db, current, requireThat, uid, valid } from "./db.ts";
@@ -130,6 +131,7 @@ async function write(
       "insert into submissions(id,copy,version,stage) values($1,$2,$3,$4)",
       [result.id, a.id, d.versionId, item.stage],
     );
+    await automatic(db, item, d, result.id);
     await notify(db, item.task, item.owner_id, "submitted");
     for (const r of (
       await db.query(
