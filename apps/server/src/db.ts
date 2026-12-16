@@ -37,7 +37,7 @@ export async function transaction<T>(pool: Pool, run: (db: Db) => Promise<T>) {
   const db = await pool.connect();
   try {
     await db.query("begin");
-    let result = await run(db);
+    const result = await run(db);
     await db.query("commit");
     return result;
   } catch (e) {
