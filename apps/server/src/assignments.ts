@@ -35,10 +35,16 @@ export async function invitation(
     };
   if (!existing) {
     requireThat(!item.closed && !item.current_final, 409, "CLOSED");
-    await append(db, i.copy, user, item.question);
+    const initial = item.starting_point ?? item.question;
+    await append(db, i.copy, user, initial);
+    await db.query("update revisions set phase=$1 where copy=$2 and id=$3", [
+      item.stage,
+      i.copy,
+      initial.versionId,
+    ]);
     await db.query(
       "insert into assignments(id,item,actor,duty,head) values($1,$2,$3,$4,$5)",
-      [i.copy, item.id, user, i.duty, item.question.versionId],
+      [i.copy, item.id, user, i.duty, initial.versionId],
     );
     await notify(db, item.task, user, "assigned", i.copy);
   }
@@ -96,6 +102,11 @@ async function write(
     validate(b.document, item.question);
     const next = { ...b.document, versionId: uid() };
     await append(db, a.id, user, next, a.head);
+    await db.query("update revisions set phase=$1 where copy=$2 and id=$3", [
+      item.stage,
+      a.id,
+      next.versionId,
+    ]);
     await db.query("update assignments set head=$1 where id=$2", [
       next.versionId,
       a.id,
@@ -104,6 +115,14 @@ async function write(
     result = { assignment: await summary(db, item, a), document: next };
   } else {
     requireThat(!item.closed && a.duty !== "reviewer", 409, "CLOSED");
+    current(
+      (
+        await db.query("select phase from revisions where copy=$1 and id=$2", [
+          a.id,
+          b.versionId,
+        ])
+      ).rows[0]?.phase === item.stage,
+    );
     const d = await revision(db, a.id, b.versionId);
     valid(isDeepStrictEqual(d.source, item.question.source));
     result = { id: uid(), assignmentId: a.id, versionId: d.versionId };
@@ -112,6 +131,13 @@ async function write(
       [result.id, a.id, d.versionId, item.stage],
     );
     await notify(db, item.task, item.owner_id, "submitted");
+    for (const r of (
+      await db.query(
+        "select id,actor from assignments where item=$1 and duty='reviewer' and active",
+        [item.id],
+      )
+    ).rows)
+      await notify(db, item.task, r.actor, "review-ready", r.id);
   }
   await db.query("insert into operations values($1,$2,$3,$4,$5)", [
     user,

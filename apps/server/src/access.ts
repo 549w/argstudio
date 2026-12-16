@@ -10,6 +10,7 @@ export type Item = {
   teaching: boolean;
   workflow: boolean;
   question: Doc;
+  starting_point: Doc | null;
   stage: Stage;
   deadline: Date | null;
   closed: boolean;

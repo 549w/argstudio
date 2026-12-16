@@ -1,0 +1,175 @@
+import { z } from "zod";
+import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
+import { type Item, owned, announce } from "./access.ts";
+import { append, revision } from "./documents.ts";
+import { get, post, id, type Context } from "./http.ts";
+import { publishable } from "./validation.ts";
+async function reviewed(db: Db, c: Item) {
+  return (
+    await db.query<{ id: string; actor: string; version: string; body: Doc }>(
+      "select distinct on (a.actor) s.id,a.actor,s.version,r.body from submissions s join assignments a on a.id=s.copy join revisions r on r.copy=s.copy and r.id=s.version where a.item=$1 and s.stage=$2 order by a.actor,s.seq desc",
+      [c.id, c.stage],
+    )
+  ).rows;
+}
+// Provisional pairwise Dice coefficient; no automatic acceptance threshold.
+function agreement(rows: { actor: string; body: Doc }[]) {
+  const pairs = [];
+  for (const [i, a] of rows.entries()) {
+    const left = new Set(a.body.annotations.map((x) => x.span.join(":")));
+    for (const b of rows.slice(i + 1)) {
+      const right = new Set(b.body.annotations.map((x) => x.span.join(":")));
+      const n = left.size + right.size;
+      const ratio = n
+        ? (2 * [...left].filter((x) => right.has(x)).length) / n
+        : null;
+      pairs.push({
+        actors: [a.actor, b.actor],
+        ratio,
+        warn: ratio === null || ratio <= 0.8,
+      });
+    }
+  }
+  return pairs;
+}
+async function authority({ db, user, params: p }: Context) {
+  const { item, a } = await owned(db, user, p.id!);
+  requireThat(a.duty === "reviewer");
+  return { item, a, rows: await reviewed(db, item) };
+}
+const targets = z.array(id).min(1);
+const reason = z.string().trim().min(1).max(4000);
+function verify(expected: string[], ids: string[]) {
+  current(
+    expected.length === ids.length &&
+      expected.sort().every((v, i) => v === ids.sort()[i]),
+  );
+}
+export const review = [
+  get("/assignments/:id/comparison", "compareSubmissions", async (ctx) => {
+    const { item: c, rows } = await authority(ctx);
+    return {
+      closed: c.closed,
+      epoch: c.epoch,
+      stage: c.stage,
+      current: c.current_final,
+      rows,
+      agreement: c.stage === "cut" ? agreement(rows) : [],
+      decisions: (
+        await ctx.db.query(
+          "select * from decisions where item=$1 order by created",
+          [c.id],
+        )
+      ).rows,
+      notes: (
+        await ctx.db.query(
+          "select * from reviews where item=$1 order by created",
+          [c.id],
+        )
+      ).rows,
+    };
+  }),
+  post(
+    "/assignments/:id/reviews",
+    "recordReview",
+    z.strictObject({
+      category: z.enum(["cut", "label", "relation", "graph", "expert"]),
+      reason,
+      targets,
+    }),
+    async (ctx, b) => {
+      const { item, rows } = await authority(ctx);
+      valid(b.targets.every((x) => rows.some((r) => r.id === x)));
+      const key = uid();
+      await ctx.db.query(
+        "insert into reviews(id,item,actor,category,reason,targets) values($1,$2,$3,$4,$5,$6)",
+        [key, item.id, ctx.user, b.category, b.reason, b.targets],
+      );
+      await announce(ctx.db, item, "review");
+      return { id: key };
+    },
+  ),
+  post(
+    "/assignments/:id/decisions",
+    "decideCase",
+    z.strictObject({
+      epoch: z.int(),
+      targets,
+      expectedFinal: id.nullable(),
+      version: id,
+      reason,
+    }),
+    async (ctx, b) => {
+      const { db, user } = ctx;
+      const { a, item: c, rows } = await authority(ctx);
+      current(
+        c.closed &&
+          c.epoch === b.epoch &&
+          c.current_final === b.expectedFinal &&
+          b.version === a.head,
+      );
+      verify(
+        b.targets,
+        rows.map((r) => r.id),
+      );
+      if (c.workflow && !c.teaching)
+        valid(rows.length >= 2, "Two independent submissions required");
+      const cut = c.stage === "cut";
+      const d = await revision(db, a.id, b.version);
+      if (!cut) publishable(d);
+      else valid(d.annotations.length > 0);
+      const result = cut
+        ? {
+            ...d,
+            versionId: uid(),
+            annotations: d.annotations.map((x) => ({ ...x, label: null })),
+            relations: [],
+            layout: {},
+          }
+        : d;
+      const key = uid();
+      await db.query(
+        "insert into decisions(id,item,stage,reviewer,reviewed,result,reason,previous,agreement) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [
+          key,
+          c.id,
+          c.stage,
+          user,
+          b.targets,
+          result,
+          b.reason,
+          c.current_final,
+          cut ? JSON.stringify(agreement(rows)) : null,
+        ],
+      );
+      if (cut) {
+        await db.query(
+          "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=false,deadline=null where id=$2",
+          [result, c.id],
+        );
+        for (const r of (
+          await db.query(
+            "select id,head from assignments where item=$1 and active",
+            [c.id],
+          )
+        ).rows) {
+          await append(db, r.id, user, result, r.head);
+          await db.query(
+            "update revisions set phase='annotation' where copy=$1 and id=$2",
+            [r.id, result.versionId],
+          );
+          await db.query("update assignments set head=$1 where id=$2", [
+            result.versionId,
+            r.id,
+          ]);
+        }
+      } else
+        await db.query(
+          "update cases set current_final=$1,epoch=epoch+1 where id=$2",
+          [key, c.id],
+        );
+      await announce(db, c, cut ? "aligned" : "finalized");
+      return { id: key, result, epoch: c.epoch + 1 };
+    },
+  ),
+];
