@@ -1,3 +1,4 @@
+import { deadlines, deliver } from "../apps/server/src/notifications.ts";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
 import schema from "../packages/contracts/document.schema.json";
@@ -498,4 +499,56 @@ pg(
     await call("/imports", "teacher", { zip: "YWJj" }, 400);
   },
   15000,
+);
+
+pg(
+  "private uploads never grant library access; deadline polling and delivery are idempotent",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const old = process.env.WECHAT_APP_ID;
+    process.env.WECHAT_APP_ID = "mock";
+    onTestFinished(() => {
+      if (old) process.env.WECHAT_APP_ID = old;
+      else delete process.env.WECHAT_APP_ID;
+    });
+    const files = [
+      { name: "案情.txt", base64: Buffer.from("示例").toString("base64") },
+    ];
+    const [key] = await call("/uploads", "teacher", { files });
+    await call("/uploads/" + key.id, "other", undefined, 403);
+    expect(await call("/uploads/" + key.id)).toEqual(files[0]);
+    const { item, paths, result } = await publish(call, {}, ["other"]);
+    const d = new Date(Date.now() + 60000).toISOString();
+    await call(item + "/schedule", "teacher", {
+      action: "reschedule",
+      epoch: 0,
+      deadline: d,
+    });
+    await deadlines(pool);
+    await deadlines(pool);
+    expect(
+      (await pool.query("select id from notices where kind='due'")).rowCount,
+    ).toBe(1);
+    await pool.query("update people set wechat='mock:person' where id='other'");
+    expect(await deliver(pool, async () => true)).toBe(false);
+    await call("/subscriptions", "other", { allowed: true });
+    const adapter = async () => false;
+    expect(await deliver(pool, adapter)).toBe(true);
+    expect(
+      (await pool.query("select id from notices where attempts=1")).rowCount,
+    ).toBe(1);
+    await pool.query(
+      "update cases set deadline=now()-interval '1 minute' where id=$1",
+      [result.items[0]],
+    );
+    await deadlines(pool);
+    await call(
+      paths[0] + "/submissions",
+      "other",
+      { operationId: "late", versionId: sample.versionId },
+      409,
+    );
+    expect((await call(paths[0]!, "other")).assignment.closed).toBe(true);
+  },
 );
