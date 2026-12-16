@@ -1,0 +1,223 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import {
+  defaultNotation,
+  displayNames,
+  expression,
+  textAt,
+  type ArgumentDocument,
+} from "@arg/annotation-engine";
+import validate from "virtual:arg-document-validator";
+import guideline from "../../../packages/contracts/examples/labor.json";
+import { localCopy } from "./library";
+
+const example: unknown = guideline;
+if (!validate(example)) throw new Error("劳务案样例与文书契约不兼容");
+export const labor = example;
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
+
+export const metadataFields: Record<string, Record<string, string>> = {
+  原始判决书: {
+    caseNumber: "案号",
+    court: "裁判法院",
+    courtLevel: "法院层级",
+    trial: "审级",
+    date: "裁判日期",
+    category: "案件性质",
+    cause: "案由",
+    outcome: "裁判结果类型",
+  },
+  指导性案例: {
+    caseType: "案例类型",
+    caseName: "案件名称",
+    category: "案件类型",
+    statutes: "相关法条",
+    publicationDate: "发布时间",
+    keyPoints: "裁判要点",
+  },
+  参考案例: {
+    caseType: "案例类型",
+    caseName: "案件名称",
+    category: "案件类型",
+    statutes: "相关法条",
+    entryNumber: "入库编号",
+    summary: "裁判要旨",
+  },
+};
+
+export function textDocument(input: string): ArgumentDocument {
+  const text = input.replace(/\r\n?/g, "\n").trim();
+  if (!text) throw new Error("没有可导入的文本");
+  const start = text.indexOf("本院认为");
+  const end = start < 0 ? -1 : text.indexOf("判决如下", start);
+  return {
+    formatVersion: "draft-02",
+    documentId: crypto.randomUUID(),
+    versionId: crypto.randomUUID(),
+    source: {
+      revisionId: crypto.randomUUID(),
+      text,
+      reasoningSpan: [
+        Array.from(text.slice(0, Math.max(start, 0))).length,
+        Array.from(end < 0 ? text : text.slice(0, end)).length,
+      ],
+    },
+    metadata: { kind: "原始判决书" },
+    notation: structuredClone(defaultNotation),
+    annotations: [],
+    relations: [],
+    layout: {},
+  };
+}
+
+export async function readFile(
+  file: File,
+): Promise<{ title: string; document: ArgumentDocument }[]> {
+  if (file.size > MAX_FILE_SIZE) throw new Error("文件超过 25 MB");
+  const extension = file.name.split(".").at(-1)?.toLowerCase();
+  const title = file.name.replace(/\.[^.]+$/, "");
+  function fromJson(raw: string, name: string) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!validate(parsed)) throw new Error(`“${name}”不是当前文书成果格式`);
+    const ids = parsed.annotations
+      .map(({ id }) => id)
+      .concat(parsed.relations.map(({ id }) => id));
+    const elements = new Set(ids);
+    const count = Array.from(parsed.source.text).length;
+    const spans = [
+      parsed.source.reasoningSpan,
+      ...parsed.annotations.map(({ span }) => span),
+    ];
+    if (
+      elements.size !== ids.length ||
+      spans.some(([from, to]) => from >= to || to > count) ||
+      parsed.relations.some(({ args }) =>
+        args.some((id) => id !== null && !elements.has(id)),
+      )
+    ) {
+      throw new Error(`“${name}”包含失效引用或文字范围`);
+    }
+    return { title: name, document: localCopy(parsed) };
+  }
+  if (extension === "json") return [fromJson(await file.text(), title)];
+  if (extension === "zip") {
+    let total = 0;
+    let count = 0;
+    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+      filter(entry) {
+        if (
+          !entry.name.toLowerCase().endsWith(".json") ||
+          entry.name.endsWith("/manifest.json") ||
+          entry.name === "manifest.json"
+        )
+          return false;
+        total += entry.originalSize;
+        count++;
+        if (total > MAX_FILE_SIZE || count > 100)
+          throw new Error("ZIP 内文书数量或体积超过限制");
+        return true;
+      },
+    });
+    const docs = Object.entries(entries).map(([name, data]) =>
+      fromJson(strFromU8(data), name.split("/").at(-1)!.slice(0, -5)),
+    );
+    if (!docs.length) throw new Error("ZIP 中没有可恢复的 JSON 文书");
+    return docs;
+  }
+  let text: string;
+  if (extension === "docx") {
+    const { extractRawText } = await import("mammoth/mammoth.browser");
+    text = (await extractRawText({ arrayBuffer: await file.arrayBuffer() }))
+      .value;
+  } else if (extension === "pdf") {
+    const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist");
+    const { default: worker } =
+      await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+    GlobalWorkerOptions.workerSrc = worker;
+    const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
+    try {
+      const pages = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const content = await (await pdf.getPage(i)).getTextContent();
+        pages.push(
+          content.items
+            .map((item) =>
+              "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "",
+            )
+            .join(""),
+        );
+      }
+      text = pages.join("\n\n");
+    } finally {
+      await pdf.destroy();
+    }
+  } else if (extension === "txt") text = await file.text();
+  else throw new Error("请选择 PDF、DOCX、TXT、JSON 或 ZIP");
+  return [{ title, document: textDocument(text) }];
+}
+
+export function download(data: Blob, name: string) {
+  const url = URL.createObjectURL(data);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export function exportArchive(
+  entries: { title: string; document: ArgumentDocument }[],
+) {
+  const files: Record<string, Uint8Array> = {};
+  const manifest = entries.map((entry, i) => {
+    const path = `documents/${i + 1}-${entry.title.replace(/[^\p{L}\p{N}_. -]/gu, "_")}.json`;
+    files[path] = strToU8(JSON.stringify(entry.document, null, 2));
+    return {
+      path,
+      title: entry.title,
+      notationVersion: entry.document.notation.version,
+    };
+  });
+  const versions = new Map(
+    entries.map(({ document }) => [
+      document.notation.version,
+      document.notation,
+    ]),
+  );
+  files["manifest.json"] = strToU8(
+    JSON.stringify(
+      {
+        documents: manifest,
+        notations: [...versions.values()],
+        guide: "正式指南由项目负责人提供获准版本",
+      },
+      null,
+      2,
+    ),
+  );
+  return new Blob([zipSync(files).slice().buffer], { type: "application/zip" });
+}
+
+export async function exportSpreadsheet(doc: ArgumentDocument) {
+  const { default: writeXlsxFile } = await import("write-excel-file");
+  const names = displayNames(doc);
+  const rows = [
+    ["编号", "类型", "原文或表达式"],
+    ...doc.annotations.map(({ id, label, span }) => [
+      names.get(id)!,
+      label ?? "",
+      textAt(doc.source.text, span),
+    ]),
+    ...doc.relations.map(({ id, kind }) => [
+      names.get(id)!,
+      kind,
+      expression(doc, id),
+    ]),
+  ];
+  return writeXlsxFile(
+    rows.map((row) => row.map((value) => ({ value, type: String }))),
+    {
+      sheet: "论证标注",
+      columns: [{ width: 12 }, { width: 15 }, { width: 95 }],
+    },
+  );
+}

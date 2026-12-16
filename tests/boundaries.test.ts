@@ -17,6 +17,10 @@ test("source graph detects transitive violations and allows use of contracts", (
     put("apps/server/src/helper.ts", 'import "./teaching/index"');
     put("apps/workbench/index.ts", 'import "./bridge"');
     put("apps/workbench/bridge.ts", 'import "../server/src/helper"');
+    put(
+      "apps/workbench/View.vue",
+      '<script setup lang="ts">import { x } from "../server/src/teaching/index"; console.log(x);</script><template><p>{{ x }}</p></template>',
+    );
     put("packages/domain/index.ts", 'import "@antv/x6"');
     put("packages/contracts/index.ts", "export type Id=string");
     put(
@@ -51,6 +55,13 @@ test("source graph detects transitive violations and allows use of contracts", (
         result.slice(-600),
       ).toContain(rule);
     expect(violations.some((v) => v.from.includes("miniprogram"))).toBe(false);
+    expect(
+      violations.some(
+        (v) =>
+          v.from === "apps/workbench/View.vue" &&
+          v.rule.name === "client-to-server",
+      ),
+    ).toBe(true);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

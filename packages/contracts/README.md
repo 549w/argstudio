@@ -19,7 +19,7 @@ curl -H "$auth" "$url/assignments/a1"
 
 - POST /assignments/a1/versions 传 `{operationId, document}`。document.versionId 是编辑起点，成功后取响应的新版本。样例只演示固定原文和规范下的标注。过期起点返回 VERSION_CONFLICT，客户端保留本地修改。
 - POST /assignments/a1/submissions 传 `{operationId, versionId}`，提交指向已保存版本。超时重试复用原操作 ID 和请求，改动请求须换 ID。
-- [劳务案](../../docs/design/examples/labor.json)展示已标注内容。初始分派清空标注、关系和布局。区间按 Unicode 码点从零计，左闭右开。关系可引用另一关系，草稿空端点用 null。结构校验不能代替定稿与导出前的语法诊断。
+- [劳务案](examples/labor.json)展示已标注内容。初始分派清空标注、关系和布局。区间按 Unicode 码点从零计，左闭右开。关系可引用另一关系，草稿空端点用 null。结构校验不能代替定稿与导出前的语法诊断。
 
 [完整请求与断言](../../tests/handoff.test.ts)可用 `pnpm exec vitest run tests/handoff.test.ts` 独立运行。
 
