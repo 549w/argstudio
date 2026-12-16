@@ -1,3 +1,4 @@
+import { exchange } from "./exchange.ts";
 import { ai } from "./ai.ts";
 import { teaching } from "./teaching.ts";
 import { review } from "./review.ts";
@@ -13,4 +14,5 @@ export const routes = [
   ...review,
   ...ai,
   ...teaching,
+  ...exchange,
 ];
