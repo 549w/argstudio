@@ -4,7 +4,7 @@
 
 ## 工程初始化
 
-当前提供 pnpm 工作区、基础检查和设计资料。Web 与桌面共用工作台已接入首轮分派、保存和提交契约。后端和小程序可按各自任务书接续，共用[首轮联调契约与演示步骤](packages/contracts/README.md)。
+当前提供 pnpm 工作区、基础检查和设计资料。各应用只有私有包清单，尚无启动命令。三位成员可独立初始化各自应用，共用[首轮联调契约与演示步骤](packages/contracts/README.md)。
 
 使用 Node.js 24（至少 24.14）或 26，pnpm 12.4.2。在仓库根目录运行
 
@@ -13,7 +13,7 @@ pnpm install --frozen-lockfile
 pnpm check
 ```
 
-另开终端运行 `pnpm mock`。它只监听本机 4310 端口。各端用相同的演示身份和分派。Web 使用 `pnpm --filter @arg/workbench dev` 启动，见 [Web 自测指南](apps/workbench/README.md)和 [桌面启动与打包](apps/desktop/README.md)。
+另开终端运行 `pnpm mock`。它只监听本机 4310 端口。各端用相同的演示身份和分派。应用初始化后，由模块负责人把实际启动命令补回对应指南。
 
 `pnpm check` 检查契约生成结果、格式、Lint、类型、依赖边界和测试。默认跳过 PostgreSQL 探测。仅在独立测试实例上配置 PGHOST、PGUSER 和必要凭据，使用已建好的空库运行 `ARG_TEST_PG=1 PGDATABASE=arg_test pnpm check`。CI 使用临时 PostgreSQL 17。参见[验收清单](docs/collaboration.md#协作仓库初始化验收清单)。
 

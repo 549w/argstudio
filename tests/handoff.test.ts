@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
 import schema from "../packages/contracts/document.schema.json";
-import example from "../packages/contracts/examples/labor.json";
+import example from "../docs/design/examples/labor.json";
 import { createMock } from "../scripts/mock.mts";
 
 const ajv = new Ajv({ strict: false })

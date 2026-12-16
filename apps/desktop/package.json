@@ -1,40 +1,4 @@
 {
   "name": "@arg/desktop",
-  "private": true,
-  "version": "0.1.0",
-  "description": "ARG Argument Studio desktop host",
-  "author": "ARG contributors",
-  "main": "main.cjs",
-  "scripts": {
-    "start": "electron .",
-    "pack": "pnpm --filter @arg/workbench build && electron-builder --dir",
-    "dist": "pnpm --filter @arg/workbench build && electron-builder"
-  },
-  "devDependencies": {
-    "electron": "^42.0.0",
-    "electron-builder": "^26.0.0"
-  },
-  "build": {
-    "appId": "dev.argstudio.workbench",
-    "productName": "Argument Studio",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "main.cjs",
-      "preload.cjs"
-    ],
-    "extraResources": [
-      {
-        "from": "../workbench/dist",
-        "to": "workbench"
-      }
-    ],
-    "win": {
-      "target": "nsis"
-    },
-    "mac": {
-      "target": "dmg"
-    }
-  }
+  "private": true
 }
