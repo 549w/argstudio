@@ -586,3 +586,41 @@ pg(
     await call("/tasks/" + result.id + "/learning", "other", undefined, 403);
   },
 );
+
+pg(
+  "retrying a library save once offline keeps both branches without moving the cloud head",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const doc = await call("/documents", "teacher", { document: sample });
+    const path = "/documents/" + doc.documentId;
+    const save = (body: object, status = 200) =>
+      call(path + "/versions", "teacher", body, status);
+    const b = {
+      document: doc,
+      expectedHead: doc.versionId,
+      operationId: "cloud",
+    };
+    const cloud = await save(b);
+    expect(await save(b)).toEqual(cloud);
+    const offline = {
+      ...b,
+      document: { ...doc, layout: {} },
+      operationId: "local",
+    };
+    await save(offline, 409);
+    const fork = await save({ ...offline, preserveBranch: true });
+    expect((await call(path)).document).toEqual(cloud);
+    expect((await call(path)).history).toHaveLength(3);
+    expect(
+      (
+        await save({
+          document: fork,
+          expectedHead: cloud.versionId,
+          operationId: "continue",
+        })
+      ).layout,
+    ).toEqual({});
+    await save({ ...b, document: fork }, 409);
+  },
+);

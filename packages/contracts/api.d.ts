@@ -1580,8 +1580,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    operationId: string;
                     expectedHead: string;
                     document: components["schemas"]["document.schema"];
+                    /** @default false */
+                    preserveBranch?: boolean;
                 };
             };
         };

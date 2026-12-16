@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, requireThat, valid } from "./db.ts";
 import { actorAccess, spaceAccess } from "./identity.ts";
@@ -118,20 +119,55 @@ export const documents = [
   post(
     "/documents/:copy/versions",
     "saveDocument",
-    z.strictObject({ expectedHead: id, document: documentInput }),
+    z.strictObject({
+      operationId: id,
+      expectedHead: id,
+      document: documentInput,
+      preserveBranch: z.boolean().default(false),
+    }),
     async ({ db, user, params: p }, b) => {
       const l = await library(db, user, p.copy!, true);
-      current(l.head === b.expectedHead);
+      const previous = (
+        await db.query(
+          "select expected,body,result from library_writes where actor=$1 and copy=$2 and op=$3",
+          [user, l.id, b.operationId],
+        )
+      ).rows[0];
+      if (previous) {
+        requireThat(
+          previous.expected === b.expectedHead &&
+            isDeepStrictEqual(previous.body, b),
+          409,
+          "OPERATION_CONFLICT",
+        );
+        return revision(db, l.id, previous.result);
+      }
+      current(l.head === b.expectedHead || b.preserveBranch);
+      if (b.preserveBranch) valid(b.expectedHead === b.document.versionId);
       valid(l.id === b.document.documentId);
       const prior = await revision(db, l.id, b.document.versionId);
       const next = { ...b.document, versionId: uid() };
-      if (prior.source.text !== next.source.text)
-        next.source = { ...next.source, revisionId: uid() };
+      next.source = {
+        ...next.source,
+        revisionId:
+          prior.source.text !== next.source.text
+            ? uid()
+            : prior.source.revisionId,
+      };
       await append(db, l.id, user, next, b.document.versionId);
-      await db.query("update library set head=$1 where id=$2", [
-        next.versionId,
+      await db.query("insert into library_writes values($1,$2,$3,$4,$5,$6)", [
+        user,
         l.id,
+        b.operationId,
+        b.expectedHead,
+        b,
+        next.versionId,
       ]);
+      if (!b.preserveBranch)
+        await db.query("update library set head=$1 where id=$2", [
+          next.versionId,
+          l.id,
+        ]);
       return next;
     },
   ),

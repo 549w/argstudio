@@ -6,7 +6,7 @@ import ts from "typescript";
 const write: Record<string, string> = {
   db: "migrations",
   identity: "sessions spaces members join_codes",
-  documents: "library revisions notations",
+  documents: "library revisions notations library_writes",
   access: "cases notices",
   tasks: "tasks cases invitations assignments lessons",
   assignments:
