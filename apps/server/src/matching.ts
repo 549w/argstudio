@@ -33,7 +33,10 @@ export function compare(answer: Doc, work: Doc) {
     else missing.push(x.id);
   }
   const relationKey = (kind: string, ids: string[]) =>
-    JSON.stringify([kind, ...(["I", "J"].includes(kind) ? ids.sort() : ids)]);
+    JSON.stringify([
+      kind,
+      ...(["I", "J"].includes(kind) ? [...ids].sort() : ids),
+    ]);
   const pool = new Map<string, string[]>();
   for (const r of answer.relations) {
     if (r.args.includes(null)) continue;

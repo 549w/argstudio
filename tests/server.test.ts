@@ -249,3 +249,143 @@ pg(
     );
   },
 );
+
+pg(
+  "manual release protects the answer across reads, retries and replay; collection can be stopped",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const student = "other";
+    const { paths, item, result } = await publish(call, { teaching }, [
+      student,
+    ]);
+    const path = paths[0]!;
+    const work = await call(path, student);
+    expect(work.document.annotations).toEqual([]);
+    const submit = await call(path + "/submissions", student, {
+      operationId: "op",
+      versionId: sample.versionId,
+    });
+    const request = { submission: submit.id };
+    for (const url of [
+      path,
+      path + "/history",
+      path + "/policy",
+      "/operations/op",
+      "/assignments",
+      "/notifications",
+      "/documents",
+      "/tasks",
+    ])
+      expect(JSON.stringify(await call(url, student))).not.toContain("r201");
+    await call(path + "/feedback", student, request, 403);
+    await call(item + "/grades/" + submit.id, student, undefined, 403);
+    await call("/tasks/" + result.id + "/learning", student, undefined, 403);
+    await call(path + "/suggestions", student, {}, 403);
+    const events = [
+      {
+        seq: 2,
+        atMs: 4,
+        action: { kind: "edit", version: sample.versionId, changes: {} },
+      },
+    ];
+    await call(path + "/events", student, { events });
+    const replay = item + "/replay/" + work.assignment.id;
+    await call(replay, student, undefined, 403);
+    expect((await call(replay)).gaps).toEqual([[1, 1]]);
+    await call(item + "/policy", "teacher", { ...teaching, record: false });
+    await call(path + "/events", student, { events }, 403);
+    expect(
+      (await pool.query("select count(*)::int n from events")).rows[0].n,
+    ).toBe(1);
+    await call(item + "/grade", "teacher", {
+      ...request,
+      review: "please check anchors",
+    });
+    expect((await call(item + "/grades/" + submit.id)).grades).toHaveLength(2);
+    await call(item + "/release", "teacher", {});
+    const feedback = await call(path + "/feedback", student, request);
+    expect(feedback.answer).toEqual(sample);
+    expect(feedback.report.review).toBe("please check anchors");
+    await call(item + "/answer", "teacher", {
+      expected: sample.versionId,
+      answer: { document: { ...sample, versionId: "next" } },
+    });
+    await call(item + "/release", "teacher", {});
+    expect(
+      (await call(path + "/feedback", student, request)).answer.versionId,
+    ).toBe(sample.versionId);
+    await call(item + "/grade", "teacher", request);
+    expect(
+      (await call(path + "/feedback", student, request)).answer.versionId,
+    ).toBe("next");
+    expect((await call("/tasks/" + result.id + "/learning"))[0].graded).toBe(1);
+  },
+);
+pg(
+  "live and submitted policies remain independent of paused AI",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const env = process.env.AI_ENABLED;
+    process.env.AI_ENABLED = "false";
+    onTestFinished(() => {
+      if (env) process.env.AI_ENABLED = env;
+      else delete process.env.AI_ENABLED;
+    });
+    const t = {
+      mode: "practice",
+      feedback: "live",
+      grading: "rules",
+      studentAI: true,
+    };
+    const { paths, item } = await publish(call, { teaching: t }, ["other"]);
+    const path = paths[0]!;
+    expect((await call(path + "/feedback", "other", {})).answer).toEqual(
+      sample,
+    );
+    await call(item + "/policy", "teacher", { ...t, feedback: "submitted" });
+    await call(path + "/feedback", "other", {}, 403);
+    await call(path + "/suggestions", "other", {}, 503);
+    const save = await call(path + "/versions", "other", {
+      operationId: "s",
+      document: sample,
+    });
+    const sub = await call(path + "/submissions", "other", {
+      operationId: "submit",
+      versionId: save.document.versionId,
+    });
+    const { report } = await call(path + "/feedback", "other", {
+      submission: sub.id,
+    });
+    expect(report.differences.relations.matched).toHaveLength(
+      sample.relations.length,
+    );
+  },
+);
+pg(
+  "membership revocation blocks cloud access while retained copies survive",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const org = await call("/spaces", "teacher", { title: "Org" });
+    const space = "/spaces/" + org.id;
+    const inv = await call(space + "/invites", "teacher", { actor: "other" });
+    await call("/joins/" + inv.code, "other", {});
+    const { paths } = await publish(call, { space: org.id }, ["other"]);
+    const own = await call(paths[0] + "/save-as", "other", {
+      version: sample.versionId,
+    });
+    const rights = { invite: false, edit: false, create: false };
+    const actor = space + "/members/other";
+    await call(actor, "teacher", { rights, active: true, admin: false });
+    await call("/documents", "other", { space: org.id, document: sample }, 403);
+    await call(actor, "teacher", { rights, active: false, admin: false });
+    await call(paths[0]!, "other", undefined, 403);
+    expect(await call("/assignments", "other")).toEqual([]);
+    expect(
+      (await call("/documents/" + own.documentId, "other")).document,
+    ).toEqual(own);
+  },
+);

@@ -13,7 +13,7 @@ export const policy = z.strictObject({
   studentAI: z.boolean().default(false),
   record: z.boolean().default(true),
 });
-const from = z.union([
+export const from = z.union([
   z.strictObject({ document: documentInput }),
   z.strictObject({ library: id, version: id }),
   z.strictObject({ assignment: id, version: id }),
@@ -24,7 +24,7 @@ const material = z.strictObject({
   answer: from.optional(),
   deadline: z.iso.datetime().optional(),
 });
-async function resolve(
+export async function resolve(
   db: Db,
   user: string,
   f: z.infer<typeof from>,

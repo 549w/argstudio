@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, valid, current, requireThat } from "./db.ts";
 import { id, get, post, empty } from "./http.ts";
 import { itemAccess, owned, announce, type Item } from "./access.ts";
-import { policy } from "./tasks.ts";
+import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
 import { compare } from "./matching.ts";
 import { critique } from "./ai.ts";
@@ -26,6 +27,7 @@ async function findSubmission(db: Db, item: string, sid: string) {
 async function grade(l: Lesson, work: Doc) {
   return {
     method: l.policy.grading,
+    reference: l.answer,
     answerVersion: l.answer.versionId,
     workVersion: work.versionId,
     differences: compare(l.answer, work),
@@ -67,6 +69,27 @@ const event = z.strictObject({
   }),
 });
 export const teaching = [
+  post(
+    "/items/:item/answer",
+    "replaceAnswer",
+    z.strictObject({ expected: id, answer: from }),
+    async ({ db, user, params: p }, b) => {
+      const c = await itemAccess(db, p.item!, user, true),
+        l = await lesson(db, c);
+      current(l.answer.versionId === b.expected);
+      const d = await resolve(db, user, b.answer);
+      valid(
+        isDeepStrictEqual(d.source, c.question.source) &&
+          isDeepStrictEqual(d.notation, c.question.notation) &&
+          d.versionId !== b.expected,
+      );
+      await db.query(
+        "update lessons set answer=$1,released=false where item=$2",
+        [d, c.id],
+      );
+      return { version: d.versionId };
+    },
+  ),
   get(
     "/assignments/:id/policy",
     "readPolicy",
@@ -137,7 +160,7 @@ export const teaching = [
       const report =
         existing?.report ??
         (await record(db, s.id, item.owner_id, await grade(l, s.body))).report;
-      return { answer: l.answer, report };
+      return { answer: report.reference ?? l.answer, report };
     },
   ),
   post(
