@@ -15,7 +15,7 @@ const schema = JSON.parse(
 const check = new Ajv({ strict: false }).compile<Doc>(schema);
 export const documentInput = z
   .custom<Doc>((v) => check(v))
-  .meta({ id: "Document" });
+  .describe("ARG_DOCUMENT_INPUT");
 export function validate(d: Doc, locked?: Doc) {
   valid(check(d));
   if (locked)

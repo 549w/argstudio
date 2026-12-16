@@ -1,3 +1,34 @@
+import Ajv from "ajv/dist/2020.js";
+import api from "../packages/contracts/openapi.json";
+import schema from "../packages/contracts/document.schema.json";
+import { routes } from "../apps/server/src/routes.ts";
+const contract = new Ajv({ strict: false, validateFormats: false })
+  .addSchema(schema, "document.schema.json")
+  .addSchema(api, "arg");
+function assertPayload(
+  path: string,
+  verb: string,
+  status: number,
+  data: unknown,
+) {
+  const route = routes.find(
+    (r) =>
+      r.method === verb &&
+      new RegExp("^" + r.path.replace(/:\w+/g, "[^/]+") + "$").test(path),
+  );
+  if (!route) throw Error(path);
+  const key = route.path.replace(/:(\w+)/g, "{$1}").replaceAll("/", "~1");
+  const ref =
+    "arg#/paths/" +
+    key +
+    "/" +
+    verb +
+    "/responses/" +
+    (status === 200 ? "200" : "default") +
+    "/content/application~1json/schema";
+  const check = contract.getSchema(ref) ?? contract.compile({ $ref: ref });
+  expect(check(data), path + " " + JSON.stringify(check.errors)).toBe(true);
+}
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +68,7 @@ async function setup() {
       body: JSON.stringify(body),
     });
     const data = await res.json();
+    assertPayload(path, body === undefined ? "get" : "post", res.status, data);
     if (Array.isArray(status)) {
       expect(status, path).toContain(res.status);
       return res.status;
