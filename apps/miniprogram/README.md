@@ -1,0 +1,69 @@
+# ARG 微信小程序
+
+微信内的轻量入口：打开分享的邀请、确认接受、查看参与任务与进度，并提示到电脑端继续。标注、提交和裁定在 Web/桌面工作台完成。设计依据见[小程序任务书](../../docs/onboarding/miniprogram.md)和[技术评审](../../docs/design/sdd/miniprogram-options.md)。
+
+## 目录结构
+
+```
+apps/miniprogram
+├── miniprogram/
+│   ├── app.ts / app.json / app.scss   入口与集中主题变量
+│   ├── assets/share-cover.png        转发卡片的中性封面
+│   ├── pages/index                   欢迎与身份状态
+│   ├── pages/invitation              邀请详情与接受
+│   ├── pages/assignments             我参与的任务
+│   ├── pages/assignment              任务进度与电脑交接提示
+│   └── services/
+│       ├── transport.ts   wx.request 适配，可替换为其他传输
+│       ├── client.ts     Bearer 注入、状态码到契约错误的映射
+│       ├── session.ts    会话令牌的本地存储
+│       ├── env.ts        Mock/测试服务地址切换与全局客户端
+│       ├── api.ts        邀请、分派接口及“超时后重查”的接受流程
+│       └── view.ts       页面文案与进度视图映射（纯函数）
+├── typings/              微信官方类型声明
+├── project.config.json   开发者工具配置（含 pnpm 的 npm 构建关系）
+└── tsconfig.json
+```
+
+网络请求、会话、分享和订阅相关的平台调用集中在 `services/`，页面只调用服务层，便于替换传输或调整界面。
+
+## 安装与检查
+
+在仓库根目录使用 Node 24.14+（24 系列）或 26、pnpm 12.4.2：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @arg/miniprogram typecheck
+pnpm --filter @arg/miniprogram test
+pnpm check
+```
+
+`pnpm check` 在 Windows 若因 `core.autocrlf=true` 在 `contracts:check`/`format:check` 报错，先运行 `pnpm contracts:generate`，格式检查可加 `--end-of-line auto` 核对，与小程序改动无关。
+
+## 启动
+
+1. 根目录运行 `pnpm mock`，Mock 只监听 `http://127.0.0.1:4310`，重启后数据清空。
+2. 微信开发者工具导入 `apps/miniprogram`，点“工具 → 构建 npm”。命令行需先在工具中打开“设置 → 安全设置 → 服务端口”，再运行 `cli build-npm --project <apps/miniprogram 的绝对路径>`。
+3. 详情 → 本地设置勾选“不校验合法域名”（仅 Mock 调试需要）。模拟器中编译即可打开欢迎页。
+
+## 测试数据与复现路径
+
+Mock 固定身份 `demo-student`，邀请标识 `demo`，接受后生成分派 `a1`，题面为[劳务合同案](../../docs/design/examples/labor.json)（不含标注）。在 `services/env.ts` 中切换 `env`；测试服务地址为占位值，待后端提供后替换。
+
+| 场景           | 操作                                                          | 预期                                                                       |
+| -------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 查看并接受     | 添加编译模式，启动页 `pages/invitation/index`，参数 `id=demo` | 显示任务名、空间与“待确认”；点“确认接受任务”后显示“已接受”和“查看任务进度” |
+| 重复接受       | 接受后再进入同一邀请                                          | 状态为已接受，“我参与的任务”仍只有一份分派                                 |
+| 已失效邀请     | 启动参数 `id=expired`                                         | 显示“这份邀请已失效”                                                       |
+| 无效身份       | `env.ts` 把 `mockToken` 改为其他字符串                        | 显示无权限提示；改回后恢复                                                 |
+| 响应丢失       | 单测 `tests/miniprogram.test.ts` 用丢弃首次响应的传输复现     | 重查后接受成功，仍只有一份分派                                             |
+| 任务列表与进度 | 欢迎页进入“我参与的任务”，打开分派                            | 显示空间、分派 ID、当前版本及电脑端继续的提示                              |
+
+自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具。开发者工具自动化（miniprogram-automator）和真机验证尚未执行，见下文。
+
+## 当前限制与待确认
+
+- 登录：微信身份与 ARG 账号的关联方式待负责人定案。Mock 模式使用固定模拟身份，不是正式登录；切换到测试服务后需要服务端登录接口。
+- 契约缺口（已交后端协调）：邀请缺少邀请方、职责、截止时间；分派缺少阶段与交付状态；缺少按邀请直接查询分派 ID 的方式，当前接受后按 `taskId` 对应分派。
+- 通知：订阅消息模板、触发条件和跳转目标待与后端核对，当前只有站内任务列表。
+- AppID：`project.config.json` 中的 AppID 来自当前模板，正式项目 AppID 由负责人确认。

@@ -1,28 +1,18 @@
 <!--index.wxml-->
-<navigation-bar title="Weixin" back="{{false}}" color="black" background="#FFF"></navigation-bar>
-<scroll-view class="scrollarea" scroll-y type="list">
-  <view class="container">
-    <view class="userinfo">
-      <block wx:if="{{canIUseNicknameComp && !hasUserInfo}}">
-        <button class="avatar-wrapper" open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar">
-          <image class="avatar" src="{{userInfo.avatarUrl}}"></image>
-        </button>
-        <view class="nickname-wrapper">
-          <text class="nickname-label">昵称</text>
-          <input type="nickname" class="nickname-input" placeholder="请输入昵称" bind:change="onInputChange" />
-        </view>
-      </block>
-      <block wx:elif="{{!hasUserInfo}}">
-        <button wx:if="{{canIUseGetUserProfile}}" bindtap="getUserProfile"> 获取头像昵称 </button>
-        <view wx:else> 请使用2.10.4及以上版本基础库 </view>
-      </block>
-      <block wx:else>
-        <image bindtap="bindViewTap" class="userinfo-avatar" src="{{userInfo.avatarUrl}}" mode="cover"></image>
-        <text class="userinfo-nickname">{{userInfo.nickName}}</text>
-      </block>
-    </view>
-    <view class="usermotto">
-      <text class="user-motto">{{motto}}</text>
-    </view>
+<view class="page">
+  <view class="page-title">ARG 论证标注</view>
+  <view class="section">
+    <view class="section-label">当前身份</view>
+    <view class="section-value">{{identity}}</view>
   </view>
-</scroll-view>
+  <view class="section">
+    <view class="section-label">服务地址</view>
+    <view class="section-value">{{envLabel}}</view>
+  </view>
+  <view class="actions">
+    <t-button theme="primary" block bind:tap="openAssignments">我参与的任务</t-button>
+  </view>
+  <view class="hint">
+    小程序用于接收邀请、确认接受和查看进度。标注、提交与裁定请在电脑端用同一账号继续。
+  </view>
+</view>

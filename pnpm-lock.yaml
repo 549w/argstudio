@@ -206,6 +206,13 @@ importers:
   apps/desktop: {}
 
   apps/miniprogram:
+    dependencies:
+      '@arg/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      tdesign-miniprogram:
+        specifier: ^1.18.1
+        version: 1.18.1
     devDependencies:
       miniprogram-api-typings:
         specifier: ^2.8.3-1
@@ -1208,6 +1215,9 @@ packages:
   tapable@2.3.6:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
+
+  tdesign-miniprogram@1.18.1:
+    resolution: {integrity: sha512-rwIkDtZne0oiGnYBpZkhUG9xm5pkgkRLC7W1GNVVZ1ru1aAHhv2lTKuvPVO0HOdAfBR2IUsWESyqI3Fo+J07UA==}
 
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
@@ -2301,6 +2311,8 @@ snapshots:
   supports-preserve-symlinks-flag@1.0.0: {}
 
   tapable@2.3.6: {}
+
+  tdesign-miniprogram@1.18.1: {}
 
   tinybench@2.9.0: {}
 
