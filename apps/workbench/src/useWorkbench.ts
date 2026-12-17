@@ -1,6 +1,11 @@
 import { computed, reactive, ref } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { ApiError, assignmentApi, isDefiniteSubmissionRejection } from "./api";
+import {
+  ApiError,
+  assignmentApi,
+  demoEnabled,
+  isDefiniteSubmissionRejection,
+} from "./api";
 import {
   loadLibrary,
   persistEntry,
@@ -70,15 +75,19 @@ export function useWorkbench() {
     return write;
   }
 
-  async function load(nextOwner: string) {
-    await pendingWrite;
-    library.value = await loadLibrary(nextOwner);
+  function setWorkspace(nextOwner: string, entries: LocalEntry[]) {
+    library.value = entries;
     owner.value = nextOwner;
     tabs.value = [];
     activeId.value = null;
     histories.clear();
     localStatus.value = "";
     initialized.value = true;
+  }
+
+  async function load(nextOwner: string) {
+    await pendingWrite;
+    setWorkspace(nextOwner, await loadLibrary(nextOwner));
   }
 
   async function refreshLocalLibrary() {
@@ -193,27 +202,48 @@ export function useWorkbench() {
     try {
       await action();
     } catch (failure) {
+      if (
+        token.value &&
+        failure instanceof ApiError &&
+        failure.status === 401
+      ) {
+        try {
+          await leaveSession();
+        } catch {
+          notice.value = "会话已失效，本机工作区暂时无法读取";
+          return;
+        }
+      }
       error(failure);
     } finally {
       requestBusy.value = false;
     }
   }
 
-  function signIn(credential: string, account: string) {
+  function signInDemo() {
+    if (!demoEnabled) return;
     return run(async () => {
+      const credential = "demo-student";
       const remote = await assignmentApi(credential).list();
-      await load(account);
+      await load(credential);
       assignments.value = remote;
       token.value = credential;
     });
   }
 
-  function signOut() {
-    return run(async () => {
+  async function leaveSession() {
+    token.value = "";
+    assignments.value = [];
+    try {
       await load("local");
-      token.value = "";
-      assignments.value = [];
-    });
+    } catch (failure) {
+      setWorkspace("local", []);
+      throw failure;
+    }
+  }
+
+  function signOut() {
+    return run(leaveSession);
   }
 
   function refresh() {
@@ -393,7 +423,7 @@ export function useWorkbench() {
     checkpoint,
     edit,
     travel,
-    signIn,
+    signInDemo,
     signOut,
     refresh,
     openAssignment,

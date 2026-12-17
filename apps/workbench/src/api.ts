@@ -15,7 +15,7 @@ export class ApiError extends Error {
     super(
       {
         UNAUTHENTICATED: "会话已失效，请重新登录",
-        FORBIDDEN: "当前账号无权操作，请刷新分派或检查账号",
+        FORBIDDEN: "当前用户无权操作，请刷新分派或核对微信身份",
         CLOSED: "当前阶段已关闭，请在开放后刷新分派再提交",
         NOT_FOUND: "分派或目标版本已不可用",
         UNAVAILABLE: "邀请已失效",
@@ -32,7 +32,7 @@ export function isDefiniteSubmissionRejection(failure: unknown) {
     failure instanceof ApiError &&
     failure.status >= 400 &&
     failure.status < 500 &&
-    ![408, 425, 429].includes(failure.status) &&
+    ![401, 408, 425, 429].includes(failure.status) &&
     failure.code !== "UNKNOWN"
   );
 }
@@ -55,7 +55,10 @@ export function assignmentApi(token: string) {
       const error = (await response.json().catch(() => ({}))) as Partial<
         Schema["Error"]
       >;
-      throw new ApiError(error.code ?? "UNKNOWN", response.status);
+      throw new ApiError(
+        response.status === 401 ? "UNAUTHENTICATED" : (error.code ?? "UNKNOWN"),
+        response.status,
+      );
     }
     return response.json() as Promise<T>;
   }
@@ -80,4 +83,4 @@ export function assignmentApi(token: string) {
 }
 
 export const demoEnabled =
-  import.meta.env.DEV || import.meta.env.VITE_ARG_DEMO === "1";
+  import.meta.env.DEV || import.meta.env.MODE === "arg-demo";

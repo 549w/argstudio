@@ -108,6 +108,9 @@ describe("PR 5 feedback regressions", () => {
       true,
     );
     expect(
+      isDefiniteSubmissionRejection(new ApiError("UNAUTHENTICATED", 401)),
+    ).toBe(false);
+    expect(
       isDefiniteSubmissionRejection(new ApiError("UNAVAILABLE", 503)),
     ).toBe(false);
     expect(isDefiniteSubmissionRejection(new ApiError("UNKNOWN", 409))).toBe(

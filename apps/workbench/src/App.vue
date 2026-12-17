@@ -163,7 +163,7 @@ function create() {
 }
 
 async function startDemo() {
-  await workbench.signIn("demo-student", "demo-student");
+  await workbench.signInDemo();
   if (!token.value) return;
   device.value = localStorage.getItem(`arg.device.${owner.value}`) ?? "";
   dialog.value = desktop && !device.value ? "device" : null;
@@ -319,7 +319,7 @@ onUnmounted(() => {
         >
           退出会话
         </button>
-        <button v-else @click="dialog = 'login'">登录</button>
+        <button v-else @click="dialog = 'login'">微信登录</button>
       </div>
     </header>
     <div class="shell-body">
@@ -625,10 +625,10 @@ onUnmounted(() => {
             </nav>
             <template v-if="taskView === 'assigned'">
               <p v-if="!token" class="empty-message">
-                登录后查看属于当前账号的分派。
+                用接受任务时的微信登录，再查看你的分派。
               </p>
               <button v-if="!token" class="primary" @click="dialog = 'login'">
-                登录
+                微信登录
               </button>
               <template v-else>
                 <p v-if="!assignedTasks.length" class="empty-message">
@@ -739,7 +739,7 @@ onUnmounted(() => {
         :aria-label="
           {
             paste: '粘贴原文',
-            login: '登录',
+            login: '微信登录',
             submit: '确认提交',
             device: '设备用途',
             history: '版本历史',
@@ -763,16 +763,13 @@ onUnmounted(() => {
           </form>
         </template>
         <template v-else-if="dialog === 'login'">
-          <h2>登录 ARG</h2>
-          <p>
-            {{
-              demoEnabled
-                ? "使用固定学生身份访问本地联调服务。"
-                : "正式账号登录等待服务端身份接口。"
-            }}
+          <h2>微信登录</h2>
+          <p>工作台的微信登录暂未开放。你仍可导入和编辑本机文书。</p>
+          <p v-if="demoEnabled" class="muted">
+            本地联调可使用固定的演示学生身份访问 Mock 分派。
           </p>
           <div class="dialog-actions">
-            <button @click="dialog = null">关闭</button
+            <button @click="dialog = null">继续本机使用</button
             ><button
               v-if="demoEnabled"
               class="primary"
