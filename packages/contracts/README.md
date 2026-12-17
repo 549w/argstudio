@@ -1,7 +1,5 @@
 # 手机接受邀请，电脑继续标注
 
-**契约迁移提醒。** 以设计基线 DD-015 和最新三端交接为准。旧样例的 `space` 为待移除字段，不能用来展示、授权或定位分派。后端与两端一起更新定义、类型、Mock 和断言。
-
 首轮联调草案。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
 
 根目录运行 `pnpm mock`。另一终端模拟同一用户在手机接受邀请，电脑查询分派并打开文书。
@@ -24,3 +22,7 @@ curl -H "$auth" "$url/assignments/a1"
 [完整请求与断言](../../tests/handoff.test.ts)可用 `pnpm exec vitest run tests/handoff.test.ts` 独立运行。
 
 后端牵头维护公共 API，工作台和小程序两位负责人共同设计、验证。按本次分工连续完成实现、自测和可用的联调。首个场景只用于串通各端，无需逐接口、逐页面或逐阶段等批准。见[接口协作](../../docs/collaboration.md#接口协作)。
+
+## 后端联调增量
+
+沿用上方身份。GET /me 返回 id 和 displayName，跨端按 id 识别用户。GET /notifications 返回站内事件及 taskId、assignmentId，点击后重新获取授权。邀请及分派增加 inviter、role、organizationId、stage、closed、deadline。个人空间 organizationId 为空，deadline 为空表示手动结束。分派的 submittedVersionId 独立于当前 versionId，未交时为空。Mock 仅演示劳务案和固定身份。
