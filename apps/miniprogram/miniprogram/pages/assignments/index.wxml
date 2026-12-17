@@ -33,7 +33,7 @@
         arrow
         hover
         data-id="{{item.id}}"
-        bind:tap="open"
+        bind:click="open"
       />
     </t-cell-group>
     <view class="hint">下拉可刷新。进度以服务端当前状态为准。</view>

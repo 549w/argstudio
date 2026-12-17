@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --root ../.. tests/miniprogram.test.ts"
+    "test": "vitest run --root ../.. tests/miniprogram.test.ts",
+    "test:e2e": "node e2e/flow.mts"
   },
   "devDependencies": {
-    "miniprogram-api-typings": "^2.8.3-1"
+    "miniprogram-api-typings": "^2.8.3-1",
+    "miniprogram-automator": "0.13.0"
   },
   "dependencies": {
     "@arg/contracts": "workspace:*",

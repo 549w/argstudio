@@ -33,7 +33,7 @@
         arrow
         hover
         data-id="{{item.id}}"
-        bind:tap="open"
+        bind:click="open"
       />
     </t-cell-group>
     <view class="hint">

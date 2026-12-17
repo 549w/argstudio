@@ -23,6 +23,7 @@ apps/miniprogram
 │       ├── api.ts        邀请、分派、通知、会话接口及“超时后重查”的接受流程
 │       └── view.ts       页面文案与视图映射（纯函数）
 ├── typings/              微信官方类型声明
+├── e2e/flow.mts          开发者工具自动化界面流程（miniprogram-automator）
 ├── project.config.json   开发者工具配置（含 pnpm 的 npm 构建关系）
 └── tsconfig.json
 ```
@@ -64,7 +65,28 @@ Mock 固定身份 `demo-student`，邀请标识 `demo`，接受后生成分派 `
 | 站内通知       | 接受邀请后回到欢迎页，点“站内通知”                               | 欢迎页按钮显示“1 条未读”；通知列表显示“新任务 / 未读”；点开后变为已读并进入进度页；再次进入未读数清零                                                                  |
 | 订阅消息落地   | 编译模式启动页 `pages/index/index`，参数 `notice=n1`（需先接受） | 自动标记已读并跳到对应分派；参数不存在时提示“这条提醒已失效或不属于当前账号”                                                                                           |
 
-自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具。开发者工具自动化（miniprogram-automator）和真机验证尚未执行，见下文。
+自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具。开发者工具界面流程另见下文。
+
+## 开发者工具自动化
+
+`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（`http://127.0.0.1:4310`），在真实模拟器中走完上表全部界面路径（欢迎页、邀请接受、任务列表与进度、站内通知标记已读、订阅落地、失效提示共 16 步）。
+
+在仓库根目录运行：
+
+```sh
+pnpm --filter @arg/miniprogram test:e2e
+```
+
+前置条件：
+
+- 安装并登录微信开发者工具（本次验证版本 Stable 2.01.2510290，基础库 2.32.3），在“设置 → 安全设置”打开服务端口；可用环境变量 `WX_DEVTOOLS_CLI` 指定 `cli.bat` 路径。
+- 已执行过一次“构建 npm”（`miniprogram_npm` 产物不入库）。
+- 本地关闭域名校验（详情 → 本地设置勾选“不校验合法域名”，或保留仅含 `setting.urlCheck=false` 的 `project.private.config.json`，该文件不入库）。不要从旧模板带入其他 private 配置，否则会丢失 `useCompilerPlugins` 导致编译失败。
+- `4310` 端口空闲；被其他程序占用时脚本会直接报错退出（Mock 默认地址固定为 4310）。
+
+脚本会先退出旧的自动化会话，再用 CLI 以 `--auto-port 9420` 启动自动化；结束或失败时关闭自动化连接并停止 Mock。若当前工具的自动化不支持截图，会打印提示并跳过截图；支持时截图写入 `tmp/miniprogram-e2e/`（已忽略，不入库）。断言以页面数据和元素文案为准。
+
+注意：微信开发者工具的自动化对 `reLaunch` 和点击偶发超时或丢事件，脚本对路由跳转做了重试；重试仍失败时先完全退出开发者工具再重跑。`project.config.json` 需保持 `"es6": true`，否则懒加载页面中的 TDesign npm 组件（ESM 产物）会加载失败；TDesign 列表项使用 `bind:click`（组件抛出自定义 `click` 事件）而非 `bind:tap`。
 
 ## 当前限制与待确认
 
@@ -74,3 +96,4 @@ Mock 固定身份 `demo-student`，邀请标识 `demo`，接受后生成分派 `
 - 待分派：任务书提到的“尚未分派文书显示待分派”在契约中没有对应状态（分派必带 `documentId`/`versionId`），暂未实现。
 - 站内通知：`GET /notifications`、`POST /notifications/{id}/read` 已接入（Mock 已补这两个路由与 `POST /subscriptions`）；订阅消息的模板 ID 与字段由服务端配置、契约未暴露给客户端，暂无法调用 `wx.requestSubscribeMessage`，模板、触发条件和真机跳转待与后端核对。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
 - AppID：`project.config.json` 中的 AppID 来自当前模板，正式项目 AppID 由负责人确认。
+- 验证范围：开发者工具自动化已覆盖模拟器内的邀请、列表、进度、通知与失效场景；真机预览、订阅消息模板与私密消息、`miniprogram-ci` 上传、正式登录与待分派尚未验证或实现。
