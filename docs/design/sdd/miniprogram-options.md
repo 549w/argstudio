@@ -25,9 +25,15 @@
 |---|---|---|
 | 登录和关联 | [wx.login](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html) 获取临时凭证，由 NestJS 调用 code2Session。以小程序 AppID 和 OpenID 查找已验证的 ARG 关联。未关联时按下文 §6 处理，保留原邀请 | 不能假定存在 UnionID，不能凭昵称合并账号。AppSecret 和 session_key 留在服务端。首次识别、换绑方式待产品评审 |
 | 发邀请 | 有权发起者预先取得服务端邀请标识。通过 [onShareAppMessage](https://developers.weixin.qq.com/miniprogram/dev/reference/api/Page.html) 指定标题、路径和中性封面。页面转发按钮和菜单遵守同一规则 | 默认截图可能携带内容。卡片不展示案情、成绩或名单。受邀人和转发者都不能因拿到路径而自动获得权限 |
-| 接受 | 服务端重新核对邀请有效期、受邀对象、任务状态、允许的接受方式。用户确认后按同一邀请与账号去重。服务端返回任务、空间和分派结果 | 区分定向邀请和允许多人参加的入口，不能把群邀请默认设成首人使用后即失效。超时重查，已接受返回已有入口 |
+| 接受 | 服务端重新核对邀请有效期、受邀对象、任务状态、允许的接受方式。用户确认后按同一邀请与账号去重。服务端返回任务、待分派状态或具体分派 | 区分定向邀请和允许多人参加的入口，不能把群邀请默认设成首人使用后即失效。超时重查，已接受返回已有入口 |
 | 查看进度 | 全部端读取同一任务文书的服务端状态。Web 或桌面端按 ARG 账号打开“我参与的任务” | 微信内无需唤起电脑应用。QQ 卡片、跨应用深链均不作为首轮验收前提 |
 | 提醒 | 首先保证站内通知和任务列表可查。按[订阅消息指南](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/subscribe-message.html)核对模板，用户主动点击提醒入口后再调[订阅 API](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/subscribe-message/wx.requestSubscribeMessage.html) | 用户拒绝、模板不可用或消息投递失败时仍可接受和完成任务。收到旧提醒时重新授权并刷新当前状态 |
+
+### 私密邀请验证（待真机核验）
+
+微信私密消息可作为受限邀请的候选。先按邀请关联 activityId，用 wx.updateShareMenu 声明私密消息。接收者登录后以 shareTicket 调用 wx.authPrivateMessage，服务端核对解密所得的 activityId 和当前邀请。核验失败不能自动改为公开邀请。只在首次接受时核验接收资格，已接受后按 ARG 授权继续。
+
+[微信私密消息说明](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/share/private-message.html)按验证时的群成员身份判断，卡片不可二次转发。分别测试群内、群外、验证前退群、接受后退群、创建者向两个群直发和仅凭路径访问。未验证前不承诺只认首个群。
 
 ## 4 给队友与 Agent 的交付约定
 
