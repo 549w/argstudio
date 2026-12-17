@@ -6,9 +6,14 @@ type Model = components["schemas"];
 export type Invitation = Model["Invitation"];
 export type Assignment = Model["Assignment"];
 export type Workspace = Model["Workspace"];
+export type Identity = Model["Identity"];
 
 const resource = (path: string, id: string) =>
   path + "/" + encodeURIComponent(id);
+
+export function currentUser(client: Client) {
+  return callApi<Identity>(client, "GET", "/me");
+}
 
 export function previewInvitation(client: Client, id: string) {
   return callApi<Invitation>(client, "GET", resource("/invitations", id));
@@ -57,16 +62,12 @@ async function recheck(
 ): Promise<AcceptResult> {
   try {
     const invitation = await previewInvitation(client, id);
-    const assignment =
-      invitation.status === "accepted"
-        ? // 契约尚未提供按邀请查分派的接口，暂按 taskId 对应，待后端确认
-          (await listAssignments(client)).find(
-            (item) => item.taskId === invitation.taskId,
-          )
-        : undefined;
-    return assignment
-      ? { kind: "accepted", assignment, recovered: true }
-      : { kind: "rejected", error: first };
+    if (invitation.status !== "accepted") {
+      return { kind: "rejected", error: first };
+    }
+    // 接受按邀请与账号去重：邀请已接受时再调一次以拿回本人在该邀请下的分派
+    const assignment = await acceptInvitation(client, id);
+    return { kind: "accepted", assignment, recovered: true };
   } catch (error) {
     return { kind: "rejected", error: asApiError(error) };
   }

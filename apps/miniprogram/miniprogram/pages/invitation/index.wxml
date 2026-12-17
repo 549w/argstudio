@@ -16,19 +16,36 @@
   </block>
 
   <block wx:else>
-    <view class="page-title">{{invitation.title}}</view>
-    <view class="section">
-      <view class="section-label">所在空间</view>
-      <view class="section-value">{{invitation.space}}</view>
-    </view>
+    <view class="page-title">{{view.title}}</view>
     <view class="section">
       <view class="section-label">状态</view>
-      <t-tag
-        theme="{{invitation.status === 'accepted' ? 'success' : 'default'}}"
-        variant="light"
-      >
-        {{statusText}}
-      </t-tag>
+      <view class="tag-row">
+        <t-tag
+          theme="{{view.statusText === '已接受' ? 'success' : 'default'}}"
+          variant="light"
+        >
+          {{view.statusText}}
+        </t-tag>
+        <t-tag wx:if="{{view.closed}}" theme="warning" variant="light">
+          已结束
+        </t-tag>
+      </view>
+    </view>
+    <view class="section">
+      <view class="section-label">邀请方</view>
+      <view class="section-value">{{view.inviter}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">职责</view>
+      <view class="section-value">{{view.role}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">当前阶段</view>
+      <view class="section-value">{{view.stage}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">截止时间</view>
+      <view class="section-value">{{view.deadline}}</view>
     </view>
 
     <view class="actions">
@@ -72,7 +89,7 @@
     </view>
 
     <view class="hint">
-      接受后，请在电脑端用同一账号从“我参与的任务”继续标注。接受邀请不会自动加入组织，也不会在个人库新增文书。
+      接受后，请在电脑端用同一账号从“我参与的任务”继续。手机和电脑看到的是同一份任务、同一个分派和同一份进度。
     </view>
   </block>
 </view>

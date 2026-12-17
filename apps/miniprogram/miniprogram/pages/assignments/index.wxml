@@ -28,7 +28,7 @@
         wx:for="{{items}}"
         wx:key="id"
         title="{{item.title}}"
-        description="{{item.space}} · 分派 {{item.id}}"
+        description="{{item.description}}"
         note="查看进度"
         arrow
         hover

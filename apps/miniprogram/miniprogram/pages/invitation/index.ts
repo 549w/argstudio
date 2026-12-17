@@ -1,10 +1,10 @@
-import {
-  acceptWithRecheck,
-  previewInvitation,
-  type Invitation,
-} from "../../services/api";
+import { acceptWithRecheck, previewInvitation } from "../../services/api";
 import { client } from "../../services/env";
-import { describeError, invitationText } from "../../services/view";
+import {
+  describeError,
+  describeTask,
+  type TaskView,
+} from "../../services/view";
 
 type State =
   "loading" | "ready" | "accepting" | "rechecking" | "accepted" | "failed";
@@ -13,9 +13,8 @@ Page({
   data: {
     id: "",
     state: "loading" as State,
-    invitation: null as Invitation | null,
+    view: null as TaskView | null,
     assignmentId: "",
-    statusText: "",
     errorText: "",
   },
   onLoad(query: Record<string, string | undefined>) {
@@ -36,10 +35,10 @@ Page({
     this.setData({ state: "loading", errorText: "" });
     try {
       const invitation = await previewInvitation(client, this.data.id);
+      const accepted = invitation.status === "accepted";
       this.setData({
-        invitation,
-        statusText: invitationText(invitation),
-        state: invitation.status === "accepted" ? "accepted" : "ready",
+        view: describeTask(invitation, accepted),
+        state: accepted ? "accepted" : "ready",
       });
     } catch (error) {
       this.setData({ state: "failed", errorText: describeError(error) });
@@ -55,16 +54,14 @@ Page({
       this.setData({ state: "failed", errorText: describeError(result.error) });
       return;
     }
-    const { taskId, title, space } = result.assignment;
     this.setData({
       state: "accepted",
       assignmentId: result.assignment.id,
-      invitation: { taskId, title, space, status: "accepted" },
-      statusText: invitationText({ taskId, title, space, status: "accepted" }),
+      view: describeTask(result.assignment, true),
     });
   },
   openAssignment() {
-    if (!this.data.invitation) return;
+    if (!this.data.view) return;
     wx.navigateTo({
       url: this.data.assignmentId
         ? "/pages/assignment/index?id=" + this.data.assignmentId

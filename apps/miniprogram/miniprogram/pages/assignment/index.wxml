@@ -19,16 +19,33 @@
   <block wx:else>
     <view class="page-title">{{progress.title}}</view>
     <view class="section">
-      <view class="section-label">所在空间</view>
-      <view class="section-value">{{progress.space}}</view>
+      <view class="section-label">任务状态</view>
+      <t-tag
+        theme="{{progress.closed ? 'warning' : 'success'}}"
+        variant="light"
+      >
+        {{progress.closed ? '已结束' : '进行中'}}
+      </t-tag>
     </view>
     <view class="section">
-      <view class="section-label">任务当前版本</view>
+      <view class="section-label">职责与邀请方</view>
+      <view class="section-value">{{progress.role}} · {{progress.inviter}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">当前阶段</view>
+      <view class="section-value">{{progress.stage}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">交付状态</view>
+      <view class="section-value">{{progress.submission}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">当前版本</view>
       <view class="section-value">{{progress.versionId}}</view>
     </view>
     <view class="section">
-      <view class="section-label">阶段与交付状态</view>
-      <view class="section-value hint">服务端暂未提供，当前只显示任务版本。</view>
+      <view class="section-label">截止时间</view>
+      <view class="section-value">{{progress.deadline}}</view>
     </view>
 
     <view class="actions">
@@ -36,7 +53,7 @@
     </view>
 
     <view class="hint">
-      到电脑继续：在电脑端登录与手机相同的账号，从“我参与的任务”打开这份任务，路径栏会显示它所属的空间。电脑端离线保存但尚未同步的内容，不会显示为已提交。
+      到电脑继续：在电脑端登录与手机相同的账号，从“我参与的任务”打开这份任务。手机上显示的是服务端当前状态，电脑端离线保存但尚未同步的内容不会显示为已提交。
     </view>
   </block>
 </view>

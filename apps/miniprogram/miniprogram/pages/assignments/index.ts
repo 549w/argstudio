@@ -1,11 +1,15 @@
-import { listAssignments, type Assignment } from "../../services/api";
+import { listAssignments } from "../../services/api";
 import { client } from "../../services/env";
-import { describeError } from "../../services/view";
+import {
+  describeAssignmentItem,
+  describeError,
+  type AssignmentItemView,
+} from "../../services/view";
 
 Page({
   data: {
     state: "loading" as "loading" | "ready" | "failed",
-    items: [] as Assignment[],
+    items: [] as AssignmentItemView[],
     errorText: "",
   },
   onShow() {
@@ -14,7 +18,7 @@ Page({
   async load() {
     this.setData({ state: "loading", errorText: "" });
     try {
-      const items = await listAssignments(client);
+      const items = (await listAssignments(client)).map(describeAssignmentItem);
       this.setData({ items, state: "ready" });
     } catch (error) {
       this.setData({ state: "failed", errorText: describeError(error) });

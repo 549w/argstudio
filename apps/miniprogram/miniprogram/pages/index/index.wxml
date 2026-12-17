@@ -9,6 +9,9 @@
     <view class="section-label">服务地址</view>
     <view class="section-value">{{envLabel}}</view>
   </view>
+  <view class="actions" wx:if="{{identityFailed}}">
+    <t-button variant="outline" block bind:tap="retryIdentity">重试读取身份</t-button>
+  </view>
   <view class="actions">
     <t-button theme="primary" block bind:tap="openAssignments">我参与的任务</t-button>
   </view>

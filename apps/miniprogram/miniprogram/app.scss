@@ -67,3 +67,9 @@ page {
   gap: 16rpx;
   margin-top: var(--arg-space-section);
 }
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}

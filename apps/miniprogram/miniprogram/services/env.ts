@@ -1,4 +1,4 @@
-import { type Client, callApi } from "./client";
+import type { Client } from "./client";
 import * as session from "./session";
 import { wxTransport } from "./transport";
 
@@ -31,18 +31,3 @@ export const client: Client = {
   transport: wxTransport,
   getToken: () => env.mockToken ?? session.getToken(),
 };
-
-export function identityText(): string {
-  if (env.mockToken) {
-    return "模拟身份 " + env.mockToken + "（仅本机联调，不是正式登录）";
-  }
-  return session.getToken() ? "已登录" : "未登录";
-}
-
-export function apiGet<T>(path: string): Promise<T> {
-  return callApi<T>(client, "GET", path);
-}
-
-export function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  return callApi<T>(client, "POST", path, body);
-}
