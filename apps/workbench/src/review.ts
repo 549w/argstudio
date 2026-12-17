@@ -1,4 +1,4 @@
-import { textAt, type ArgumentDocument } from "@arg/annotation-engine";
+import type { Annotation, ArgumentDocument } from "@arg/annotation-engine";
 
 export function compareVersions(
   reference: ArgumentDocument,
@@ -10,64 +10,98 @@ export function compareVersions(
   ) {
     throw new Error("请使用原文和规范版本相同的两份文书");
   }
-  const key = (span: [number, number]) => span.join(":");
-  const refBySpan = new Map(
-    reference.annotations.map((item) => [key(item.span), item]),
-  );
-  const attemptBySpan = new Map(
-    attempt.annotations.map((item) => [key(item.span), item]),
-  );
+  function bySpan(items: Annotation[]) {
+    const result = new Map<string, Annotation[]>();
+    for (const item of items) {
+      const key = item.span.join(":");
+      const bucket = result.get(key) ?? [];
+      bucket.push(item);
+      result.set(key, bucket);
+    }
+    return result;
+  }
+  const refBySpan = bySpan(reference.annotations);
+  const attemptBySpan = bySpan(attempt.annotations);
   const boundaryKeys = new Set([...refBySpan.keys(), ...attemptBySpan.keys()]);
+  const points = Array.from(reference.source.text);
+  const passage = ({ span }: Annotation) => points.slice(...span).join("");
+  const refIds = new Map<string, string>();
+  const attemptIds = new Map<string, string>();
   let matches = 0;
+  let boundariesTotal = 0;
   const boundaries: string[] = [];
   const labels: string[] = [];
   for (const span of boundaryKeys) {
-    const expected = refBySpan.get(span);
-    const actual = attemptBySpan.get(span);
-    if (!expected || !actual) {
-      const fragment = (expected ?? actual)!;
-      boundaries.push(
-        `${expected ? "参考独有" : "作答独有"}：${textAt(reference.source.text, fragment.span)}`,
-      );
-    } else {
-      matches++;
-      if (expected.label !== actual.label)
-        labels.push(
-          `${textAt(reference.source.text, expected.span)} · 参考 ${expected.label ?? "待分类"} / 作答 ${actual.label ?? "待分类"}`,
+    const expected = refBySpan.get(span) ?? [];
+    const actual = attemptBySpan.get(span) ?? [];
+    boundariesTotal += Math.max(expected.length, actual.length);
+    if (!expected.length || !actual.length) {
+      for (const fragment of [...expected, ...actual]) {
+        boundaries.push(
+          `${expected.length ? "参考独有" : "作答独有"}：${passage(fragment)}（${fragment.id}）`,
         );
+      }
+      continue;
     }
+    const [a] = expected;
+    const [b] = actual;
+    if (expected.length !== 1 || actual.length !== 1) {
+      const labelsWithIds = (items: Annotation[]) =>
+        items.map(({ id, label }) => `${id} ${label ?? "待分类"}`).join("、");
+      boundaries.push(
+        `待人工核对：${passage(a!)} · 参考 ${labelsWithIds(expected)} / 作答 ${labelsWithIds(actual)}`,
+      );
+      continue;
+    }
+    matches++;
+    refIds.set(a!.id, span);
+    attemptIds.set(b!.id, span);
+    if (a!.label !== b!.label)
+      labels.push(
+        `${passage(a!)} · 参考 ${a!.label ?? "待分类"} / 作答 ${b!.label ?? "待分类"}`,
+      );
   }
-  function signatures(doc: ArgumentDocument) {
-    const spans = new Map(
-      doc.annotations.map(({ id, span }) => [id, key(span)]),
-    );
+  function signatures(doc: ArgumentDocument, spans: Map<string, string>) {
     const relations = new Map(
       doc.relations.map((relation) => [relation.id, relation]),
     );
-    const visit = (id: string | null, path: ReadonlySet<string>): string => {
-      if (id === null) return "□";
-      if (path.has(id)) return "↻";
+    const visit = (
+      id: string | null,
+      path: ReadonlySet<string>,
+    ): string | undefined => {
+      if (id === null || path.has(id)) return undefined;
       const relation = relations.get(id);
-      if (!relation) return spans.get(id) ?? "?";
+      if (!relation) return spans.get(id);
       const next = new Set(path).add(id);
       const args = relation.args.map((operand) => visit(operand, next));
+      if (args.some((arg) => arg === undefined)) return undefined;
       if (relation.kind === "J" || relation.kind === "I") args.sort();
       return `${relation.kind}(${args.join(", ")})`;
     };
-    return new Set(doc.relations.map(({ id }) => visit(id, new Set())));
+    return doc.relations.map(({ id, kind }) => ({
+      id,
+      kind,
+      key: visit(id, new Set()),
+    }));
   }
-  const expected = signatures(reference);
-  const actual = signatures(attempt);
-  const relationships = [
-    ...[...expected]
-      .filter((item) => !actual.has(item))
-      .map((item) => `参考独有：${item}`),
-    ...[...actual]
-      .filter((item) => !expected.has(item))
-      .map((item) => `作答独有：${item}`),
-  ];
+  const pool = new Map<string, string[]>();
+  const relationships: string[] = [];
+  for (const { id, kind, key } of signatures(reference, refIds)) {
+    if (key === undefined)
+      relationships.push(`参考关系 ${id}（${kind}）待核对端点`);
+    else pool.set(key, [...(pool.get(key) ?? []), id]);
+  }
+  for (const { id, kind, key } of signatures(attempt, attemptIds)) {
+    if (key === undefined)
+      relationships.push(`作答关系 ${id}（${kind}）待核对端点`);
+    else if (!pool.get(key)?.pop())
+      relationships.push(`作答独有：${key}（${id}）`);
+  }
+  for (const [key, ids] of pool) {
+    for (const id of ids) relationships.push(`参考独有：${key}（${id}）`);
+  }
   return {
-    agreement: boundaryKeys.size ? (matches * 100) / boundaryKeys.size : 0,
+    agreement: boundariesTotal ? (matches * 100) / boundariesTotal : 0,
     boundaries,
     labels,
     relationships,

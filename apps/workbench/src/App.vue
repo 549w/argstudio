@@ -15,6 +15,7 @@ import {
   labor,
   readFile,
   textDocument,
+  type ArchiveFormat,
 } from "./files";
 import { localCopy, type LocalEntry } from "./library";
 import { useWorkbench } from "./useWorkbench";
@@ -48,11 +49,15 @@ const {
 const page = ref<"welcome" | "library" | "tasks" | "notifications">("welcome");
 const taskView = ref<"assigned" | "created">("assigned");
 const fileInput = ref<HTMLInputElement>();
-const dialog = ref<"paste" | "login" | "submit" | "device" | "history" | null>(
-  null,
-);
+const dialog = ref<
+  "paste" | "login" | "submit" | "device" | "history" | "archive" | null
+>(null);
 const device = ref("");
 const importing = ref(false);
+const archiveName = ref("ARG-文书成果");
+const archiveFormats = ref<ArchiveFormat[]>(["json"]);
+const archiveBusy = ref(false);
+const archiveProgress = ref(0);
 const title = ref("");
 const paste = ref("");
 const query = ref("");
@@ -103,6 +108,8 @@ function go(next: typeof page.value) {
   activeId.value = null;
   page.value = next;
   if (next === "tasks" && token.value) void workbench.refresh();
+  if (next === "library" || next === "welcome")
+    void workbench.refreshLocalLibrary().catch(error);
 }
 
 function openRecent(entry: LocalEntry) {
@@ -180,8 +187,11 @@ function requestSubmit() {
   else void workbench.submit(active.value);
 }
 
-function archive() {
+async function archive() {
   const docs = localDocs.value;
+  const name = archiveName.value.trim();
+  const formats = [...archiveFormats.value];
+  if (archiveBusy.value || !docs.length || !name || !formats.length) return;
   if (
     docs.some(({ document }) =>
       diagnose(document).some(({ level }) => level === "error"),
@@ -190,7 +200,19 @@ function archive() {
     notice.value = "批量导出前，请修复当前列表中的文书结构错误";
     return;
   }
-  download(exportArchive(docs), "ARG-文书成果.zip");
+  archiveBusy.value = true;
+  archiveProgress.value = 0;
+  try {
+    const blob = await exportArchive(docs, formats, (done) => {
+      archiveProgress.value = done;
+    });
+    download(blob, `${name.replace(/\.zip$/i, "")}.zip`);
+    dialog.value = null;
+  } catch (failure) {
+    error(failure);
+  } finally {
+    archiveBusy.value = false;
+  }
 }
 
 function record(before: ArgumentDocument | undefined, command?: string) {
@@ -433,11 +455,19 @@ onUnmounted(() => {
                 :disabled="
                   !token ||
                   requestBusy ||
-                  (!!active.conflict && !active.pendingSubmission)
+                  ((!!active.conflict || active.assignment.closed) &&
+                    !active.pendingSubmission)
                 "
                 @click="requestSubmit"
               >
                 {{ active.pendingSubmission ? "重试原提交" : "提交版本" }}
+              </button>
+              <button
+                v-if="active.assignment?.closed"
+                :disabled="!token || requestBusy"
+                @click="workbench.openAssignment(active.assignment)"
+              >
+                刷新分派
               </button>
             </div>
           </div>
@@ -460,14 +490,16 @@ onUnmounted(() => {
                 : "本机练习已关闭教学过程记录。"
             }}
           </div>
-          <DocumentEditor
-            :key="active.id"
-            :doc="active.document"
-            :title="active.title"
-            :locked="!!active.assignment || !!practice"
-            @edit="edit"
-            @notice="notice = $event"
-          />
+          <KeepAlive :max="4">
+            <DocumentEditor
+              :key="active.id"
+              :doc="active.document"
+              :title="active.title"
+              :locked="!!active.assignment || !!practice"
+              @edit="edit"
+              @notice="notice = $event"
+            />
+          </KeepAlive>
         </template>
         <div v-else class="page-content">
           <template v-if="page === 'welcome'">
@@ -533,7 +565,7 @@ onUnmounted(() => {
           <template v-if="page === 'library'">
             <div class="section-heading">
               <h1>我的文书</h1>
-              <button :disabled="!localDocs.length" @click="archive">
+              <button :disabled="!localDocs.length" @click="dialog = 'archive'">
                 批量导出当前列表
               </button>
             </div>
@@ -695,7 +727,11 @@ onUnmounted(() => {
         ×
       </button>
     </div>
-    <div v-if="dialog" class="dialog-backdrop" @click.self="dialog = null">
+    <div
+      v-if="dialog"
+      class="dialog-backdrop"
+      @click.self="!archiveBusy && (dialog = null)"
+    >
       <section
         class="dialog"
         role="dialog"
@@ -707,6 +743,7 @@ onUnmounted(() => {
             submit: '确认提交',
             device: '设备用途',
             history: '版本历史',
+            archive: '批量导出',
           }[dialog]
         "
       >
@@ -761,6 +798,53 @@ onUnmounted(() => {
               继续提交
             </button>
           </div>
+        </template>
+        <template v-else-if="dialog === 'archive'">
+          <h2>批量导出 {{ localDocs.length }} 份文书</h2>
+          <form class="stack" @submit.prevent="archive">
+            <label class="field"
+              >压缩包名称<input
+                v-model="archiveName"
+                :disabled="archiveBusy"
+                required
+            /></label>
+            <label class="check"
+              ><input
+                v-model="archiveFormats"
+                value="json"
+                type="checkbox"
+                :disabled="archiveBusy"
+              />
+              JSON（可重新导入）</label
+            >
+            <label class="check"
+              ><input
+                v-model="archiveFormats"
+                value="xlsx"
+                type="checkbox"
+                :disabled="archiveBusy"
+              />
+              Excel</label
+            >
+            <div v-if="archiveBusy" role="status">
+              已整理 {{ archiveProgress }} / {{ localDocs.length }} 份
+            </div>
+            <div class="dialog-actions">
+              <button
+                type="button"
+                :disabled="archiveBusy"
+                @click="dialog = null"
+              >
+                关闭
+              </button>
+              <button
+                class="primary"
+                :disabled="archiveBusy || !archiveFormats.length"
+              >
+                下载 ZIP
+              </button>
+            </div>
+          </form>
         </template>
         <template v-else-if="dialog === 'history' && active">
           <h2>本机版本历史</h2>

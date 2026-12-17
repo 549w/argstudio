@@ -1,9 +1,9 @@
 import { computed, reactive, ref } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { ApiError, assignmentApi } from "./api";
+import { ApiError, assignmentApi, isDefiniteSubmissionRejection } from "./api";
 import {
   loadLibrary,
-  persistLibrary,
+  persistEntry,
   localCopy,
   type LocalEntry,
   type TaskOrigin,
@@ -42,10 +42,19 @@ export function useWorkbench() {
           : "操作失败，请稍后重试";
   }
 
-  function persist() {
+  function persist(entry: LocalEntry) {
     const account = owner.value;
-    const snapshot = JSON.parse(JSON.stringify(library.value)) as LocalEntry[];
-    const write = pendingWrite.then(() => persistLibrary(account, snapshot));
+    const snapshot = JSON.parse(JSON.stringify(entry)) as LocalEntry;
+    const write = pendingWrite.then(async () => {
+      // Previous saves in this window may have advanced the persisted revision.
+      snapshot.storageRevision = entry.storageRevision;
+      const result = await persistEntry(account, snapshot);
+      entry.storageRevision = result.entry.storageRevision;
+      if (result.archived && account === owner.value) {
+        library.value.unshift(result.archived);
+        notice.value = "同一文书在另一窗口有修改，已保留本机冲突副本";
+      }
+    });
     pendingWrite = write.catch(() => undefined);
     localStatus.value = "正在本机保存";
     void write.then(
@@ -72,6 +81,15 @@ export function useWorkbench() {
     initialized.value = true;
   }
 
+  async function refreshLocalLibrary() {
+    const account = owner.value;
+    await pendingWrite;
+    const stored = await loadLibrary(account);
+    if (account !== owner.value) return;
+    const known = new Set(library.value.map(({ id }) => id));
+    library.value.push(...stored.filter(({ id }) => !known.has(id)));
+  }
+
   function open(id: string) {
     if (!tabs.value.includes(id)) tabs.value.push(id);
     activeId.value = id;
@@ -96,7 +114,7 @@ export function useWorkbench() {
       updated: Date.now(),
     });
     open(id);
-    void persist().catch(() => undefined);
+    void persist(library.value[0]!).catch(() => undefined);
   }
 
   function duplicate(entry: LocalEntry, title = entry.title + "（副本）") {
@@ -111,8 +129,8 @@ export function useWorkbench() {
     add(title, localCopy(entry.document), origin);
   }
 
-  function checkpoint(entry: LocalEntry) {
-    if (entry.assignment) return;
+  function rememberCheckpoint(entry: LocalEntry) {
+    if (entry.assignment) return false;
     entry.checkpoints ??= [];
     if (
       !entry.checkpoints.some(
@@ -120,8 +138,13 @@ export function useWorkbench() {
       )
     ) {
       entry.checkpoints.unshift({ time: Date.now(), document: entry.document });
-      void persist().catch(() => undefined);
+      return true;
     }
+    return false;
+  }
+
+  function checkpoint(entry: LocalEntry) {
+    if (rememberCheckpoint(entry)) void persist(entry).catch(() => undefined);
   }
 
   function change(entry: LocalEntry, doc: ArgumentDocument) {
@@ -129,7 +152,7 @@ export function useWorkbench() {
       doc.source.revisionId !== entry.document.source.revisionId ||
       doc.notation.version !== entry.document.notation.version
     )
-      checkpoint(entry);
+      rememberCheckpoint(entry);
     entry.document = {
       ...doc,
       versionId: entry.assignment
@@ -138,7 +161,7 @@ export function useWorkbench() {
     };
     if (entry.assignment) entry.dirty = true;
     entry.updated = Date.now();
-    void persist().catch(() => undefined);
+    void persist(entry).catch(() => undefined);
   }
 
   function edit(doc: ArgumentDocument) {
@@ -197,6 +220,12 @@ export function useWorkbench() {
     if (!token.value) return;
     return run(async () => {
       assignments.value = await assignmentApi(token.value).list();
+      for (const entry of library.value) {
+        const latest = assignments.value.find(
+          ({ id }) => id === entry.assignment?.id,
+        );
+        if (latest) entry.assignment = latest;
+      }
     });
   }
 
@@ -204,7 +233,7 @@ export function useWorkbench() {
     return run(async () => {
       const workspace = await assignmentApi(token.value).open(assignment.id);
       const id = `assignment-${assignment.id}`;
-      const entry = library.value.find((item) => item.id === id);
+      let entry = library.value.find((item) => item.id === id);
       if (!entry) {
         library.value.unshift({
           id,
@@ -214,6 +243,7 @@ export function useWorkbench() {
           updated: Date.now(),
           savedVersion: workspace.document.versionId,
         });
+        entry = library.value[0]!;
       } else {
         entry.assignment = workspace.assignment;
         if (!entry.dirty && !entry.pendingSave) {
@@ -228,7 +258,7 @@ export function useWorkbench() {
         }
       }
       open(id);
-      await persist();
+      await persist(entry);
     });
   }
 
@@ -243,7 +273,7 @@ export function useWorkbench() {
         ) as ArgumentDocument,
       };
       const pending = entry.pendingSave;
-      await persist();
+      await persist(entry);
       try {
         const remote = await assignmentApi(token.value).save(
           entry.assignment.id,
@@ -257,7 +287,7 @@ export function useWorkbench() {
         entry.assignment = remote.assignment;
         entry.savedVersion = remote.document.versionId;
         entry.pendingSave = undefined;
-        await persist();
+        await persist(entry);
       } catch (failure) {
         if (
           failure instanceof ApiError &&
@@ -268,11 +298,11 @@ export function useWorkbench() {
           );
           entry.conflict = remote.document;
           entry.pendingSave = undefined;
-          await persist();
+          await persist(entry);
         }
         if (failure instanceof ApiError && failure.code === "INVALID_REQUEST") {
           entry.pendingSave = undefined;
-          await persist();
+          await persist(entry);
         }
         throw failure;
       }
@@ -296,14 +326,32 @@ export function useWorkbench() {
           operationId: crypto.randomUUID(),
           versionId: entry.savedVersion ?? entry.document.versionId,
         };
-        await persist();
+        await persist(entry);
       }
-      entry.submission = await assignmentApi(token.value).submit(
-        entry.assignment.id,
-        entry.pendingSubmission,
-      );
+      const api = assignmentApi(token.value);
+      const assignmentId = entry.assignment.id;
+      try {
+        entry.submission = await api.submit(
+          assignmentId,
+          entry.pendingSubmission,
+        );
+      } catch (failure) {
+        if (isDefiniteSubmissionRejection(failure)) {
+          entry.pendingSubmission = undefined;
+          if (failure instanceof ApiError && failure.code === "CLOSED")
+            entry.assignment = { ...entry.assignment, closed: true };
+          await persist(entry);
+          // Keep the local draft and the original rejection even if the refresh fails.
+          const latest = await api.open(assignmentId).catch(() => undefined);
+          if (latest) {
+            entry.assignment = latest.assignment;
+            await persist(entry);
+          }
+        }
+        throw failure;
+      }
       entry.pendingSubmission = undefined;
-      await persist();
+      await persist(entry);
       notice.value = `已提交 ${entry.submission.versionId}`;
     });
   }
@@ -318,7 +366,7 @@ export function useWorkbench() {
     entry.conflict = undefined;
     entry.pendingSave = undefined;
     histories.delete(entry.id);
-    void persist().catch(() => undefined);
+    void persist(entry).catch(() => undefined);
     notice.value = "已保留离线副本，原分派已切换到云端版本";
   }
 
@@ -336,6 +384,7 @@ export function useWorkbench() {
     requestBusy,
     initialized,
     load,
+    refreshLocalLibrary,
     error,
     open,
     close,

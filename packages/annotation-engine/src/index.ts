@@ -1,4 +1,5 @@
 import type { components } from "@arg/contracts";
+import { diffArrays } from "diff";
 
 export type ArgumentDocument = components["schemas"]["Document"];
 export type Annotation = ArgumentDocument["annotations"][number];
@@ -182,6 +183,62 @@ export function reviseText(
   };
 }
 
+export function reviseTextTo(
+  doc: ArgumentDocument,
+  text: string,
+  revisionId: string,
+) {
+  if (text === doc.source.text) return doc;
+  const before = Array.from(doc.source.text);
+  const after = Array.from(text);
+  let prefix = 0;
+  while (
+    prefix < Math.min(before.length, after.length) &&
+    before[prefix] === after[prefix]
+  )
+    prefix++;
+  let beforeEnd = before.length;
+  let afterEnd = after.length;
+  // Preserve the outside context before diffing repeated phrases inside the edit.
+  while (
+    beforeEnd > prefix &&
+    afterEnd > prefix &&
+    before[beforeEnd - 1] === after[afterEnd - 1]
+  ) {
+    beforeEnd--;
+    afterEnd--;
+  }
+  const changes = diffArrays(
+    before.slice(prefix, beforeEnd),
+    after.slice(prefix, afterEnd),
+  );
+  const edits: { span: Span; insert: string[] }[] = [];
+  let offset = prefix;
+  let edit: (typeof edits)[number] | undefined;
+  for (const change of changes) {
+    if (!change.added && !change.removed) {
+      offset += change.value.length;
+      edit = undefined;
+      continue;
+    }
+    if (!edit) {
+      edit = { span: [offset, offset], insert: [] };
+      edits.push(edit);
+    }
+    if (change.added) edit.insert = change.value;
+    else {
+      offset += change.value.length;
+      edit.span[1] = offset;
+    }
+  }
+  // Earlier offsets remain valid while edits are applied from the end of the source.
+  let current = doc;
+  for (const { span, insert } of edits.reverse()) {
+    current = reviseText(current, span, insert.join(""), revisionId);
+  }
+  return current;
+}
+
 export function diagnose(doc: ArgumentDocument): Diagnostic[] {
   const result: Diagnostic[] = [];
   const report = (
@@ -278,14 +335,23 @@ export function diagnose(doc: ArgumentDocument): Diagnostic[] {
 export function propositionRoles(doc: ArgumentDocument) {
   const premises = new Set<string>();
   const conclusions = new Set<string>();
+  const marks = new Set(doc.annotations.map(({ id }) => id));
+  const relations = new Map(doc.relations.map(({ id, args }) => [id, args]));
+  const visited = new Set<string>();
+  function collect(id: string) {
+    if (visited.has(id)) return;
+    visited.add(id);
+    if (marks.has(id)) premises.add(id);
+    else
+      for (const arg of relations.get(id) ?? []) if (arg !== null) collect(arg);
+  }
   for (const {
     kind,
     args: [source, target],
   } of doc.relations) {
     if (kind !== "S" || !source || !target) continue;
-    for (const { id } of reachableAnnotations(doc, source)) premises.add(id);
-    if (doc.annotations.some(({ id }) => id === target))
-      conclusions.add(target);
+    collect(source);
+    if (marks.has(target)) conclusions.add(target);
   }
   return new Map(
     doc.annotations.flatMap(({ id }) => {

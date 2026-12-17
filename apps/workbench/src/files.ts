@@ -3,7 +3,6 @@ import {
   defaultNotation,
   displayNames,
   expression,
-  textAt,
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 import validate from "virtual:arg-document-validator";
@@ -164,19 +163,52 @@ export function download(data: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export function exportArchive(
+export type ArchiveFormat = "json" | "xlsx";
+
+export async function exportArchive(
   entries: { title: string; document: ArgumentDocument }[],
+  formats: ArchiveFormat[],
+  progress: (done: number) => void,
 ) {
   const files: Record<string, Uint8Array> = {};
-  const manifest = entries.map((entry, i) => {
-    const path = `documents/${i + 1}-${entry.title.replace(/[^\p{L}\p{N}_. -]/gu, "_")}.json`;
-    files[path] = strToU8(JSON.stringify(entry.document, null, 2));
-    return {
-      path,
+  const manifest = [];
+  for (const [i, entry] of entries.entries()) {
+    const name = entry.title.replace(/[^\p{L}\p{N}_. -]/gu, "_");
+    const directory = `documents/${i + 1}-${name}`;
+    const paths = [];
+    if (formats.includes("json")) {
+      const path = `${directory}/${name}.json`;
+      files[path] = strToU8(JSON.stringify(entry.document, null, 2));
+      paths.push(path);
+    }
+    if (formats.includes("xlsx")) {
+      const path = `${directory}/${name}.xlsx`;
+      files[path] = new Uint8Array(
+        await (await exportSpreadsheet(entry.document)).arrayBuffer(),
+      );
+      paths.push(path);
+    }
+    manifest.push({
+      path: paths.find((path) => path.endsWith(".json")),
+      paths,
       title: entry.title,
       notationVersion: entry.document.notation.version,
-    };
-  });
+    });
+    progress(i + 1);
+  }
+  const listing = await writeWorkbook(
+    "成果清单",
+    [
+      ["文书", "规范版本", "文件"],
+      ...manifest.map(({ title, notationVersion, paths }) => [
+        title,
+        notationVersion,
+        paths.join("\n"),
+      ]),
+    ],
+    [30, 16, 85],
+  );
+  files["成果清单.xlsx"] = new Uint8Array(await listing.arrayBuffer());
   const versions = new Map(
     entries.map(({ document }) => [
       document.notation.version,
@@ -198,26 +230,35 @@ export function exportArchive(
 }
 
 export async function exportSpreadsheet(doc: ArgumentDocument) {
-  const { default: writeXlsxFile } = await import("write-excel-file");
   const names = displayNames(doc);
+  const points = Array.from(doc.source.text);
   const rows = [
     ["编号", "类型", "原文或表达式"],
     ...doc.annotations.map(({ id, label, span }) => [
       names.get(id)!,
       label ?? "",
-      textAt(doc.source.text, span),
+      points.slice(...span).join(""),
     ]),
     ...doc.relations.map(({ id, kind }) => [
       names.get(id)!,
       kind,
-      expression(doc, id),
+      expression(doc, id, names),
     ]),
   ];
+  return writeWorkbook("论证标注", rows, [12, 15, 95]);
+}
+
+async function writeWorkbook(
+  sheet: string,
+  rows: string[][],
+  widths: number[],
+) {
+  const { default: writeXlsxFile } = await import("write-excel-file");
   return writeXlsxFile(
     rows.map((row) => row.map((value) => ({ value, type: String }))),
     {
-      sheet: "论证标注",
-      columns: [{ width: 12 }, { width: 15 }, { width: 95 }],
+      sheet,
+      columns: widths.map((width) => ({ width })),
     },
   );
 }

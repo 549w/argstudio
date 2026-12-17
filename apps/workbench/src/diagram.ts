@@ -30,15 +30,21 @@ export function diagram(doc: ArgumentDocument) {
       width: 56,
       height: 34,
     })),
-    ...doc.relations.map(({ id, kind }, index) => ({
-      id,
-      label: kind === "I" ? "I / I" : kind,
-      kind,
-      x: 90 + (index % 4) * 105,
-      y: 85 + Math.floor(index / 4) * 130,
-      width: kind === "I" ? 47 : 30,
-      height: 30,
-    })),
+    ...doc.relations.map(({ id, kind, args }, index) => {
+      const label =
+        kind === "I" && args.length
+          ? args.map((arg) => names.get(arg ?? "") ?? "□").join(" / ")
+          : kind;
+      return {
+        id,
+        label,
+        kind,
+        x: 90 + (index % 4) * 105,
+        y: 85 + Math.floor(index / 4) * 130,
+        width: kind === "I" ? Math.max(47, label.length * 8 + 12) : 30,
+        height: 30,
+      };
+    }),
   ];
   for (const shape of shapes) {
     if (Object.hasOwn(doc.layout, shape.id))
@@ -61,6 +67,21 @@ export function diagram(doc: ArgumentDocument) {
     }
   }
   return { shapes, links };
+}
+
+export function argumentComponent(links: Link[], start: string) {
+  const neighbors = new Map<string, Set<string>>();
+  for (const { source, target } of links) {
+    if (!neighbors.has(source)) neighbors.set(source, new Set());
+    if (!neighbors.has(target)) neighbors.set(target, new Set());
+    neighbors.get(source)!.add(target);
+    neighbors.get(target)!.add(source);
+  }
+  const found = new Set([start]);
+  for (const id of found) {
+    for (const neighbor of neighbors.get(id) ?? []) found.add(neighbor);
+  }
+  return found;
 }
 
 export const ink = "#26334a";

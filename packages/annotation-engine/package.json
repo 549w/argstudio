@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@arg/contracts": "workspace:*"
+    "@arg/contracts": "workspace:*",
+    "diff": "8.0.3"
   }
 }

@@ -2,7 +2,8 @@
 import { Export, Graph } from "@antv/x6";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { diagram, ink, kindFill } from "./diagram";
+import { argumentComponent, diagram, ink, kindFill } from "./diagram";
+import { graphImageBlob } from "./graphImage";
 
 const props = defineProps<{ doc: ArgumentDocument; selected: string | null }>();
 const emit = defineEmits<{
@@ -136,16 +137,31 @@ function center(id: string) {
   if (cell?.isNode()) graph?.centerCell(cell);
 }
 
+function focusArgument() {
+  if (!graph || !props.selected) return;
+  const ids = argumentComponent(diagram(props.doc).links, props.selected);
+  const nodes = graph.getNodes().filter(({ id }) => ids.has(id));
+  if (nodes.length)
+    graph.zoomToRect(graph.getCellsBBox(nodes), { padding: 35, maxScale: 1.4 });
+}
+
 async function saveImage(format: "svg" | "png" | "jpg") {
   await nextTick();
   const instance = graph;
   if (!instance?.getNodes().length) throw new Error("请先创建标记或关系");
+  const content = instance.getContentArea();
+  const padding = 28;
   return new Promise<Blob>((resolve, reject) => {
     const options = {
-      padding: 28,
+      padding,
+      viewBox: content,
       backgroundColor: "#ffffff",
+      quality: 0.92,
       copyStyles: false,
       beforeSerialize(svg: SVGSVGElement) {
+        svg
+          .querySelector(".x6-graph-svg-viewport")
+          ?.removeAttribute("transform");
         svg.querySelectorAll(".x6-port").forEach((port) => port.remove());
         svg.querySelectorAll('[stroke="#3954bc"]').forEach((node) => {
           node.setAttribute("stroke", ink);
@@ -155,15 +171,25 @@ async function saveImage(format: "svg" | "png" | "jpg") {
       },
     };
     const completed = (data: string) => {
-      const media =
-        format === "svg" && !data.startsWith("data:")
-          ? Promise.resolve(new Blob([data], { type: "image/svg+xml" }))
-          : fetch(data).then((response) => response.blob());
-      void media.then(resolve, reject);
+      try {
+        resolve(graphImageBlob(data, format));
+      } catch (error) {
+        reject(error);
+      }
     };
     try {
-      if (format === "svg") instance.toSVG(completed, options);
-      else if (format === "png") instance.toPNG(completed, options);
+      if (format === "svg") {
+        instance.toSVG(completed, {
+          ...options,
+          preserveDimensions: true,
+          viewBox: {
+            x: content.x - padding,
+            y: content.y - padding,
+            width: content.width + 2 * padding,
+            height: content.height + 2 * padding,
+          },
+        });
+      } else if (format === "png") instance.toPNG(completed, options);
       else instance.toJPEG(completed, options);
     } catch (error) {
       reject(error);
@@ -219,13 +245,28 @@ onMounted(() => {
     zoom.value = Math.round(sx * 100);
   });
   resize = new ResizeObserver(([entry]) => {
-    if (entry) graph?.resize(entry.contentRect.width, entry.contentRect.height);
+    if (entry?.contentRect.width && entry.contentRect.height)
+      graph?.resize(entry.contentRect.width, entry.contentRect.height);
   });
   resize.observe(holder.value);
   draw();
   requestAnimationFrame(fit);
 });
-watch(() => props.doc, draw);
+watch(
+  () => props.doc,
+  (doc, previous) => {
+    const labelsOnly =
+      doc.layout === previous.layout &&
+      doc.relations === previous.relations &&
+      doc.annotations.length === previous.annotations.length &&
+      doc.annotations.every(
+        (item, index) =>
+          item.id === previous.annotations[index]?.id &&
+          item.span === previous.annotations[index]?.span,
+      );
+    if (!labelsOnly) draw();
+  },
+);
 watch(() => props.selected, highlight);
 onBeforeUnmount(() => {
   resize?.disconnect();
@@ -249,6 +290,7 @@ defineExpose({ saveImage, center });
       <span>{{ zoom }}%</span>
       <button aria-label="放大" @click="graph?.zoom(0.12)">＋</button>
       <button @click="fit">适应窗口</button>
+      <button :disabled="!selected" @click="focusArgument">定位分论证</button>
     </div>
   </div>
 </template>

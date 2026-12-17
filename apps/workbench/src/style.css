@@ -925,3 +925,11 @@ button.brand {
     height: 400px;
   }
 }
+.source-text [data-number]::before {
+  content: attr(data-number);
+  margin-inline-end: 0.2em;
+  font-size: 0.7em;
+  font-weight: 650;
+  color: var(--muted);
+  user-select: none;
+}

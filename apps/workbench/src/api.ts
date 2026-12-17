@@ -16,6 +16,7 @@ export class ApiError extends Error {
       {
         UNAUTHENTICATED: "会话已失效，请重新登录",
         FORBIDDEN: "当前账号无权操作，请刷新分派或检查账号",
+        CLOSED: "当前阶段已关闭，请在开放后刷新分派再提交",
         NOT_FOUND: "分派或目标版本已不可用",
         UNAVAILABLE: "邀请已失效",
         VERSION_CONFLICT: "云端已经有较新的版本，本机草稿已保留",
@@ -24,6 +25,16 @@ export class ApiError extends Error {
       }[code] ?? "服务请求失败，请稍后重试",
     );
   }
+}
+
+export function isDefiniteSubmissionRejection(failure: unknown) {
+  return (
+    failure instanceof ApiError &&
+    failure.status >= 400 &&
+    failure.status < 500 &&
+    ![408, 425, 429].includes(failure.status) &&
+    failure.code !== "UNKNOWN"
+  );
 }
 
 export function assignmentApi(token: string) {

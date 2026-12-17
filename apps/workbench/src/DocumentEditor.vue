@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onDeactivated, ref } from "vue";
 import {
   defaultNotation,
   diagnose,
@@ -9,8 +9,7 @@ import {
   propositionRoles,
   reachableAnnotations,
   removeElements,
-  reviseText,
-  textAt,
+  reviseTextTo,
   type ArgumentDocument,
   type Span,
 } from "@arg/annotation-engine";
@@ -35,6 +34,7 @@ const reading = ref<HTMLElement>();
 const graph = ref<InstanceType<typeof ArgumentCanvas>>();
 const fullText = ref(false);
 const selection = ref<Span | null>(null);
+const overlapChoices = ref<string[]>([]);
 const editText = ref(false);
 const sourceText = ref("");
 const relationKind = ref("S");
@@ -44,6 +44,7 @@ const firstWidth = ref(27);
 const secondWidth = ref(39);
 const names = computed(() => displayNames(props.doc));
 const annotations = computed(() => orderedAnnotations(props.doc));
+const sourcePoints = computed(() => Array.from(props.doc.source.text));
 const roles = computed(() => propositionRoles(props.doc));
 const diagnostics = computed(() => diagnose(props.doc));
 const activeMarks = computed(
@@ -62,29 +63,49 @@ const activeRelation = computed(() =>
 );
 const range = computed<Span>(() =>
   fullText.value
-    ? [0, Array.from(props.doc.source.text).length]
+    ? [0, sourcePoints.value.length]
     : props.doc.source.reasoningSpan,
 );
 const fields = computed(() => metadataFields[props.doc.metadata.kind] ?? {});
+onDeactivated(() => {
+  selection.value = null;
+  overlapChoices.value = [];
+  const selectionInDocument = window.getSelection();
+  if (reading.value?.contains(selectionInDocument?.anchorNode ?? null))
+    selectionInDocument?.removeAllRanges();
+});
 const sourceRuns = computed(() => {
   const [start, end] = range.value;
-  const points = Array.from(props.doc.source.text);
+  const points = sourcePoints.value;
   const boundaries = new Set([start, end]);
+  const starts = new Map<number, string[]>();
+  const ends = new Map<number, string[]>();
   for (const {
+    id,
     span: [from, to],
   } of annotations.value) {
     if (from < end && to > start) {
-      boundaries.add(Math.max(start, from));
-      boundaries.add(Math.min(end, to));
+      const left = Math.max(start, from);
+      const right = Math.min(end, to);
+      starts.set(left, [...(starts.get(left) ?? []), id]);
+      ends.set(right, [...(ends.get(right) ?? []), id]);
+      boundaries.add(left);
+      boundaries.add(right);
     }
   }
   const sorted = [...boundaries].sort((a, b) => a - b);
+  const active = new Set<string>();
   return sorted.slice(0, -1).map((from, i) => {
     const to = sorted[i + 1]!;
-    const ids = annotations.value
-      .filter(({ span }) => span[0] < to && span[1] > from)
-      .map(({ id }) => id);
-    return { from, text: points.slice(from, to).join(""), ids };
+    for (const id of ends.get(from) ?? []) active.delete(id);
+    const starting = starts.get(from) ?? [];
+    for (const id of starting) active.add(id);
+    return {
+      from,
+      text: points.slice(from, to).join(""),
+      ids: [...active],
+      starting,
+    };
   });
 });
 
@@ -101,10 +122,20 @@ function captureSelection() {
   )
     return;
   const prefix = document.createRange();
+  overlapChoices.value = [];
   prefix.selectNodeContents(reading.value);
   prefix.setEnd(selectedRange.startContainer, selectedRange.startOffset);
   const from = range.value[0] + Array.from(prefix.toString()).length;
   selection.value = [from, from + Array.from(selectedRange.toString()).length];
+}
+
+function chooseSourceMark(ids: string[]) {
+  if (selection.value || !ids.length) {
+    overlapChoices.value = [];
+    return;
+  }
+  if (ids.length > 1) overlapChoices.value = ids;
+  else select(ids[0]!, "source");
 }
 
 function report(error: unknown) {
@@ -142,6 +173,7 @@ function setReasoning() {
 }
 
 function select(id: string, from: "source" | "list" | "graph") {
+  overlapChoices.value = [];
   selected.value = id;
   if (from !== "list") {
     view.value = props.doc.relations.some((relation) => relation.id === id)
@@ -223,36 +255,13 @@ function startEdit() {
 }
 
 function applyText() {
-  const old = Array.from(props.doc.source.text);
-  const next = Array.from(sourceText.value.replace(/\r\n?/g, "\n"));
-  let start = 0;
-  while (
-    start < old.length &&
-    start < next.length &&
-    old[start] === next[start]
-  )
-    start++;
-  if (start === old.length && start === next.length) {
-    editText.value = false;
-    return;
-  }
-  let tail = 0;
-  while (
-    tail < old.length - start &&
-    tail < next.length - start &&
-    old[old.length - 1 - tail] === next[next.length - 1 - tail]
-  )
-    tail++;
   try {
-    emit(
-      "edit",
-      reviseText(
-        props.doc,
-        [start, old.length - tail],
-        next.slice(start, next.length - tail).join(""),
-        crypto.randomUUID(),
-      ),
+    const next = reviseTextTo(
+      props.doc,
+      sourceText.value.replace(/\r\n?/g, "\n"),
+      crypto.randomUUID(),
     );
+    if (next !== props.doc) emit("edit", next);
     editText.value = false;
   } catch (error) {
     report(error);
@@ -429,7 +438,7 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
                 roles.get(item.id)
               }}</span></span
             >
-            <span>{{ textAt(doc.source.text, item.span) }}</span>
+            <span>{{ sourcePoints.slice(...item.span).join("") }}</span>
           </button>
           <label v-if="activeAnnotation" class="field inset"
             >标记标签
@@ -662,14 +671,31 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
             v-for="run in sourceRuns"
             :key="run.from"
             :data-marks="JSON.stringify(run.ids)"
+            :data-number="
+              run.starting.map((id) => names.get(id)).join(' · ') || undefined
+            "
             :class="{
               marked: run.ids.length,
               overlap: run.ids.length > 1,
               focused: run.ids.some((id) => activeMarks.has(id)),
             }"
-            @click="run.ids[0] && !selection && select(run.ids[0], 'source')"
+            @click="chooseSourceMark(run.ids)"
             >{{ run.text }}</span
           >
+        </div>
+        <div
+          v-if="overlapChoices.length"
+          class="compact-actions"
+          aria-label="重叠标记选择"
+        >
+          <span>选择重叠标记</span>
+          <button
+            v-for="id in overlapChoices"
+            :key="id"
+            @click="select(id, 'source')"
+          >
+            {{ names.get(id) }}
+          </button>
         </div>
       </article>
     </section>

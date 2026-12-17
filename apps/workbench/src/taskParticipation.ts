@@ -4,7 +4,7 @@ type ContractAssignment = components["schemas"]["Assignment"];
 export type Assignment = Pick<
   ContractAssignment,
   "id" | "taskId" | "title" | "documentId" | "versionId"
->;
+> & { closed?: boolean; stage?: string };
 
 export function readAssignment({
   id,
@@ -12,8 +12,18 @@ export function readAssignment({
   title,
   documentId,
   versionId,
+  closed,
+  stage,
 }: Assignment): Assignment {
-  return { id, taskId, title, documentId, versionId };
+  return {
+    id,
+    taskId,
+    title,
+    documentId,
+    versionId,
+    ...(typeof closed === "boolean" ? { closed } : {}),
+    ...(typeof stage === "string" ? { stage } : {}),
+  };
 }
 
 export type AcceptedTask = { id: string; title: string };
