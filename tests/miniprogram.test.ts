@@ -5,22 +5,33 @@ import {
   acceptWithRecheck,
   currentUser,
   listAssignments,
+  listNotifications,
+  markNoticeRead,
   openAssignment,
   previewInvitation,
 } from "../apps/miniprogram/miniprogram/services/api";
+import {
+  loginWithWechat,
+  logout,
+} from "../apps/miniprogram/miniprogram/services/auth";
 import {
   ApiError,
   type Client,
   callApi,
 } from "../apps/miniprogram/miniprogram/services/client";
+import * as session from "../apps/miniprogram/miniprogram/services/session";
 import type { Transport } from "../apps/miniprogram/miniprogram/services/transport";
 import {
   deadlineText,
   describeAssignmentItem,
   describeError,
+  describeLoginError,
+  describeNotice,
   describeProgress,
   describeTask,
   identityText,
+  noticeKindText,
+  unreadCount,
 } from "../apps/miniprogram/miniprogram/services/view";
 
 async function mockUrl(onTestFinished: (fn: () => void) => void) {
@@ -211,7 +222,7 @@ test("identity, invitation and progress views use the new contract fields", asyn
   expect(describeAssignmentItem(workspace.assignment)).toEqual({
     id: "a1",
     title: "劳务合同案练习",
-    description: "学生 · 标注",
+    description: "学生 · 标注 · 邀请方 demo-teacher · 分派 a1",
   });
 
   await callApi(client, "POST", "/assignments/a1/submissions", {
@@ -225,4 +236,123 @@ test("identity, invitation and progress views use the new contract fields", asyn
   expect(deadlineText("2026-12-20T10:05:00Z")).toMatch(
     /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
   );
+});
+
+test("notifications can be listed, marked read and subscribed", async ({
+  onTestFinished,
+}) => {
+  const url = await mockUrl(onTestFinished);
+  const client = mockClient(url);
+  expect(await listNotifications(client)).toEqual([]);
+  const accepted = await acceptWithRecheck(client, "demo");
+  expect(accepted.kind).toBe("accepted");
+
+  const notices = await listNotifications(client);
+  expect(notices).toHaveLength(1);
+  expect(describeNotice(notices[0]!)).toMatchObject({
+    id: "n1",
+    title: "新任务",
+    read: false,
+    assignmentId: "a1",
+  });
+  expect(describeNotice(notices[0]!).description).toContain("任务 t1");
+  expect(unreadCount(notices)).toBe(1);
+  expect(noticeKindText("due")).toBe("即将截止");
+  expect(noticeKindText("something-new")).toBe("任务更新");
+
+  await markNoticeRead(client, "n1");
+  expect(unreadCount(await listNotifications(client))).toBe(0);
+  await expect(markNoticeRead(client, "missing")).rejects.toMatchObject({
+    code: "NOT_FOUND",
+    status: 404,
+  });
+
+  await expect(
+    callApi(mockClient(url, "other"), "POST", "/subscriptions", {
+      allowed: true,
+    }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(
+    await callApi(client, "POST", "/subscriptions", { allowed: true }),
+  ).toEqual({ allowed: true });
+  expect(
+    await callApi(client, "POST", "/subscriptions", { allowed: false }),
+  ).toEqual({ allowed: false });
+});
+
+test("wechat login stores the session token and logout clears it even offline", async ({
+  onTestFinished,
+}) => {
+  const storage = new Map<string, unknown>();
+  const globals = globalThis as unknown as { wx?: unknown };
+  const previous = globals.wx;
+  globals.wx = {
+    getStorageSync: (key: string) => storage.get(key) ?? "",
+    setStorageSync: (key: string, value: unknown) =>
+      void storage.set(key, value),
+    removeStorageSync: (key: string) => void storage.delete(key),
+    login: (options: { success: (res: { code: string }) => void }) =>
+      options.success({ code: "wx-code-123" }),
+  };
+  onTestFinished(() => {
+    globals.wx = previous;
+  });
+
+  const calls: Array<{
+    method: string;
+    path: string;
+    token: string | null;
+    body: unknown;
+  }> = [];
+  const authClient: Client = {
+    baseUrl: "https://auth.example.invalid",
+    getToken: () => session.getToken(),
+    transport: async (req) => {
+      const path = new URL(req.url).pathname;
+      calls.push({
+        method: req.method,
+        path,
+        token: req.token,
+        body: req.body,
+      });
+      if (req.method === "POST" && path === "/sessions/wechat") {
+        return { status: 200, body: { token: "tok-1", id: "demo-student" } };
+      }
+      if (req.method === "POST" && path === "/sessions/logout") {
+        return { status: 200, body: { ok: true } };
+      }
+      return { status: 404, body: { code: "NOT_FOUND" } };
+    },
+  };
+
+  expect(session.getToken()).toBeNull();
+  const result = await loginWithWechat(authClient);
+  expect(result).toEqual({ token: "tok-1", id: "demo-student" });
+  expect(session.getToken()).toBe("tok-1");
+  expect(calls[0]).toMatchObject({
+    method: "POST",
+    path: "/sessions/wechat",
+    token: null,
+    body: { code: "wx-code-123" },
+  });
+
+  await logout(authClient);
+  expect(session.getToken()).toBeNull();
+  expect(calls[1]).toMatchObject({
+    method: "POST",
+    path: "/sessions/logout",
+    token: "tok-1",
+  });
+
+  session.setToken("tok-2");
+  const offline: Client = {
+    baseUrl: "http://127.0.0.1:1",
+    getToken: () => session.getToken(),
+    transport: async () => {
+      throw Error("offline");
+    },
+  };
+  await logout(offline);
+  expect(session.getToken()).toBeNull();
+  expect(describeLoginError(new ApiError("FORBIDDEN"))).toContain("尚未绑定");
 });

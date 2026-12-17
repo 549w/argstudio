@@ -72,6 +72,7 @@ export function createMock() {
     versionId: document.versionId,
   });
   let accepted = false;
+  let noticeRead = false;
   const versions = new Set([document.versionId]);
   const receipts = new Map<string, { request: unknown; result: unknown }>();
   return createServer(async (req, res) => {
@@ -90,6 +91,24 @@ export function createMock() {
       return error(403, "FORBIDDEN");
     if (route === "GET /me")
       return reply(200, { id: "demo-student", displayName: "学生" });
+    if (route === "POST /subscriptions") {
+      let raw = "";
+      try {
+        req.setEncoding("utf8");
+        for await (const part of req) raw += part;
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+      const allowed = (parsed as { allowed?: unknown } | null)?.allowed;
+      if (typeof allowed !== "boolean") return error(400, "INVALID_REQUEST");
+      return reply(200, { allowed });
+    }
     if (route === "GET /notifications")
       return reply(
         200,
@@ -101,11 +120,16 @@ export function createMock() {
                 kind: "assigned",
                 assignmentId: "a1",
                 createdAt: "2026-12-14T00:00:00Z",
-                read: false,
+                read: noticeRead,
               },
             ]
           : [],
       );
+    if (route === "POST /notifications/n1/read") {
+      if (!accepted) return error(404, "NOT_FOUND");
+      noticeRead = true;
+      return reply(200, { ok: true });
+    }
     if (route === "GET /invitations/demo")
       return reply(200, { ...task, status: accepted ? "accepted" : "pending" });
     if (route === "POST /invitations/demo/accept") {

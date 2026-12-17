@@ -1,15 +1,40 @@
-import { currentUser } from "../../services/api";
+import {
+  currentUser,
+  listNotifications,
+  markNoticeRead,
+} from "../../services/api";
+import { loginWithWechat, logout } from "../../services/auth";
+import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
-import { describeError, identityText } from "../../services/view";
+import {
+  describeError,
+  describeLoginError,
+  identityText,
+  unreadCount,
+} from "../../services/view";
 
 Page({
   data: {
     envLabel: env.label,
+    mock: env.mockToken !== null,
     identity: "正在读取身份…",
     identityFailed: false,
+    needsLogin: false,
+    busy: false,
+    unread: 0,
+    noticeId: "",
+    noticeHint: "",
+  },
+  onLoad(query: Record<string, string | undefined>) {
+    if (query.notice) this.setData({ noticeId: query.notice });
   },
   onShow() {
-    void this.loadIdentity();
+    void this.refresh();
+  },
+  async refresh() {
+    await this.loadIdentity();
+    if (this.data.identityFailed) return;
+    await Promise.all([this.loadUnread(), this.handleNotice()]);
   },
   async loadIdentity() {
     try {
@@ -17,16 +42,91 @@ Page({
       this.setData({
         identity: identityText(identity, env.mockToken !== null),
         identityFailed: false,
+        needsLogin: false,
       });
     } catch (error) {
-      this.setData({ identity: describeError(error), identityFailed: true });
+      const unauth =
+        error instanceof ApiError && error.code === "UNAUTHENTICATED";
+      this.setData({
+        identity:
+          unauth && env.mockToken === null
+            ? "未登录，请先用微信登录。"
+            : describeError(error),
+        identityFailed: true,
+        needsLogin: unauth && env.mockToken === null,
+      });
+    }
+  },
+  async loadUnread() {
+    try {
+      this.setData({ unread: unreadCount(await listNotifications(client)) });
+    } catch {
+      this.setData({ unread: 0 });
+    }
+  },
+  async handleNotice() {
+    const id = this.data.noticeId;
+    if (!id) return;
+    this.setData({ noticeId: "" });
+    try {
+      const notices = await listNotifications(client);
+      const notice = notices.find((item) => item.id === id);
+      if (!notice) {
+        this.setData({
+          noticeHint:
+            "这条提醒已失效或不属于当前账号，请在“我参与的任务”中查看最新进度。",
+        });
+        return;
+      }
+      if (!notice.read) {
+        try {
+          await markNoticeRead(client, id);
+        } catch {
+          // 标记失败不拦截跳转，目标页会重新校验权限并解释原因
+        }
+      }
+      wx.navigateTo({
+        url: notice.assignmentId
+          ? "/pages/assignment/index?id=" +
+            encodeURIComponent(notice.assignmentId)
+          : "/pages/assignments/index",
+      });
+    } catch (error) {
+      this.setData({ noticeHint: describeError(error) });
     }
   },
   retryIdentity() {
     this.setData({ identity: "正在读取身份…", identityFailed: false });
-    void this.loadIdentity();
+    void this.refresh();
+  },
+  async login() {
+    if (this.data.busy) return;
+    this.setData({ busy: true, identity: "正在登录…", noticeHint: "" });
+    try {
+      await loginWithWechat(client);
+    } catch (error) {
+      this.setData({
+        busy: false,
+        identity: describeLoginError(error),
+        identityFailed: true,
+        needsLogin: false,
+      });
+      return;
+    }
+    this.setData({ busy: false });
+    await this.refresh();
+  },
+  async logout() {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    await logout(client);
+    this.setData({ busy: false, unread: 0, noticeHint: "" });
+    await this.refresh();
   },
   openAssignments() {
     wx.navigateTo({ url: "/pages/assignments/index" });
+  },
+  openNotifications() {
+    wx.navigateTo({ url: "/pages/notifications/index" });
   },
 });

@@ -1,4 +1,4 @@
-import type { components } from "@arg/contracts";
+import type { components, operations } from "@arg/contracts";
 import { ApiError, type Client, callApi } from "./client";
 
 type Model = components["schemas"];
@@ -7,12 +7,35 @@ export type Invitation = Model["Invitation"];
 export type Assignment = Model["Assignment"];
 export type Workspace = Model["Workspace"];
 export type Identity = Model["Identity"];
+export type Notification = Model["Notification"];
+export type LoginSession =
+  operations["wechatLogin"]["responses"][200]["content"]["application/json"];
 
 const resource = (path: string, id: string) =>
   path + "/" + encodeURIComponent(id);
 
 export function currentUser(client: Client) {
   return callApi<Identity>(client, "GET", "/me");
+}
+
+export function wechatLogin(client: Client, code: string) {
+  return callApi<LoginSession>(client, "POST", "/sessions/wechat", { code });
+}
+
+export function logoutSession(client: Client) {
+  return callApi<{ ok: boolean }>(client, "POST", "/sessions/logout");
+}
+
+export function listNotifications(client: Client) {
+  return callApi<Notification[]>(client, "GET", "/notifications");
+}
+
+export function markNoticeRead(client: Client, id: string) {
+  return callApi<{ ok: boolean }>(
+    client,
+    "POST",
+    resource("/notifications", id) + "/read",
+  );
 }
 
 export function previewInvitation(client: Client, id: string) {

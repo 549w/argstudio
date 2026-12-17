@@ -1,5 +1,11 @@
 import { ApiError } from "./client";
-import type { Assignment, Identity, Invitation, Workspace } from "./api";
+import type {
+  Assignment,
+  Identity,
+  Invitation,
+  Notification,
+  Workspace,
+} from "./api";
 
 export function describeError(error: unknown): string {
   const code = error instanceof ApiError ? error.code : "UNKNOWN";
@@ -19,6 +25,18 @@ export function describeError(error: unknown): string {
     default:
       return "服务暂时不可用，请稍后重试。";
   }
+}
+
+export function describeLoginError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "FORBIDDEN") {
+      return "当前微信账号尚未绑定 ARG 账号，请联系管理员绑定后再试。";
+    }
+    if (error.code === "PROVIDER_UNAVAILABLE") {
+      return "服务端尚未开启微信登录，请联系管理员。";
+    }
+  }
+  return describeError(error);
 }
 
 const ROLE_TEXT: Record<string, string> = {
@@ -42,11 +60,10 @@ export function stageText(stage: string | undefined): string {
   return (stage && STAGE_TEXT[stage]) || stage || "未说明";
 }
 
-export function deadlineText(deadline: string | null | undefined): string {
-  if (!deadline) return "未设置（由发起人手动结束）";
-  const date = new Date(deadline);
-  if (Number.isNaN(date.getTime())) return deadline;
-  const pad = (value: number) => String(value).padStart(2, "0");
+function formatTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (part: number) => String(part).padStart(2, "0");
   return (
     date.getFullYear() +
     "-" +
@@ -58,6 +75,10 @@ export function deadlineText(deadline: string | null | undefined): string {
     ":" +
     pad(date.getMinutes())
   );
+}
+
+export function deadlineText(deadline: string | null | undefined): string {
+  return deadline ? formatTime(deadline) : "未设置（由发起人手动结束）";
 }
 
 export function submissionText(
@@ -109,7 +130,12 @@ export interface AssignmentItemView {
 export function describeAssignmentItem(
   assignment: Assignment,
 ): AssignmentItemView {
-  const parts = [roleText(assignment.role), stageText(assignment.stage)];
+  const parts = [
+    roleText(assignment.role),
+    stageText(assignment.stage),
+    "邀请方 " + (assignment.inviter ?? "未说明"),
+    "分派 " + assignment.id,
+  ];
   if (assignment.closed) parts.push("已结束");
   return {
     id: assignment.id,
@@ -141,4 +167,38 @@ export function describeProgress(workspace: Workspace): ProgressView {
     versionId: assignment.versionId,
     submission: submissionText(assignment.submittedVersionId),
   };
+}
+
+const NOTICE_KIND_TEXT: Record<string, string> = {
+  assigned: "新任务",
+  submitted: "已提交",
+  "review-ready": "可复核",
+  due: "即将截止",
+  closed: "已结束",
+};
+
+export function noticeKindText(kind: string): string {
+  return NOTICE_KIND_TEXT[kind] ?? "任务更新";
+}
+
+export interface NoticeView {
+  id: string;
+  title: string;
+  description: string;
+  read: boolean;
+  assignmentId: string | null;
+}
+
+export function describeNotice(notice: Notification): NoticeView {
+  return {
+    id: notice.id,
+    title: noticeKindText(notice.kind),
+    description: "任务 " + notice.taskId + " · " + formatTime(notice.createdAt),
+    read: notice.read,
+    assignmentId: notice.assignmentId ?? null,
+  };
+}
+
+export function unreadCount(notices: Notification[]): number {
+  return notices.filter((notice) => !notice.read).length;
 }
