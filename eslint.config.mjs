@@ -8,6 +8,7 @@ export default defineConfig(
     "**/coverage/**",
     "**/miniprogram_npm/**",
     "apps/miniprogram/typings/**",
+    "apps/desktop/release/**",
   ]),
   js.configs.recommended,
   ts.configs.recommended,

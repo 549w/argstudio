@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json" with { type: "json" };
 import schema from "../packages/contracts/document.schema.json" with { type: "json" };
-import sample from "../docs/design/examples/labor.json" with { type: "json" };
+import sample from "../packages/contracts/examples/labor.json" with { type: "json" };
 import type { components, operations } from "../packages/contracts/api.d.ts";
 
 type Model = components["schemas"];
