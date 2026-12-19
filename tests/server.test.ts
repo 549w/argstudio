@@ -39,7 +39,7 @@ import { test, expect } from "vitest";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff } from "./handoff.ts";
-import sample from "../docs/design/examples/labor.json";
+import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup() {
   const schema = "arg_" + randomUUID().replaceAll("-", "");

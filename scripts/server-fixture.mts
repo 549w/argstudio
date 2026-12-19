@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { pathToFileURL } from "node:url";
-import sample from "../docs/design/examples/labor.json" with { type: "json" };
+import sample from "../packages/contracts/examples/labor.json" with { type: "json" };
 import { migrate, transaction, digest } from "../apps/server/src/db.ts";
 import { question } from "../apps/server/src/validation.ts";
 import type { Doc } from "../apps/server/src/db.ts";

@@ -1,7 +1,7 @@
 import { test, expect, vi, afterEach } from "vitest";
 import { critique } from "../apps/server/src/ai.ts";
 import { digest, type Doc } from "../apps/server/src/db.ts";
-import example from "../docs/design/examples/labor.json";
+import example from "../packages/contracts/examples/labor.json";
 const d = example as unknown as Doc;
 afterEach(() => {
   vi.unstubAllGlobals();
