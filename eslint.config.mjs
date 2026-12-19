@@ -3,7 +3,12 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import ts from "typescript-eslint";
 
 export default defineConfig(
-  globalIgnores(["**/dist/**", "**/coverage/**", "**/miniprogram_npm/**"]),
+  globalIgnores([
+    "**/dist/**",
+    "**/coverage/**",
+    "**/miniprogram_npm/**",
+    "apps/desktop/release/**",
+  ]),
   js.configs.recommended,
   ts.configs.recommended,
 );
