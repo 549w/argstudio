@@ -58,6 +58,29 @@ export async function handoff(url: string) {
     call(accept, "POST"),
   ]);
   expect(one).toEqual(two);
+  expect(await call(invitation)).toMatchObject({
+    status: "accepted",
+    allocation: "assigned",
+    canAccept: false,
+    assignments: [one],
+  });
+  for (const field of [
+    "creatorId",
+    "inviter",
+    "role",
+    "stage",
+    "actions",
+    "deadline",
+    "versionId",
+    "submittedVersionId",
+    "taskDocumentId",
+  ]) {
+    const broken = { ...one };
+    delete broken[field];
+    expect(ajv.validate("arg#/components/schemas/Assignment", broken)).toBe(
+      false,
+    );
+  }
   expect(await call("/notifications")).toMatchObject([
     { taskId: "t1", assignmentId: "a1" },
   ]);

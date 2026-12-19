@@ -10,7 +10,7 @@ export const versionId = z
   .string()
   .min(1)
   .max(200)
-  .regex(new RegExp("^[^\\u0000]+$","u"));
+  .regex(/^[^\p{Cc}]+$/u);
 export const title = z.string().trim().min(1).max(240);
 export const empty = z.strictObject({});
 export type Providers = {

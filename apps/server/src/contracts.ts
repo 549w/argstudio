@@ -6,17 +6,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.2.0" };
-const preserved = new Set([
-  "previewInvitation",
-  "acceptInvitation",
-  "listMyAssignments",
-  "openAssignment",
-  "submitVersion",
-  "saveVersion",
-  "listNotifications",
-  "currentUser",
-]);
+api.info = { title: "ARG 协作与教学 API", version: "0.3.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -33,7 +23,10 @@ const doc = ref("Document"),
   ok = shape({ ok: bool }),
   key = shape({ id: str }),
   epoch = shape({ epoch: num });
-const invites = arr(shape({ item: str, actor: str, id: str }));
+const role = { type: "string", enum: ["student", "reviewer", "annotator"] };
+const invites = arr(
+  shape({ item: nullable, actor: nullable, id: str, role, restricted: bool }),
+);
 const policies = shape({
   mode: str,
   feedback: str,
@@ -50,26 +43,162 @@ const suggestion = shape({
   relations: arr(obj),
   model: str,
 });
+const common = {
+  taskId: str,
+  title: str,
+  creatorId: str,
+  creator: str,
+  inviter: str,
+  role,
+  deadline: nullable,
+  stage: str,
+  closed: bool,
+};
+const assignment = {
+  ...common,
+  id: str,
+  documentId: str,
+  taskDocumentId: str,
+  versionId: str,
+  submittedVersionId: nullable,
+  epoch: num,
+  actions: ref("AllowedActions"),
+};
+const pair = { answer: str, work: str };
+const label = shape({ ...pair, label: bool });
+const ratio = { type: ["number", "null"] };
+Object.assign(api.components.schemas, {
+  WechatSession: shape({ token: str, id: str }),
+  AllowedActions: shape({
+    save: bool,
+    submit: bool,
+    compare: bool,
+    decide: bool,
+  }),
+  Assignment: { ...shape(assignment), additionalProperties: false },
+  Invitation: {
+    ...shape({
+      ...common,
+      status: { type: "string", enum: ["accepted", "pending"] },
+      allocation: { type: "string", enum: ["pending", "waiting", "assigned"] },
+      assignments: arr(ref("Assignment")),
+      canAccept: bool,
+      restricted: bool,
+      expiresAt: str,
+    }),
+    additionalProperties: false,
+  },
+  Notification: shape({
+    id: str,
+    kind: str,
+    taskId: str,
+    assignmentId: nullable,
+    invitationId: nullable,
+    read: bool,
+    createdAt: str,
+  }),
+  Participant: shape({ ...assignment, actor: str }),
+  AcceptedParticipant: shape({
+    invitation: str,
+    actor: str,
+    display: str,
+    role,
+    assignments: arr(str),
+  }),
+  Agreement: shape({ actors: arr(str), ratio, warn: bool }),
+  Decision: shape({
+    id: str,
+    item: str,
+    stage: str,
+    reviewer: str,
+    reviewed: arr(str),
+    result: doc,
+    reason: str,
+    previous: nullable,
+    created: str,
+    agreement: { anyOf: [arr(ref("Agreement")), { type: "null" }] },
+  }),
+  Review: shape({
+    id: str,
+    item: str,
+    actor: str,
+    category: str,
+    reason: str,
+    targets: arr(str),
+    created: str,
+  }),
+  Differences: shape({
+    boundaries: shape({
+      matched: arr(label),
+      missing: arr(str),
+      review: arr(str),
+      extra: arr(str),
+    }),
+    labels: shape({ matched: num, different: arr(label) }),
+    relations: shape({
+      matched: arr(shape(pair)),
+      missing: arr(str),
+      extra: arr(str),
+      unresolved: arr(str),
+    }),
+  }),
+  GradeReport: {
+    ...shape({
+      method: { type: "string", enum: ["rules", "ai"] },
+      reference: doc,
+      answerVersion: str,
+      workVersion: str,
+      differences: ref("Differences"),
+      review: str,
+      evaluation: shape({
+        model: str,
+        comments: arr(shape({ target: str, text: str })),
+      }),
+    }),
+    required: [
+      "method",
+      "reference",
+      "answerVersion",
+      "workVersion",
+      "differences",
+    ],
+  },
+  Grade: shape({
+    id: str,
+    submission: str,
+    report: ref("GradeReport"),
+    by_actor: str,
+    created: str,
+  }),
+  Student: shape({
+    actor: str,
+    copy: str,
+    submission: nullable,
+    version: nullable,
+    report: { anyOf: [ref("GradeReport"), { type: "null" }] },
+  }),
+});
 const responses: Record<string, unknown> = {
+  currentUser: ref("Identity"),
+  listNotifications: arr(ref("Notification")),
+  previewInvitation: ref("Invitation"),
+  acceptInvitation: { oneOf: [ref("Assignment"), ref("Invitation")] },
+  listMyAssignments: arr(ref("Assignment")),
+  openAssignment: ref("Workspace"),
+  saveVersion: ref("Workspace"),
+  submitVersion: ref("Submission"),
+  delegate: ok,
+  withdrawInvitation: ok,
+  participants: arr(ref("AcceptedParticipant")),
+  batchAllocate: arr(shape({ actor: str, item: str, id: str })),
   uploadMaterials: arr(shape({ id: str, name: str })),
   readMaterial: shape({ name: str, base64: str }),
-  wechatLogin: shape({ token: str, id: str }),
+  wechatLogin: ref("WechatSession"),
   logout: ok,
-  spaces: arr(
-    shape({ id: str, title: str, owner_id: str, admin: bool, rights: obj }),
-  ),
-  memberDefaults: ok,
-  createSpace: key,
-  listMembers: arr(
-    shape({ actor: str, display: str, admin: bool, rights: obj }),
-  ),
-  inviteMember: shape({ code: str }),
-  joinSpace: key,
-  changeMembership: ok,
   listDocuments: arr(
     shape({
       id: str,
-      space: nullable,
+
       head: str,
       origin: { type: ["object", "null"] },
       metadata: obj,
@@ -79,7 +208,7 @@ const responses: Record<string, unknown> = {
   readDocument: shape({ document: doc, history }),
   readRevision: doc,
   saveDocument: doc,
-  transferDocument: { anyOf: [key, doc] },
+  copyDocument: doc,
   publishNotation: shape({ labels: obj, relations: obj, version: str }),
   notations: arr(obj),
   assignmentHistory: shape({
@@ -100,7 +229,10 @@ const responses: Record<string, unknown> = {
     shape({
       id: str,
       title: str,
-      space: nullable,
+      creatorId: str,
+      creator: str,
+      participating: bool,
+      canManage: bool,
       created: bool,
       teaching: bool,
       workflow: bool,
@@ -114,11 +246,11 @@ const responses: Record<string, unknown> = {
       deadline: nullable,
       closed: bool,
       final: nullable,
-      participants: arr(obj),
+      participants: arr(ref("Participant")),
     }),
   ),
-  delegateTask: ok,
-  pendingInvitations: arr(shape({ id: str, item: str })),
+
+  pendingInvitations: arr(shape({ id: str, item: nullable, task: str })),
   revokeAccess: ok,
   changeSchedule: epoch,
   compareSubmissions: shape({
@@ -127,9 +259,9 @@ const responses: Record<string, unknown> = {
     stage: str,
     current: nullable,
     rows: arr(shape({ id: str, actor: str, version: str, body: doc })),
-    agreement: arr(obj),
-    decisions: arr(obj),
-    notes: arr(obj),
+    agreement: arr(ref("Agreement")),
+    decisions: arr(ref("Decision")),
+    notes: arr(ref("Review")),
   }),
   recordReview: key,
   decideCase: shape({ id: str, result: doc, epoch: num }),
@@ -139,16 +271,16 @@ const responses: Record<string, unknown> = {
   readPolicy: shape({ policy: policies, released: bool }),
   configureLesson: policies,
   releaseLesson: shape({ released: bool }),
-  feedback: shape({ answer: doc, report: obj }),
-  gradeSubmission: shape({ id: str, report: obj }),
-  gradeHistory: shape({ answer: doc, work: doc, grades: arr(obj) }),
+  feedback: shape({ answer: doc, report: ref("GradeReport") }),
+  gradeSubmission: shape({ id: str, report: ref("GradeReport") }),
+  gradeHistory: shape({ answer: doc, work: doc, grades: arr(ref("Grade")) }),
   captureEvents: shape({ accepted: num }),
   replay: shape({ events: arr(obj), gaps: arr(arr(num)), versions: arr(doc) }),
   classLearning: arr(
     shape({
       item: str,
       metadata: obj,
-      students: arr(obj),
+      students: arr(ref("Student")),
       submitted: num,
       graded: num,
     }),
@@ -166,10 +298,6 @@ const paths: Record<string, Record<string, unknown>> = {};
 for (const r of routes) {
   const path = r.path.replace(/:(\w+)/g, "{$1}");
   const verbs = (paths[path] ??= {});
-  if (preserved.has(r.name)) {
-    verbs[r.method] = api.paths[path][r.method];
-    continue;
-  }
   if (!responses[r.name]) throw Error("Missing response: " + r.name);
   const input = z.toJSONSchema(r.schema, {
     io: "input",
@@ -185,7 +313,12 @@ for (const r of routes) {
   const body =
     r.method === "post" &&
     (!input.properties || Object.keys(input.properties).length)
-      ? { requestBody: { required: true, ...json(input) } }
+      ? {
+          requestBody: {
+            required: r.name !== "acceptInvitation",
+            ...json(input),
+          },
+        }
       : {};
   verbs[r.method] = {
     operationId: r.name,

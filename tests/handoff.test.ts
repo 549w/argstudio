@@ -40,3 +40,19 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
   const port = addr.port;
   await handoff("http://127.0.0.1:" + port);
 });
+test("consumer contract requires progress, decisions, grades and notification fields", () => {
+  for (const [name, fields] of Object.entries({
+    Participant: ["actor", "actions", "taskDocumentId"],
+    Decision: ["result", "reviewer", "reviewed", "previous"],
+    GradeReport: ["answerVersion", "workVersion", "differences", "reference"],
+    Student: ["actor", "copy", "report", "submission"],
+    Notification: ["taskId", "assignmentId", "invitationId"],
+    Invitation: ["assignments", "canAccept", "inviter", "role", "allocation"],
+  })) {
+    const schema =
+      api.components.schemas[name as keyof typeof api.components.schemas];
+    expect("required" in schema && schema.required).toEqual(
+      expect.arrayContaining(fields),
+    );
+  }
+});

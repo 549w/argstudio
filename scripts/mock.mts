@@ -54,12 +54,13 @@ export function createMock() {
   const task = {
     taskId: "t1",
     title: "劳务合同案练习",
-    space: "个人",
-    role: "student" as const,
-    inviter: "demo-teacher",
+    creator: "teacher",
+    creatorId: "teacher",
+    role: "annotator" as const,
+    inviter: "teacher",
     stage: "annotation",
     closed: false,
-    organizationId: null,
+
     deadline: null,
   };
   let submittedVersionId: string | null = null;
@@ -67,6 +68,8 @@ export function createMock() {
     ...task,
     id: "a1",
     taskDocumentId: "td1",
+    epoch: 0,
+    actions: { save: true, submit: true, compare: false, decide: false },
     submittedVersionId,
     documentId: document.documentId,
     versionId: document.versionId,
@@ -85,6 +88,19 @@ export function createMock() {
     const error = (status: number, code: Model["Error"]["code"]) =>
       reply(status, { code });
     const route = req.method + " " + req.url;
+    if (route === "POST /sessions/wechat") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      try {
+        const code = JSON.parse(raw).code;
+        if (code === "demo-code")
+          return reply(200, { id: "demo-student", token: "demo-student" });
+        if (code === "unverified") return error(503, "PROVIDER_UNAVAILABLE");
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+      return error(401, "UNAUTHENTICATED");
+    }
     if (!req.headers.authorization) return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
       return error(403, "FORBIDDEN");
@@ -100,14 +116,25 @@ export function createMock() {
                 taskId: "t1",
                 kind: "assigned",
                 assignmentId: "a1",
+                invitationId: null,
                 createdAt: "2026-12-14T00:00:00Z",
                 read: false,
               },
             ]
           : [],
       );
+    if (route === "POST /invitations/closed/accept")
+      return error(409, "CLOSED");
     if (route === "GET /invitations/demo")
-      return reply(200, { ...task, status: accepted ? "accepted" : "pending" });
+      return reply(200, {
+        ...task,
+        assignments: accepted ? [assignment()] : [],
+        allocation: accepted ? "assigned" : "pending",
+        canAccept: !accepted,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+        status: accepted ? "accepted" : "pending",
+      });
     if (route === "POST /invitations/demo/accept") {
       accepted = true;
       return reply(200, assignment());
