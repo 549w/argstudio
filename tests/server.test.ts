@@ -1405,3 +1405,55 @@ pg(
     expect((await call(path)).history).toHaveLength(4);
   },
 );
+pg(
+  "targeted invitation retries, extension and shorter expiry govern the original link",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const send = async (actor: string, expires?: string) => {
+      const [inv] = await call("/tasks/t1/invitations", "teacher", {
+        items: ["td1"],
+        targets: [{ actor, duty: "annotator" }],
+        expires,
+      });
+      return "/invitations/" + inv.id;
+    };
+    const student = "demo-student",
+      original = "/invitations/demo";
+    const after = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const hour = after(3600000),
+      day = after(86400000);
+    for (const expires of [day, hour, hour, undefined]) {
+      expect(await send(student, expires)).toBe(original);
+      expect((await call(original, student)).expiresAt).toBe(expires ?? hour);
+    }
+    const other = await send("other", day);
+    const short = after(1400);
+    for (const [actor, path] of [
+      [student, original],
+      ["other", other],
+    ] as const) {
+      expect(await send(actor, short)).toBe(path);
+      expect((await call(path, actor)).expiresAt).toBe(short);
+    }
+    const extended = await send("reviewer", short);
+    expect(await send("reviewer", day)).toBe(extended);
+    expect((await call(extended, "reviewer")).expiresAt).toBe(day);
+    await call(other + "/accept", "other", {});
+    await new Promise((r) =>
+      setTimeout(r, Date.parse(short) - Date.now() + 50),
+    );
+    await call(original, student, undefined, 410);
+    expect(await call(original + "/accept", student, {}, 410)).toMatchObject({
+      code: "UNAVAILABLE",
+    });
+    await call(extended + "/accept", "reviewer", {});
+    expect((await call(other, "other")).assignments).toHaveLength(1);
+    await call(other + "/accept", "other", {});
+    expect(
+      (await pool.query("select actor from assignments order by actor")).rows,
+    ).toEqual([{ actor: "other" }, { actor: "reviewer" }]);
+    expect((await pool.query("select id from invitations")).rowCount).toBe(3);
+  },
+  15000,
+);

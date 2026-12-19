@@ -52,13 +52,20 @@ export async function distribute(
       const prior = actor
         ? (
             await db.query(
-              "select id from invitations where task=$1 and item is not distinct from $2 and actor=$3 and duty=$4 and restricted=$5 and not revoked and expires>now() order by expires desc limit 1",
+              "select id from invitations where task=$1 and item is not distinct from $2 and actor=$3 and duty=$4 and restricted=$5 and not revoked and expires>clock_timestamp() order by expires desc limit 1 for update",
               [task, item, actor, duty, restricted],
             )
           ).rows[0]
         : null;
       const token = prior?.id ?? uid();
-      if (!prior) {
+      if (prior && expires) {
+        // Keep the link and acceptance mapping. A retry without an explicit
+        // expiry must not roll the seven-day default forward.
+        await db.query(
+          "update invitations set expires=$2 where id=$1 and expires is distinct from $2::timestamptz",
+          [token, expires],
+        );
+      } else if (!prior) {
         await db.query(
           "insert into invitations(id,task,item,actor,sender,duty,restricted,expires) values($1,$2,$3,$4,$5,$6,$7,coalesce($8::timestamptz,now()+interval '7 days'))",
           [token, task, item, actor, user, duty, restricted, expires],
