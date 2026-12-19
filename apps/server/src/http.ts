@@ -6,9 +6,23 @@ export const id = z
   .min(1)
   .max(160)
   .regex(/^[\p{L}\p{N}_.-]+$/u);
+export const versionId = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(new RegExp("^[^\\u0000]+$","u"));
 export const title = z.string().trim().min(1).max(240);
 export const empty = z.strictObject({});
+export type Providers = {
+  wechat?: (code: string) => Promise<unknown>;
+  eligible?: (request: {
+    actor: string;
+    invitation: string;
+    proof: string;
+  }) => Promise<boolean>;
+};
 export type Context = {
+  providers: Providers;
   db: Db;
   user: string;
   params: Record<string, string>;

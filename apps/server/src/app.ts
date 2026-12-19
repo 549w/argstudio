@@ -17,11 +17,11 @@ import { ZodError } from "zod";
 import { Failure, transaction, valid } from "./db.ts";
 import { identify } from "./identity.ts";
 import { routes } from "./routes.ts";
-import type { Endpoint } from "./http.ts";
+import type { Endpoint, Providers } from "./http.ts";
 
 // Each route definition is also used to publish the request schema. Apply Nest
 // decorators at registration so the same sources run under native Node TS.
-function controller(pool: Pool, route: Endpoint) {
+function controller(pool: Pool, route: Endpoint, providers: Providers) {
   class Action {
     async run(req: Request) {
       try {
@@ -38,7 +38,10 @@ function controller(pool: Pool, route: Endpoint) {
             route.name === "wechatLogin"
               ? ""
               : await identify(db, token, route.name === "logout");
-          return route.run({ db, user, token, params }, req.body ?? {});
+          return route.run(
+            { db, user, token, params, providers },
+            req.body ?? {},
+          );
         });
       } catch (err) {
         if (err instanceof Failure)
@@ -72,9 +75,11 @@ function controller(pool: Pool, route: Endpoint) {
     decorator(proto, "run", desc);
   return Action;
 }
-export async function createApp(pool: Pool) {
+export async function createApp(pool: Pool, providers: Providers = {}) {
   class ServerModule {}
-  Module({ controllers: routes.map((r) => controller(pool, r)) })(ServerModule);
+  Module({ controllers: routes.map((r) => controller(pool, r, providers)) })(
+    ServerModule,
+  );
   const app = await NestFactory.create<NestExpressApplication>(ServerModule, {
     logger: false,
     abortOnError: false,

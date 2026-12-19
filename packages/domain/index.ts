@@ -1,4 +1,3 @@
-/** Task responsibility is independent from organization membership. */
 export type Role = "annotator" | "student" | "reviewer";
 export type Stage = "cut" | "annotation" | "review" | "graph";
 export interface TeachingPolicy {
@@ -8,4 +7,3 @@ export interface TeachingPolicy {
   studentAI: boolean;
   record: boolean;
 }
-export type Capabilities = { edit: boolean; invite: boolean; create: boolean };
