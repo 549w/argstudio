@@ -41,7 +41,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { test, expect } from "vitest";
+import { test, expect, vi } from "vitest";
+import { digest } from "../apps/server/src/db.ts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff } from "./handoff.ts";
@@ -2008,4 +2009,86 @@ pg(
     await call(item + "/revoke", "teacher", { actor: "other" });
     await call(workflow, "other", undefined, 403);
   },
+);
+pg(
+  "slow model work releases locks and rechecks version, answer, authorization and session",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+    const url = "https://example.invalid/slow";
+    for (const [k, v] of Object.entries({
+      AI_URL: url,
+      AI_API_KEY: "test",
+      AI_MODEL: "test",
+      AI_ENABLED: "true",
+      AI_PAUSE_FILE: "",
+      AI_APPROVED_SHA256: digest(sample.source.text),
+    }))
+      vi.stubEnv(k, v);
+    const original = globalThis.fetch;
+    let during: () => Promise<unknown> = async () => {};
+    vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
+      if (input !== url) return original(input, options);
+      const request = JSON.parse(String(options.body));
+      const grading = !!JSON.parse(request.messages[1].content).answer;
+      await during();
+      const result = grading
+        ? { comments: [] }
+        : { annotations: [], relations: [] };
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify(result) } }],
+      });
+    });
+    const teaching = {
+      mode: "practice",
+      feedback: "submitted",
+      grading: "ai",
+      studentAI: true,
+    };
+    const { paths, item } = await publish(call, { teaching }, [
+      "other",
+      "demo-student",
+    ]);
+    const path = paths[0]!;
+    const sub = await call(path + "/submissions", "other", {
+      versionId: sample.versionId,
+      operationId: "s",
+    });
+    const b = { submission: sub.id };
+    const ref = await call(item + "/answer");
+    during = () =>
+      call(item + "/answer", "teacher", {
+        expected: ref.answerRef,
+        answer: { document: { ...sample, documentId: "updated" } },
+      });
+    await call(item + "/grade", "teacher", b, 409);
+    expect((await pool.query("select id from grades")).rowCount).toBe(0);
+    during = () =>
+      call(item + "/policy", "teacher", { ...teaching, feedback: "manual" });
+    await call(path + "/feedback", "other", b, 409);
+    await call(path + "/feedback", "other", b, 403);
+    expect((await pool.query("select id from grades")).rowCount).toBe(0);
+    await call(item + "/release", "teacher", {});
+    during = async () => {};
+    const replies = await Promise.all(
+      [1, 2].map(() => call(path + "/feedback", "other", b)),
+    );
+    expect(replies[0]).toEqual(replies[1]);
+    expect((await pool.query("select id from grades")).rowCount).toBe(1);
+    during = () =>
+      call(path + "/versions", "other", {
+        operationId: "edit",
+        document: sample,
+      });
+    await call(path + "/suggestions", "other", {}, 409);
+    during = () => call(item + "/revoke", "teacher", { actor: "other" });
+    await call(path + "/suggestions", "other", {}, 403);
+    during = () => call("/sessions/logout", "demo-student", {});
+    await call(paths[1] + "/suggestions", "demo-student", {}, 401);
+  },
+  15000,
 );

@@ -14,10 +14,15 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { Request } from "express";
 import { Pool } from "pg";
 import { ZodError } from "zod";
-import { Failure, transaction, valid } from "./db.ts";
+import { Failure, transaction, valid, requireThat } from "./db.ts";
 import { identify } from "./identity.ts";
 import { routes } from "./routes.ts";
-import { versionId, type Endpoint, type Providers } from "./http.ts";
+import {
+  OutsideTransaction,
+  versionId,
+  type Endpoint,
+  type Providers,
+} from "./http.ts";
 
 // Each route definition is also used to publish the request schema. Apply Nest
 // decorators at registration so the same sources run under native Node TS.
@@ -35,7 +40,7 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
               : v.length <= 200 && !v.includes("\0"),
           ),
         );
-        return await transaction(pool, async (db) => {
+        const action = await transaction(pool, async (db) => {
           const user =
             route.name === "wechatLogin"
               ? ""
@@ -44,6 +49,16 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
             { db, user, token, params, providers },
             req.body ?? {},
           );
+        });
+        if (!(action instanceof OutsideTransaction)) return action;
+        const result = await action.perform();
+        return await transaction(pool, async (db) => {
+          requireThat(
+            (await identify(db, token)) === action.actor,
+            401,
+            "UNAUTHENTICATED",
+          );
+          return action.finish(db, result);
         });
       } catch (err) {
         if (err instanceof Failure)

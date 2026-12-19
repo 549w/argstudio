@@ -28,6 +28,22 @@ export type Context = {
   params: Record<string, string>;
   token: string;
 };
+// Never retain a database client during remote calls or packaging. The
+// second transaction rechecks the session before the resource-specific guard.
+export class OutsideTransaction<T> {
+  readonly actor: string;
+  readonly perform: () => Promise<T>;
+  readonly finish: (db: Db, result: T) => Promise<unknown>;
+  constructor(
+    actor: string,
+    perform: () => Promise<T>,
+    finish: (db: Db, result: T) => Promise<unknown>,
+  ) {
+    this.actor = actor;
+    this.perform = perform;
+    this.finish = finish;
+  }
+}
 export interface Endpoint {
   path: string;
   method: "get" | "post";

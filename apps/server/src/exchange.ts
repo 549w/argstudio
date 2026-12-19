@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 import { zipSync, unzipSync } from "fflate";
 import ExcelJS from "exceljs";
-import { uid, type Db, type Doc, valid, requireThat } from "./db.ts";
+import { current, uid, type Db, type Doc, valid, requireThat } from "./db.ts";
 import { itemAccess, owned } from "./access.ts";
-import { get, post, id, empty, versionId } from "./http.ts";
+import { OutsideTransaction, get, post, id, empty, versionId } from "./http.ts";
 import { library, revision, put, checkNotation } from "./documents.ts";
 import { publishable, documentInput } from "./validation.ts";
 const target = z.union([
@@ -179,17 +179,25 @@ export const exchange = [
     empty,
     async ({ db, user, params: p }) => {
       const { m, payload } = await job(db, user, p.job!);
-      if (!payload) {
-        const bytes =
+      const done = { state: "ready", progress: 100 };
+      if (payload) return done;
+      return new OutsideTransaction(
+        user,
+        async () =>
           m.format === "json"
             ? Buffer.from(JSON.stringify(m.entries[0]!.document))
-            : await pack(m);
-        await db.query(
-          "update exports set state='ready',payload=$1 where id=$2",
-          [bytes, p.job],
-        );
-      }
-      return { state: "ready", progress: 100 };
+            : pack(m),
+        async (fresh, bytes) => {
+          const latest = await job(fresh, user, p.job!);
+          current(same(m, latest.m));
+          if (!latest.payload)
+            await fresh.query(
+              "update exports set state='ready',payload=$1 where id=$2",
+              [bytes, p.job],
+            );
+          return done;
+        },
+      );
     },
   ),
   get("/exports/:job", "exportStatus", async ({ db, user, params: p }) => {

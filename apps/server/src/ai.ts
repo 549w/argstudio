@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { existsSync } from "node:fs";
-import { digest, requireThat, type Doc } from "./db.ts";
-import { post, empty } from "./http.ts";
+import { current, type Db, digest, requireThat, type Doc } from "./db.ts";
+import { OutsideTransaction, post, empty } from "./http.ts";
 import { owned } from "./access.ts";
 import { revision, library } from "./documents.ts";
 import { documentInput, validate, diagnostics } from "./validation.ts";
@@ -100,22 +100,32 @@ async function candidate(d: Doc) {
   requireThat(!diagnostics(parsed.data).length, 502, "PROVIDER_UNAVAILABLE");
   return { ...out.data, baseVersion: d.versionId, model: process.env.AI_MODEL };
 }
+async function suggestionAccess(db: Db, user: string, copy: string) {
+  const { a, item } = await owned(db, user, copy);
+  if (item.teaching && a.duty === "student")
+    requireThat(
+      (await db.query("select policy from lessons where item=$1", [item.id]))
+        .rows[0]?.policy.studentAI,
+    );
+  return a;
+}
 export const ai = [
   post(
     "/assignments/:id/suggestions",
     "suggestAnnotation",
     empty,
     async ({ db, user, params: p }) => {
-      const { a, item } = await owned(db, user, p.id!);
-      if (item.teaching && a.duty === "student")
-        requireThat(
-          (
-            await db.query("select policy from lessons where item=$1", [
-              item.id,
-            ])
-          ).rows[0]?.policy.studentAI,
-        );
-      return candidate(await revision(db, a.id, a.head));
+      const a = await suggestionAccess(db, user, p.id!);
+      const doc = await revision(db, a.id, a.head);
+      return new OutsideTransaction(
+        user,
+        () => candidate(doc),
+        async (fresh, result) => {
+          const latest = await suggestionAccess(fresh, user, p.id!);
+          current(latest.head === a.head);
+          return result;
+        },
+      );
     },
   ),
   post(
@@ -124,7 +134,15 @@ export const ai = [
     empty,
     async ({ db, user, params: p }) => {
       const l = await library(db, user, p.copy!);
-      return candidate(await revision(db, l.id, l.head));
+      const doc = await revision(db, l.id, l.head);
+      return new OutsideTransaction(
+        user,
+        () => candidate(doc),
+        async (fresh, result) => {
+          current((await library(fresh, user, l.id)).head === l.head);
+          return result;
+        },
+      );
     },
   ),
 ];

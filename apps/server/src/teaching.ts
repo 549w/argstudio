@@ -1,7 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, valid, current, requireThat } from "./db.ts";
-import { id, versionId, get, post, empty, type Context } from "./http.ts";
+import {
+  OutsideTransaction,
+  id,
+  versionId,
+  get,
+  post,
+  empty,
+  type Context,
+} from "./http.ts";
 import { itemAccess, owned, announce, type Item } from "./access.ts";
 import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
@@ -41,6 +49,22 @@ async function grade(l: Lesson, work: Doc) {
       ? { evaluation: await critique(work, l.answer) }
       : {}),
   };
+}
+async function latestReport(db: Db, sid: string) {
+  return (
+    await db.query(
+      "select id,report from grades where submission=$1 order by created desc limit 1",
+      [sid],
+    )
+  ).rows[0];
+}
+async function unchangedLesson(db: Db, item: Item, before: Lesson) {
+  const latest = await lesson(db, item);
+  current(
+    latest.answer_ref === before.answer_ref &&
+      latest.released === before.released &&
+      isDeepStrictEqual(latest.policy, before.policy),
+  );
 }
 async function record(db: Db, sid: string, user: string, report: object) {
   const key = uid();
@@ -221,16 +245,39 @@ export const teaching = [
             (l.policy.mode === "demo" && l.released),
         );
         const work = await revision(db, a.id, a.head);
+        if (l.policy.grading === "ai")
+          return new OutsideTransaction(
+            user,
+            () => grade(l, work),
+            async (fresh, report) => {
+              const latest = await owned(fresh, user, a.id);
+              current(latest.a.head === a.head);
+              await unchangedLesson(fresh, latest.item, l);
+              return { answer: l.answer, report };
+            },
+          );
         return { answer: l.answer, report: await grade(l, work) };
       }
       const s = await findSubmission(db, item.id, b.submission);
       requireThat(s.copy === a.id);
-      const existing = (
-        await db.query(
-          "select report from grades where submission=$1 order by created desc limit 1",
-          [s.id],
-        )
-      ).rows[0];
+      const existing = await latestReport(db, s.id);
+      if (!existing && l.policy.grading === "ai")
+        return new OutsideTransaction(
+          user,
+          () => grade(l, s.body),
+          async (fresh, report) => {
+            const latest = await owned(fresh, user, a.id);
+            await unchangedLesson(fresh, latest.item, l);
+            // Another feedback request may have stored its result in the meantime.
+            const prior = await latestReport(fresh, s.id);
+            const saved =
+              prior ?? (await record(fresh, s.id, item.teacher!, report));
+            return {
+              answer: saved.report.reference ?? l.answer,
+              report: saved.report,
+            };
+          },
+        );
       const report =
         existing?.report ??
         (await record(db, s.id, item.teacher!, await grade(l, s.body))).report;
@@ -249,14 +296,22 @@ export const teaching = [
         l = await lesson(db, c);
       const s = await findSubmission(db, c.id, b.submission);
       if (b.review) {
-        const old = (
-          await db.query(
-            "select report from grades where submission=$1 order by created desc limit 1",
-            [s.id],
-          )
-        ).rows[0];
+        const old = await latestReport(db, s.id);
         valid(old);
         return record(db, s.id, user, { ...old.report, review: b.review });
+      }
+      if (l.policy.grading === "ai") {
+        const previous = await latestReport(db, s.id);
+        return new OutsideTransaction(
+          user,
+          () => grade(l, s.body),
+          async (fresh, report) => {
+            const latest = await itemAccess(fresh, c.id, user, "teacher");
+            await unchangedLesson(fresh, latest, l);
+            current((await latestReport(fresh, s.id))?.id === previous?.id);
+            return record(fresh, s.id, user, report);
+          },
+        );
       }
       return record(db, s.id, user, await grade(l, s.body));
     },
