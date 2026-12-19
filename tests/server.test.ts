@@ -1895,3 +1895,117 @@ pg(
     await call(r1 + source, "reviewer", undefined, 403);
   },
 );
+pg(
+  "V03 research handoff warns at 80 percent, keeps prior drafts and partitions feedback",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const users = ["other", "demo-student", "reviewer"];
+    const { paths, item } = await publish(call, { workflow: true }, users);
+    const targets: string[] = [],
+      versions: string[] = [];
+    for (const [index, user] of users.entries()) {
+      const document = {
+        ...sample,
+        annotations: sample.annotations.slice(0, 5),
+        relations: [],
+        layout: {},
+      };
+      if (index === 1) document.annotations[4] = sample.annotations[5]!;
+      const d = await call(paths[index] + "/versions", user, {
+        document,
+        operationId: "draft",
+      });
+      versions.push(d.document.versionId);
+      if (index < 2)
+        targets.push(
+          (
+            await call(paths[index] + "/submissions", user, {
+              operationId: "cut",
+              versionId: d.document.versionId,
+            })
+          ).id,
+        );
+    }
+    const workflow = paths[0] + "/workflow";
+    expect(await call(workflow, "other")).toMatchObject({
+      stage: "cut",
+      warnings: ["EARLY_ANNOTATIONS"],
+    });
+    const feedback = "复核第一处边界";
+    const anchor = {
+      submission: targets[0],
+      element: sample.annotations[0]!.id,
+    };
+    const note = {
+      reason: "private",
+      category: "cut",
+      anchors: [anchor],
+      outcome: "changes",
+      feedback,
+    };
+    await call(paths[2] + "/reviews", "reviewer", { ...note, targets }, 400);
+    const { id } = await call(paths[2] + "/reviews", "reviewer", {
+      ...note,
+      targets: targets.slice(0, 1),
+    });
+    const data = (await call(workflow, "other")).feedback;
+    expect(data).toEqual([
+      {
+        id,
+        feedback,
+        category: "cut",
+        created: expect.any(String),
+        elements: [anchor.element],
+        stage: "cut",
+        submission: targets[0],
+        version: versions[0],
+      },
+    ]);
+    expect(
+      (await call(paths[1] + "/workflow", "demo-student")).feedback,
+    ).toEqual([]);
+    expect(
+      (await pool.query("select actor from notices where kind='review'")).rows,
+    ).toEqual([{ actor: "other" }]);
+    await call(item + "/schedule", "teacher", { epoch: 0, action: "close" });
+    const review = paths[2] + "/comparison";
+    const agreement = [{ ratio: 0.8, warn: true }];
+    expect((await call(review, "reviewer")).agreement).toMatchObject(agreement);
+    const confirmed = await call(paths[2] + "/decisions", "reviewer", {
+      epoch: 1,
+      expectedFinal: null,
+      version: versions[2],
+      targets,
+      reason: "人工核对",
+    });
+    const state = await call(review, "reviewer");
+    expect(state.decisions[0].agreement).toMatchObject(agreement);
+    expect(state.notes[0].current).toBe(false);
+    expect(
+      (await pool.query("select id from notices where kind='aligned'"))
+        .rowCount,
+    ).toBe(3);
+    const aligned = confirmed.result;
+    expect(await call(workflow, "other")).toMatchObject({
+      stage: "annotation",
+      alignedVersion: aligned.versionId,
+      warnings: [],
+      feedback: data,
+    });
+    await call(paths[0] + "/versions", "other", {
+      document: { ...aligned, annotations: aligned.annotations.slice(1) },
+      operationId: "adjust",
+    });
+    expect((await call(workflow, "other")).warnings).toEqual([
+      "BOUNDARIES_CHANGED",
+    ]);
+    expect((await call(paths[1]!, "demo-student")).document).toEqual(aligned);
+    expect(
+      (await call(paths[0] + "/versions/" + versions[0], "other"))
+        .annotations[0].label,
+    ).toBe(sample.annotations[0]!.label);
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    await call(workflow, "other", undefined, 403);
+  },
+);

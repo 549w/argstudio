@@ -2849,6 +2849,120 @@
         }
       }
     },
+    "/assignments/{id}/workflow": {
+      "get": {
+        "operationId": "assignmentWorkflow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflow": {
+                      "type": "boolean"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "versionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
+                    },
+                    "alignedVersion": {
+                      "type": ["string", "null"]
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["EARLY_ANNOTATIONS", "BOUNDARIES_CHANGED"]
+                      }
+                    },
+                    "feedback": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "feedback": {
+                            "type": "string"
+                          },
+                          "submission": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "elements": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "created",
+                          "category",
+                          "feedback",
+                          "submission",
+                          "version",
+                          "stage",
+                          "elements"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "workflow",
+                    "stage",
+                    "versionId",
+                    "alignedVersion",
+                    "warnings",
+                    "feedback"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assignments/{id}/final": {
       "get": {
         "operationId": "readFinal",
@@ -3174,6 +3288,11 @@
                     "minLength": 1,
                     "maxLength": 160,
                     "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
                   }
                 },
                 "required": ["category", "reason", "targets"],
@@ -5427,6 +5546,9 @@
       "Review": {
         "type": "object",
         "properties": {
+          "feedback": {
+            "type": ["string", "null"]
+          },
           "stage": {
             "type": "string"
           },
@@ -5481,6 +5603,7 @@
           }
         },
         "required": [
+          "feedback",
           "stage",
           "current",
           "anchors",

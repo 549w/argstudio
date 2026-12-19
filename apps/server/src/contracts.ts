@@ -134,6 +134,7 @@ Object.assign(api.components.schemas, {
     agreement: { anyOf: [arr(ref("Agreement")), { type: "null" }] },
   }),
   Review: shape({
+    feedback: nullable,
     stage: str,
     current: bool,
     anchors: arr(shape({ submission: str, element: str })),
@@ -324,6 +325,28 @@ const responses: Record<string, unknown> = {
   pendingInvitations: arr(shape({ id: str, item: nullable, task: str })),
   revokeAccess: ok,
   changeSchedule: epoch,
+  assignmentWorkflow: shape({
+    workflow: bool,
+    stage: str,
+    versionId: versionSchema,
+    alignedVersion: nullable,
+    warnings: arr({
+      type: "string",
+      enum: ["EARLY_ANNOTATIONS", "BOUNDARIES_CHANGED"],
+    }),
+    feedback: arr(
+      shape({
+        id: str,
+        created: str,
+        category: str,
+        feedback: str,
+        submission: str,
+        version: str,
+        stage: str,
+        elements: arr(str),
+      }),
+    ),
+  }),
   readFinal: shape({
     decision: str,
     result: doc,

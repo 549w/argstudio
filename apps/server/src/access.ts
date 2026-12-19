@@ -203,12 +203,17 @@ export async function notify(
     [uid(), actor, task, kind, copy, invitation],
   );
 }
-export async function announce(db: Db, item: Item, kind: string) {
-  for (const a of (
-    await db.query(
-      "select id,actor from assignments where item=$1 and active",
-      [item.id],
-    )
-  ).rows)
-    await notify(db, item.task, a.actor, kind, a.id);
+export async function announce(
+  db: Db,
+  item: Item,
+  kind: string,
+  submission?: string,
+) {
+  await db.query(
+    `insert into notices(id,actor,task,kind,copy)
+    select gen_random_uuid()::text,a.actor,$2,$3,a.id from assignments a
+    where a.item=$1 and a.active and ($4::text is null or exists(
+      select 1 from submissions s where s.id=$4 and s.copy=a.id))`,
+    [item.id, item.task, kind, submission],
+  );
 }

@@ -628,6 +628,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assignments/{id}/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["assignmentWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assignments/{id}/final": {
         parameters: {
             query?: never;
@@ -1171,6 +1187,7 @@ export interface components {
             agreement: components["schemas"]["Agreement"][] | null;
         };
         Review: {
+            feedback: string | null;
             stage: string;
             current: boolean;
             anchors: {
@@ -2986,6 +3003,53 @@ export interface operations {
             };
         };
     };
+    assignmentWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        workflow: boolean;
+                        stage: string;
+                        versionId: string;
+                        alignedVersion: string | null;
+                        warnings: ("EARLY_ANNOTATIONS" | "BOUNDARIES_CHANGED")[];
+                        feedback: {
+                            id: string;
+                            created: string;
+                            category: string;
+                            feedback: string;
+                            submission: string;
+                            version: string;
+                            stage: string;
+                            elements: string[];
+                        }[];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     readFinal: {
         parameters: {
             query?: never;
@@ -3137,6 +3201,7 @@ export interface operations {
                      */
                     outcome?: "comment" | "approved" | "changes" | "disputed" | "resolved";
                     resolves?: string;
+                    feedback?: string;
                 };
             };
         };

@@ -53,7 +53,55 @@ function verify(expected: string[], ids: string[]) {
       ids.every((id) => selected.has(id)),
   );
 }
+function spans(doc: Doc) {
+  return doc.annotations.map((a) => a.span.join(":")).sort();
+}
 export const review = [
+  get(
+    "/assignments/:id/workflow",
+    "assignmentWorkflow",
+    async ({ db, user, params: p }) => {
+      const { item, a } = await owned(db, user, p.id!);
+      const doc = await revision(db, a.id, a.head);
+      const aligned = item.starting_point;
+      const warnings: string[] = [];
+      if (
+        item.stage === "cut" &&
+        (doc.relations.length || doc.annotations.some((x) => x.label !== null))
+      )
+        warnings.push("EARLY_ANNOTATIONS");
+      if (aligned && !same(spans(doc), spans(aligned)))
+        warnings.push("BOUNDARIES_CHANGED");
+      const feedback =
+        a.duty === "annotator" && !item.teaching
+          ? (
+              await db.query(
+                `select r.id,r.created,r.category,r.feedback,s.id submission,s.version,s.stage,
+       r.anchors
+       from reviews r join submissions s on s.id=any(r.targets)
+       where r.item=$1 and s.copy=$2 and r.feedback is not null order by r.created,r.id`,
+                [item.id, a.id],
+              )
+            ).rows.map(({ anchors, ...row }) => ({
+              ...row,
+              elements: anchors
+                .filter(
+                  (a: { submission: string }) =>
+                    a.submission === row.submission,
+                )
+                .map((a: { element: string }) => a.element),
+            }))
+          : [];
+      return {
+        workflow: item.workflow,
+        stage: item.stage,
+        versionId: a.head,
+        alignedVersion: aligned?.versionId ?? null,
+        warnings,
+        feedback,
+      };
+    },
+  ),
   // Only expose the caller's own copy from the actual decision. A later
   // resubmission during a reopening must not change the comparison.
   get(
@@ -138,9 +186,12 @@ export const review = [
         .enum(["comment", "approved", "changes", "disputed", "resolved"])
         .default("comment"),
       resolves: id.optional(),
+      feedback: reason.optional(),
     }),
     async (ctx, b) => {
       const { item, rows } = await authority(ctx);
+      // Public comments are opt-in, per submission, and never bypass teaching policy.
+      if (b.feedback) valid(!item.teaching && b.targets.length === 1);
       valid(new Set(b.targets).size === b.targets.length);
       valid((b.outcome === "resolved") === !!b.resolves);
       if (b.resolves) {
@@ -171,7 +222,7 @@ export const review = [
       }
       const key = uid();
       await ctx.db.query(
-        "insert into reviews(id,item,actor,category,reason,targets,stage,anchors,outcome,resolves) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        "insert into reviews(id,item,actor,category,reason,targets,stage,anchors,outcome,resolves,feedback) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         [
           key,
           item.id,
@@ -183,9 +234,10 @@ export const review = [
           JSON.stringify(b.anchors),
           b.outcome,
           b.resolves,
+          b.feedback,
         ],
       );
-      await announce(ctx.db, item, "review");
+      if (b.feedback) await announce(ctx.db, item, "review", b.targets[0]);
       return { id: key };
     },
   ),
