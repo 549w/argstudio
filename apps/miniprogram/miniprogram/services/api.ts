@@ -10,6 +10,8 @@ export type Identity = Model["Identity"];
 export type Notification = Model["Notification"];
 export type LoginSession =
   operations["wechatLogin"]["responses"][200]["content"]["application/json"];
+export type PendingInvitation =
+  operations["pendingInvitations"]["responses"][200]["content"]["application/json"][number];
 
 const resource = (path: string, id: string) =>
   path + "/" + encodeURIComponent(id);
@@ -36,6 +38,10 @@ export function markNoticeRead(client: Client, id: string) {
     "POST",
     resource("/notifications", id) + "/read",
   );
+}
+
+export function listPendingInvitations(client: Client) {
+  return callApi<PendingInvitation[]>(client, "GET", "/invitations");
 }
 
 export function previewInvitation(client: Client, id: string) {

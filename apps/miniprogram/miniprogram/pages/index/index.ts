@@ -1,15 +1,19 @@
 import {
   currentUser,
   listNotifications,
+  listPendingInvitations,
   markNoticeRead,
+  previewInvitation,
 } from "../../services/api";
 import { loginWithWechat, logout } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
 import {
   describeError,
+  describeInvitationItem,
   describeLoginError,
   identityText,
+  type InvitationItemView,
   unreadCount,
 } from "../../services/view";
 
@@ -22,6 +26,7 @@ Page({
     needsLogin: false,
     busy: false,
     unread: 0,
+    invitations: [] as InvitationItemView[],
     noticeId: "",
     noticeHint: "",
   },
@@ -34,7 +39,11 @@ Page({
   async refresh() {
     await this.loadIdentity();
     if (this.data.identityFailed) return;
-    await Promise.all([this.loadUnread(), this.handleNotice()]);
+    await Promise.all([
+      this.loadUnread(),
+      this.loadInvitations(),
+      this.handleNotice(),
+    ]);
   },
   async loadIdentity() {
     try {
@@ -62,6 +71,26 @@ Page({
       this.setData({ unread: unreadCount(await listNotifications(client)) });
     } catch {
       this.setData({ unread: 0 });
+    }
+  },
+  async loadInvitations() {
+    try {
+      const pending = await listPendingInvitations(client);
+      const items = (
+        await Promise.all(
+          pending.map(async (entry) => {
+            try {
+              const invitation = await previewInvitation(client, entry.id);
+              return describeInvitationItem(entry.id, invitation);
+            } catch {
+              return null;
+            }
+          }),
+        )
+      ).filter((item): item is InvitationItemView => item !== null);
+      this.setData({ invitations: items });
+    } catch {
+      this.setData({ invitations: [] });
     }
   },
   async handleNotice() {
@@ -122,6 +151,14 @@ Page({
     await logout(client);
     this.setData({ busy: false, unread: 0, noticeHint: "" });
     await this.refresh();
+  },
+  openInvitation(event: WechatMiniprogram.BaseEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (typeof id === "string") {
+      wx.navigateTo({
+        url: "/pages/invitation/index?id=" + encodeURIComponent(id),
+      });
+    }
   },
   openAssignments() {
     wx.navigateTo({ url: "/pages/assignments/index" });

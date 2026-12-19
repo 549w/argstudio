@@ -9,6 +9,22 @@
     <view class="section-label">服务地址</view>
     <view class="section-value">{{envLabel}}</view>
   </view>
+  <view class="section" wx:if="{{invitations.length > 0}}">
+    <view class="section-label">待接受的邀请</view>
+    <t-cell-group>
+      <t-cell
+        wx:for="{{invitations}}"
+        wx:key="id"
+        title="{{item.title}}"
+        description="{{item.description}}"
+        note="去接受"
+        arrow
+        hover
+        data-id="{{item.id}}"
+        bind:click="openInvitation"
+      />
+    </t-cell-group>
+  </view>
   <view class="section" wx:if="{{noticeHint}}">
     <view class="section-value error-text">{{noticeHint}}</view>
   </view>

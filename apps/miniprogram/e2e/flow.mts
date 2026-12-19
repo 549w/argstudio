@@ -362,32 +362,51 @@ async function main() {
       "pages/index/index",
       40000,
     );
-    await step("欢迎页显示 Mock 身份、服务地址与 0 条未读", async () => {
-      const data = await waitForData(
-        index,
-        "欢迎页身份",
-        (d) =>
-          typeof d.identity === "string" && d.identity.includes("demo-student"),
-      );
-      equal(
-        data.identity,
-        "学生（demo-student） · 本机模拟身份，不是正式登录",
-        "身份文案",
-      );
-      equal(data.envLabel, "本机 Mock（仅开发者工具可用）", "服务地址文案");
-      equal(data.needsLogin, false, "Mock 模式不需要登录");
-      equal(data.unread, 0, "接受前未读通知数");
-      equal(
-        await textOf(index, ".page-title", "欢迎页标题"),
-        "ARG 论证标注",
-        "欢迎页标题",
-      );
-      await screenshot(mp, "01-welcome");
-    });
+    await step(
+      "欢迎页显示 Mock 身份、服务地址、1 条未读与待接受邀请",
+      async () => {
+        const data = await waitForData(
+          index,
+          "欢迎页身份",
+          (d) =>
+            typeof d.identity === "string" &&
+            d.identity.includes("demo-student") &&
+            Array.isArray(d.invitations) &&
+            d.invitations.length === 1,
+        );
+        equal(
+          data.identity,
+          "学生（demo-student） · 本机模拟身份，不是正式登录",
+          "身份文案",
+        );
+        equal(data.envLabel, "本机 Mock（仅开发者工具可用）", "服务地址文案");
+        equal(data.needsLogin, false, "Mock 模式不需要登录");
+        equal(data.unread, 1, "接受前未读通知数");
+        const invitations = data.invitations as Data[];
+        const pending = invitations[0];
+        if (!pending) fail("欢迎页缺少待接受邀请");
+        equal(pending.id, "demo", "待接受邀请标识");
+        equal(pending.title, "劳务合同案练习", "待接受邀请任务名");
+        equal(
+          pending.description,
+          "学生 · 标注 · 邀请方 demo-teacher",
+          "待接受邀请描述",
+        );
+        equal(
+          await textOf(index, ".page-title", "欢迎页标题"),
+          "ARG 论证标注",
+          "欢迎页标题",
+        );
+        await screenshot(mp, "01-welcome");
+      },
+    );
 
-    const invitation = await open(
+    const invitation = await tapToRoute(
       mp,
-      "/pages/invitation/index?id=demo",
+      index,
+      ".t-cell",
+      0,
+      "待接受邀请",
       "pages/invitation/index",
     );
     await step("邀请页显示待确认任务的邀请方、职责、阶段与截止", async () => {
@@ -478,21 +497,33 @@ async function main() {
       "/pages/assignments/index",
       "pages/assignments/index",
     );
-    await step("任务列表只有一份分派并显示职责、阶段与邀请方", async () => {
+    await step("任务列表显示新分派及演示任务的状态", async () => {
       const data = await waitForData(
         list,
         "任务列表",
         (d) => d.state === "ready",
       );
       const items = data.items as Data[];
-      equal(items.length, 1, "分派数量");
-      const item = items[0];
-      if (!item) fail("任务列表缺少分派条目");
+      equal(items.length, 3, "分派数量");
+      const [item, review, graph] = items;
+      if (!item || !review || !graph) fail("任务列表缺少分派条目");
       equal(item.title, "劳务合同案练习", "列表任务名");
       equal(
         item.description,
         "学生 · 标注 · 邀请方 demo-teacher · 分派 a1",
         "列表描述",
+      );
+      equal(review.title, "劳务合同案复核", "复核任务名");
+      equal(
+        review.description,
+        "复核者 · 复核 · 邀请方 demo-teacher · 分派 a2",
+        "复核任务描述",
+      );
+      equal(graph.title, "劳务合同案论证图", "论证图任务名");
+      equal(
+        graph.description,
+        "标注者 · 论证图 · 邀请方 demo-reviewer · 分派 a3 · 已结束",
+        "论证图任务描述",
       );
       await screenshot(mp, "05-assignments");
     });
@@ -516,12 +547,17 @@ async function main() {
     });
 
     const welcome = await open(mp, "/pages/index/index", "pages/index/index");
-    await step("接受后欢迎页显示 1 条未读通知", async () => {
+    await step("接受后欢迎页显示 2 条未读通知且邀请已消失", async () => {
       const data = await waitForData(
         welcome,
         "欢迎页未读数",
-        (d) => d.unread === 1,
+        (d) =>
+          d.unread === 2 &&
+          Array.isArray(d.invitations) &&
+          d.invitations.length === 0,
       );
+      equal(data.unread, 2, "接受后未读通知数");
+      equal((data.invitations as Data[]).length, 0, "接受后待接受邀请数量");
       equal(
         data.identity,
         "学生（demo-student） · 本机模拟身份，不是正式登录",
@@ -541,20 +577,28 @@ async function main() {
         "pages/notifications/index",
       );
     });
-    await step("通知列表显示一条未读的新任务通知", async () => {
+    await step("通知列表显示新任务及演示通知", async () => {
       const data = await waitForData(
         notices,
         "通知列表",
         (d) => d.state === "ready",
       );
       const items = data.items as Data[];
-      equal(items.length, 1, "通知数量");
-      const notice = items[0];
-      if (!notice) fail("通知列表缺少通知条目");
+      equal(items.length, 3, "通知数量");
+      const [notice, review, graph] = items;
+      if (!notice || !review || !graph) fail("通知列表缺少通知条目");
       equal(notice.title, "新任务", "通知标题");
       equal(notice.read, false, "通知未读");
       equal(notice.assignmentId, "a1", "通知关联分派");
       includes(notice.description, "任务 t1 · ", "通知描述");
+      equal(review.title, "可复核", "演示通知标题");
+      equal(review.read, false, "演示通知未读");
+      equal(review.assignmentId, "a2", "演示通知关联分派");
+      includes(review.description, "任务 t2 · ", "演示通知描述");
+      equal(graph.title, "已结束", "已读通知标题");
+      equal(graph.read, true, "已读通知状态");
+      equal(graph.assignmentId, "a3", "已读通知关联分派");
+      includes(graph.description, "任务 t3 · ", "已读通知描述");
       await screenshot(mp, "08-notifications-unread");
     });
 
@@ -588,8 +632,9 @@ async function main() {
         (d) => d.state === "ready",
       );
       const items = data.items as Data[];
-      equal(items.length, 1, "通知数量");
+      equal(items.length, 3, "通知数量");
       equal(items[0]?.read, true, "通知已读");
+      equal(items[1]?.read, false, "演示通知仍未读");
       await screenshot(mp, "10-notifications-read");
     });
 

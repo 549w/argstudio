@@ -48,20 +48,27 @@ export async function handoff(url: string) {
     accept = invitation + "/accept",
     item = "/assignments/a1";
   await call(invitation, "GET", undefined, 401, "");
+  await call("/invitations", "GET", undefined, 401, "");
   await call("/invitations/expired/accept", "POST", undefined, 410);
   await call(accept, "POST", undefined, 403, "other");
   await call(item, "GET", undefined, 403);
-  expect(await call("/assignments")).toEqual([]);
+  expect(await call("/invitations")).toEqual([{ id: "demo", item: "td1" }]);
+  const seeded: Array<{ id: string }> = await call("/assignments");
+  expect(seeded.map(({ id }) => id)).toEqual(["a2", "a3"]);
   expect(await call(invitation)).toMatchObject({ status: "pending" });
   const [one, two] = await Promise.all([
     call(accept, "POST"),
     call(accept, "POST"),
   ]);
   expect(one).toEqual(two);
-  expect(await call("/notifications")).toMatchObject([
-    { taskId: "t1", assignmentId: "a1" },
-  ]);
-  expect(await call("/assignments")).toEqual([one]);
+  const notices: Array<{ id: string; taskId: string; assignmentId: string }> =
+    await call("/notifications");
+  expect(notices).toContainEqual(
+    expect.objectContaining({ taskId: "t1", assignmentId: "a1" }),
+  );
+  expect(notices.map(({ id }) => id)).toEqual(["n1", "n2", "n3"]);
+  expect(await call("/invitations")).toEqual([]);
+  expect(await call("/assignments")).toEqual([one, ...seeded]);
   const first = await call(item);
   expect(first.document).toMatchObject({
     versionId: "ver-07",

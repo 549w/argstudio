@@ -51,6 +51,11 @@ export function createMock() {
   };
   if (!documentValid(initial)) throw Error("Invalid question fixture");
   let document: Model["Document"] = initial;
+  const question = document;
+  const documentAt = (versionId: string): Model["Document"] => ({
+    ...question,
+    versionId,
+  });
   const task = {
     taskId: "t1",
     title: "劳务合同案练习",
@@ -62,6 +67,56 @@ export function createMock() {
     organizationId: null,
     deadline: null,
   };
+  const seededAssignments = [
+    {
+      taskId: "t2",
+      title: "劳务合同案复核",
+      space: "团队",
+      role: "reviewer" as const,
+      inviter: "demo-teacher",
+      stage: "review",
+      closed: false,
+      organizationId: null,
+      deadline: "2026-12-24T10:00:00Z",
+      id: "a2",
+      taskDocumentId: "td2",
+      submittedVersionId: "ver-09",
+      documentId: question.documentId,
+      versionId: "ver-09",
+    },
+    {
+      taskId: "t3",
+      title: "劳务合同案论证图",
+      space: "个人",
+      role: "annotator" as const,
+      inviter: "demo-reviewer",
+      stage: "graph",
+      closed: true,
+      organizationId: null,
+      deadline: null,
+      id: "a3",
+      taskDocumentId: "td3",
+      submittedVersionId: null,
+      documentId: question.documentId,
+      versionId: "ver-11",
+    },
+  ];
+  const seededNotices = [
+    {
+      id: "n2",
+      taskId: "t2",
+      kind: "review-ready",
+      assignmentId: "a2",
+      createdAt: "2026-12-15T02:30:00Z",
+    },
+    {
+      id: "n3",
+      taskId: "t3",
+      kind: "closed",
+      assignmentId: "a3",
+      createdAt: "2026-12-13T09:15:00Z",
+    },
+  ];
   let submittedVersionId: string | null = null;
   const assignment = () => ({
     ...task,
@@ -72,7 +127,25 @@ export function createMock() {
     versionId: document.versionId,
   });
   let accepted = false;
-  let noticeRead = false;
+  const noticeRead = new Set(["n3"]);
+  const notifications = (): Model["Notification"][] => [
+    ...(accepted
+      ? [
+          {
+            id: "n1",
+            taskId: "t1",
+            kind: "assigned",
+            assignmentId: "a1",
+            createdAt: "2026-12-14T00:00:00Z",
+            read: noticeRead.has("n1"),
+          },
+        ]
+      : []),
+    ...seededNotices.map((notice) => ({
+      ...notice,
+      read: noticeRead.has(notice.id),
+    })),
+  ];
   const versions = new Set([document.versionId]);
   const receipts = new Map<string, { request: unknown; result: unknown }>();
   return createServer(async (req, res) => {
@@ -109,27 +182,19 @@ export function createMock() {
       if (typeof allowed !== "boolean") return error(400, "INVALID_REQUEST");
       return reply(200, { allowed });
     }
-    if (route === "GET /notifications")
-      return reply(
-        200,
-        accepted
-          ? [
-              {
-                id: "n1",
-                taskId: "t1",
-                kind: "assigned",
-                assignmentId: "a1",
-                createdAt: "2026-12-14T00:00:00Z",
-                read: noticeRead,
-              },
-            ]
-          : [],
-      );
-    if (route === "POST /notifications/n1/read") {
-      if (!accepted) return error(404, "NOT_FOUND");
-      noticeRead = true;
+    if (route === "GET /notifications") return reply(200, notifications());
+    const readMatch = route.match(/^POST \/notifications\/([^/]+)\/read$/);
+    if (readMatch) {
+      const id = decodeURIComponent(readMatch[1] ?? "");
+      const exists = accepted
+        ? id === "n1" || seededNotices.some((notice) => notice.id === id)
+        : seededNotices.some((notice) => notice.id === id);
+      if (!exists) return error(404, "NOT_FOUND");
+      noticeRead.add(id);
       return reply(200, { ok: true });
     }
+    if (route === "GET /invitations")
+      return reply(200, accepted ? [] : [{ id: "demo", item: "td1" }]);
     if (route === "GET /invitations/demo")
       return reply(200, { ...task, status: accepted ? "accepted" : "pending" });
     if (route === "POST /invitations/demo/accept") {
@@ -138,10 +203,23 @@ export function createMock() {
     }
     if (req.url?.startsWith("/invitations/")) return error(410, "UNAVAILABLE");
     if (route === "GET /assignments")
-      return reply(200, accepted ? [assignment()] : []);
-    if (!accepted) return error(403, "FORBIDDEN");
-    if (route === "GET /assignments/a1")
+      return reply(
+        200,
+        accepted ? [assignment(), ...seededAssignments] : seededAssignments,
+      );
+    if (route === "GET /assignments/a1") {
+      if (!accepted) return error(403, "FORBIDDEN");
       return reply(200, { assignment: assignment(), document });
+    }
+    const seeded = seededAssignments.find(
+      (item) => route === "GET /assignments/" + item.id,
+    );
+    if (seeded)
+      return reply(200, {
+        assignment: seeded,
+        document: documentAt(seeded.versionId),
+      });
+    if (!accepted) return error(403, "FORBIDDEN");
     const isSave = route === "POST /assignments/a1/versions";
     if (!isSave && route !== "POST /assignments/a1/submissions")
       return error(404, "NOT_FOUND");

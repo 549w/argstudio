@@ -75,9 +75,11 @@
       >
         正在确认接受结果…
       </t-button>
-      <t-button wx:else theme="primary" block bind:tap="openAssignment">
-        查看任务进度
-      </t-button>
+      <view wx:else>
+        <t-button theme="primary" block bind:tap="openAssignment">
+          查看任务进度
+        </t-button>
+      </view>
       <t-button
         wx:if="{{state === 'ready' || state === 'accepted'}}"
         variant="text"

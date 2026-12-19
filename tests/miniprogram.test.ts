@@ -6,6 +6,7 @@ import {
   currentUser,
   listAssignments,
   listNotifications,
+  listPendingInvitations,
   markNoticeRead,
   openAssignment,
   previewInvitation,
@@ -25,6 +26,7 @@ import {
   deadlineText,
   describeAssignmentItem,
   describeError,
+  describeInvitationItem,
   describeLoginError,
   describeNotice,
   describeProgress,
@@ -115,7 +117,13 @@ test("accepting twice yields one assignment and a lost response is rechecked", a
     deadline: null,
     closed: false,
   });
-  expect(await listAssignments(client)).toEqual([]);
+  expect((await listAssignments(client)).map((item) => item.id)).toEqual([
+    "a2",
+    "a3",
+  ]);
+  expect(await listPendingInvitations(client)).toEqual([
+    { id: "demo", item: "td1" },
+  ]);
 
   let dropNext = true;
   const seen: string[] = [];
@@ -154,10 +162,15 @@ test("accepting twice yields one assignment and a lost response is rechecked", a
     assignment: { id: "a1", taskId: "t1", versionId: "ver-07" },
   });
   expect(again2).toEqual(again);
-  expect(await listAssignments(client)).toHaveLength(1);
+  expect((await listAssignments(client)).map((item) => item.id)).toEqual([
+    "a1",
+    "a2",
+    "a3",
+  ]);
   expect(await previewInvitation(client, "demo")).toMatchObject({
     status: "accepted",
   });
+  expect(await listPendingInvitations(client)).toEqual([]);
 });
 
 test("a transient failure without a server write stays rejected", async () => {
@@ -198,6 +211,11 @@ test("identity, invitation and progress views use the new contract fields", asyn
     deadline: "未设置（由发起人手动结束）",
     closed: false,
   });
+  expect(describeInvitationItem("demo", invitation)).toEqual({
+    id: "demo",
+    title: "劳务合同案练习",
+    description: "学生 · 标注 · 邀请方 demo-teacher",
+  });
 
   const accepted = await acceptWithRecheck(client, "demo");
   if (accepted.kind !== "accepted") throw Error("accept failed");
@@ -225,6 +243,41 @@ test("identity, invitation and progress views use the new contract fields", asyn
     description: "学生 · 标注 · 邀请方 demo-teacher · 分派 a1",
   });
 
+  const review = await openAssignment(client, "a2");
+  expect(describeProgress(review)).toMatchObject({
+    title: "劳务合同案复核",
+    inviter: "demo-teacher",
+    role: "复核者",
+    stage: "复核",
+    closed: false,
+    versionId: "ver-09",
+    submission: "已提交（版本 ver-09）",
+  });
+  expect(describeProgress(review).deadline).toMatch(
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+  );
+  expect(describeAssignmentItem(review.assignment)).toEqual({
+    id: "a2",
+    title: "劳务合同案复核",
+    description: "复核者 · 复核 · 邀请方 demo-teacher · 分派 a2",
+  });
+
+  const graph = await openAssignment(client, "a3");
+  expect(describeProgress(graph)).toMatchObject({
+    title: "劳务合同案论证图",
+    inviter: "demo-reviewer",
+    role: "标注者",
+    stage: "论证图",
+    closed: true,
+    versionId: "ver-11",
+    submission: "未提交",
+  });
+  expect(describeAssignmentItem(graph.assignment)).toEqual({
+    id: "a3",
+    title: "劳务合同案论证图",
+    description: "标注者 · 论证图 · 邀请方 demo-reviewer · 分派 a3 · 已结束",
+  });
+
   await callApi(client, "POST", "/assignments/a1/submissions", {
     operationId: "submit7",
     versionId: "ver-07",
@@ -243,12 +296,19 @@ test("notifications can be listed, marked read and subscribed", async ({
 }) => {
   const url = await mockUrl(onTestFinished);
   const client = mockClient(url);
-  expect(await listNotifications(client)).toEqual([]);
+  const seeded = await listNotifications(client);
+  expect(seeded.map((notice) => notice.id)).toEqual(["n2", "n3"]);
+  expect(seeded.map(describeNotice)).toMatchObject([
+    { id: "n2", title: "可复核", read: false, assignmentId: "a2" },
+    { id: "n3", title: "已结束", read: true, assignmentId: "a3" },
+  ]);
+  expect(describeNotice(seeded[0]!).description).toContain("任务 t2");
+  expect(unreadCount(seeded)).toBe(1);
   const accepted = await acceptWithRecheck(client, "demo");
   expect(accepted.kind).toBe("accepted");
 
   const notices = await listNotifications(client);
-  expect(notices).toHaveLength(1);
+  expect(notices.map((notice) => notice.id)).toEqual(["n1", "n2", "n3"]);
   expect(describeNotice(notices[0]!)).toMatchObject({
     id: "n1",
     title: "新任务",
@@ -256,11 +316,13 @@ test("notifications can be listed, marked read and subscribed", async ({
     assignmentId: "a1",
   });
   expect(describeNotice(notices[0]!).description).toContain("任务 t1");
-  expect(unreadCount(notices)).toBe(1);
+  expect(unreadCount(notices)).toBe(2);
   expect(noticeKindText("due")).toBe("即将截止");
   expect(noticeKindText("something-new")).toBe("任务更新");
 
   await markNoticeRead(client, "n1");
+  expect(unreadCount(await listNotifications(client))).toBe(1);
+  await markNoticeRead(client, "n2");
   expect(unreadCount(await listNotifications(client))).toBe(0);
   await expect(markNoticeRead(client, "missing")).rejects.toMatchObject({
     code: "NOT_FOUND",

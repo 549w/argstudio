@@ -121,6 +121,27 @@ export function describeTask(info: TaskInfo, accepted: boolean): TaskView {
   };
 }
 
+export interface InvitationItemView {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export function describeInvitationItem(
+  id: string,
+  invitation: Invitation,
+): InvitationItemView {
+  return {
+    id,
+    title: invitation.title,
+    description: [
+      roleText(invitation.role),
+      stageText(invitation.stage),
+      "邀请方 " + (invitation.inviter ?? "未说明"),
+    ].join(" · "),
+  };
+}
+
 export interface AssignmentItemView {
   id: string;
   title: string;
