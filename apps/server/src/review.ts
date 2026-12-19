@@ -237,7 +237,12 @@ export const review = [
           b.feedback,
         ],
       );
-      if (b.feedback) await announce(ctx.db, item, "review", b.targets[0]);
+      await announce(
+        ctx.db,
+        item,
+        "review",
+        b.feedback ? { submission: b.targets[0] } : { reviewers: true },
+      );
       return { id: key };
     },
   ),

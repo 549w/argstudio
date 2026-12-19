@@ -58,6 +58,9 @@ function check(name: string, sql: string) {
 test("repository and raw SQL boundaries reject unregistered writes and cross-module reads", () => {
   expect(() => check("documents", "select * from lessons")).toThrow();
   expect(() =>
+    check("invitations", "insert into notices values(...)"),
+  ).toThrow();
+  expect(() =>
     check("review", "delete from submissions where id=$1"),
   ).toThrow();
   expect(() => check("assignments", "update people set display=$1")).toThrow();

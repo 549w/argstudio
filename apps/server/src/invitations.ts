@@ -3,7 +3,7 @@ import type { Role } from "@arg/domain";
 import { type Db, requireThat, uid, valid } from "./db.ts";
 import { type Context, get, post, id, title, empty } from "./http.ts";
 import { appendCopies } from "./documents.ts";
-import { itemAccess, type Item, notify, list } from "./access.ts";
+import { itemAccess, type Item, notify, list, announce } from "./access.ts";
 
 export async function taskOwner(db: Db, task: string, user: string) {
   const t = (
@@ -134,11 +134,7 @@ async function allocate(
         created.map((r) => r.invite.sender),
       ],
     );
-    await db.query(
-      `insert into notices(id,actor,task,kind,copy)
-    select gen_random_uuid()::text,actor,$2,'assigned',id from assignments where id=any($1::text[])`,
-      [copies, c.task],
-    );
+    await announce(db, c, "assigned", { copies });
   }
   await db.query(
     `insert into allocations(invitation,actor,copy)

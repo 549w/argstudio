@@ -2,7 +2,7 @@ import { automatic } from "./teaching.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { type Db, digest, current, requireThat, uid, valid } from "./db.ts";
-import { list, owned, summary, notify } from "./access.ts";
+import { list, owned, summary, notify, announce } from "./access.ts";
 import { append, revision, history, put } from "./documents.ts";
 import { validate, documentInput } from "./validation.ts";
 import { get, post, empty, id, versionId, type Context } from "./http.ts";
@@ -68,13 +68,7 @@ async function write(
     );
     await automatic(db, item, d, result.id);
     await notify(db, item.task, item.owner_id, "submitted");
-    for (const r of (
-      await db.query(
-        "select id,actor from assignments where item=$1 and duty='reviewer' and active",
-        [item.id],
-      )
-    ).rows)
-      await notify(db, item.task, r.actor, "review-ready", r.id);
+    await announce(db, item, "review-ready", { reviewers: true });
   }
   await db.query("insert into operations values($1,$2,$3,$4,$5)", [
     user,

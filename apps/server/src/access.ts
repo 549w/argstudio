@@ -207,13 +207,25 @@ export async function announce(
   db: Db,
   item: Item,
   kind: string,
-  submission?: string,
+  audience: {
+    submission?: string;
+    copies?: string[];
+    reviewers?: boolean;
+  } = {},
 ) {
   await db.query(
     `insert into notices(id,actor,task,kind,copy)
     select gen_random_uuid()::text,a.actor,$2,$3,a.id from assignments a
-    where a.item=$1 and a.active and ($4::text is null or exists(
+    where a.item=$1 and a.active and ($5::text[] is null or a.id=any($5))
+    and (not $6::boolean or a.duty='reviewer') and ($4::text is null or exists(
       select 1 from submissions s where s.id=$4 and s.copy=a.id))`,
-    [item.id, item.task, kind, submission],
+    [
+      item.id,
+      item.task,
+      kind,
+      audience.submission,
+      audience.copies,
+      audience.reviewers ?? false,
+    ],
   );
 }
