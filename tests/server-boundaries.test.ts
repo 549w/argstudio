@@ -20,7 +20,7 @@ const write: Record<string, string> = {
   uploads: "uploads",
 };
 const read: Record<string, string> = {
-  rosters: "tasks submissions assignments cases acceptances invitations",
+  rosters: "tasks student_progress acceptances invitations",
   documents: "delegations",
   uploads: "delegations",
   invitations: "tasks people cases",
@@ -30,7 +30,7 @@ const read: Record<string, string> = {
   review: "submissions",
   ai: "lessons",
   teaching:
-    "assignments submissions revisions cases tasks invitations acceptances",
+    "assignments submissions revisions cases tasks invitations acceptances student_progress",
   exchange: "assignments decisions notations",
   notifications: "people tasks assignments cases invitations visible_notices",
 };

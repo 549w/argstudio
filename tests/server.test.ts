@@ -1617,3 +1617,119 @@ pg(
     expect(await call(target, "demo-student")).toEqual(mine);
   },
 );
+pg(
+  "V08 V15 current-stage learning and roster exclude past cuts and revoked copies",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const { result, paths, item } = await publish(
+      call,
+      { teaching, workflow: true },
+      ["other", "demo-student", "reviewer"],
+    );
+    const task = "/tasks/" + result.id;
+    const read = () => call(task + "/learning");
+    const filter = task + "/learning/query";
+    const roster = await call("/rosters", "teacher", {
+      title: "test",
+      entries: [{ actor: "other", name: "A", number: "01" }],
+    });
+    const status = async () =>
+      (await call(task + "/rosters/" + roster.id)).rows[0].status;
+    const learner = async () =>
+      (
+        await call("/learning/comparison", "teacher", {
+          tasks: [result.id],
+          actor: "other",
+        })
+      )[0];
+    const cut = [];
+    let version;
+    for (const [i, user] of ["other", "demo-student", "reviewer"].entries()) {
+      const draft = await call(paths[i] + "/versions", user, {
+        document: sample,
+        operationId: "edit",
+      });
+      version = draft.document.versionId;
+      if (i < 2)
+        cut.push(
+          await call(paths[i] + "/submissions", user, {
+            operationId: "cut",
+            versionId: version,
+          }),
+        );
+    }
+    expect(await read()).toMatchObject([
+      { stage: "cut", graded: 2, submitted: 2 },
+    ]);
+    expect(await status()).toBe("submitted");
+    await call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+    const { result: unified } = await call(
+      paths[2] + "/decisions",
+      "reviewer",
+      {
+        epoch: 1,
+        expectedFinal: null,
+        version,
+        targets: cut.map((c) => c.id),
+        reason: "confirmed",
+      },
+    );
+    expect(await read()).toMatchObject([
+      { stage: "annotation", graded: 0, submitted: 0 },
+    ]);
+    expect(await learner()).toMatchObject({
+      submission: null,
+      stage: "annotation",
+      report: null,
+    });
+    expect(await status()).toBe("accepted");
+    const sub = await call(paths[0] + "/submissions", "other", {
+      operationId: "annotate",
+      versionId: unified.versionId,
+    });
+    const query = { metadata: { kind: sample.metadata.kind }, actor: "other" };
+    const results = await call(filter, "teacher", query);
+    expect(results).toMatchObject([
+      {
+        submitted: 1,
+        graded: 1,
+        students: [{ actor: "other", submission: sub.id }],
+      },
+    ]);
+    expect(
+      await call(filter, "teacher", { metadata: { kind: "absent" } }),
+    ).toEqual([]);
+    await call(filter, "other", query, 403);
+    await call("/tasks/t1/learning", "teacher", undefined, 403);
+    const lock = await pool.connect();
+    try {
+      await lock.query("begin");
+      await lock.query("select id from cases where id=$1 for update", [
+        result.items[0],
+      ]);
+      await Promise.race([
+        read(),
+        new Promise((_, reject) => {
+          const t = setTimeout(
+            () => reject(Error("class read waits on editor")),
+            2000,
+          );
+          t.unref();
+        }),
+      ]);
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+    }
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    expect(await call(filter, "teacher", query)).toEqual([]);
+    expect(await read()).toMatchObject([
+      { submitted: 0, graded: 0, students: [{ actor: "demo-student" }] },
+    ]);
+    expect((await call(item + "/grades/" + sub.id)).grades).toHaveLength(1);
+    expect(await status()).toBe("notAccepted");
+  },
+  15000,
+);

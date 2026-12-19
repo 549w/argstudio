@@ -98,8 +98,8 @@ export const rosters = [
       );
       const students = (
         await db.query(
-          `select distinct b.actor,exists(select 1 from submissions s join assignments a on a.id=s.copy join cases c on c.id=a.item
- where a.actor=b.actor and a.duty='student' and c.task=i.task) submitted
+          `select distinct b.actor,exists(select 1 from student_progress p
+ where p.actor=b.actor and p.task=i.task and p.submission is not null) submitted
  from acceptances b join invitations i on i.id=b.invitation where i.task=$1 and not b.revoked and i.duty='student'`,
           [p.task],
         )

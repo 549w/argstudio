@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, valid, current, requireThat } from "./db.ts";
-import { id, versionId, get, post, empty } from "./http.ts";
+import { id, versionId, get, post, empty, type Context } from "./http.ts";
 import { itemAccess, owned, announce, type Item } from "./access.ts";
 import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
@@ -74,6 +74,39 @@ const event = z.strictObject({
     changes: z.record(z.string(), z.unknown()),
   }),
 });
+const learningFilter = z.strictObject({
+  actor: id.optional(),
+  metadata: z
+    .record(
+      z.string().min(1),
+      z.union([z.string(), z.array(z.string()).min(1)]),
+    )
+    .optional(),
+});
+// Read the whole class from one snapshot. Merely viewing progress must not
+// acquire each case's submission lock or hydrate every copy's full document.
+async function classLearning(
+  { db, user, params: p }: Context,
+  filter: z.infer<typeof learningFilter> = {},
+) {
+  const authorized = await db.query(
+    "select id from tasks where id=$1 and teacher=$2 and teaching and not archived for share",
+    [p.task, user],
+  );
+  requireThat(authorized.rowCount);
+  const result = await db.query(
+    `select c.id item,c.stage,c.question->'metadata' metadata,
+ coalesce(jsonb_agg(jsonb_build_object('actor',a.actor,'copy',a.copy,'submission',a.submission,
+ 'version',a.version,'report',g.report) order by a.actor) filter(where a.copy is not null),'[]'::jsonb) students,
+ count(a.submission)::int submitted,count(g.report)::int graded
+ from cases c left join student_progress a on a.item=c.id
+ left join lateral (select report from grades where submission=a.submission order by created desc limit 1) g on true
+ where c.task=$1 and ($2::text is null or a.actor=$2) and (c.question->'metadata') @> $3::jsonb
+ group by c.id order by c.id`,
+    [p.task, filter.actor, filter.metadata ?? {}],
+  );
+  return result.rows;
+}
 export const teaching = [
   // DD-030 candidate. Each exercise must be authorized even when the selection mixes teachers.
   post(
@@ -91,11 +124,10 @@ export const teaching = [
         await db.query(
           `select c.task,c.id item,
  exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=c.task and b.actor=$1 and i.duty='student' and not b.revoked) participating,
- a.id as copy,s.id submission,s.version,g.report,
- exists(select 1 from events e where e.copy=a.id) as "hasRecording"
- from cases c left join assignments a on a.item=c.id and a.actor=$1 and a.active and a.duty='student'
- left join lateral (select id,version from submissions where copy=a.id and stage=c.stage order by seq desc limit 1) s on true
- left join lateral (select report from grades where submission=s.id order by created desc limit 1) g on true
+ c.stage,a.copy,a.submission,a.version,g.report,
+ exists(select 1 from events e where e.copy=a.copy) as "hasRecording"
+ from cases c left join student_progress a on a.item=c.id and a.actor=$1
+ left join lateral (select report from grades where submission=a.submission order by created desc limit 1) g on true
  where c.task=any($2::text[]) order by c.task,c.id`,
           [b.actor, ids],
         )
@@ -305,33 +337,11 @@ export const teaching = [
       };
     },
   ),
-  get(
-    "/tasks/:task/learning",
-    "classLearning",
-    async ({ db, user, params: p }) => {
-      const rows = [];
-      for (const { id } of (
-        await db.query("select id from cases where task=$1 order by id", [
-          p.task,
-        ])
-      ).rows) {
-        const c = await itemAccess(db, id, user, "teacher");
-        await lesson(db, c);
-        const students = (
-          await db.query(
-            "select a.actor,a.id as copy,s.id as submission,s.version,g.report from assignments a left join lateral (select * from submissions where copy=a.id order by seq desc limit 1) s on true left join lateral (select report from grades where submission=s.id order by created desc limit 1) g on true where a.item=$1 and a.duty='student'",
-            [c.id],
-          )
-        ).rows;
-        rows.push({
-          item: id,
-          metadata: c.question.metadata,
-          students,
-          submitted: students.filter((s) => s.submission).length,
-          graded: students.filter((s) => s.report).length,
-        });
-      }
-      return rows;
-    },
+  get("/tasks/:task/learning", "classLearning", (ctx) => classLearning(ctx)),
+  post(
+    "/tasks/:task/learning/query",
+    "filterLearning",
+    learningFilter,
+    classLearning,
   ),
 ];

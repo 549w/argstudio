@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.4.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.5.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -187,6 +187,7 @@ Object.assign(api.components.schemas, {
     created: str,
   }),
   LearningObservation: shape({
+    stage: str,
     task: str,
     item: str,
     participating: bool,
@@ -204,6 +205,16 @@ Object.assign(api.components.schemas, {
     report: { anyOf: [ref("GradeReport"), { type: "null" }] },
   }),
 });
+const learning = arr(
+  shape({
+    item: str,
+    stage: str,
+    metadata: obj,
+    students: arr(ref("Student")),
+    submitted: num,
+    graded: num,
+  }),
+);
 const responses: Record<string, unknown> = {
   compareLearning: arr(ref("LearningObservation")),
   saveRoster: key,
@@ -329,15 +340,8 @@ const responses: Record<string, unknown> = {
   gradeHistory: shape({ answer: doc, work: doc, grades: arr(ref("Grade")) }),
   captureEvents: shape({ accepted: num }),
   replay: shape({ events: arr(obj), gaps: arr(arr(num)), versions: arr(doc) }),
-  classLearning: arr(
-    shape({
-      item: str,
-      metadata: obj,
-      students: arr(ref("Student")),
-      submitted: num,
-      graded: num,
-    }),
-  ),
+  classLearning: learning,
+  filterLearning: learning,
   requestExport: shape({ id: str, state: str }),
   buildExport: shape({ state: str, progress: num }),
   exportStatus: shape({ state: str, progress: num, downloads: arr(obj) }),

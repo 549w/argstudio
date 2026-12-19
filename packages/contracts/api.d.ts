@@ -884,6 +884,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task}/learning/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["filterLearning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/exports": {
         parameters: {
             query?: never;
@@ -1205,6 +1221,7 @@ export interface components {
             issues: string[];
         };
         LearningObservation: {
+            stage: string;
             task: string;
             item: string;
             participating: boolean;
@@ -3617,6 +3634,59 @@ export interface operations {
                 content: {
                     "application/json": {
                         item: string;
+                        stage: string;
+                        metadata: {
+                            [key: string]: unknown;
+                        };
+                        students: components["schemas"]["Student"][];
+                        submitted: number;
+                        graded: number;
+                    }[];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    filterLearning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    actor?: string;
+                    metadata?: {
+                        [key: string]: string | [
+                            string,
+                            ...string[]
+                        ];
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        item: string;
+                        stage: string;
                         metadata: {
                             [key: string]: unknown;
                         };
