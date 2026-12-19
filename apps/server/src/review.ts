@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
 import { type Item, owned, announce } from "./access.ts";
-import { append, revision } from "./documents.ts";
+import { append, revision, checkNotation } from "./documents.ts";
 import { get, post, id, versionId, type Context } from "./http.ts";
 import { publishable } from "./validation.ts";
 async function reviewed(db: Db, c: Item) {
@@ -119,6 +119,7 @@ export const review = [
       const d = await revision(db, a.id, b.version);
       if (!cut) {
         publishable(d);
+        await checkNotation(db, d.notation);
         if (c.current_final) {
           const prior = (
             await db.query("select result from decisions where id=$1", [

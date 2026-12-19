@@ -183,6 +183,16 @@ Object.assign(api.components.schemas, {
     by_actor: str,
     created: str,
   }),
+  LearningObservation: shape({
+    task: str,
+    item: str,
+    participating: bool,
+    copy: nullable,
+    submission: nullable,
+    version: nullable,
+    hasRecording: bool,
+    report: { anyOf: [ref("GradeReport"), { type: "null" }] },
+  }),
   Student: shape({
     actor: str,
     copy: str,
@@ -192,6 +202,7 @@ Object.assign(api.components.schemas, {
   }),
 });
 const responses: Record<string, unknown> = {
+  compareLearning: arr(ref("LearningObservation")),
   saveRoster: key,
   listRosters: arr(
     shape({ id: str, title: str, entries: arr(ref("RosterEntry")) }),

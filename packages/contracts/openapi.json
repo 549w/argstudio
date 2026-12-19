@@ -3088,6 +3088,68 @@
         }
       }
     },
+    "/learning/comparison": {
+      "post": {
+        "operationId": "compareLearning",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                  },
+                  "tasks": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160,
+                      "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                    }
+                  }
+                },
+                "required": ["actor", "tasks"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningObservation"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/items/{item}/answer": {
       "post": {
         "operationId": "replaceAnswer",
@@ -5121,6 +5183,52 @@
           }
         },
         "required": ["name", "number", "status", "issues"]
+      },
+      "LearningObservation": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          },
+          "participating": {
+            "type": "boolean"
+          },
+          "copy": {
+            "type": ["string", "null"]
+          },
+          "submission": {
+            "type": ["string", "null"]
+          },
+          "version": {
+            "type": ["string", "null"]
+          },
+          "hasRecording": {
+            "type": "boolean"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GradeReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "task",
+          "item",
+          "participating",
+          "copy",
+          "submission",
+          "version",
+          "hasRecording",
+          "report"
+        ]
       }
     },
     "securitySchemes": {

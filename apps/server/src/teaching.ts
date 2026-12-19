@@ -69,6 +69,33 @@ const event = z.strictObject({
   }),
 });
 export const teaching = [
+  // DD-030 candidate. Each exercise must be authorized even when the selection mixes teachers.
+  post(
+    "/learning/comparison",
+    "compareLearning",
+    z.strictObject({ actor: id, tasks: z.array(id).min(1).max(50) }),
+    async ({ db, user }, b) => {
+      const ids = [...new Set(b.tasks)];
+      const granted = await db.query(
+        "select id from tasks where id=any($1::text[]) and teacher=$2 and teaching and not archived for share",
+        [ids, user],
+      );
+      requireThat(granted.rowCount === ids.length);
+      return (
+        await db.query(
+          `select c.task,c.id item,
+ exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=c.task and b.actor=$1 and i.duty='student' and not b.revoked) participating,
+ a.id as copy,s.id submission,s.version,g.report,
+ exists(select 1 from events e where e.copy=a.id) as "hasRecording"
+ from cases c left join assignments a on a.item=c.id and a.actor=$1 and a.active and a.duty='student'
+ left join lateral (select id,version from submissions where copy=a.id and stage=c.stage order by seq desc limit 1) s on true
+ left join lateral (select report from grades where submission=s.id order by created desc limit 1) g on true
+ where c.task=any($2::text[]) order by c.task,c.id`,
+          [b.actor, ids],
+        )
+      ).rows;
+    },
+  ),
   post(
     "/items/:item/answer",
     "replaceAnswer",

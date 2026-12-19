@@ -660,6 +660,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["compareLearning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/items/{item}/answer": {
         parameters: {
             query?: never;
@@ -1138,6 +1154,16 @@ export interface components {
             /** @enum {string} */
             status: "notAccepted" | "accepted" | "submitted" | "check";
             issues: string[];
+        };
+        LearningObservation: {
+            task: string;
+            item: string;
+            participating: boolean;
+            copy: string | null;
+            submission: string | null;
+            version: string | null;
+            hasRecording: boolean;
+            report: components["schemas"]["GradeReport"] | null;
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -2951,6 +2977,42 @@ export interface operations {
                         }[];
                         model: string;
                     };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    compareLearning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    actor: string;
+                    tasks: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningObservation"][];
                 };
             };
             /** @description 业务错误 */

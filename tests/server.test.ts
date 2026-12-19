@@ -637,6 +637,14 @@ pg(
     expect(desktop.id).toBe(phone.id);
     expect(phone.token).not.toBe(desktop.token);
     expect(await call("/assignments", phone.token)).toEqual([]);
+    const [privateLink] = await call("/tasks/t1/invitations", "teacher", {
+      targets: [{ duty: "annotator", restricted: true }],
+    });
+    const path = "/invitations/" + privateLink.id;
+    expect(
+      await call(path + "/accept", phone.token, { proof: "unverified" }, 503),
+    ).toEqual(examples.wechat.unverified.body);
+    expect((await call(path, phone.token)).status).toBe("pending");
     const task = await call("/tasks", "teacher", {
       title: "首次登录",
       materials: [{ from: { document: sample } }],
@@ -986,6 +994,35 @@ pg(
     const p = await practice("practice1"),
       again = await practice("practice2");
     expect(p.result.id).not.toBe(again.result.id);
+    const compare = { actor: "other", tasks: [p.result.id, again.result.id] };
+    const evidence = await call("/learning/comparison", "teacher", compare);
+    expect(evidence).toHaveLength(2);
+    expect(evidence).toMatchObject(
+      [0, 1].map(() => ({
+        participating: true,
+        hasRecording: false,
+        report: { answerVersion: v12.versionId },
+      })),
+    );
+    await call("/learning/comparison", "other", compare, 403);
+    await call(
+      "/learning/comparison",
+      "teacher",
+      { ...compare, tasks: [...compare.tasks, result.id] },
+      403,
+    );
+    expect(
+      await call("/learning/comparison", "teacher", {
+        ...compare,
+        actor: "reviewer",
+      }),
+    ).toMatchObject(
+      [0, 1].map(() => ({
+        participating: false,
+        submission: null,
+        hasRecording: false,
+      })),
+    );
     expect(p.paths[0]).not.toBe(again.paths[0]);
     expect(p.submit.id).not.toBe(again.submit.id);
     expect((await pool.query("select * from grades")).rowCount).toBe(2);

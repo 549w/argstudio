@@ -29,7 +29,8 @@ const read: Record<string, string> = {
   tasks: "people decisions",
   review: "submissions",
   ai: "lessons",
-  teaching: "assignments submissions revisions cases",
+  teaching:
+    "assignments submissions revisions cases tasks invitations acceptances",
   exchange: "assignments decisions notations",
   notifications: "people tasks assignments cases invitations",
 };
