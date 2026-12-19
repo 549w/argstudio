@@ -1,3 +1,30 @@
+# 后端第二轮复审记录
+
+2026-12-19，基于 [第二轮要求](https://github.com/549w/argstudio/pull/2#issuecomment-7868017721) 和 main ea190e7。合并提交 d0eb6ca 保留两端依赖，按工作区清单重新生成锁文件。23e9129 复用工作台诊断，6d6e085 补任务进度、下一份、通知权限及个人文书回执。前端源码未改。两端共同引用 **50ded26** 的[契约 0.4.0](../../packages/contracts/README.md)和[真实 HTTP 样例](../../packages/contracts/examples/review.json)。下方第一轮记录只对应当时版本。
+
+## 三项回归
+
+- 1715136，`targeted invitation retries`。同链接 24 小时改为 1 小时，重复与省略期限均保持。再缩到约 1.4 秒，过期首次接受 410，已接受者仍能进入。另一个邀请在短期限前延长，旧期限过去后首次接受成功。三个定向邀请、两条有效分派。
+- 12b3061，`two teacher clients`。通过教师接口取当前答案引用。A、B、C 的版本依次为 ver-07、v8、ver-07，持 A 引用的请求收到 409，C 保持。C 可直接换回同号的 A，旧引用仍失效。并发换答案一次成功一次冲突。原提交保留一次批改与原依据，学生访问教师接口 403。
+- 4217e68，`version paths` 和 `opaque v:7`。v:7、101 和 200 个 𠮷 的版本经发布、接受、提交和按编码路径读取，返回与工作区文书一致。201 个码点在发布、提交和读取均为 400。
+
+## 真实 Vue 页面与数据库核对
+
+按 [后端启动步骤](README.md) 使用全新本机 arg_test、PostgreSQL 19 和一次测试种子，编译后的 Nest 监听 127.0.0.1:4311。在另一个终端设置 `$env:ARG_DEV_API_TARGET='http://127.0.0.1:4311'`，运行 `pnpm --filter @arg/workbench dev --port 5186 --strictPort`。Edge 通过 Playwright 打开根路径，浏览器请求 /api/assignments/a1，Nest 同步记录 /assignments/a1。未启动 Mock，未启用 task-fixture。以下 ID 仅列本次运行前缀。
+
+1. demo-student 通过 HTTP 两次 POST /invitations/demo/accept，均指向 a1，数据库只有一份分派。页面以演示学生从“我的任务 → 我参与的任务”打开 a1。固定身份仅限本机。
+2. 选择原文、新建标记并分类、云端保存、提交版本。再标记并保存，刷新页面后重新进入同一分派。返回的 versionId 和 assignments.head 为 e6b313c1，submittedVersionId 和 submissions.version 仍为 f7d341f1。
+3. 再点“提交版本”。Playwright 仅拦截这一次 POST，在 route.fetch 取到 Nest 成功响应后中断向浏览器返回。点击“重试原提交”，两次请求体相同，操作号 7ca8946c、版本 e6b313c1。回执 ea8ad2a8 与首次响应、GET /operations/{id} 和 operations.result 一致。submissions 按序只有原来的 dd12b489 和新增的 ea8ad2a8。
+4. teacher 调用 POST /items/td1/schedule，传 action=close、epoch=0。旧页面新交收到 409 CLOSED，并显示阶段已关闭。teacher 调用 POST /items/td1/revoke，传 actor=demo-student，再点“刷新分派”收到 403 FORBIDDEN。提交总数仍为 2。
+
+## 两端待接
+
+`group retry`、`lost single acceptance` 和 `recorded Nest responses` 覆盖真实接口与样例。手机以当前微信身份和原邀请重查，0 份等待、1 份直达、多份选择。#1 的 18604cb 仍按顶层 Assignment 解包，须同步更新接受及重查分支。Vue ea190e7 仍需合并任务参与和分派查询，按 participating 与 taskId 保留等待项。这里没有把待分派、多份选择、小程序页面或真实微信记为页面验收。
+
+Windows、Node 24、pnpm 12.4.2 下冻结安装、类型再生成、后端与工作台构建通过。工作台有大分块提示。启用 ARG_TEST_PG 的 pnpm check 为 12 个文件 63 项通过。下一轮继续正式微信与受限资格、订阅和私密消息、获准语料与模型、正式指南图示、语法覆盖、复杂流程、班级规模性能和锁等待。
+
+---
+
 # 后端第一轮复审记录
 
 2026-12-19，在 Windows、Node 24.16.0、pnpm 12.4.2、临时 PostgreSQL 19 上验证。仅用合成身份和脱敏劳务案。同步主线 f848ff0，后端契约 9d6472a。根目录启用 ARG_TEST_PG 后运行 pnpm check，全仓 7 个测试文件共 38 项通过。后端构建通过。[服务测试录屏](acceptance.cast) 仅记录 tests/server.test.ts，供 asciinema 播放。启动、隔离库和迁移见 [README](README.md)。

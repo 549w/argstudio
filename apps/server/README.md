@@ -72,6 +72,8 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
+009 增加按实时权限过滤的通知视图与索引，010 给每条教学答案分配独立的并发引用。教师先 GET /items/{item}/answer，再用返回的 answerRef 作为替换时的 expected。旧批改保留快照，不补造历史引用。
+
 006 至 008 从 005 升级，保留旧作者和引用。旧共享资料的 legacy_collection 仅用于离线溯源，个人接口不返回。原任务负责人已失权时封存任务，原参与者已失权时停用其分派。核对历史规范冲突、归属和身份来源再决定后续处置，不自动转为个人所有。迁移按文件名排序，事务内串行并校验历史文件摘要。加新迁移，避免改写旧文件。升级前备份，恢复到另一空库核对，原库留存到验证完成。以下为同一 PostgreSQL 实例下使用客户端工具的参考操作，备份文件需置于受控目录。
 
 ```sh
