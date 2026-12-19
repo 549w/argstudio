@@ -43,6 +43,34 @@ test.each(cases)("%s", async (name) => {
       return { status: r.status, body: await r.json() };
     }
     expect((await post("/invitations/demo/accept", {})).status).toBe(200);
+    if (name === "retry" || name === "resubmit") {
+      await pool.query(
+        "insert into invitations(id,item,actor,sender,duty,expires,copy) values('review','td1','reviewer','teacher','reviewer',now()+interval '1 day','a2')",
+      );
+      expect(
+        (await post("/invitations/review/accept", {}, "reviewer")).status,
+      ).toBe(200);
+    }
+    const compare = async (id: string) => {
+      const response = await fetch(url + "/assignments/a2/comparison", {
+        headers: { authorization: "Bearer reviewer" },
+      });
+      expect(response.status).toBe(200);
+      const result = await response.json();
+      expect(result.rows).toHaveLength(1);
+      expect(result.rows[0]).toMatchObject({
+        id,
+        actor: "demo-student",
+        version: "ver-07",
+        body: { versionId: "ver-07", annotations: [] },
+      });
+      console.log(
+        name,
+        "comparison 200",
+        result.rows[0].version,
+        "expected submission id matched",
+      );
+    };
     const D = Date.parse("2026-12-19T18:00:00+08:00");
     await pool.query("update cases set deadline=$1 where id='td1'", [
       new Date(D),
@@ -89,7 +117,7 @@ test.each(cases)("%s", async (name) => {
       await pool.query(
         "alter table operations add constraint reject_test check (id <> 'submit7')",
       );
-      await check(send(), 500);
+      await check(send(), 500, "INTERNAL_ERROR");
       n = 0;
     } else {
       const first = await check(send());
@@ -108,11 +136,15 @@ test.each(cases)("%s", async (name) => {
         );
         expect(head.rows[0].head).toBe(save.body.document.versionId);
         expect(head.rows[0].head).not.toBe("ver-07");
+        expect(save.body.document.annotations.length).toBeGreaterThan(0);
+        await compare(first.id);
       }
       if (name === "reused")
         await check(send("submit7", "ver-08"), 409, "OPERATION_CONFLICT");
       if (name === "resubmit") {
-        expect((await check(send("new"))).id).not.toBe(first.id);
+        const again = await check(send("new"));
+        expect(again.id).not.toBe(first.id);
+        await compare(again.id);
         n = 2;
       }
     }
