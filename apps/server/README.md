@@ -49,23 +49,30 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 ## 主要调用顺序
 
-- 个人或组织库通过 POST /documents 创建，GET /documents/{copy} 读取当前版和历史。POST /uploads 保存私有 PDF、Word 或文本原件。文书正文提取、人工校正由工作台负责。上传的二进制文件本身不会变成可编辑题面。
-- POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派及教师确认再练习使用 /tasks/{task}/invitations。列表按 taskId、organizationId 与分派 id 核对，不能依赖同名标题。GET /invitations 读取待接邀请。
+- 个人文书通过 POST /documents 创建，GET /documents/{copy} 读取当前版和历史。POST /uploads 保存私有 PDF、Word 或文本原件。文书正文提取、人工校正由工作台负责。上传的二进制文件本身不会变成可编辑题面。
+- POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派使用 /tasks/{task}/invitations 或 /allocations。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
 - GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。目标变化后重新比较。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
 - 教学在创建时指定 teaching 并为每题提供 answer。/items/{item}/policy 修改策略，/answer 换答案，/grade 显式重批或写复核意见，/release 手动公开。学生只从本人分派的 /feedback 获取获准结果。规则批改在提交事务内运行，AI 批改在首次获准查询或教师主动批改时调用。/events 采集过程，/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
 - POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。图像由工作台渲染，未接收前端图片装配。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
 
+## 委派和教学核对
+
+- POST /delegations 指定 actor 和 createTask、upload、labels。受委派者在 /uploads、/notations 或 /tasks 指定 onBehalfOf。代建限普通任务，需建任务及上传授权，仅可用自己有权读取的素材。代建人可管理被委派的任务，撤销建任务授权后失去管理权，个人分派仍独立。不能更改已开始任务的规范。
+- /items/{item}/revoke 撤某人的该篇分派，/tasks/{task}/participants/{actor}/revoke 撤整项参与。旧链接不能恢复已撤权限。/invitations/{id}/revoke 只撤邀请入口。
+- POST /rosters 保存教师私有名单。entries 每行含 name、number 和可选的人工核对 actor。GET /rosters 复用名单。GET /tasks/{task}/rosters/{roster} 对照。重名、重复学号、身份冲突和未匹配返回 check，教师核对后可另存修订名单。名单本身不产生任何授权。
+- DD-030 候选 POST /learning/comparison 传 actor 与 tasks，逐任务复核教师权限，任一不符则整次拒绝。participating、submission、hasRecording 区分当前参与、已提交和有回放事件。按文书返回明细，不按姓名合并。
+
 ## 身份与外部服务
 
-- 内部账号由管理端预置 people.id、display。微信登录仅匹配经核验的 people.wechat，格式为应用 ID、冒号、OpenID。仅配置 WECHAT_APP_ID 和 WECHAT_APP_SECRET 后开放 code 校验。未绑定时拒绝，不能按显示名合并。正式扫码及跨端绑定路线待负责人确认。
+- **仅微信登录**。配置 WECHAT_APP_ID、WECHAT_APP_SECRET 后，POST /sessions/wechat 用临时代码在服务端换取微信身份。核验成功后自动建立或复用内部标识，无独立注册、密码、管理员预绑定或按昵称合并。仅支持一个已核验的微信应用来源，来源冲突时停止创建用户。电脑扫码与跨应用身份核验待平台验证。
 - 只有用户订阅且服务端配置 WECHAT_ACCESS_TOKEN、WECHAT_TEMPLATE_ID、WECHAT_TEMPLATE_FIELD 时才尝试微信投递。短效令牌由部署侧管理。模板字段和落地页待真机核对。通知失败保留站内记录，定时任务按当前截止与 epoch 检查。对话内容、原文及答案不放入推送。
 - AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
 
 ## 数据归属和恢复
 
-身份与空间维护 people、sessions、spaces、members、join_codes。文书维护 library、library_writes、revisions、notations、uploads。协作维护 tasks、cases、invitations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
+身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
-迁移按文件名排序，事务内串行并校验历史文件摘要。加新迁移，避免改写旧文件。升级前备份，恢复到另一空库核对，原库留存到验证完成。以下为同一 PostgreSQL 实例下使用客户端工具的参考操作，备份文件需置于受控目录。
+006 至 008 从 005 升级，保留旧作者和引用。旧共享资料的 legacy_collection 仅用于离线溯源，个人接口不返回。原任务负责人已失权时封存任务，原参与者已失权时停用其分派。核对历史规范冲突、归属和身份来源再决定后续处置，不自动转为个人所有。迁移按文件名排序，事务内串行并校验历史文件摘要。加新迁移，避免改写旧文件。升级前备份，恢复到另一空库核对，原库留存到验证完成。以下为同一 PostgreSQL 实例下使用客户端工具的参考操作，备份文件需置于受控目录。
 
 ```sh
 pg_dump -Fc -f arg.dump arg
@@ -77,7 +84,7 @@ pg_restore --exit-on-error --no-owner -d arg_restore arg.dump
 
 ## 契约维护
 
-修改路由、Zod 请求定义和 src/contracts.ts 响应映射后，在根目录运行以下命令。原八个联调操作的定义保留在 OpenAPI 中。其余路由从服务端生成，客户端只依赖公共类型。
+修改路由、Zod 请求定义和 src/contracts.ts 响应映射后，在根目录运行以下命令。全部路由从服务端生成，客户端只依赖公共类型。
 
 ```sh
 pnpm --filter @arg/server contracts
