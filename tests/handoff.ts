@@ -53,11 +53,17 @@ export async function handoff(url: string) {
   await call(item, "GET", undefined, 403);
   expect(await call("/assignments")).toEqual([]);
   expect(await call(invitation)).toMatchObject({ status: "pending" });
-  const [one, two] = await Promise.all([
+  const [accepted, two] = await Promise.all([
     call(accept, "POST"),
     call(accept, "POST"),
   ]);
-  expect(one).toEqual(two);
+  expect(accepted).toEqual(two);
+  expect(await call(invitation)).toEqual(accepted);
+  const [one] = accepted.assignments;
+  expect(one.id).toBe("a1");
+  expect(await call("/tasks")).toMatchObject([
+    { id: one.taskId, participating: true },
+  ]);
   expect(await call(invitation)).toMatchObject({
     status: "accepted",
     allocation: "assigned",

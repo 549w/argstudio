@@ -229,7 +229,7 @@ const responses: Record<string, unknown> = {
   }),
   listNotifications: arr(ref("Notification")),
   previewInvitation: ref("Invitation"),
-  acceptInvitation: { oneOf: [ref("Assignment"), ref("Invitation")] },
+  acceptInvitation: ref("Invitation"),
   listMyAssignments: arr(ref("Assignment")),
   openAssignment: ref("Workspace"),
   saveVersion: ref("Workspace"),

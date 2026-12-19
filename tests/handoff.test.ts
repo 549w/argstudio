@@ -1,3 +1,4 @@
+import captured from "../packages/contracts/examples/review.json";
 import examples from "../packages/contracts/examples/handoff.json";
 import { handoff } from "./handoff.ts";
 import { once } from "node:events";
@@ -70,6 +71,32 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
   expect(ajv.validate("arg#/components/schemas/Invitation", waiting.body)).toBe(
     true,
   );
+  const read = async (path: string) =>
+    (
+      await fetch(url + path, {
+        headers: { authorization: "Bearer demo-student" },
+      })
+    ).json();
+  expect(await read("/invitations/group")).toEqual(waiting.body);
+  const multi = await post("/invitations/multi/accept");
+  expect(await read("/invitations/multi")).toEqual(multi.body);
+  expect(multi.body.assignments).toHaveLength(2);
+  expect((await read("/assignments/b2")).assignment).toEqual(
+    multi.body.assignments[1],
+  );
+  expect(await read("/tasks")).toMatchObject([
+    { id: "t1", participating: true },
+    { id: "t2", participating: true },
+    { id: "t3", participating: true },
+  ]);
+  expect(await read("/assignments")).toMatchObject([
+    { id: "a1" },
+    { id: "b1" },
+    { id: "b2" },
+  ]);
+  expect((await read("/assignments/a1/versions/ver-07")).versionId).toBe(
+    "ver-07",
+  );
   await post("/sessions/logout");
   expect(
     (
@@ -94,4 +121,47 @@ test("consumer contract requires progress, decisions, grades and notification fi
       expect.arrayContaining(fields),
     );
   }
+});
+test("recorded Nest responses cover waiting, direct opening, choice and answer conflicts", () => {
+  const check = (
+    path: string,
+    method: string,
+    data: unknown,
+    status = "200",
+  ) => {
+    const ref =
+      "arg#/paths/" +
+      path.replaceAll("/", "~1") +
+      "/" +
+      method +
+      "/responses/" +
+      status +
+      "/content/application~1json/schema";
+    expect(ajv.validate(ref, data), JSON.stringify(ajv.errors)).toBe(true);
+  };
+  for (const key of ["waiting", "single"] as const)
+    check("/invitations/{id}/accept", "post", captured[key].body);
+  check("/invitations/{id}", "get", captured.multi.body);
+  for (const row of [captured.tasks, captured.assignments])
+    check(row.path, "get", row.body);
+  const { answer, single, waiting, multi, tasks, assignments } = captured;
+  expect(tasks.body.filter((t) => t.participating)).toHaveLength(2);
+  expect(single.body.assignments).toEqual(assignments.body);
+  expect(
+    assignments.body.filter((a) => a.taskId === waiting.body.taskId),
+  ).toEqual([]);
+  expect(waiting.body.taskId).toBe(multi.body.taskId);
+  expect(multi.body.assignments).toHaveLength(2);
+  const path = "/items/{item}/answer";
+  check(path, "get", answer.current);
+  check(path, "post", answer.success);
+  check(path, "post", answer.stale.body, "default");
+  expect(
+    ajv.validate(
+      "arg#/paths/~1items~1{item}~1answer/post/requestBody/content/application~1json/schema",
+      answer.body,
+    ),
+  ).toBe(true);
+  expect(answer.body.expected).toBe(answer.current.answerRef);
+  expect(answer.success.answerRef).not.toBe(answer.current.answerRef);
 });

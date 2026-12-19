@@ -1,0 +1,275 @@
+{
+  "single": {
+    "path": "/invitations/demo/accept",
+    "body": {
+      "taskId": "t1",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "annotation",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "assigned",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-20T13:48:45.572Z",
+      "assignments": [
+        {
+          "taskId": "t1",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "a1",
+          "taskDocumentId": "td1",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        }
+      ]
+    }
+  },
+  "waiting": {
+    "path": "/invitations/4f4608ab-d46f-4a62-9ce6-19659e8fd541/accept",
+    "body": {
+      "taskId": "c857abac-68c3-436d-9bd1-e11524dc6f69",
+      "title": "两篇练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "waiting",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-26T13:48:47.777Z",
+      "assignments": []
+    }
+  },
+  "tasks": {
+    "path": "/tasks",
+    "body": [
+      {
+        "id": "t1",
+        "title": "劳务合同案练习",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "created": false,
+        "teaching": false,
+        "workflow": false,
+        "participating": true,
+        "canManage": false
+      },
+      {
+        "id": "c857abac-68c3-436d-9bd1-e11524dc6f69",
+        "title": "两篇练习",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "created": false,
+        "teaching": false,
+        "workflow": false,
+        "participating": true,
+        "canManage": false
+      }
+    ]
+  },
+  "assignments": {
+    "path": "/assignments",
+    "body": [
+      {
+        "taskId": "t1",
+        "title": "劳务合同案练习",
+        "role": "annotator",
+        "inviter": "teacher",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "deadline": null,
+        "stage": "annotation",
+        "closed": false,
+        "id": "a1",
+        "taskDocumentId": "td1",
+        "documentId": "doc-labor",
+        "versionId": "ver-07",
+        "submittedVersionId": null,
+        "actions": {
+          "save": true,
+          "submit": true,
+          "compare": false,
+          "decide": false
+        },
+        "epoch": 0
+      }
+    ]
+  },
+  "multi": {
+    "path": "/invitations/4f4608ab-d46f-4a62-9ce6-19659e8fd541",
+    "body": {
+      "taskId": "c857abac-68c3-436d-9bd1-e11524dc6f69",
+      "title": "两篇练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "assigned",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-26T13:48:47.777Z",
+      "assignments": [
+        {
+          "taskId": "c857abac-68c3-436d-9bd1-e11524dc6f69",
+          "title": "两篇练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "b5ec9b22-4311-428f-8226-a1d45b502b8a",
+          "taskDocumentId": "3aa15ab9-428b-4d6e-b849-28996bbc4272",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        },
+        {
+          "taskId": "c857abac-68c3-436d-9bd1-e11524dc6f69",
+          "title": "两篇练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "00a6988b-f1da-48f1-83ad-509618ab02e4",
+          "taskDocumentId": "3fe07de9-19de-4e88-86bc-dfd3282dd030",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        }
+      ]
+    }
+  },
+  "answer": {
+    "path": "/items/61758c06-feea-41c6-810f-5013c8ce4178/answer",
+    "current": {
+      "answerRef": "76d7bc9b-b1d0-4494-8f78-d26535bb7d04",
+      "answer": {
+        "layout": {},
+        "source": {
+          "text": "甲应还款。",
+          "revisionId": "text-01",
+          "reasoningSpan": [0, 5]
+        },
+        "metadata": {
+          "kind": "练习"
+        },
+        "notation": {
+          "labels": {
+            "SF": "个别事实判断",
+            "SM": "个别规范判断",
+            "GM-L": "法律条文"
+          },
+          "version": "1.2",
+          "relations": {
+            "A": "反对",
+            "J": "组合",
+            "M": "匹配",
+            "S": "支持"
+          }
+        },
+        "relations": [],
+        "versionId": "ver-07",
+        "documentId": "doc-labor",
+        "annotations": [],
+        "formatVersion": "draft-02"
+      }
+    },
+    "body": {
+      "expected": "76d7bc9b-b1d0-4494-8f78-d26535bb7d04",
+      "answer": {
+        "document": {
+          "formatVersion": "draft-02",
+          "documentId": "second",
+          "versionId": "ver-07",
+          "source": {
+            "revisionId": "text-01",
+            "text": "甲应还款。",
+            "reasoningSpan": [0, 5]
+          },
+          "metadata": {
+            "kind": "练习"
+          },
+          "notation": {
+            "version": "1.2",
+            "labels": {
+              "GM-L": "法律条文",
+              "SM": "个别规范判断",
+              "SF": "个别事实判断"
+            },
+            "relations": {
+              "J": "组合",
+              "M": "匹配",
+              "S": "支持",
+              "A": "反对"
+            }
+          },
+          "annotations": [
+            {
+              "id": "p1",
+              "span": [0, 5],
+              "label": "SM"
+            }
+          ],
+          "relations": [],
+          "layout": {}
+        }
+      }
+    },
+    "success": {
+      "version": "ver-07",
+      "answerRef": "84eef966-126d-4b5b-8003-75056f2c6202"
+    },
+    "stale": {
+      "status": 409,
+      "body": {
+        "code": "VERSION_CONFLICT"
+      }
+    }
+  }
+}

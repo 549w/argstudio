@@ -1,8 +1,8 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.3.0**　按 DD-015、016、026 迁移。删除旧组织字段与路由。用任务、任务文书和分派 ID 定位工作。客户端按生成类型读取必填字段，替换旧测试数据。
+**契约 0.4.0**　按 DD-015、016、026 迁移。删除旧组织字段与路由。用任务、任务文书和分派 ID 定位工作。客户端按生成类型读取必填字段，替换旧测试数据。
 
-首轮联调草案。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
+本版更改了单份邀请的接受响应、答案替换的并发条件和版本路径的校验。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
 
 根目录运行 `pnpm mock`。另一终端模拟同一用户在手机接受邀请，电脑查询分派并打开文书。
 
@@ -35,13 +35,21 @@ curl -H "$auth" "$url/assignments/a1"
 
 ## 邀请、分派与恢复
 
-1. POST /tasks/{task}/invitations 的 targets 每项填写 duty，可带 actor 定向邀请，省略 actor 即多人分别接受。指定 items 时按文书各自发邀请，可按 kind 筛选。省略 items 表示先接受任务、后分派文书。restricted 为 true 时，首次接受还需 proof 和服务端资格核验。当前未配置可用的正式核验器，默认拒绝。
-2. GET /invitations/{id} 查询本人的 Invitation。按 canAccept 控制确认按钮，向用户展示 inviter、creator、role、stage、deadline。任务级预览的 stage 为 task，具体期限以 assignments 内每篇文书为准。点击确认才 POST /invitations/{id}/accept。**单份返回 Assignment，多份或待分派返回 Invitation**。可用 `"assignments" in result` 分支判断。首次接受已关闭标注邀请时原样返回 HTTP 409 和 `{"code":"CLOSED"}`，不分派。裁定职责可在关闭后补派。
+1. POST /tasks/{task}/invitations 的 targets 每项填写 duty，可带 actor 定向邀请，省略 actor 即多人分别接受。指定 items 时按文书各自发邀请，可按 kind 筛选。省略 items 表示先接受任务、后分派文书。restricted 为 true 时，首次接受还需 proof 和服务端资格核验。当前未配置可用的正式核验器，默认拒绝。对同任务、条目、人员、职责及限制相同的有效定向邀请，传 expires 更新原链接的绝对到期时间，省略则保持。相同请求不重复发通知。到期只阻止首次接受。
+2. GET /invitations/{id} 查询本人的 Invitation。按 canAccept 控制确认按钮，向用户展示 inviter、creator、role、stage、deadline。任务级预览的 stage 为 task，具体期限以 assignments 内每篇文书为准。点击确认才 POST /invitations/{id}/accept。**接受与重查统一返回 Invitation**。小程序的 acceptInvitation 和 acceptWithRecheck 共用一个解析函数。先检查身份与邀请仍是发请求时的组合，再读 allocation 和 assignments。单份直达 assignments[0].id，移除旧版直接读取响应顶层 id 的逻辑。首次接受已关闭标注邀请时原样返回 HTTP 409 和 `{"code":"CLOSED"}`，不分派。裁定职责可在关闭后补派。
 3. 冷启动或响应丢失均先 GET 原邀请。allocation 为 pending 时尚未接受，waiting 时显示待分派，assigned 时读取 assignments。多份时展示供选择，按 taskDocumentId 和分派 id 续接。不要用标题、列表顺序或仅凭 taskId 选第一份。已接受后无须再次验证群资格。撤回入口不撤销已接受的工作。撤销分派或参与资格后须重查。
 4. 创建者 GET /tasks/{task}/participants 查看确认者。POST /tasks/{task}/allocations 批量提交 items 和 participants，每项含原任务级 invitation、actor 和可选 kind。邀请的职责沿用至分派。微信端和电脑端均可 GET /tasks 查看已接受但未分派的任务，GET /assignments 读取有效分派列表。按 actions 控制保存、提交、比对和裁定入口。GET /notifications 取 taskId、invitationId、assignmentId，点击时重新请求对应资源，禁止从通知推导权限。
-5. versionId 是当前保存版，submittedVersionId 是本阶段正式提交版，空值表示未交。标识按原串回传，允许 `v:7`。请求收到明确拒绝时保留原稿。提交结果未知时 GET /operations/{operationId}，未找到可用原操作号、原内容重发。重开后主动重交使用新操作号。关闭请求重试沿用原 epoch，过期事件冲突须刷新进度。
+5. versionId 是当前保存版，submittedVersionId 是本阶段正式提交版，空值表示未交。标识按原串回传，允许 `v:7`，路径段用 encodeURIComponent 编码一次。版本 ID 按 Unicode 码点计 1 到 200，拒绝控制字符、孤立代理项和会被 URL 规范化的独立 `.`、`..`。请求收到明确拒绝时保留原稿。提交结果未知时 GET /operations/{operationId}，未找到可用原操作号、原内容重发。重开后主动重交使用新操作号。关闭请求重试沿用原 epoch，过期事件冲突须刷新进度。
 
-Mock 可用 demo、group、closed、expired 走查单份、等待、关闭和失效，GET /operations/submit7 重查回执。多人、批量分派、受限资格和持久化请切换到 [真实服务及种子](../../apps/server/README.md)。同源断言见 [handoff.ts](../../tests/handoff.ts)。
+Mock 可用 demo、group、multi、closed、expired 走查单份、等待、多份选择、关闭和失效，GET /operations/submit7 重查回执。多人、批量分派、受限资格和持久化请切换到 [真实服务及种子](../../apps/server/README.md)。同源断言见 [handoff.ts](../../tests/handoff.ts)。
+
+## 两端迁移示例
+
+[真实 HTTP 样例](examples/review.json)取自本地隔离库和合成身份，随机 ID 仅在同一次运行内有效。single、waiting 是 POST 接受的结果。tasks、assignments 是同一时刻的两个 GET 结果。multi 是批派两份后用原身份 GET 原邀请的结果，重复接受返回相同结构。Mock 的 multi 只演示选择和打开，持久化请用 Nest。
+
+- Vue 的“我参与的任务”先筛 GET /tasks 中 participating 为 true 的行。按任务 id 左连接 GET /assignments 的 taskId，两个请求均成功才判断空组。样例中 t1 直达 a1，另一项已参与且当前无分派。恢复某一邀请时仍以 GET 原邀请为准，用 allocation 区分等待和未接受。任务名、原文 documentId 都不能代替分派 id。
+- 授权以每份 actions 和服务端复核为准。区分保存与提交两个版本。GET /tasks/{task}/next 返回下一份可提交且未提交的 assignment 或 null。GET /notifications/{id} 重查可见通知。GET /documents/{copy}/operations/{op} 取个人文书保存回执。
+- 教师用 GET /items/{item}/answer 取得 answer 和 answerRef。替换时按样例 answer.body 将 answerRef 原样传作 expected，answer 可引用文书来源。POST 成功保存返回的新 answerRef。换同号文书或选回历史答案都会生成新引用，过期请求收到 409 VERSION_CONFLICT，重新读取并让教师确认。已有批改不会自动重算。查看 grades[].report.reference 和 answerVersion 可追溯原依据，新记录也含 answerRef。学生读取教师接口返回 403。样例 answer.current、success、stale 分别对应读取、切换和旧请求冲突。
 
 ## 工作台交换
 

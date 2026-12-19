@@ -76,8 +76,29 @@ export function createMock() {
   });
   let accepted = false,
     waiting = false,
+    multiple = false,
     active = true;
-  const versions = new Set([document.versionId]);
+  const versions = new Map([[document.versionId, document]]);
+  const choices = () =>
+    ["b1", "b2"].map((id, index) => ({
+      ...assignment(),
+      taskId: "t3",
+      id,
+      taskDocumentId: "part" + index,
+      versionId: sample.versionId,
+      submittedVersionId: null,
+    }));
+  const participation = (id: string) => ({
+    id,
+    title: task.title,
+    creator: task.creator,
+    creatorId: task.creatorId,
+    created: false,
+    canManage: false,
+    teaching: false,
+    workflow: false,
+    participating: true,
+  });
   const receipts = new Map<string, { request: unknown; result: unknown }>();
   return createServer(async (req, res) => {
     const reply = (status: number, data: unknown) => {
@@ -113,6 +134,29 @@ export function createMock() {
       active = false;
       return reply(200, { ok: true });
     }
+    if (route === "GET /tasks")
+      return reply(200, [
+        ...(accepted ? [participation("t1")] : []),
+        ...(waiting ? [participation("t2")] : []),
+        ...(multiple ? [participation("t3")] : []),
+      ]);
+    if (
+      route === "GET /invitations/multi" ||
+      route === "POST /invitations/multi/accept"
+    ) {
+      if (req.method === "POST") multiple = true;
+      return reply(200, {
+        ...task,
+        taskId: "t3",
+        stage: "task",
+        status: multiple ? "accepted" : "pending",
+        allocation: multiple ? "assigned" : "pending",
+        assignments: multiple ? choices() : [],
+        canAccept: !multiple,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
     if (
       route === "GET /invitations/group" ||
       route === "POST /invitations/group/accept"
@@ -120,6 +164,7 @@ export function createMock() {
       if (req.method === "POST") waiting = true;
       return reply(200, {
         ...task,
+        taskId: "t2",
         stage: "task",
         status: waiting ? "accepted" : "pending",
         allocation: waiting ? "waiting" : "pending",
@@ -161,7 +206,11 @@ export function createMock() {
       );
     if (route === "POST /invitations/closed/accept")
       return error(409, "CLOSED");
-    if (route === "GET /invitations/demo")
+    if (route === "POST /invitations/demo/accept") accepted = true;
+    if (
+      route === "GET /invitations/demo" ||
+      route === "POST /invitations/demo/accept"
+    )
       return reply(200, {
         ...task,
         assignments: accepted ? [assignment()] : [],
@@ -171,14 +220,33 @@ export function createMock() {
         expiresAt: "2099-01-01T00:00:00Z",
         status: accepted ? "accepted" : "pending",
       });
-    if (route === "POST /invitations/demo/accept") {
-      accepted = true;
-      return reply(200, assignment());
-    }
     if (req.url?.startsWith("/invitations/")) return error(410, "UNAVAILABLE");
     if (route === "GET /assignments")
-      return reply(200, accepted ? [assignment()] : []);
+      return reply(200, [
+        ...(accepted ? [assignment()] : []),
+        ...(multiple ? choices() : []),
+      ]);
+    if (multiple) {
+      const selected = choices().find(
+        (a) => route === "GET /assignments/" + a.id,
+      );
+      if (selected)
+        return reply(200, { assignment: selected, document: initial });
+    }
     if (!accepted) return error(403, "FORBIDDEN");
+    const prefix = "GET /assignments/a1/versions/";
+    if (route.startsWith(prefix)) {
+      let key: string;
+      try {
+        key = decodeURIComponent(route.slice(prefix.length));
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+      if (!ajv.validate(schema.properties.versionId, key))
+        return error(400, "INVALID_REQUEST");
+      const stored = versions.get(key);
+      return stored ? reply(200, stored) : error(404, "NOT_FOUND");
+    }
     if (route === "GET /assignments/a1")
       return reply(200, { assignment: assignment(), document });
     if (route.startsWith("GET /operations/")) {
@@ -233,7 +301,7 @@ export function createMock() {
         ...next,
         versionId: "ver-" + String(versions.size + 7).padStart(2, "0"),
       };
-      versions.add(document.versionId);
+      versions.set(document.versionId, document);
       return record(body.operationId, { assignment: assignment(), document });
     }
     if (!submit(body)) return error(400, "INVALID_REQUEST");

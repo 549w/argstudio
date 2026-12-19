@@ -157,7 +157,8 @@ async function publish(
   });
   const paths: string[] = [];
   for (const { id, actor } of result.invitations) {
-    const a = await call("/invitations/" + id + "/accept", actor, {});
+    const a = (await call("/invitations/" + id + "/accept", actor, {}))
+      .assignments[0];
     paths.push("/assignments/" + a.id);
   }
   return { result, paths, item: "/items/" + result.items[0] };
@@ -654,7 +655,7 @@ pg(
     const invite = "/invitations/" + task.invitations[0].id;
     await login("unverified", 503);
     expect((await call(invite, phone.token)).status).toBe("pending");
-    const a = await call(invite + "/accept", phone.token, {});
+    const a = (await call(invite + "/accept", phone.token, {})).assignments[0];
     expect(await call("/assignments", desktop.token)).toEqual([a]);
     const other = await login("switch");
     expect(other.id).not.toBe(phone.id);
@@ -692,9 +693,10 @@ pg(
     });
     const path = "/invitations/" + i.id;
     const people = ["demo-student", "other"];
-    await Promise.all(
+    const waiting = await Promise.all(
       [...people, "other"].map((actor) => call(path + "/accept", actor, {})),
     );
+    expect(waiting[1]).toEqual(await call(path, "other"));
     expect(await call(path, "other")).toMatchObject({
       status: "accepted",
       allocation: "waiting",
@@ -726,8 +728,8 @@ pg(
       const mine = await call("/assignments", actor);
       expect(mine).toHaveLength(2);
       expect((await call(path, actor)).assignments).toEqual(mine);
-      expect((await call(path + "/accept", actor, {})).assignments).toEqual(
-        mine,
+      expect(await call(path + "/accept", actor, {})).toEqual(
+        await call(path, actor),
       );
       expect(
         new Set(mine.map((a: { taskDocumentId: string }) => a.taskDocumentId)),
@@ -804,7 +806,8 @@ pg(
       false,
     );
     for (const i of [before, await invite("teacher")]) {
-      const a = await call("/invitations/" + i.id + "/accept", i.actor, {});
+      const a = (await call("/invitations/" + i.id + "/accept", i.actor, {}))
+        .assignments[0];
       expect(a.actions).toMatchObject({ decide: true, submit: false });
     }
     await call("/items/td1/schedule", "teacher", {
@@ -817,7 +820,8 @@ pg(
       { action: "close", epoch: 0 },
       409,
     );
-    const a = await call("/invitations/demo/accept", "demo-student", {});
+    const a = (await call("/invitations/demo/accept", "demo-student", {}))
+      .assignments[0];
     expect(a.actions.submit).toBe(true);
   },
 );
@@ -1049,11 +1053,9 @@ pg(
         targets: [{ actor: "teacher", duty: "reviewer" }],
       },
     );
-    const late = await call(
-      "/invitations/" + extra.id + "/accept",
-      "teacher",
-      {},
-    );
+    const late = (
+      await call("/invitations/" + extra.id + "/accept", "teacher", {})
+    ).assignments[0];
     expect(
       (await call("/assignments/" + late.id + "/comparison")).current,
     ).toBe(second.id);
@@ -1212,8 +1214,8 @@ pg(
     expect(await call("/rosters", "other")).toEqual([]);
     await call(match, "other", undefined, 403);
     expect((await call(match)).rows[0].status).toBe("notAccepted");
-    const a = await call(invite + "/accept", "other", {}),
-      b = await call(invite + "/accept", "demo-student", {});
+    const a = (await call(invite + "/accept", "other", {})).assignments[0],
+      b = (await call(invite + "/accept", "demo-student", {})).assignments[0];
     const submit = async (id: string, user: string) =>
       call("/assignments/" + id + "/submissions", user, {
         operationId: "work",
@@ -1290,7 +1292,8 @@ pg(
     const { call, close } = await setup();
     onTestFinished(close);
     const doc = await call("/documents", "teacher", { document: sample });
-    const seed = await call("/invitations/demo/accept", "demo-student", {});
+    const seed = (await call("/invitations/demo/accept", "demo-student", {}))
+      .assignments[0];
     const t = await call("/tasks", "demo-student", {
       title: "同名案",
       materials: [
@@ -1582,5 +1585,35 @@ pg(
         "application/json"
       ].schema.properties.versionId,
     ).toEqual(schema.properties.versionId);
+  },
+);
+pg(
+  "lost single acceptance recovers by invitation and identity even with two copies in one task",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const from = { document: sample };
+    const t = await call("/tasks", "teacher", {
+      title: "同名案",
+      materials: [{ from }, { from }],
+      targets: [{ duty: "annotator" }],
+    });
+    const links = t.invitations.map(
+      (i: { id: string }) => "/invitations/" + i.id,
+    );
+    for (const link of links) await call(link + "/accept", "other", {});
+    const [first, second] = await call("/assignments", "other");
+    const target = links.find(
+      (_: string, index: number) =>
+        t.invitations[index].item === second.taskDocumentId,
+    );
+    const recover = await call(target, "other");
+    expect(recover.assignments).toEqual([second]);
+    expect(second.id).not.toBe(first.id);
+    expect(await call(target + "/accept", "other", {})).toEqual(recover);
+    expect((await call(target, "demo-student")).assignments).toEqual([]);
+    const mine = await call(target + "/accept", "demo-student", {});
+    expect(mine.assignments[0].id).not.toBe(second.id);
+    expect(await call(target, "demo-student")).toEqual(mine);
   },
 );

@@ -174,7 +174,6 @@ async function preview(
   const accepted = !!prior || accept;
   const assignments = accepted ? await list(db, user, i.id) : [];
   if (accepted && item) requireThat(assignments.length, 410, "UNAVAILABLE");
-  if (accept && assignments.length === 1) return assignments[0];
   return {
     taskId: i.task,
     title: i.title,
