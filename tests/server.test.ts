@@ -1,3 +1,4 @@
+import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
 import { legacy } from "./legacy.ts";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
@@ -1252,5 +1253,34 @@ pg(
       { version: a.versionId },
       { version: b.versionId },
     ]);
+  },
+);
+pg(
+  "shared engine and exact historic labor projection coexist without accepting redefined labels",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    await call("/invitations/demo/accept", "demo-student", {});
+    const document = { ...sample, notation: defaultNotation };
+    await call("/documents", "teacher", { document });
+    await call(
+      "/documents",
+      "teacher",
+      {
+        document: {
+          ...document,
+          notation: {
+            ...defaultNotation,
+            labels: { ...defaultNotation.labels, SM: "different" },
+          },
+        },
+      },
+      400,
+    );
+    const out = structuredClone(document);
+    out.annotations[0]!.span = [0, 2];
+    expect(
+      (await call("/imports", "teacher", { document: out }, 422)).issues,
+    ).toContain(out.annotations[0]!.id);
   },
 );

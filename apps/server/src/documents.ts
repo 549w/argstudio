@@ -1,3 +1,4 @@
+import { defaultNotation } from "@arg/annotation-engine";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, requireThat, valid } from "./db.ts";
@@ -17,16 +18,35 @@ export async function revision(
   current(row);
   return row.body;
 }
+// The original labor example published only these seven entries of the same built-in guide.
+// Compare the exact known projection, never arbitrary subsets or changed definitions.
+const laborNotation = {
+  version: "1.2",
+  labels: { "GM-L": "法律条文", SM: "个别规范判断", SF: "个别事实判断" },
+  relations: { J: "组合", M: "匹配", S: "支持", A: "反对" },
+};
+function registeredMeaning(spec: Doc["notation"]) {
+  return isDeepStrictEqual(spec, laborNotation) &&
+    defaultNotation.version === spec.version
+    ? defaultNotation
+    : spec;
+}
 export async function checkNotation(db: Db, spec: Doc["notation"]) {
   const result = await db.query(
     "insert into notation_versions(id,spec) values($1,$2) on conflict(id) do nothing",
-    [spec.version, spec],
+    [spec.version, registeredMeaning(spec)],
   );
   if (!result.rowCount) {
     const r = await db.query("select spec from notation_versions where id=$1", [
       spec.version,
     ]);
-    valid(isDeepStrictEqual(r.rows[0]?.spec, spec), "notation.version");
+    valid(
+      isDeepStrictEqual(
+        registeredMeaning(r.rows[0].spec),
+        registeredMeaning(spec),
+      ),
+      "notation.version",
+    );
   }
 }
 export async function append(

@@ -1,3 +1,4 @@
+import { diagnose } from "@arg/annotation-engine";
 import { readFileSync } from "node:fs";
 import Ajv from "ajv/dist/2020.js";
 import { z } from "zod";
@@ -42,58 +43,39 @@ export function validate(d: Doc, locked?: Doc) {
 }
 export function diagnostics(d: Doc) {
   validate(d);
-  const issues = new Set<string>();
-  const nodes = new Map(d.annotations.map((a) => [a.id, a.label]));
-  const rels = new Map(d.relations.map((r) => [r.id, r]));
-  const non = new Set(["IS", "AS", "SS", "JG", "JD", "Non-O"]);
-  for (const a of d.annotations)
-    if (a.label !== null && !Object.hasOwn(d.notation.labels, a.label))
-      issues.add(a.id);
-  const seen = new Set<string>(),
-    stack = new Set<string>();
-  function visit(id: string) {
-    if (seen.has(id)) return;
-    if (stack.has(id) || stack.size > 128) {
-      issues.add(id);
-      return;
-    }
-    const r = rels.get(id);
-    if (!r) return;
-    stack.add(id);
-    if (
-      !Object.hasOwn(d.notation.relations, r.kind) ||
-      !["S", "A", "M", "J", "I"].includes(r.kind) ||
-      (["J", "I"].includes(r.kind) ? r.args.length < 2 : r.args.length !== 2) ||
-      new Set(r.args).size !== r.args.length
-    )
-      issues.add(id);
-    for (const [i, a] of r.args.entries()) {
-      if (!a || non.has(nodes.get(a) ?? "")) {
-        issues.add(id);
-        continue;
-      }
-      const label = nodes.get(a);
-      if (
-        r.kind === "M" &&
-        label &&
-        (i === 0 ? /^(GM-|GF$)/.test(label) : /^(SM|SF$)/.test(label))
-      )
-        issues.add(id);
-      const child = rels.get(a);
-      if (child) {
-        if (
-          r.kind === "I" ||
-          (r.kind === "S" && i === 1) ||
-          (r.kind === "M" && i === 1)
-        )
-          issues.add(id);
-        visit(a);
-      }
-    }
-    stack.delete(id);
-    seen.add(id);
+  // Guard graph depth before the shared recursive visitor processes untrusted documents.
+  const relations = new Map(d.relations.map((r) => [r.id, r]));
+  const depth = new Map<string, number>(),
+    active = new Set<string>();
+  function height(id: string, level: number): number {
+    const r = relations.get(id);
+    if (!r) return 0;
+    if (level > 128 || active.has(id)) return 129;
+    const cached = depth.get(id);
+    if (cached !== undefined) return cached;
+    active.add(id);
+    let h = 1;
+    for (const child of r.args)
+      if (child) h = Math.max(h, 1 + height(child, level + 1));
+    active.delete(id);
+    depth.set(id, h);
+    return h;
   }
-  for (const id of rels.keys()) visit(id);
+  const unsafe = d.relations.filter((r) => height(r.id, 1) > 128);
+  if (unsafe.length) return unsafe.map((r) => r.id);
+  const issues = new Set(
+    diagnose(d)
+      .filter((x) => x.level === "error")
+      .map((x) => x.id),
+  );
+  // Transport policy still excludes unknown operators and non-propositional support targets.
+  for (const r of d.relations) {
+    if (
+      !["S", "A", "M", "J", "I"].includes(r.kind) ||
+      (r.kind === "S" && relations.has(r.args[1] ?? ""))
+    )
+      issues.add(r.id);
+  }
   return [...issues];
 }
 export function publishable(d: Doc) {
