@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { isDeepStrictEqual as same } from "node:util";
-import { id, title, post, get } from "./http.ts";
+import { id, title, post, get, versionId } from "./http.ts";
 import { type Db, type Doc, requireThat, uid, valid, current } from "./db.ts";
-import { library, revision } from "./documents.ts";
+import { library, revision, checkNotation } from "./documents.ts";
 import { validate, question, documentInput } from "./validation.ts";
-import { spaceAccess } from "./identity.ts";
-import { itemAccess, announce, notify, owned, summary } from "./access.ts";
+import { distribute, targets, taskOwner } from "./invitations.ts";
+import { itemAccess, announce, owned, summary } from "./access.ts";
 export const policy = z.strictObject({
   mode: z.enum(["demo", "practice"]),
   feedback: z.enum(["live", "submitted", "manual"]),
@@ -15,8 +15,8 @@ export const policy = z.strictObject({
 });
 export const from = z.union([
   z.strictObject({ document: documentInput }),
-  z.strictObject({ library: id, version: id }),
-  z.strictObject({ assignment: id, version: id }),
+  z.strictObject({ library: id, version: versionId }),
+  z.strictObject({ assignment: id, version: versionId }),
   z.strictObject({ decision: id, item: id }),
 ]);
 const material = z.strictObject({
@@ -51,18 +51,6 @@ export async function resolve(
   requireThat(d);
   return d.result;
 }
-async function taskOwner(db: Db, task: string, user: string, govern = false) {
-  const t = (
-    await db.query("select * from tasks where id=$1 for update", [task])
-  ).rows[0];
-  requireThat(t);
-  if (t.owner_id !== user) {
-    requireThat(govern && t.space);
-    await spaceAccess(db, t.space, user, "manageTasks");
-  }
-  if (t.space) await spaceAccess(db, t.space, user);
-  return t;
-}
 async function addItem(
   db: Db,
   task: string,
@@ -72,6 +60,7 @@ async function addItem(
   teaching?: z.infer<typeof policy>,
 ) {
   const t = await taskOwner(db, task, user);
+  await checkNotation(db, d.notation);
   valid(same(t.notation, d.notation) && t.teaching === !!b.answer);
   const item = uid(),
     origin = "document" in b.from ? { upload: true } : b.from;
@@ -106,86 +95,64 @@ async function addItem(
   }
   return item;
 }
-const targets = z
-  .array(
+export const tasks = [
+  post(
+    "/delegations",
+    "delegate",
     z.strictObject({
       actor: id,
-      duty: z.enum(["annotator", "student", "reviewer"]),
-      kind: title.optional(),
+      createTask: z.boolean(),
+      upload: z.boolean(),
+      labels: z.boolean(),
     }),
-  )
-  .min(1)
-  .max(100);
-async function distribute(
-  db: Db,
-  task: string,
-  user: string,
-  items: string[],
-  targetsIn: z.infer<typeof targets>,
-  expires?: string,
-) {
-  const t = await taskOwner(db, task, user);
-  const invitations = [];
-  valid(items.length * targetsIn.length <= 1000);
-  for (const item of [...new Set(items)].sort()) {
-    const c = await itemAccess(db, item, user, true);
-    valid(c.task === task && !c.closed && !c.current_final);
-    for (const target of targetsIn) {
-      if (target.kind && target.kind !== c.question.metadata.kind) continue;
-      valid(
-        target.duty === "reviewer" ||
-          target.duty === (t.teaching ? "student" : "annotator"),
-      );
-      if (t.space) await spaceAccess(db, t.space, target.actor);
-      const existing = (
-        await db.query(
-          "select id,duty from invitations where item=$1 and actor=$2 and not revoked and expires>now() order by expires desc limit 1",
-          [item, target.actor],
-        )
-      ).rows[0];
-      if (existing) {
-        current(existing.duty === target.duty);
-        invitations.push({ item, actor: target.actor, id: existing.id });
-        continue;
-      }
-      const token = uid();
+    async ({ db, user }, b) => {
+      valid(b.actor !== user);
       await db.query(
-        "insert into invitations(id,item,actor,sender,duty,expires,copy) values($1,$2,$3,$4,$5,coalesce($6::timestamptz,now()+interval '7 days'),$7)",
-        [token, item, target.actor, user, target.duty, expires, uid()],
+        "insert into delegations values($1,$2,$3,$4,$5) on conflict(owner_id,actor) do update set create_task=excluded.create_task,upload=excluded.upload,labels=excluded.labels",
+        [user, b.actor, b.createTask, b.upload, b.labels],
       );
-      await notify(db, task, target.actor, "invited");
-      invitations.push({ id: token, item, actor: target.actor });
-    }
-  }
-  valid(invitations.length);
-  return invitations;
-}
-export const tasks = [
+      if (!b.createTask)
+        await db.query(
+          "update tasks set delegate=null where owner_id=$1 and delegate=$2",
+          [user, b.actor],
+        );
+      return { ok: true };
+    },
+  ),
   post(
     "/tasks",
     "publishTask",
     z.strictObject({
       title,
-      space: id.optional(),
+      onBehalfOf: id.optional(),
       workflow: z.boolean().default(false),
       teaching: policy.optional(),
       materials: z.array(material).min(1).max(100),
       targets: targets.optional(),
     }),
     async ({ db, user }, b) => {
-      if (b.space) await spaceAccess(db, b.space, user, "create");
+      if (b.onBehalfOf) {
+        requireThat(!b.teaching);
+        const grant = (
+          await db.query(
+            "select * from delegations where owner_id=$1 and actor=$2 for share",
+            [b.onBehalfOf, user],
+          )
+        ).rows[0];
+        requireThat(grant?.create_task && grant.upload);
+      }
       const task = uid(),
         items: string[] = [];
       for (const m of b.materials) {
         const d = await resolve(db, user, m.from);
         if (!items.length)
           await db.query(
-            "insert into tasks values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end)",
+            "insert into tasks(id,title,owner_id,delegate,workflow,teaching,notation,teacher) values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end)",
             [
               task,
               b.title,
-              user,
-              b.space,
+              b.onBehalfOf ?? user,
+              b.onBehalfOf ? user : null,
               b.workflow,
               !!b.teaching,
               d.notation,
@@ -214,7 +181,7 @@ export const tasks = [
     "/tasks/:task/invitations",
     "allocate",
     z.strictObject({
-      items: z.array(id).min(1),
+      items: z.array(id).max(100).default([]),
       targets,
       expires: z.iso.datetime().optional(),
     }),
@@ -227,7 +194,10 @@ export const tasks = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select distinct t.id,t.title,t.space,t.owner_id=$1 as created,t.teaching,t.workflow from tasks t join cases c on c.task=t.id left join assignments a on a.item=c.id and a.active and a.actor=$1 where (t.owner_id=$1 or t.teacher=$1 or a.id is not null or exists(select from spaces s where s.id=t.space and s.owner_id=$1)) and (t.space is null or exists(select from members m where m.actor=$1 and m.space=t.space and m.active))",
+          `select t.id,t.title,t.owner_id as "creatorId",p.display creator,t.owner_id=$1 as created,t.teaching,t.workflow,
+ exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=t.id and b.actor=$1 and not b.revoked) participating,
+ (t.owner_id=$1 or coalesce(t.delegate=$1,false)) as "canManage"
+ from tasks t join people p on p.id=t.owner_id where not t.archived and (t.owner_id=$1 or t.delegate=$1 or t.teacher=$1 or exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=t.id and b.actor=$1 and not b.revoked))`,
           [user],
         )
       ).rows,
@@ -236,7 +206,7 @@ export const tasks = [
     "/tasks/:task/progress",
     "taskProgress",
     async ({ db, user, params: p }) => {
-      await taskOwner(db, p.task!, user, true);
+      await taskOwner(db, p.task!, user);
       const rows = [];
       for (const { id } of (
         await db.query("select id from cases where task=$1 order by id", [
@@ -247,7 +217,7 @@ export const tasks = [
         const participants = [];
         for (const a of (
           await db.query(
-            "select a.*,p.display inviter from assignments a join invitations i on i.copy=a.id join people p on p.id=i.sender where a.item=$1 and a.active",
+            "select a.*,p.display inviter from assignments a join people p on p.id=a.sender where a.item=$1 and a.active",
             [id],
           )
         ).rows)
@@ -268,28 +238,13 @@ export const tasks = [
       return rows;
     },
   ),
-  post(
-    "/tasks/:task/owner",
-    "delegateTask",
-    z.strictObject({ actor: id }),
-    async ({ db, user, params: p }, b) => {
-      const t = await taskOwner(db, p.task!, user, true);
-      if (t.space) await spaceAccess(db, t.space, b.actor);
-      // Reassignment changes scheduling duties only.
-      await db.query("update tasks set owner_id=$1 where id=$2", [
-        b.actor,
-        p.task,
-      ]);
-      return { ok: true };
-    },
-  ),
   get(
     "/invitations",
     "pendingInvitations",
     async ({ db, user }) =>
       (
         await db.query(
-          "select i.id,i.item from invitations i join cases c on c.id=i.item join tasks t on t.id=c.task where i.actor=$1 and not i.revoked and expires>now() and (t.space is null or exists(select from members m where m.space=t.space and m.actor=$1 and active)) and not exists(select from assignments a where a.item=i.item and a.actor=i.actor and a.active)",
+          "select i.id,i.item,i.task from invitations i join tasks t on t.id=i.task where not t.archived and i.actor=$1 and not i.revoked and expires>now() and not exists(select from acceptances b where b.invitation=i.id and b.actor=$1)",
           [user],
         )
       ).rows,
@@ -308,6 +263,10 @@ export const tasks = [
         "update assignments set active=false where item=$1 and actor=$2",
         [c.id, b.actor],
       );
+      await db.query(
+        "update acceptances b set revoked=true where actor=$1 and exists(select from invitations i where i.id=b.invitation and i.item=$2)",
+        [b.actor, c.id],
+      );
       return { ok: true };
     },
   ),
@@ -321,13 +280,20 @@ export const tasks = [
     }),
     async ({ db, user, params: p }, b) => {
       const c = await itemAccess(db, p.item!, user, "schedule");
+      if (
+        b.action === "close" &&
+        c.closed &&
+        c.epoch === b.epoch + 1 &&
+        c.last_close === b.epoch
+      )
+        return { epoch: c.epoch };
       current(c.epoch === b.epoch);
       if (b.action === "reschedule")
         valid(!c.closed && b.deadline !== undefined);
       if (b.deadline) valid(Date.parse(b.deadline) > Date.now());
       if (b.action === "close" && c.closed) return { epoch: c.epoch };
       await db.query(
-        "update cases set epoch=epoch+1,closed=$2,deadline=$3 where id=$1",
+        "update cases set epoch=epoch+1,closed=$2,deadline=$3,last_close=case when $2 then epoch end where id=$1",
         [
           c.id,
           b.action === "close",

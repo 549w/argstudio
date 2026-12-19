@@ -1,8 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, requireThat, valid } from "./db.ts";
-import { actorAccess, spaceAccess } from "./identity.ts";
-import { get, post, id } from "./http.ts";
+import { get, post, id, versionId } from "./http.ts";
 import { validate, documentInput } from "./validation.ts";
 export async function revision(
   db: Db,
@@ -18,17 +17,31 @@ export async function revision(
   current(row);
   return row.body;
 }
+export async function checkNotation(db: Db, spec: Doc["notation"]) {
+  const result = await db.query(
+    "insert into notation_versions(id,spec) values($1,$2) on conflict(id) do nothing",
+    [spec.version, spec],
+  );
+  if (!result.rowCount) {
+    const r = await db.query("select spec from notation_versions where id=$1", [
+      spec.version,
+    ]);
+    valid(isDeepStrictEqual(r.rows[0]?.spec, spec), "notation.version");
+  }
+}
 export async function append(
   db: Db,
   copy: string,
   user: string,
   d: Doc,
   parent?: string,
+  phase?: string,
 ) {
   validate(d);
+  await checkNotation(db, d.notation);
   await db.query(
-    "insert into revisions(copy,id,author,body,parent) values($1,$2,$3,$4,$5)",
-    [copy, d.versionId, user, d, parent],
+    "insert into revisions(copy,id,author,body,parent,phase) values($1,$2,$3,$4,$5,$6)",
+    [copy, d.versionId, user, d, parent, phase],
   );
 }
 export async function library(
@@ -38,41 +51,28 @@ export async function library(
   write = false,
 ) {
   const record = (
-    await db.query("select * from library where id=$1 for update", [copy])
+    await db.query(
+      write
+        ? "select * from library where id=$1 and owner_id=$2 and legacy_collection is null for update"
+        : "select * from library where id=$1 and owner_id=$2 and legacy_collection is null",
+      [copy, user],
+    )
   ).rows[0];
   requireThat(record);
-  await actorAccess(
-    db,
-    record.space,
-    user,
-    record.owner_id,
-    write ? "edit" : undefined,
-  );
   return record as {
     id: string;
     head: string;
     owner_id: string;
-    space: string | null;
   };
 }
-export async function put(
-  db: Db,
-  user: string,
-  d: Doc,
-  space?: string | null,
-  origin?: object,
-) {
-  if (space) await spaceAccess(db, space, user, "edit");
+export async function put(db: Db, user: string, d: Doc, origin?: object) {
   const copy = uid(),
     doc = { ...d, documentId: copy, versionId: uid() };
   await append(db, copy, user, doc);
-  await db.query("insert into library values($1,$2,$3,$4,$5)", [
-    copy,
-    user,
-    space,
-    doc.versionId,
-    origin,
-  ]);
+  await db.query(
+    "insert into library(id,owner_id,head,origin) values($1,$2,$3,$4)",
+    [copy, user, doc.versionId, origin],
+  );
   return doc;
 }
 export async function history(db: Db, copy: string) {
@@ -90,7 +90,7 @@ export const documents = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select l.id,l.space,l.head,l.origin,r.body->'metadata' as metadata from library l join revisions r on r.copy=l.id and r.id=l.head where (l.space is null and l.owner_id=$1) or exists(select from members m where m.space=l.space and m.actor=$1 and m.active)",
+          "select l.id,l.head,l.origin,r.body->'metadata' as metadata from library l join revisions r on r.copy=l.id and r.id=l.head where l.legacy_collection is null and l.owner_id=$1",
           [user],
         )
       ).rows,
@@ -98,8 +98,8 @@ export const documents = [
   post(
     "/documents",
     "createDocument",
-    z.strictObject({ document: documentInput, space: id.optional() }),
-    ({ db, user }, b) => put(db, user, b.document, b.space),
+    z.strictObject({ document: documentInput }),
+    ({ db, user }, b) => put(db, user, b.document),
   ),
   get("/documents/:copy", "readDocument", async ({ db, user, params: p }) => {
     const l = await library(db, user, p.copy!);
@@ -172,24 +172,15 @@ export const documents = [
     },
   ),
   post(
-    "/documents/:copy/transfer",
-    "transferDocument",
-    z.strictObject({ version: id, move: z.boolean(), space: id.nullable() }),
+    "/documents/:copy/copy",
+    "copyDocument",
+    z.strictObject({ version: versionId }),
     async ({ db, user, params: p }, b) => {
-      const l = await library(db, user, p.copy!, b.move);
-      if (!b.move)
-        return put(db, user, await revision(db, l.id, b.version), b.space, {
-          copy: l.id,
-          version: b.version,
-        });
-      current(l.head === b.version);
-      if (b.space) await spaceAccess(db, b.space, user, "edit");
-      await db.query("update library set space=$1,owner_id=$2 where id=$3", [
-        b.space,
-        user,
-        l.id,
-      ]);
-      return { id: l.id };
+      const l = await library(db, user, p.copy!);
+      return put(db, user, await revision(db, l.id, b.version), {
+        copy: l.id,
+        version: b.version,
+      });
     },
   ),
   post(
@@ -201,6 +192,7 @@ export const documents = [
       relations: z.record(id, z.string().min(1)),
     }),
     async ({ db, user }, spec) => {
+      await checkNotation(db, spec);
       await db.query("insert into notations values($1,$2,$3)", [
         spec.version,
         user,

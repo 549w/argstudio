@@ -1,71 +1,11 @@
 import { automatic } from "./teaching.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { digest, type Db, current, requireThat, uid, valid } from "./db.ts";
-import { itemAccess, owned, details, summary, notify } from "./access.ts";
+import { digest, current, requireThat, uid, valid } from "./db.ts";
+import { list, owned, summary, notify } from "./access.ts";
 import { append, revision, history, put } from "./documents.ts";
 import { validate, documentInput } from "./validation.ts";
-import { get, post, empty, id, type Context } from "./http.ts";
-export async function invitation(
-  { db, user, params: p }: Context,
-  accept: boolean,
-) {
-  const key = (
-    await db.query("select item,actor from invitations where id=$1", [p.id])
-  ).rows[0];
-  requireThat(key, 410, "UNAVAILABLE");
-  requireThat(key.actor === user);
-  const item = await itemAccess(db, key.item, user);
-  const i = (
-    await db.query(
-      "select i.*,p.display inviter from invitations i join people p on p.id=i.sender where i.id=$1",
-      [p.id],
-    )
-  ).rows[0];
-  requireThat(!i.revoked && i.expires > new Date(), 410, "UNAVAILABLE");
-  const existing = (
-    await db.query(
-      "select * from assignments where item=$1 and actor=$2 and active",
-      [item.id, user],
-    )
-  ).rows[0];
-  if (!accept)
-    return {
-      ...details(item, i.duty, i.inviter),
-      status: existing ? "accepted" : "pending",
-    };
-  if (!existing) {
-    requireThat(!item.closed && !item.current_final, 409, "CLOSED");
-    const initial = item.starting_point ?? item.question;
-    await append(db, i.copy, user, initial);
-    await db.query("update revisions set phase=$1 where copy=$2 and id=$3", [
-      item.stage,
-      i.copy,
-      initial.versionId,
-    ]);
-    await db.query(
-      "insert into assignments(id,item,actor,duty,head) values($1,$2,$3,$4,$5)",
-      [i.copy, item.id, user, i.duty, initial.versionId],
-    );
-    await notify(db, item.task, user, "assigned", i.copy);
-  }
-  const { a } = await owned(db, user, existing?.id ?? i.copy);
-  return summary(db, item, a);
-}
-async function list(db: Db, user: string) {
-  const items = (
-    await db.query(
-      "select a.id from assignments a join cases c on c.id=a.item join tasks t on t.id=c.task where a.actor=$1 and a.active and (t.space is null or exists(select from members m where m.space=t.space and m.actor=$1 and m.active)) order by c.id",
-      [user],
-    )
-  ).rows;
-  const result = [];
-  for (const { id } of items) {
-    const { a, item } = await owned(db, user, id);
-    result.push(await summary(db, item, a));
-  }
-  return result;
-}
+import { get, post, empty, id, versionId, type Context } from "./http.ts";
 function canonical(x: unknown): unknown {
   if (Array.isArray(x)) return x.map(canonical);
   if (x && typeof x === "object")
@@ -77,7 +17,7 @@ function canonical(x: unknown): unknown {
   return x;
 }
 const save = z.strictObject({ operationId: id, document: documentInput });
-const submit = z.strictObject({ operationId: id, versionId: id });
+const submit = z.strictObject({ operationId: id, versionId });
 async function write(
   { db, user, params: p }: Context,
   b: z.infer<typeof save> | z.infer<typeof submit>,
@@ -102,12 +42,7 @@ async function write(
     current(b.document.versionId === a.head);
     validate(b.document, item.question);
     const next = { ...b.document, versionId: uid() };
-    await append(db, a.id, user, next, a.head);
-    await db.query("update revisions set phase=$1 where copy=$2 and id=$3", [
-      item.stage,
-      a.id,
-      next.versionId,
-    ]);
+    await append(db, a.id, user, next, a.head, item.stage);
     await db.query("update assignments set head=$1 where id=$2", [
       next.versionId,
       a.id,
@@ -151,10 +86,6 @@ async function write(
   return result;
 }
 export const assignments = [
-  get("/invitations/:id", "previewInvitation", (ctx) => invitation(ctx, false)),
-  post("/invitations/:id/accept", "acceptInvitation", empty, (ctx) =>
-    invitation(ctx, true),
-  ),
   get("/assignments", "listMyAssignments", ({ db, user }) => list(db, user)),
   get("/assignments/:id", "openAssignment", async ({ db, user, params: p }) => {
     const { a, item } = await owned(db, user, p.id!);
@@ -192,14 +123,13 @@ export const assignments = [
   post(
     "/assignments/:id/save-as",
     "retainCopy",
-    z.strictObject({ version: id }),
+    z.strictObject({ version: versionId }),
     async ({ db, user, params: p }, b) => {
       const { a, item } = await owned(db, user, p.id!);
-      return put(db, user, await revision(db, a.id, b.version), null, {
+      return put(db, user, await revision(db, a.id, b.version), {
         task: item.task,
         assignment: a.id,
         inviter: a.inviter,
-        space: item.space,
       });
     },
   ),
@@ -220,7 +150,7 @@ export const assignments = [
     async ({ db, user }) =>
       (
         await db.query(
-          'select id,task as "taskId",kind,copy as "assignmentId",seen as read,created as "createdAt" from notices where actor=$1 order by created desc',
+          'select n.id,n.task as "taskId",n.kind,n.copy as "assignmentId",n.invitation as "invitationId",n.seen as read,n.created as "createdAt" from notices n join tasks t on n.task=t.id where n.actor=$1 and not t.archived and (n.copy is null or exists(select from assignments a where a.id=n.copy and a.active)) and (n.invitation is null or exists(select from invitations i where i.id=n.invitation and not i.revoked and i.expires>now())) order by n.created desc',
           [user],
         )
       ).rows,

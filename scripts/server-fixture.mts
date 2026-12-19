@@ -29,7 +29,7 @@ export async function fixture(pool: Pool) {
       );
     }
     await db.query(
-      "insert into tasks values('t1','劳务合同案练习','teacher',null,false,false,$1)",
+      "insert into tasks(id,title,owner_id,workflow,teaching,notation) values('t1','劳务合同案练习','teacher',false,false,$1)",
       [sample.notation],
     );
     await db.query(
@@ -37,7 +37,7 @@ export async function fixture(pool: Pool) {
       [question(sample as unknown as Doc)],
     );
     await db.query(
-      "insert into invitations(id,item,actor,sender,duty,expires,copy) values('demo','td1','demo-student','teacher','annotator',now()+interval '1 day','a1')",
+      "insert into invitations(id,item,actor,sender,duty,expires,initial_copy,task) values('demo','td1','demo-student','teacher','annotator',now()+interval '1 day','a1','t1')",
     );
   });
 }

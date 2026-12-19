@@ -61,7 +61,7 @@ export async function deliver(pool: Pool, adapter = send) {
  join subscriptions s on s.actor=n.actor and s.allowed join tasks t on t.id=n.task
  where n.delivery='pending' and n.next_try<=now() and p.wechat is not null
  and (n.copy is null or exists(select from assignments a where a.id=n.copy and a.active))
- and (t.space is null or exists(select from members m where m.space=t.space and m.actor=n.actor and m.active))
+ and not t.archived and (n.invitation is null or exists(select from invitations i where i.id=n.invitation and not i.revoked and i.expires>now()))
  order by n.next_try limit 1 for update of n skip locked`)
     ).rows[0];
     if (!row) return false;

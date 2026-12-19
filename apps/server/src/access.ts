@@ -1,12 +1,12 @@
 import { type Db, type Doc, uid, requireThat, type Model } from "./db.ts";
-import { spaceAccess } from "./identity.ts";
 import type { Role, Stage } from "@arg/domain";
 export type Item = {
   id: string;
   task: string;
-  space: string | null;
   title: string;
   owner_id: string;
+  creator: string;
+  delegate: string | null;
   teaching: boolean;
   teacher: string | null;
   workflow: boolean;
@@ -16,8 +16,8 @@ export type Item = {
   deadline: Date | null;
   closed: boolean;
   epoch: number;
+  last_close: number | null;
   current_final: string | null;
-  space_name: string;
 };
 export type Copy = {
   id: string;
@@ -35,17 +35,17 @@ export async function itemAccess(
 ): Promise<Item> {
   const result = (
     await db.query(
-      "select c.*,t.title,t.space,t.owner_id,t.teacher,t.workflow,t.teaching,coalesce(s.title,'个人') space_name from cases c join tasks t on c.task=t.id left join spaces s on t.space=s.id where c.id=$1 for update of c",
+      "select c.*,t.title,t.owner_id,t.teacher,t.workflow,t.teaching,t.delegate,p.display creator from cases c join tasks t on c.task=t.id join people p on p.id=t.owner_id where c.id=$1 and not t.archived for update of c",
       [item],
     )
   ).rows[0];
   requireThat(result);
   if (manager === "teacher") requireThat(result.teacher === user);
-  else if (manager && result.owner_id !== user) {
-    requireThat(manager === "schedule" && result.space);
-    await spaceAccess(db, result.space, user, "manageTasks");
-  }
-  if (result.space) await spaceAccess(db, result.space, user);
+  else if (manager)
+    requireThat(
+      result.owner_id === user ||
+        (manager === "schedule" && result.delegate === user),
+    );
   if (
     !result.closed &&
     result.deadline &&
@@ -71,7 +71,7 @@ export async function owned(db: Db, user: string, copy: string) {
   const item = await itemAccess(db, key.item, user);
   const a = (
     await db.query(
-      "select a.*,p.display inviter from assignments a join invitations i on i.copy=a.id join people p on p.id=i.sender where a.id=$1 and a.active",
+      "select a.*,p.display inviter from assignments a join people p on p.id=a.sender where a.id=$1 and a.active",
       [copy],
     )
   ).rows[0] as Copy;
@@ -82,10 +82,10 @@ export function details(item: Item, duty: Role, inviter: string) {
   return {
     taskId: item.task,
     title: item.title,
-    space: item.space_name,
     role: duty,
     inviter,
-    organizationId: item.space,
+    creatorId: item.owner_id,
+    creator: item.creator,
     deadline: item.deadline?.toISOString() ?? null,
     stage: item.stage,
     closed: item.closed,
@@ -105,11 +105,46 @@ export async function summary(
   return {
     ...details(item, a.duty, a.inviter),
     id: a.id,
+    actions: actions(a.duty, item.closed),
+    epoch: item.epoch,
     documentId: item.question.documentId,
     taskDocumentId: item.id,
     versionId: a.head,
     submittedVersionId: last?.version ?? null,
   };
+}
+export function actions(role: Role, closed: boolean) {
+  return {
+    save: true,
+    submit: role !== "reviewer" && !closed,
+    compare: role === "reviewer",
+    decide: role === "reviewer" && closed,
+  };
+}
+// A single snapshot for the participating list and exact invitation recovery.
+export async function list(db: Db, user: string, invitation?: string) {
+  const rows = (
+    await db.query(
+      `select a.id,a.head,a.duty,p.display inviter,t.id task,t.title,t.owner_id,o.display creator,
+ c.id item,c.question->>'documentId' document,c.deadline,c.stage,c.epoch,
+ c.closed or coalesce(c.deadline<=clock_timestamp(),false) closed,
+ (select version from submissions where copy=a.id and stage=c.stage order by seq desc limit 1) submitted
+ from assignments a join cases c on c.id=a.item join tasks t on t.id=c.task join people p on p.id=a.sender join people o on o.id=t.owner_id
+ where a.actor=$1 and a.active and not t.archived and ($2::text is null or exists
+ (select 1 from allocations al where al.invitation=$2 and al.actor=$1 and al.copy=a.id)) order by c.id,a.id`,
+      [user, invitation],
+    )
+  ).rows;
+  return rows.map((r) => ({
+    ...details(r, r.duty, r.inviter),
+    id: r.id,
+    taskDocumentId: r.item,
+    documentId: r.document,
+    versionId: r.head,
+    submittedVersionId: r.submitted,
+    actions: actions(r.duty, r.closed),
+    epoch: r.epoch,
+  }));
 }
 export async function notify(
   db: Db,
@@ -117,10 +152,11 @@ export async function notify(
   actor: string,
   kind: string,
   copy?: string,
+  invitation?: string,
 ) {
   await db.query(
-    "insert into notices(id,actor,task,kind,copy) values($1,$2,$3,$4,$5)",
-    [uid(), actor, task, kind, copy],
+    "insert into notices(id,actor,task,kind,copy,invitation) values($1,$2,$3,$4,$5,$6)",
+    [uid(), actor, task, kind, copy, invitation],
   );
 }
 export async function announce(db: Db, item: Item, kind: string) {
