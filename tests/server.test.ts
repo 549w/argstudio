@@ -2092,3 +2092,91 @@ pg(
   },
   15000,
 );
+pg(
+  "V03 V15 class of 60 receives three independent copies each with idempotent retries",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const actors = Array.from({ length: 60 }, (_, i) => "class-" + i);
+    await pool.query(
+      "insert into people(id,display) select unnest($1::text[]),unnest($1::text[])",
+      [actors],
+    );
+    await pool.query(
+      "insert into sessions select unnest($1::text[]),unnest($2::text[]),now()+interval '1 hour'",
+      [actors.map(digest), actors],
+    );
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const from = { document: sample };
+    const task = await call("/tasks", "teacher", {
+      title: "Class",
+      materials: Array(3).fill({ from, answer: from }),
+      teaching,
+    });
+    const base = "/tasks/" + task.id;
+    const [inv] = await call(base + "/invitations", "teacher", {
+      targets: [{ duty: "student" }],
+    });
+    const link = "/invitations/" + inv.id;
+    for (let i = 0; i < actors.length; i += 10)
+      await Promise.all(
+        actors
+          .slice(i, i + 10)
+          .map((actor) => call(link + "/accept", actor, {})),
+      );
+    const participants = actors.map((actor) => ({ invitation: inv.id, actor }));
+    const allocate = (people: typeof participants) =>
+      call(base + "/allocations", "teacher", {
+        items: task.items,
+        participants: people,
+      });
+    const start = performance.now();
+    const copies = await allocate(participants);
+    const allocated = performance.now();
+    expect(new Set(copies.map((r: { id: string }) => r.id)).size).toBe(180);
+    expect(await allocate(participants)).toEqual(copies);
+    const retried = performance.now();
+    const teachingRows = await call(base + "/learning");
+    const read = performance.now();
+    expect(teachingRows).toHaveLength(3);
+    for (const item of teachingRows) expect(item.students).toHaveLength(60);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from notices where kind='assigned'",
+        )
+      ).rows[0].n,
+    ).toBe(180);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from revisions r join assignments a on a.id=r.copy where r.author=a.actor",
+        )
+      ).rows[0].n,
+    ).toBe(180);
+    const mine = (await call(link, actors[17])).assignments;
+    expect(mine).toHaveLength(3);
+    const path = "/assignments/" + mine[0].id;
+    await call(path, actors[18], undefined, 403);
+    await call(path + "/submissions", actors[17], {
+      operationId: "one",
+      versionId: sample.versionId,
+    });
+    const rows = await call(base + "/learning/query", "teacher", {
+      actor: actors[17],
+    });
+    expect(rows.filter((r: { graded: number }) => r.graded === 1)).toHaveLength(
+      1,
+    );
+    expect(
+      rows.every((r: { students: unknown[] }) => r.students.length === 1),
+    ).toBe(true);
+    if (process.env.ARG_REPORT_TIMING === "1")
+      console.log({
+        allocateMs: allocated - start,
+        retryMs: retried - allocated,
+        learningMs: read - retried,
+      });
+  },
+  45000,
+);

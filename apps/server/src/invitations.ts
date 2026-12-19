@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Role } from "@arg/domain";
 import { type Db, requireThat, uid, valid } from "./db.ts";
 import { type Context, get, post, id, title, empty } from "./http.ts";
-import { append } from "./documents.ts";
+import { appendCopies } from "./documents.ts";
 import { itemAccess, type Item, notify, list } from "./access.ts";
 
 export async function taskOwner(db: Db, task: string, user: string) {
@@ -92,30 +92,64 @@ type Invite = {
   duty: Role;
   initial_copy: string | null;
 };
-async function allocate(db: Db, i: Invite, actor: string, c: Item) {
-  valid(c.task === i.task);
-  const existing = (
+// itemAccess holds this case's lock for the entire allocation. Group by
+// actor and duty, but keep each invitation's exact recovery mapping.
+async function allocate(
+  db: Db,
+  c: Item,
+  recipients: { actor: string; invite: Invite }[],
+) {
+  if (!recipients.length) return [];
+  const found = await db.query<{ id: string; actor: string; duty: Role }>(
+    "select id,actor,duty from assignments where item=$1 and actor=any($2::text[]) and active",
+    [c.id, recipients.map((r) => r.actor)],
+  );
+  const active = new Map(found.rows.map((r) => [r.actor + ":" + r.duty, r.id]));
+  const created: { copy: string; user: string; invite: Invite }[] = [];
+  const rows = recipients.map(({ actor, invite }) => {
+    valid(c.task === invite.task);
+    const key = actor + ":" + invite.duty;
+    let copy = active.get(key);
+    if (!copy) {
+      requireThat(invite.duty === "reviewer" || !c.closed, 409, "CLOSED");
+      copy = invite.initial_copy ?? uid();
+      active.set(key, copy);
+      created.push({ copy, user: actor, invite });
+    }
+    return { actor, item: c.id, id: copy };
+  });
+  if (created.length) {
+    const doc = c.starting_point ?? c.question;
+    await appendCopies(db, created, doc, c.stage);
+    const copies = created.map((r) => r.copy);
     await db.query(
-      "select id from assignments where item=$1 and actor=$2 and duty=$3 and active",
-      [c.id, actor, i.duty],
-    )
-  ).rows[0];
-  const copy = existing?.id ?? i.initial_copy ?? uid();
-  if (!existing) {
-    requireThat(i.duty === "reviewer" || !c.closed, 409, "CLOSED");
-    const d = c.starting_point ?? c.question;
-    await append(db, copy, actor, d, undefined, c.stage);
-    await db.query(
-      "insert into assignments(id,item,actor,duty,head,sender) values($1,$2,$3,$4,$5,$6)",
-      [copy, c.id, actor, i.duty, d.versionId, i.sender],
+      `insert into assignments(id,item,actor,duty,head,sender)
+    select unnest($1::text[]),$2,unnest($3::text[]),unnest($4::text[]),$5,unnest($6::text[])`,
+      [
+        copies,
+        c.id,
+        created.map((r) => r.user),
+        created.map((r) => r.invite.duty),
+        doc.versionId,
+        created.map((r) => r.invite.sender),
+      ],
     );
-    await notify(db, i.task, actor, "assigned", copy);
+    await db.query(
+      `insert into notices(id,actor,task,kind,copy)
+    select gen_random_uuid()::text,actor,$2,'assigned',id from assignments where id=any($1::text[])`,
+      [copies, c.task],
+    );
   }
   await db.query(
-    "insert into allocations(invitation,actor,copy) values($1,$2,$3) on conflict do nothing",
-    [i.id, actor, copy],
+    `insert into allocations(invitation,actor,copy)
+ select unnest($1::text[]),unnest($2::text[]),unnest($3::text[]) on conflict do nothing`,
+    [
+      recipients.map((r) => r.invite.id),
+      rows.map((r) => r.actor),
+      rows.map((r) => r.id),
+    ],
   );
-  return copy;
+  return rows;
 }
 async function preview(
   { db, user, params, providers }: Context,
@@ -169,7 +203,7 @@ async function preview(
       i.id,
       user,
     ]);
-    if (item) await allocate(db, i, user, item);
+    if (item) await allocate(db, item, [{ actor: user, invite: i }]);
   }
   const accepted = !!prior || accept;
   const assignments = accepted ? await list(db, user, i.id) : [];
@@ -247,26 +281,31 @@ export const invitations = [
     async ({ db, user, params: p }, b) => {
       await taskOwner(db, p.task!, user);
       valid(b.items.length * b.participants.length <= 1000);
+      const accepted = await db.query<Invite & { recipient: string }>(
+        `select i.id,i.task,i.duty,i.sender,i.initial_copy,b.actor recipient from invitations i
+      join acceptances b on b.invitation=i.id where i.task=$1 and i.item is null and not b.revoked
+       and i.id=any($2::text[]) and b.actor=any($3::text[])`,
+        [
+          p.task,
+          b.participants.map((x) => x.invitation),
+          b.participants.map((x) => x.actor),
+        ],
+      );
+      const lookup = new Map(
+        accepted.rows.map((i) => [i.id + ":" + i.recipient, i]),
+      );
       const result = [];
       for (const key of [...new Set(b.items)].sort()) {
         const c = await itemAccess(db, key, user);
         valid(c.task === p.task);
-        for (const participant of b.participants) {
-          if (participant.kind && c.question.metadata.kind !== participant.kind)
-            continue;
-          const i = (
-            await db.query(
-              "select i.* from invitations i join acceptances b on b.invitation=i.id where i.id=$1 and b.actor=$2 and i.task=$3 and i.item is null and not b.revoked",
-              [participant.invitation, participant.actor, p.task],
-            )
-          ).rows[0];
-          requireThat(i);
-          result.push({
-            actor: participant.actor,
-            item: key,
-            id: await allocate(db, i, participant.actor, c),
+        const recipients = b.participants
+          .filter((x) => !x.kind || x.kind === c.question.metadata.kind)
+          .map((x) => {
+            const invite = lookup.get(x.invitation + ":" + x.actor);
+            requireThat(invite);
+            return { actor: x.actor, invite };
           });
-        }
+        result.push(...(await allocate(db, c, recipients)));
       }
       valid(result.length);
       return result;

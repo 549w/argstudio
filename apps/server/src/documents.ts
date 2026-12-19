@@ -57,11 +57,30 @@ export async function append(
   parent?: string,
   phase?: string,
 ) {
+  await appendCopies(db, [{ copy, user, parent }], d, phase);
+}
+// A single immutable payload may start many independent histories. Keep
+// copy, author and parent arrays in the same order and validate only once.
+export async function appendCopies(
+  db: Db,
+  records: { copy: string; user: string; parent?: string }[],
+  d: Doc,
+  phase?: string,
+) {
+  if (!records.length) return;
   validate(d);
   await checkNotation(db, d.notation);
   await db.query(
-    "insert into revisions(copy,id,author,body,parent,phase) values($1,$2,$3,$4,$5,$6)",
-    [copy, d.versionId, user, d, parent, phase],
+    `insert into revisions(copy,id,author,body,parent,phase)
+    select unnest($1::text[]),$2,unnest($3::text[]),$4,unnest($5::text[]),$6`,
+    [
+      records.map((r) => r.copy),
+      d.versionId,
+      records.map((r) => r.user),
+      d,
+      records.map((r) => r.parent ?? null),
+      phase,
+    ],
   );
 }
 export async function library(

@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
 import { type Item, owned, announce } from "./access.ts";
-import { append, revision, checkNotation } from "./documents.ts";
+import { appendCopies, revision, checkNotation } from "./documents.ts";
 import { get, post, id, versionId, type Context } from "./http.ts";
 import { compare } from "./matching.ts";
 import { publishable } from "./validation.ts";
@@ -309,18 +309,20 @@ export const review = [
           "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=false,deadline=null where id=$2",
           [result, c.id],
         );
-        for (const r of (
-          await db.query(
-            "select id,head from assignments where item=$1 and active",
-            [c.id],
-          )
-        ).rows) {
-          await append(db, r.id, user, result, r.head, "annotation");
-          await db.query("update assignments set head=$1 where id=$2", [
-            result.versionId,
-            r.id,
-          ]);
-        }
+        const copies = await db.query(
+          "select id,head from assignments where item=$1 and active",
+          [c.id],
+        );
+        await appendCopies(
+          db,
+          copies.rows.map((r) => ({ copy: r.id, user, parent: r.head })),
+          result,
+          "annotation",
+        );
+        await db.query(
+          "update assignments set head=$1 where item=$2 and active",
+          [result.versionId, c.id],
+        );
       } else
         await db.query(
           "update cases set current_final=$1,epoch=epoch+1 where id=$2",
