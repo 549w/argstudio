@@ -2849,6 +2849,81 @@
         }
       }
     },
+    "/assignments/{id}/final": {
+      "get": {
+        "operationId": "readFinal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "decision": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "submission": {
+                      "type": ["string", "null"]
+                    },
+                    "work": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Document"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "differences": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Differences"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "decision",
+                    "result",
+                    "submission",
+                    "work",
+                    "differences"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assignments/{id}/comparison": {
       "get": {
         "operationId": "compareSubmissions",

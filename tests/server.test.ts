@@ -1733,3 +1733,71 @@ pg(
   },
   15000,
 );
+pg(
+  "V22 annotator compares only their submitted version against the current final",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call, {}, [
+      "other",
+      "reviewer",
+      "demo-student",
+    ]);
+    const [mine, judge, peer] = paths;
+    const report = mine + "/final";
+    await call(report, "other", undefined, 404);
+    await call(report, "demo-student", undefined, 403);
+    const submitted = await call(mine + "/submissions", "other", {
+      versionId: sample.versionId,
+      operationId: "v7",
+    });
+    await call(mine + "/versions", "other", {
+      document: sample,
+      operationId: "save-v8",
+    });
+    const saved = await call(judge + "/versions", "reviewer", {
+      document: sample,
+      operationId: "review",
+    });
+    await call(item + "/schedule", "teacher", { epoch: 0, action: "close" });
+    const decision = await call(judge + "/decisions", "reviewer", {
+      reason: "private",
+      expectedFinal: null,
+      version: saved.document.versionId,
+      targets: [submitted.id],
+      epoch: 1,
+    });
+    const read = await call(report, "other");
+    expect(read).toEqual({
+      decision: decision.id,
+      result: saved.document,
+      submission: submitted.id,
+      work: { ...sample, annotations: [], relations: [], layout: {} },
+      differences: expect.any(Object),
+    });
+    expect(read.differences.boundaries.missing).toHaveLength(
+      sample.annotations.length,
+    );
+    expect(await call(peer + "/final", "demo-student")).toEqual({
+      decision: decision.id,
+      result: saved.document,
+      submission: null,
+      work: null,
+      differences: null,
+    });
+    await call(item + "/schedule", "teacher", { epoch: 2, action: "reopen" });
+    await call(mine + "/submissions", "other", {
+      operationId: "v8",
+      versionId: (await call(mine!, "other")).document.versionId,
+    });
+    expect(await call(report, "other")).toEqual(read);
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    await call(report, "other", undefined, 403);
+    const lesson = await publish(
+      call,
+      { teaching: { mode: "practice", feedback: "manual", grading: "rules" } },
+      ["other"],
+    );
+    await call(lesson.paths[0] + "/final", "other", undefined, 403);
+  },
+);

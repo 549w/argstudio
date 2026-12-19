@@ -4,6 +4,7 @@ import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
 import { type Item, owned, announce } from "./access.ts";
 import { append, revision, checkNotation } from "./documents.ts";
 import { get, post, id, versionId, type Context } from "./http.ts";
+import { compare } from "./matching.ts";
 import { publishable } from "./validation.ts";
 async function reviewed(db: Db, c: Item) {
   return (
@@ -47,6 +48,35 @@ function verify(expected: string[], ids: string[]) {
   );
 }
 export const review = [
+  // Only expose the caller's own copy from the actual decision. A later
+  // resubmission during a reopening must not change the comparison.
+  get(
+    "/assignments/:id/final",
+    "readFinal",
+    async ({ db, user, params: p }) => {
+      const { item, a } = await owned(db, user, p.id!);
+      requireThat(a.duty === "annotator" && !item.teaching);
+      const row = (
+        await db.query<{
+          decision: string;
+          result: Doc;
+          submission: string | null;
+          work: Doc | null;
+        }>(
+          `select d.id decision,d.result,s.id submission,r.body work
+      from decisions d left join submissions s on s.id=any(d.reviewed) and s.copy=$3
+      left join revisions r on r.copy=s.copy and r.id=s.version
+      where d.item=$1 and d.id=$2 and d.stage='annotation'`,
+          [item.id, item.current_final, a.id],
+        )
+      ).rows[0];
+      requireThat(row, 404, "NOT_FOUND");
+      return {
+        ...row,
+        differences: row.work ? compare(row.result, row.work) : null,
+      };
+    },
+  ),
   get("/assignments/:id/comparison", "compareSubmissions", async (ctx) => {
     const { item: c, rows } = await authority(ctx);
     return {

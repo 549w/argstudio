@@ -316,6 +316,13 @@ const responses: Record<string, unknown> = {
   pendingInvitations: arr(shape({ id: str, item: nullable, task: str })),
   revokeAccess: ok,
   changeSchedule: epoch,
+  readFinal: shape({
+    decision: str,
+    result: doc,
+    submission: nullable,
+    work: { anyOf: [doc, { type: "null" }] },
+    differences: { anyOf: [ref("Differences"), { type: "null" }] },
+  }),
   compareSubmissions: shape({
     closed: bool,
     epoch: num,
