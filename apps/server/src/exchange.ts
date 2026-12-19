@@ -6,12 +6,12 @@ import { zipSync, unzipSync } from "fflate";
 import ExcelJS from "exceljs";
 import { uid, type Db, type Doc, valid, requireThat } from "./db.ts";
 import { itemAccess, owned } from "./access.ts";
-import { get, post, id, empty } from "./http.ts";
-import { library, revision, put } from "./documents.ts";
+import { get, post, id, empty, versionId } from "./http.ts";
+import { library, revision, put, checkNotation } from "./documents.ts";
 import { publishable, documentInput } from "./validation.ts";
 const target = z.union([
-  z.strictObject({ library: id, version: id }),
-  z.strictObject({ assignment: id, version: id }),
+  z.strictObject({ library: id, version: versionId }),
+  z.strictObject({ assignment: id, version: versionId }),
   z.strictObject({ item: id, decision: id.optional() }),
 ]);
 type Target = z.infer<typeof target>;
@@ -55,8 +55,11 @@ async function job(db: Db, user: string, key: string) {
   ).rows[0];
   requireThat(r);
   const m: Manifest = r.manifest;
-  for (const e of m.entries)
+  for (const e of m.entries) {
     requireThat(same(await readTarget(db, user, e.source), e.document));
+    publishable(e.document);
+    await checkNotation(db, e.document.notation);
+  }
   return { m, state: r.state as string, payload: r.payload as Buffer | null };
 }
 async function pack(m: Manifest) {
@@ -159,6 +162,7 @@ export const exchange = [
       for (const entry of b.entries) {
         const document = await readTarget(db, user, entry.source);
         publishable(document);
+        await checkNotation(db, document.notation);
         entries.push({ ...entry, document });
       }
       const key = uid();
@@ -229,12 +233,6 @@ export const exchange = [
       const results = [];
       for (const d of docs) {
         publishable(d);
-        const registered = (
-          await db.query("select spec from notations where id=$1", [
-            d.notation.version,
-          ])
-        ).rows[0];
-        if (registered) valid(same(registered.spec, d.notation));
         results.push(await put(db, user, d));
       }
       return results;

@@ -47,7 +47,7 @@ export function diagnostics(d: Doc) {
   const rels = new Map(d.relations.map((r) => [r.id, r]));
   const non = new Set(["IS", "AS", "SS", "JG", "JD", "Non-O"]);
   for (const a of d.annotations)
-    if (!a.label || !Object.hasOwn(d.notation.labels, a.label))
+    if (a.label !== null && !Object.hasOwn(d.notation.labels, a.label))
       issues.add(a.id);
   const seen = new Set<string>(),
     stack = new Set<string>();
@@ -72,6 +72,13 @@ export function diagnostics(d: Doc) {
         issues.add(id);
         continue;
       }
+      const label = nodes.get(a);
+      if (
+        r.kind === "M" &&
+        label &&
+        (i === 0 ? /^(GM-|GF$)/.test(label) : /^(SM|SF$)/.test(label))
+      )
+        issues.add(id);
       const child = rels.get(a);
       if (child) {
         if (

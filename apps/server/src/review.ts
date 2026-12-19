@@ -1,8 +1,9 @@
+import { isDeepStrictEqual as same } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
 import { type Item, owned, announce } from "./access.ts";
 import { append, revision } from "./documents.ts";
-import { get, post, id, type Context } from "./http.ts";
+import { get, post, id, versionId, type Context } from "./http.ts";
 import { publishable } from "./validation.ts";
 async function reviewed(db: Db, c: Item) {
   return (
@@ -96,7 +97,7 @@ export const review = [
       epoch: z.int(),
       targets,
       expectedFinal: id.nullable(),
-      version: id,
+      version: versionId,
       reason,
     }),
     async (ctx, b) => {
@@ -116,8 +117,17 @@ export const review = [
         valid(rows.length >= 2, "Two independent submissions required");
       const cut = c.stage === "cut";
       const d = await revision(db, a.id, b.version);
-      if (!cut) publishable(d);
-      else valid(d.annotations.length > 0);
+      if (!cut) {
+        publishable(d);
+        if (c.current_final) {
+          const prior = (
+            await db.query("select result from decisions where id=$1", [
+              c.current_final,
+            ])
+          ).rows[0].result;
+          current(!same({ ...prior, versionId: d.versionId }, d));
+        }
+      } else valid(d.annotations.length > 0);
       const result = cut
         ? {
             ...d,
@@ -153,11 +163,7 @@ export const review = [
             [c.id],
           )
         ).rows) {
-          await append(db, r.id, user, result, r.head);
-          await db.query(
-            "update revisions set phase='annotation' where copy=$1 and id=$2",
-            [r.id, result.versionId],
-          );
+          await append(db, r.id, user, result, r.head, "annotation");
           await db.query("update assignments set head=$1 where id=$2", [
             result.versionId,
             r.id,

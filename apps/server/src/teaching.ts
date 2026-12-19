@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, valid, current, requireThat } from "./db.ts";
-import { id, get, post, empty } from "./http.ts";
+import { id, versionId, get, post, empty } from "./http.ts";
 import { itemAccess, owned, announce, type Item } from "./access.ts";
 import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
@@ -64,7 +64,7 @@ const event = z.strictObject({
       "move",
       "edit",
     ]),
-    version: id,
+    version: versionId,
     changes: z.record(z.string(), z.unknown()),
   }),
 });
@@ -72,7 +72,7 @@ export const teaching = [
   post(
     "/items/:item/answer",
     "replaceAnswer",
-    z.strictObject({ expected: id, answer: from }),
+    z.strictObject({ expected: versionId, answer: from }),
     async ({ db, user, params: p }, b) => {
       const c = await itemAccess(db, p.item!, user, "teacher"),
         l = await lesson(db, c);

@@ -123,7 +123,7 @@ export const ai = [
     "suggestLibraryAnnotation",
     empty,
     async ({ db, user, params: p }) => {
-      const l = await library(db, user, p.copy!, true);
+      const l = await library(db, user, p.copy!);
       return candidate(await revision(db, l.id, l.head));
     },
   ),

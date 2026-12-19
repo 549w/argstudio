@@ -14,7 +14,9 @@
     },
     "versionId": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000]+$"
     },
     "source": {
       "type": "object",
