@@ -187,17 +187,26 @@ export const documents = [
     "/notations",
     "publishNotation",
     z.strictObject({
+      onBehalfOf: id.optional(),
       version: id,
       labels: z.record(id, z.string().min(1)),
       relations: z.record(id, z.string().min(1)),
     }),
-    async ({ db, user }, spec) => {
+    async ({ db, user }, { onBehalfOf, ...spec }) => {
+      if (onBehalfOf)
+        requireThat(
+          (
+            await db.query(
+              "select 1 from delegations where actor=$1 and owner_id=$2 and labels for share",
+              [user, onBehalfOf],
+            )
+          ).rowCount,
+        );
       await checkNotation(db, spec);
-      await db.query("insert into notations values($1,$2,$3)", [
-        spec.version,
-        user,
-        spec,
-      ]);
+      await db.query(
+        "insert into notations(id,publisher,spec,maintained_by) values($1,$2,$3,$4)",
+        [spec.version, onBehalfOf ?? user, spec, user],
+      );
       return spec;
     },
   ),

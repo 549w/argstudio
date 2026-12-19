@@ -67,7 +67,20 @@ const assignment = {
 const pair = { answer: str, work: str };
 const label = shape({ ...pair, label: bool });
 const ratio = { type: ["number", "null"] };
+const rosterRow = { name: str, number: str, actor: str };
 Object.assign(api.components.schemas, {
+  RosterEntry: { ...shape(rosterRow), required: ["name", "number"] },
+  Reconciliation: {
+    ...shape({
+      ...rosterRow,
+      status: {
+        type: "string",
+        enum: ["notAccepted", "accepted", "submitted", "check"],
+      },
+      issues: arr(str),
+    }),
+    required: ["name", "number", "status", "issues"],
+  },
   WechatSession: shape({ token: str, id: str }),
   AllowedActions: shape({
     save: bool,
@@ -179,6 +192,15 @@ Object.assign(api.components.schemas, {
   }),
 });
 const responses: Record<string, unknown> = {
+  saveRoster: key,
+  listRosters: arr(
+    shape({ id: str, title: str, entries: arr(ref("RosterEntry")) }),
+  ),
+  checkRoster: shape({
+    rows: arr(ref("Reconciliation")),
+    unmatched: arr(shape({ actor: str, submitted: bool })),
+  }),
+  removeParticipant: ok,
   currentUser: ref("Identity"),
   listNotifications: arr(ref("Notification")),
   previewInvitation: ref("Invitation"),

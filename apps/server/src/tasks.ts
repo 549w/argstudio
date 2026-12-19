@@ -60,6 +60,15 @@ async function addItem(
   teaching?: z.infer<typeof policy>,
 ) {
   const t = await taskOwner(db, task, user);
+  if (t.owner_id !== user)
+    requireThat(
+      (
+        await db.query(
+          "select 1 from delegations where actor=$1 and owner_id=$2 and upload and create_task for share",
+          [user, t.owner_id],
+        )
+      ).rowCount,
+    );
   await checkNotation(db, d.notation);
   valid(same(t.notation, d.notation) && t.teaching === !!b.answer);
   const item = uid(),
@@ -250,10 +259,44 @@ export const tasks = [
       ).rows,
   ),
   post(
+    "/tasks/:task/participants/:actor/revoke",
+    "removeParticipant",
+    z.strictObject({}),
+    async ({ db, user, params: p }) => {
+      await taskOwner(db, p.task!, user);
+      // Lock invitations before cases, in the same order as acceptance.
+      await db.query(
+        "select id from invitations where task=$1 order by id for update",
+        [p.task],
+      );
+      await db.query(
+        "select id from cases where task=$1 order by id for update",
+        [p.task],
+      );
+      await db.query(
+        "update invitations set revoked=true where task=$1 and actor=$2",
+        [p.task, p.actor],
+      );
+      await db.query(
+        "insert into acceptances(invitation,actor,revoked) select id,$2,true from invitations where task=$1 and (actor is null or actor=$2) on conflict(invitation,actor) do update set revoked=true",
+        [p.task, p.actor],
+      );
+      await db.query(
+        "update assignments set active=false where actor=$2 and item in(select id from cases where task=$1)",
+        [p.task, p.actor],
+      );
+      return { ok: true };
+    },
+  ),
+  post(
     "/items/:item/revoke",
     "revokeAccess",
     z.strictObject({ actor: id }),
     async ({ db, user, params: p }, b) => {
+      await db.query(
+        "select id from invitations where item=$1 order by id for update",
+        [p.item],
+      );
       const c = await itemAccess(db, p.item!, user, "schedule");
       await db.query(
         "update invitations set revoked=true where item=$1 and actor=$2",
@@ -264,7 +307,7 @@ export const tasks = [
         [c.id, b.actor],
       );
       await db.query(
-        "update acceptances b set revoked=true where actor=$1 and exists(select from invitations i where i.id=b.invitation and i.item=$2)",
+        "insert into acceptances(invitation,actor,revoked) select id,$1,true from invitations where item=$2 and (actor is null or actor=$1) on conflict(invitation,actor) do update set revoked=true",
         [b.actor, c.id],
       );
       return { ok: true };

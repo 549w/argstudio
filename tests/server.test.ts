@@ -1074,3 +1074,146 @@ pg(
     ).toEqual([]);
   },
 );
+pg(
+  "V24 delegate upload, publish labels and create a task without transferring library or grading rights",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const rights = {
+      actor: "other",
+      createTask: true,
+      upload: true,
+      labels: true,
+    };
+    const onBehalfOf = "teacher";
+    const spec = { ...sample.notation, version: "delegated", onBehalfOf };
+    const material = { from: { document: sample } };
+    const task = {
+      title: "受委派任务",
+      materials: [material, material],
+      onBehalfOf,
+    };
+    await call("/tasks", "other", task, 403);
+    await call("/notations", "other", spec, 403);
+    await call("/delegations", "teacher", rights);
+    const [upload] = await call("/uploads", "other", {
+      onBehalfOf,
+      files: [{ name: "文本.txt", base64: "YQ==" }],
+    });
+    expect((await call("/uploads/" + upload.id)).base64).toBe("YQ==");
+    await call("/notations", "other", spec);
+    expect(
+      (await pool.query("select publisher,maintained_by from notations")).rows,
+    ).toEqual([{ publisher: "teacher", maintained_by: "other" }]);
+    const t = await call("/tasks", "other", task);
+    const path = "/tasks/" + t.id;
+    const targets = [
+      { actor: "other", duty: "reviewer" },
+      { actor: "other", duty: "annotator" },
+      { actor: "reviewer", duty: "reviewer" },
+    ];
+    const tickets = await call(path + "/invitations", "other", {
+      items: [t.items[0]],
+      targets,
+    });
+    for (const i of tickets)
+      await call("/invitations/" + i.id + "/accept", i.actor, {});
+    const mine = await call("/assignments", "other");
+    expect(mine).toHaveLength(2);
+    expect(new Set(mine.map((a: { role: string }) => a.role))).toEqual(
+      new Set(["reviewer", "annotator"]),
+    );
+    expect(await call("/assignments", "reviewer")).toHaveLength(1);
+    const progress = await call(path + "/progress", "other");
+    expect(
+      progress.find((i: { id: string }) => i.id === t.items[0]).participants,
+    ).toHaveLength(3);
+    await call(
+      path + "/items",
+      "other",
+      {
+        from: {
+          document: {
+            ...sample,
+            notation: { ...sample.notation, version: "other" },
+          },
+        },
+      },
+      400,
+    );
+    await call("/delegations", "teacher", { ...rights, createTask: false });
+    await call(path + "/progress", "other", undefined, 403);
+    expect(await call("/assignments", "other")).toHaveLength(2);
+  },
+);
+pg(
+  "V14 V15 teacher roster checks never grant access, two submissions survive revocation and only one student retains a copy",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const entries = [
+      { actor: "other", name: "甲", number: "1" },
+      { actor: "demo-student", name: "乙", number: "2" },
+      { actor: "reviewer", name: "丙", number: "3" },
+      { name: "丁", number: "4" },
+      { name: "丁", number: "4" },
+    ];
+    const roster = await call("/rosters", "teacher", {
+      title: "班级",
+      entries,
+    });
+    const t = await call("/tasks", "teacher", {
+      title: "班级练习",
+      teaching: { mode: "practice", grading: "rules", feedback: "manual" },
+      materials: [{ from: { document: sample }, answer: { document: sample } }],
+      targets: [{ duty: "student" }],
+    });
+    const path = "/tasks/" + t.id,
+      match = path + "/rosters/" + roster.id;
+    const invite = "/invitations/" + t.invitations[0].id;
+    expect(await call("/rosters", "other")).toEqual([]);
+    await call(match, "other", undefined, 403);
+    expect((await call(match)).rows[0].status).toBe("notAccepted");
+    const a = await call(invite + "/accept", "other", {}),
+      b = await call(invite + "/accept", "demo-student", {});
+    const submit = async (id: string, user: string) =>
+      call("/assignments/" + id + "/submissions", user, {
+        operationId: "work",
+        versionId: sample.versionId,
+      });
+    await submit(a.id, "other");
+    expect(
+      (await call(match)).rows.map((r: { status: string }) => r.status),
+    ).toEqual(["submitted", "accepted", "notAccepted", "check", "check"]);
+    await submit(b.id, "demo-student");
+    const own = await call("/assignments/" + a.id + "/save-as", "other", {
+      version: a.versionId,
+    });
+    await call("/items/" + t.items[0] + "/schedule", "teacher", {
+      action: "close",
+      epoch: 0,
+    });
+    for (const actor of ["other", "demo-student"]) {
+      await call(path + "/participants/" + actor + "/revoke", "teacher", {});
+      await call(invite, actor, undefined, 410);
+      expect(await call("/notifications", actor)).toEqual([]);
+    }
+    expect(await call("/documents", "demo-student")).toEqual([]);
+    expect(await call("/documents", "other")).toMatchObject([
+      { id: own.documentId },
+    ]);
+    expect(own.annotations).toEqual([]);
+    await call("/documents/" + own.documentId + "/versions", "other", {
+      expectedHead: own.versionId,
+      operationId: "private",
+      document: {
+        ...own,
+        source: { ...own.source, text: own.source.text + "!" },
+      },
+    });
+    expect((await pool.query("select version from submissions")).rows).toEqual([
+      { version: a.versionId },
+      { version: b.versionId },
+    ]);
+  },
+);
