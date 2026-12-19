@@ -5,10 +5,11 @@ import ts from "typescript";
 // Explicit repository capabilities. Joining a table never grants write access.
 const write: Record<string, string> = {
   db: "migrations",
-  identity: "sessions spaces members join_codes",
-  documents: "library revisions notations library_writes",
+  identity: "sessions people wechat_issuer",
+  documents: "library revisions notations library_writes notation_versions",
   access: "cases notices",
-  tasks: "tasks cases invitations assignments lessons",
+  tasks: "tasks cases invitations assignments lessons acceptances delegations",
+  invitations: "invitations acceptances allocations assignments",
   assignments:
     "assignments submissions operations notices subscriptions revisions",
   review: "decisions cases reviews revisions assignments",
@@ -18,16 +19,15 @@ const write: Record<string, string> = {
   uploads: "uploads",
 };
 const read: Record<string, string> = {
-  identity: "people",
-  documents: "members",
-  access: "spaces tasks people invitations assignments submissions",
-  assignments: "tasks people members cases invitations",
-  tasks: "people members decisions spaces",
+  invitations: "tasks people cases",
+  access: "tasks people invitations assignments submissions allocations",
+  assignments: "tasks people cases invitations",
+  tasks: "people decisions",
   review: "submissions",
   ai: "lessons",
   teaching: "assignments submissions revisions cases",
   exchange: "assignments decisions notations",
-  notifications: "people tasks assignments cases members",
+  notifications: "people tasks assignments cases invitations",
 };
 function check(name: string, sql: string) {
   const allowed = (write[name] ?? "").split(" ");
@@ -85,7 +85,14 @@ test("repository and raw SQL boundaries reject unregistered writes and cross-mod
       ) {
         const sql = n.arguments[0]!;
         if (ts.isStringLiteralLike(sql)) check(name, sql.text);
-        else if (name !== "db" && name !== "identity")
+        else if (
+          ts.isConditionalExpression(sql) &&
+          ts.isStringLiteralLike(sql.whenTrue) &&
+          ts.isStringLiteralLike(sql.whenFalse)
+        ) {
+          check(name, sql.whenTrue.text);
+          check(name, sql.whenFalse.text);
+        } else if (name !== "db" && name !== "identity")
           throw Error("Review dynamic SQL in " + file);
       }
       ts.forEachChild(n, inspect);
