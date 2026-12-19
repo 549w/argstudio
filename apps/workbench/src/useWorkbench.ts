@@ -21,6 +21,8 @@ import type { Assignment } from "./taskParticipation";
 
 type History = { undo: ArgumentDocument[]; redo: ArgumentDocument[] };
 
+class SubmissionBlocked extends Error {}
+
 export function useWorkbench() {
   const library = ref<LocalEntry[]>([]);
   const owner = ref("local");
@@ -65,7 +67,10 @@ export function useWorkbench() {
       },
       (failure) => {
         if (owner.value !== account) return;
-        localStatus.value = "本机保存失败";
+        localStatus.value =
+          failure instanceof SubmissionBlocked
+            ? "请核对分派状态"
+            : "本机保存失败";
         error(failure);
       },
     );
@@ -374,7 +379,10 @@ export function useWorkbench() {
     });
   }
 
-  async function storeRemote(entry: LocalEntry): Promise<LocalEntry> {
+  async function storeRemote(
+    entry: LocalEntry,
+    target?: ArgumentDocument,
+  ): Promise<string> {
     if (!entry.assignment || !token.value || entry.conflict)
       throw new Error("请登录并处理版本冲突，再同步");
     const { id, assignment } = entry;
@@ -382,6 +390,23 @@ export function useWorkbench() {
     for (;;) {
       const current = await changeAssignment(id, (stored) => {
         if (stored.conflict) throw new Error("请先处理版本冲突，再同步");
+        if (target) {
+          if (stored.pendingSubmission)
+            throw new SubmissionBlocked(
+              "另一窗口有待确认的提交，请重新打开分派并核对回执",
+            );
+          if (!sameDocument(stored.document, target))
+            throw new SubmissionBlocked(
+              "另一窗口已修改分派，本次未提交。请重新打开分派并核对本机草稿",
+            );
+          if (
+            stored.pendingSave &&
+            !sameDocument(stored.pendingSave.document, target)
+          )
+            throw new SubmissionBlocked(
+              "上次保存结果未确认，请先云端保存，再提交当前版本",
+            );
+        }
         if (!stored.dirty || stored.pendingSave) return stored;
         return {
           ...stored,
@@ -392,7 +417,7 @@ export function useWorkbench() {
         };
       });
       const pending = current.pendingSave;
-      if (!pending) return current;
+      if (!pending) return current.savedVersion ?? current.document.versionId;
       try {
         const remote = await api.save(assignment.id, pending);
         await changeAssignment(id, (stored) => {
@@ -410,6 +435,8 @@ export function useWorkbench() {
             pendingSave: undefined,
           };
         });
+        // A submission is bound to this save. Later edits stay dirty for the next save.
+        if (target) return remote.document.versionId;
       } catch (failure) {
         if (failure instanceof ApiError) {
           const conflict =
@@ -431,7 +458,7 @@ export function useWorkbench() {
   function sync(entry: LocalEntry) {
     return run(async () => {
       const saved = await storeRemote(entry);
-      notice.value = `云端已保存 ${saved.savedVersion ?? ""}`;
+      notice.value = `云端已保存 ${saved}`;
     });
   }
 
@@ -441,24 +468,32 @@ export function useWorkbench() {
         throw new Error("请登录后提交云端分派");
       const { id, assignment } = entry;
       const retry = entry.pendingSubmission?.operationId;
-      let { pendingSubmission: pending } = await changeAssignment(
-        id,
-        (stored) => stored,
-      );
-      if (!pending && !retry) {
-        await storeRemote(entry);
-        const prepared = await changeAssignment(id, (stored) => ({
-          ...stored,
-          pendingSubmission: stored.pendingSubmission ?? {
-            operationId: crypto.randomUUID(),
-            versionId: stored.savedVersion ?? stored.document.versionId,
-          },
-        }));
-        pending = prepared.pendingSubmission;
-      }
-      if (!pending || (retry && pending.operationId !== retry)) {
-        notice.value = "原提交已在另一窗口处理，请查看当前状态";
-        return;
+      let pending: LocalEntry["pendingSubmission"];
+      if (retry) {
+        const current = await changeAssignment(id, (stored) => stored);
+        pending = current.pendingSubmission;
+        if (!pending || pending.operationId !== retry) {
+          notice.value = "原提交已在另一窗口处理，请查看当前状态";
+          return;
+        }
+      } else {
+        const target = JSON.parse(
+          JSON.stringify(entry.document),
+        ) as ArgumentDocument;
+        const versionId = await storeRemote(entry, target);
+        const request = { operationId: crypto.randomUUID(), versionId };
+        await changeAssignment(id, (stored) => {
+          if (
+            stored.pendingSubmission ||
+            stored.conflict ||
+            stored.savedVersion !== versionId
+          )
+            throw new SubmissionBlocked(
+              "分派状态已变化，本次未提交。请重新打开分派核对",
+            );
+          return { ...stored, pendingSubmission: request };
+        });
+        pending = request;
       }
       const { operationId } = pending;
       const api = assignmentApi(token.value);
