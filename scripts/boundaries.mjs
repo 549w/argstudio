@@ -30,7 +30,9 @@ export default {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "(^|/)(dist|coverage|miniprogram_npm)/" },
+    exclude: {
+      path: "(^|/)(dist|coverage|miniprogram_npm)/|^apps/desktop/release/",
+    },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.json" },
   },
