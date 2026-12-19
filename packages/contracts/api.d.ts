@@ -731,7 +731,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["currentAnswer"];
         put?: never;
         post: operations["replaceAnswer"];
         delete?: never;
@@ -1165,6 +1165,7 @@ export interface components {
             method: "rules" | "ai";
             reference: components["schemas"]["document.schema"];
             answerVersion: string;
+            answerRef?: string;
             workVersion: string;
             differences: components["schemas"]["Differences"];
             review?: string;
@@ -3181,6 +3182,40 @@ export interface operations {
             };
         };
     };
+    currentAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        answerRef: string;
+                        answer: components["schemas"]["document.schema"];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     replaceAnswer: {
         parameters: {
             query?: never;
@@ -3218,6 +3253,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         version: string;
+                        answerRef: string;
                     };
                 };
             };

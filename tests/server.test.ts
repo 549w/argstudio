@@ -359,7 +359,7 @@ pg(
     expect(feedback.answer).toEqual(sample);
     expect(feedback.report.review).toBe("please check anchors");
     await call(item + "/answer", "teacher", {
-      expected: sample.versionId,
+      expected: (await call(item + "/answer")).answerRef,
       answer: { document: { ...sample, versionId: "next" } },
     });
     await call(item + "/release", "teacher", {});
@@ -1066,7 +1066,7 @@ pg(
         (x: { report: { answerVersion: string } }) => x.report.answerVersion,
       );
     await call(p.item + "/answer", "teacher", {
-      expected: v12.versionId,
+      expected: (await call(p.item + "/answer")).answerRef,
       answer: { ...source, decision: second.id },
     });
     expect(await history()).toEqual([v12.versionId]);
@@ -1456,4 +1456,76 @@ pg(
     expect((await pool.query("select id from invitations")).rowCount).toBe(3);
   },
   15000,
+);
+pg(
+  "two teacher clients can switch same-number answers without ABA or automatic regrading",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(
+      call,
+      {
+        teaching: { mode: "practice", feedback: "submitted", grading: "rules" },
+      },
+      ["other"],
+    );
+    const path = item + "/answer";
+    await call(path, "other", undefined, 403);
+    const [a, stale] = await Promise.all([call(path), call(path)]);
+    expect(a.answer).toEqual(sample);
+    const { id } = await call(paths[0] + "/submissions", "other", {
+      operationId: "first",
+      versionId: sample.versionId,
+    });
+    const cDoc = {
+      ...sample,
+      documentId: "another",
+      annotations: [],
+      relations: [],
+      layout: {},
+    };
+    const change = (expected: string, document: unknown, status = 200) =>
+      call(path, "teacher", { expected, answer: { document } }, status);
+    await call(
+      path,
+      "other",
+      { expected: a.answerRef, answer: { document: cDoc } },
+      403,
+    );
+    const b = await change(a.answerRef, { ...sample, versionId: "v8" });
+    const c = await change(b.answerRef, cDoc);
+    expect(c.version).toEqual(a.answer.versionId);
+    expect(c.answerRef).not.toBe(a.answerRef);
+    expect(await change(stale.answerRef, sample, 409)).toEqual({
+      code: "VERSION_CONFLICT",
+    });
+    expect(await call(path)).toEqual({ answerRef: c.answerRef, answer: cDoc });
+    const history = await call(item + "/grades/" + id);
+    expect(history.grades).toHaveLength(1);
+    expect(history.grades[0].report).toMatchObject({
+      answerRef: a.answerRef,
+      reference: sample,
+    });
+    expect(
+      (await call(paths[0] + "/feedback", "other", { submission: id })).answer,
+    ).toEqual(sample);
+    const restored = await change(c.answerRef, sample);
+    expect(restored.answerRef).not.toBe(a.answerRef);
+    await change(stale.answerRef, cDoc, 409);
+    expect(await call(path)).toEqual({
+      answerRef: restored.answerRef,
+      answer: sample,
+    });
+    const race = await Promise.all(
+      [sample, cDoc].map((document) =>
+        call(
+          path,
+          "teacher",
+          { expected: restored.answerRef, answer: { document } },
+          [200, 409],
+        ),
+      ),
+    );
+    expect(race.sort()).toEqual([200, 409]);
+  },
 );

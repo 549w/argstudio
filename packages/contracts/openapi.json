@@ -3327,6 +3327,50 @@
       }
     },
     "/items/{item}/answer": {
+      "get": {
+        "operationId": "currentAnswer",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "answerRef": {
+                      "type": "string"
+                    },
+                    "answer": {
+                      "$ref": "#/components/schemas/Document"
+                    }
+                  },
+                  "required": ["answerRef", "answer"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "replaceAnswer",
         "parameters": [
@@ -3349,8 +3393,8 @@
                   "expected": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]+$"
+                    "maxLength": 160,
+                    "pattern": "^[\\p{L}\\p{N}_.-]+$"
                   },
                   "answer": {
                     "anyOf": [
@@ -3440,9 +3484,12 @@
                   "properties": {
                     "version": {
                       "type": "string"
+                    },
+                    "answerRef": {
+                      "type": "string"
                     }
                   },
-                  "required": ["version"]
+                  "required": ["version", "answerRef"]
                 }
               }
             }
@@ -5227,6 +5274,9 @@
             "$ref": "#/components/schemas/Document"
           },
           "answerVersion": {
+            "type": "string"
+          },
+          "answerRef": {
             "type": "string"
           },
           "workVersion": {

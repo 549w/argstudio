@@ -8,7 +8,12 @@ import { revision } from "./documents.ts";
 import { compare } from "./matching.ts";
 import { critique } from "./ai.ts";
 import type { TeachingPolicy } from "@arg/domain";
-type Lesson = { answer: Doc; policy: TeachingPolicy; released: boolean };
+type Lesson = {
+  answer_ref: string;
+  answer: Doc;
+  policy: TeachingPolicy;
+  released: boolean;
+};
 async function lesson(db: Db, c: Item): Promise<Lesson> {
   requireThat(c.teaching);
   return (await db.query("select * from lessons where item=$1", [c.id]))
@@ -29,6 +34,7 @@ async function grade(l: Lesson, work: Doc) {
     method: l.policy.grading,
     reference: l.answer,
     answerVersion: l.answer.versionId,
+    answerRef: l.answer_ref,
     workVersion: work.versionId,
     differences: compare(l.answer, work),
     ...(l.policy.grading === "ai"
@@ -96,25 +102,34 @@ export const teaching = [
       ).rows;
     },
   ),
+  get(
+    "/items/:item/answer",
+    "currentAnswer",
+    async ({ db, user, params: p }) => {
+      const c = await itemAccess(db, p.item!, user, "teacher");
+      const l = await lesson(db, c);
+      return { answerRef: l.answer_ref, answer: l.answer };
+    },
+  ),
   post(
     "/items/:item/answer",
     "replaceAnswer",
-    z.strictObject({ expected: versionId, answer: from }),
+    z.strictObject({ expected: id, answer: from }),
     async ({ db, user, params: p }, b) => {
       const c = await itemAccess(db, p.item!, user, "teacher"),
         l = await lesson(db, c);
-      current(l.answer.versionId === b.expected);
+      current(l.answer_ref === b.expected);
       const d = await resolve(db, user, b.answer);
       valid(
         isDeepStrictEqual(d.source, c.question.source) &&
-          isDeepStrictEqual(d.notation, c.question.notation) &&
-          d.versionId !== b.expected,
+          isDeepStrictEqual(d.notation, c.question.notation),
       );
+      const answerRef = uid();
       await db.query(
-        "update lessons set answer=$1,released=false where item=$2",
-        [d, c.id],
+        "update lessons set answer=$1,released=false,answer_ref=$3 where item=$2",
+        [d, c.id, answerRef],
       );
-      return { version: d.versionId };
+      return { version: d.versionId, answerRef };
     },
   ),
   get(
