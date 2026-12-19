@@ -6,7 +6,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.3.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.4.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -213,6 +213,17 @@ const responses: Record<string, unknown> = {
   }),
   removeParticipant: ok,
   currentUser: ref("Identity"),
+  documentReceipt: shape({
+    operationId: str,
+    expectedHead: str,
+    head: str,
+    document: doc,
+    preservedBranch: bool,
+  }),
+  openNotice: ref("Notification"),
+  nextAssignment: shape({
+    assignment: { anyOf: [ref("Assignment"), { type: "null" }] },
+  }),
   listNotifications: arr(ref("Notification")),
   previewInvitation: ref("Invitation"),
   acceptInvitation: { oneOf: [ref("Assignment"), ref("Invitation")] },
@@ -280,6 +291,11 @@ const responses: Record<string, unknown> = {
       closed: bool,
       final: nullable,
       participants: arr(ref("Participant")),
+      documentId: str,
+      kind: str,
+      assigned: num,
+      submitted: num,
+      reviewers: num,
     }),
   ),
 

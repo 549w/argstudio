@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/sessions/wechat": {
@@ -597,6 +597,75 @@
         }
       }
     },
+    "/documents/{copy}/operations/{op}": {
+      "get": {
+        "operationId": "documentReceipt",
+        "parameters": [
+          {
+            "name": "copy",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "op",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string"
+                    },
+                    "expectedHead": {
+                      "type": "string"
+                    },
+                    "head": {
+                      "type": "string"
+                    },
+                    "document": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "preservedBranch": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "expectedHead",
+                    "head",
+                    "document",
+                    "preservedBranch"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/documents": {
       "get": {
         "operationId": "listDocuments",
@@ -1047,6 +1116,56 @@
         }
       }
     },
+    "/tasks/{task}/next": {
+      "get": {
+        "operationId": "nextAssignment",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assignment": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Assignment"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["assignment"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assignments": {
       "get": {
         "operationId": "listMyAssignments",
@@ -1480,6 +1599,43 @@
                   "items": {
                     "$ref": "#/components/schemas/Notification"
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/{id}": {
+      "get": {
+        "operationId": "openNotice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
                 }
               }
             }
@@ -2410,6 +2566,21 @@
                         "items": {
                           "$ref": "#/components/schemas/Participant"
                         }
+                      },
+                      "documentId": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "assigned": {
+                        "type": "integer"
+                      },
+                      "submitted": {
+                        "type": "integer"
+                      },
+                      "reviewers": {
+                        "type": "integer"
                       }
                     },
                     "required": [
@@ -2419,7 +2590,12 @@
                       "deadline",
                       "closed",
                       "final",
-                      "participants"
+                      "participants",
+                      "documentId",
+                      "kind",
+                      "assigned",
+                      "submitted",
+                      "reviewers"
                     ]
                   }
                 }

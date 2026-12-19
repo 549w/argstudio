@@ -1284,3 +1284,124 @@ pg(
     ).toContain(out.annotations[0]!.id);
   },
 );
+pg(
+  "V03 next assignment, three locked sources, progress and stale notice isolation",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const doc = await call("/documents", "teacher", { document: sample });
+    const seed = await call("/invitations/demo/accept", "demo-student", {});
+    const t = await call("/tasks", "demo-student", {
+      title: "同名案",
+      materials: [
+        { from: { document: sample } },
+        { from: { assignment: seed.id, version: seed.versionId } },
+      ],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    const path = "/tasks/" + t.id;
+    await call(
+      path + "/items",
+      "demo-student",
+      { from: { library: doc.documentId, version: doc.versionId } },
+      403,
+    );
+    const own = await call("/documents", "demo-student", { document: sample });
+    const more = await call(path + "/items", "demo-student", {
+      from: { library: own.documentId, version: own.versionId },
+    });
+    const latest = await call(
+      "/documents/" + own.documentId + "/versions",
+      "demo-student",
+      {
+        document: {
+          ...own,
+          source: { ...own.source, text: own.source.text + "!" },
+        },
+        operationId: "edit",
+        expectedHead: own.versionId,
+      },
+    );
+    const [extra] = await call(path + "/invitations", "demo-student", {
+      items: [more.id],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    for (const invite of [...t.invitations, extra])
+      await call("/invitations/" + invite.id + "/accept", "other", {});
+    const next = async () => (await call(path + "/next", "other")).assignment;
+    await call(path + "/next", "teacher", undefined, 403);
+    const ids = new Set();
+    for (let i = 0; i < 3; i++) {
+      const a = await next();
+      ids.add(a.id);
+      const base = "/assignments/" + a.id;
+      const work = await call(base, "other");
+      expect(work.document.source).toEqual(sample.source);
+      await call(
+        base + "/versions",
+        "other",
+        {
+          operationId: "locked",
+          document: { ...work.document, source: latest.source },
+        },
+        400,
+      );
+      await call(base + "/submissions", "other", {
+        operationId: "s" + i,
+        versionId: a.versionId,
+      });
+    }
+    expect(ids.size).toBe(3);
+    expect(await next()).toBeNull();
+    const progress = await call(path + "/progress", "demo-student");
+    expect(progress).toMatchObject(
+      [1, 2, 3].map(() => ({ assigned: 1, submitted: 1, reviewers: 0 })),
+    );
+    const notice = (await call("/notifications", "other")).find(
+      (n: { assignmentId: string }) => ids.has(n.assignmentId),
+    );
+    const link = "/notifications/" + notice.id;
+    expect(await call(link, "other")).toEqual(notice);
+    await call(link, "teacher", undefined, 403);
+    await call(path + "/participants/other/revoke", "demo-student", {});
+    await call(link, "other", undefined, 403);
+    await call(link + "/read", "other", {}, 403);
+    await call(path + "/next", "other", undefined, 403);
+  },
+);
+pg(
+  "V19 library receipt recovers a lost fork response without changing the current version",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const document = await call("/documents", "teacher", { document: sample });
+    const path = "/documents/" + document.documentId;
+    const b = {
+      operationId: "online",
+      expectedHead: document.versionId,
+      document,
+    };
+    const head = await call(path + "/versions", "teacher", b);
+    const fork = await call(path + "/versions", "teacher", {
+      ...b,
+      operationId: "offline",
+      preserveBranch: true,
+      document: { ...document, layout: {} },
+    });
+    const receipt = path + "/operations/offline";
+    expect(await call(receipt)).toMatchObject({
+      document: fork,
+      head: head.versionId,
+      preservedBranch: true,
+    });
+    await call(receipt, "other", undefined, 403);
+    await call(path + "/operations/missing", "teacher", undefined, 404);
+    const restored = await call(path + "/versions", "teacher", {
+      operationId: "restore",
+      expectedHead: head.versionId,
+      document: fork,
+    });
+    expect((await call(receipt)).head).toBe(restored.versionId);
+    expect((await call(path)).history).toHaveLength(4);
+  },
+);

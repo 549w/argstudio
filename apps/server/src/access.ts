@@ -123,19 +123,33 @@ export function actions(role: Role, closed: boolean) {
 }
 // A single snapshot for the participating list and exact invitation recovery.
 export async function list(db: Db, user: string, invitation?: string) {
+  const rows = await assignmentRows(db, user, invitation);
+  return rows.map(assignmentSummary);
+}
+async function assignmentRows(
+  db: Db,
+  user: string,
+  invitation?: string,
+  managedTask?: string,
+) {
   const rows = (
     await db.query(
-      `select a.id,a.head,a.duty,p.display inviter,t.id task,t.title,t.owner_id,o.display creator,
+      `select a.id,a.actor,a.head,a.duty,p.display inviter,t.id task,t.title,t.owner_id,o.display creator,
  c.id item,c.question->>'documentId' document,c.deadline,c.stage,c.epoch,
  c.closed or coalesce(c.deadline<=clock_timestamp(),false) closed,
  (select version from submissions where copy=a.id and stage=c.stage order by seq desc limit 1) submitted
  from assignments a join cases c on c.id=a.item join tasks t on t.id=c.task join people p on p.id=a.sender join people o on o.id=t.owner_id
- where a.actor=$1 and a.active and not t.archived and ($2::text is null or exists
+ where (($3::text is null and a.actor=$1) or (t.id=$3 and (t.owner_id=$1 or t.delegate=$1))) and a.active and not t.archived and ($2::text is null or exists
  (select 1 from allocations al where al.invitation=$2 and al.actor=$1 and al.copy=a.id)) order by c.id,a.id`,
-      [user, invitation],
+      [user, invitation, managedTask],
     )
   ).rows;
-  return rows.map((r) => ({
+  return rows;
+}
+function assignmentSummary(
+  r: Awaited<ReturnType<typeof assignmentRows>>[number],
+): Model["Assignment"] {
+  return {
     ...details(r, r.duty, r.inviter),
     id: r.id,
     taskDocumentId: r.item,
@@ -144,7 +158,37 @@ export async function list(db: Db, user: string, invitation?: string) {
     submittedVersionId: r.submitted,
     actions: actions(r.duty, r.closed),
     epoch: r.epoch,
-  }));
+  };
+}
+export async function progress(db: Db, user: string, task: string) {
+  // Advance the epoch and send notices only for newly expired items.
+  const expired = await db.query(
+    "select id from cases where task=$1 and not closed and deadline<=clock_timestamp() order by id",
+    [task],
+  );
+  for (const row of expired.rows) await itemAccess(db, row.id, user);
+  const groups = new Map<string, Model["Participant"][]>();
+  for (const row of await assignmentRows(db, user, undefined, task)) {
+    const group = groups.get(row.item) ?? [];
+    group.push({ ...assignmentSummary(row), actor: row.actor });
+    groups.set(row.item, group);
+  }
+  const cases = await db.query(
+    `select id,stage,deadline,epoch,closed or coalesce(deadline<=clock_timestamp(),false) closed,current_final final,
+ question->>'documentId' as "documentId",question->'metadata'->>'kind' kind from cases where task=$1 order by id`,
+    [task],
+  );
+  return cases.rows.map((c) => {
+    const participants = groups.get(c.id) ?? [];
+    const editors = participants.filter((a) => a.role !== "reviewer");
+    return {
+      ...c,
+      participants,
+      assigned: editors.length,
+      submitted: editors.filter((a) => a.submittedVersionId !== null).length,
+      reviewers: participants.length - editors.length,
+    };
+  });
 }
 export async function notify(
   db: Db,

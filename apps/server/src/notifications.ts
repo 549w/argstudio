@@ -58,10 +58,9 @@ export async function deliver(pool: Pool, adapter = send) {
   return transaction(pool, async (db) => {
     const row = (
       await db.query(`select n.id,n.kind,p.wechat from notices n join people p on p.id=n.actor
- join subscriptions s on s.actor=n.actor and s.allowed join tasks t on t.id=n.task
+ join subscriptions s on s.actor=n.actor and s.allowed
  where n.delivery='pending' and n.next_try<=now() and p.wechat is not null
- and (n.copy is null or exists(select from assignments a where a.id=n.copy and a.active))
- and not t.archived and (n.invitation is null or exists(select from invitations i where i.id=n.invitation and not i.revoked and i.expires>now()))
+ and exists(select from visible_notices v where v.id=n.id)
  order by n.next_try limit 1 for update of n skip locked`)
     ).rows[0];
     if (!row) return false;

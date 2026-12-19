@@ -1,7 +1,7 @@
 import { automatic } from "./teaching.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { digest, current, requireThat, uid, valid } from "./db.ts";
+import { type Db, digest, current, requireThat, uid, valid } from "./db.ts";
 import { list, owned, summary, notify } from "./access.ts";
 import { append, revision, history, put } from "./documents.ts";
 import { validate, documentInput } from "./validation.ts";
@@ -85,7 +85,36 @@ async function write(
   ]);
   return result;
 }
+async function notices(db: Db, user: string, key?: string) {
+  return (
+    await db.query(
+      `select id,task as "taskId",kind,copy as "assignmentId",invitation as "invitationId",seen as read,created as "createdAt" from visible_notices where actor=$1 and ($2::text is null or id=$2) order by created desc`,
+      [user, key],
+    )
+  ).rows;
+}
 export const assignments = [
+  get(
+    "/tasks/:task/next",
+    "nextAssignment",
+    async ({ db, user, params: p }) => {
+      const mine = (await list(db, user)).filter((a) => a.taskId === p.task);
+      requireThat(
+        mine.length ||
+          (
+            await db.query(
+              "select 1 from acceptances b join invitations i on i.id=b.invitation join tasks t on t.id=i.task where b.actor=$1 and not b.revoked and t.id=$2 and not t.archived",
+              [user, p.task],
+            )
+          ).rowCount,
+      );
+      return {
+        assignment:
+          mine.find((a) => a.actions.submit && a.submittedVersionId === null) ??
+          null,
+      };
+    },
+  ),
   get("/assignments", "listMyAssignments", ({ db, user }) => list(db, user)),
   get("/assignments/:id", "openAssignment", async ({ db, user, params: p }) => {
     const { a, item } = await owned(db, user, p.id!);
@@ -144,17 +173,14 @@ export const assignments = [
     await owned(db, user, row.copy);
     return row.result;
   }),
-  get(
-    "/notifications",
-    "listNotifications",
-    async ({ db, user }) =>
-      (
-        await db.query(
-          'select n.id,n.task as "taskId",n.kind,n.copy as "assignmentId",n.invitation as "invitationId",n.seen as read,n.created as "createdAt" from notices n join tasks t on n.task=t.id where n.actor=$1 and not t.archived and (n.copy is null or exists(select from assignments a where a.id=n.copy and a.active)) and (n.invitation is null or exists(select from invitations i where i.id=n.invitation and not i.revoked and i.expires>now())) order by n.created desc',
-          [user],
-        )
-      ).rows,
+  get("/notifications", "listNotifications", ({ db, user }) =>
+    notices(db, user),
   ),
+  get("/notifications/:id", "openNotice", async ({ db, user, params: p }) => {
+    const [n] = await notices(db, user, p.id);
+    requireThat(n);
+    return n;
+  }),
   post(
     "/notifications/:id/read",
     "markRead",
@@ -163,7 +189,7 @@ export const assignments = [
       requireThat(
         (
           await db.query(
-            "update notices set seen=true where actor=$1 and id=$2",
+            "update notices set seen=true where actor=$1 and id=$2 and exists(select from visible_notices where id=$2 and actor=$1)",
             [user, p.id],
           )
         ).rowCount,

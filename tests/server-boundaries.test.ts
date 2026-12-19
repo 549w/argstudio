@@ -25,14 +25,14 @@ const read: Record<string, string> = {
   uploads: "delegations",
   invitations: "tasks people cases",
   access: "tasks people invitations assignments submissions allocations",
-  assignments: "tasks people cases invitations",
+  assignments: "tasks people cases invitations acceptances visible_notices",
   tasks: "people decisions",
   review: "submissions",
   ai: "lessons",
   teaching:
     "assignments submissions revisions cases tasks invitations acceptances",
   exchange: "assignments decisions notations",
-  notifications: "people tasks assignments cases invitations",
+  notifications: "people tasks assignments cases invitations visible_notices",
 };
 function check(name: string, sql: string) {
   const allowed = (write[name] ?? "").split(" ");

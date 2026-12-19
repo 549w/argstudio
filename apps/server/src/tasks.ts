@@ -5,7 +5,7 @@ import { type Db, type Doc, requireThat, uid, valid, current } from "./db.ts";
 import { library, revision, checkNotation } from "./documents.ts";
 import { validate, question, documentInput } from "./validation.ts";
 import { distribute, targets, taskOwner } from "./invitations.ts";
-import { itemAccess, announce, owned, summary } from "./access.ts";
+import { itemAccess, announce, owned, progress } from "./access.ts";
 export const policy = z.strictObject({
   mode: z.enum(["demo", "practice"]),
   feedback: z.enum(["live", "submitted", "manual"]),
@@ -216,35 +216,7 @@ export const tasks = [
     "taskProgress",
     async ({ db, user, params: p }) => {
       await taskOwner(db, p.task!, user);
-      const rows = [];
-      for (const { id } of (
-        await db.query("select id from cases where task=$1 order by id", [
-          p.task,
-        ])
-      ).rows) {
-        const item = await itemAccess(db, id, user, "schedule");
-        const participants = [];
-        for (const a of (
-          await db.query(
-            "select a.*,p.display inviter from assignments a join people p on p.id=a.sender where a.item=$1 and a.active",
-            [id],
-          )
-        ).rows)
-          participants.push({
-            ...(await summary(db, item, a)),
-            actor: a.actor,
-          });
-        rows.push({
-          id,
-          stage: item.stage,
-          epoch: item.epoch,
-          deadline: item.deadline,
-          closed: item.closed,
-          final: item.current_final,
-          participants,
-        });
-      }
-      return rows;
+      return progress(db, user, p.task!);
     },
   ),
   get(

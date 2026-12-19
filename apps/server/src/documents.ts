@@ -105,6 +105,27 @@ export async function history(db: Db, copy: string) {
 }
 export const documents = [
   get(
+    "/documents/:copy/operations/:op",
+    "documentReceipt",
+    async ({ db, user, params: p }) => {
+      const l = await library(db, user, p.copy!);
+      const r = (
+        await db.query(
+          "select expected,result,body from library_writes where actor=$1 and copy=$2 and op=$3",
+          [user, l.id, p.op],
+        )
+      ).rows[0];
+      requireThat(r, 404, "NOT_FOUND");
+      return {
+        operationId: p.op,
+        expectedHead: r.expected,
+        head: l.head,
+        document: await revision(db, l.id, r.result),
+        preservedBranch: r.body.preserveBranch === true,
+      };
+    },
+  ),
+  get(
     "/documents",
     "listDocuments",
     async ({ db, user }) =>
