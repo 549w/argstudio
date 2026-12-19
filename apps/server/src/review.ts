@@ -34,17 +34,23 @@ function agreement(rows: { actor: string; body: Doc }[]) {
   }
   return pairs;
 }
-async function authority({ db, user, params: p }: Context) {
+async function reviewer({ db, user, params: p }: Context) {
   const { item, a } = await owned(db, user, p.id!);
   requireThat(a.duty === "reviewer");
-  return { item, a, rows: await reviewed(db, item) };
+  return { item, a };
+}
+async function authority(ctx: Context) {
+  const { item, a } = await reviewer(ctx);
+  return { item, a, rows: await reviewed(ctx.db, item) };
 }
 const targets = z.array(id).min(1);
 const reason = z.string().trim().min(1).max(4000);
 function verify(expected: string[], ids: string[]) {
+  const selected = new Set(expected);
   current(
     expected.length === ids.length &&
-      expected.sort().every((v, i) => v === ids.sort()[i]),
+      selected.size === expected.length &&
+      ids.every((id) => selected.has(id)),
   );
 }
 export const review = [
@@ -77,6 +83,23 @@ export const review = [
       };
     },
   ),
+  get(
+    "/assignments/:id/review-sources/:submission",
+    "reviewSource",
+    async (ctx) => {
+      const { item } = await reviewer(ctx);
+      const source = (
+        await ctx.db.query(
+          `select s.id,s.stage,s.created,s.version,a.actor,r.body from submissions s
+ join assignments a on a.id=s.copy join revisions r on r.copy=s.copy and r.id=s.version
+ where s.id=$1 and a.item=$2`,
+          [ctx.params.submission, item.id],
+        )
+      ).rows[0];
+      requireThat(source, 404, "NOT_FOUND");
+      return source;
+    },
+  ),
   get("/assignments/:id/comparison", "compareSubmissions", async (ctx) => {
     const { item: c, rows } = await authority(ctx);
     return {
@@ -94,8 +117,8 @@ export const review = [
       ).rows,
       notes: (
         await ctx.db.query(
-          "select * from reviews where item=$1 order by created",
-          [c.id],
+          "select *,stage=$2 and targets <@ $3::text[] as current from reviews where item=$1 order by created,id",
+          [c.id, c.stage, rows.map((r) => r.id)],
         )
       ).rows,
     };
@@ -107,14 +130,60 @@ export const review = [
       category: z.enum(["cut", "label", "relation", "graph", "expert"]),
       reason,
       targets,
+      anchors: z
+        .array(z.strictObject({ submission: id, element: z.string().min(1) }))
+        .max(1000)
+        .default([]),
+      outcome: z
+        .enum(["comment", "approved", "changes", "disputed", "resolved"])
+        .default("comment"),
+      resolves: id.optional(),
     }),
     async (ctx, b) => {
       const { item, rows } = await authority(ctx);
-      valid(b.targets.every((x) => rows.some((r) => r.id === x)));
+      valid(new Set(b.targets).size === b.targets.length);
+      valid((b.outcome === "resolved") === !!b.resolves);
+      if (b.resolves) {
+        const prior = (
+          await ctx.db.query(
+            "select targets from reviews where id=$1 and item=$2 and stage=$3 and outcome='disputed'",
+            [b.resolves, item.id, item.stage],
+          )
+        ).rows[0];
+        valid(prior);
+        verify(b.targets, prior.targets);
+      }
+      const sources = new Map(rows.map((r) => [r.id, r.body]));
+      current(b.targets.every((x) => sources.has(x)));
+      for (const { submission, element } of b.anchors) {
+        valid(b.targets.includes(submission));
+        const source = sources.get(submission)!;
+        const mark = source.annotations.some((a) => a.id === element);
+        const relation = source.relations.some((r) => r.id === element);
+        valid(
+          b.category === "relation"
+            ? relation
+            : b.category === "cut" || b.category === "label"
+              ? mark
+              : mark || relation,
+          element,
+        );
+      }
       const key = uid();
       await ctx.db.query(
-        "insert into reviews(id,item,actor,category,reason,targets) values($1,$2,$3,$4,$5,$6)",
-        [key, item.id, ctx.user, b.category, b.reason, b.targets],
+        "insert into reviews(id,item,actor,category,reason,targets,stage,anchors,outcome,resolves) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        [
+          key,
+          item.id,
+          ctx.user,
+          b.category,
+          b.reason,
+          b.targets,
+          item.stage,
+          JSON.stringify(b.anchors),
+          b.outcome,
+          b.resolves,
+        ],
       );
       await announce(ctx.db, item, "review");
       return { id: key };

@@ -2924,6 +2924,79 @@
         }
       }
     },
+    "/assignments/{id}/review-sources/{submission}": {
+      "get": {
+        "operationId": "reviewSource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "submission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "actor": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "created": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "stage",
+                    "version",
+                    "actor",
+                    "body",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assignments/{id}/comparison": {
       "get": {
         "operationId": "compareSubmissions",
@@ -3062,6 +3135,45 @@
                       "maxLength": 160,
                       "pattern": "^[\\p{L}\\p{N}_.-]+$"
                     }
+                  },
+                  "anchors": {
+                    "default": [],
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "submission": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160,
+                          "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                        },
+                        "element": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["submission", "element"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "outcome": {
+                    "default": "comment",
+                    "type": "string",
+                    "enum": [
+                      "comment",
+                      "approved",
+                      "changes",
+                      "disputed",
+                      "resolved"
+                    ]
+                  },
+                  "resolves": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[\\p{L}\\p{N}_.-]+$"
                   }
                 },
                 "required": ["category", "reason", "targets"],
@@ -5315,6 +5427,34 @@
       "Review": {
         "type": "object",
         "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "submission": {
+                  "type": "string"
+                },
+                "element": {
+                  "type": "string"
+                }
+              },
+              "required": ["submission", "element"]
+            }
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["comment", "approved", "changes", "disputed", "resolved"]
+          },
+          "resolves": {
+            "type": ["string", "null"]
+          },
           "id": {
             "type": "string"
           },
@@ -5341,6 +5481,11 @@
           }
         },
         "required": [
+          "stage",
+          "current",
+          "anchors",
+          "outcome",
+          "resolves",
           "id",
           "item",
           "actor",

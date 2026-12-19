@@ -644,6 +644,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assignments/{id}/review-sources/{submission}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reviewSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assignments/{id}/comparison": {
         parameters: {
             query?: never;
@@ -1155,6 +1171,15 @@ export interface components {
             agreement: components["schemas"]["Agreement"][] | null;
         };
         Review: {
+            stage: string;
+            current: boolean;
+            anchors: {
+                submission: string;
+                element: string;
+            }[];
+            /** @enum {string} */
+            outcome: "comment" | "approved" | "changes" | "disputed" | "resolved";
+            resolves: string | null;
             id: string;
             item: string;
             actor: string;
@@ -2998,6 +3023,45 @@ export interface operations {
             };
         };
     };
+    reviewSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                submission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        stage: string;
+                        version: string;
+                        actor: string;
+                        body: components["schemas"]["document.schema"];
+                        created: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     compareSubmissions: {
         parameters: {
             query?: never;
@@ -3062,6 +3126,17 @@ export interface operations {
                         string,
                         ...string[]
                     ];
+                    /** @default [] */
+                    anchors?: {
+                        submission: string;
+                        element: string;
+                    }[];
+                    /**
+                     * @default comment
+                     * @enum {string}
+                     */
+                    outcome?: "comment" | "approved" | "changes" | "disputed" | "resolved";
+                    resolves?: string;
                 };
             };
         };

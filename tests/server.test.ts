@@ -1801,3 +1801,97 @@ pg(
     await call(lesson.paths[0] + "/final", "other", undefined, 403);
   },
 );
+pg(
+  "V23 graph dispute, immutable evidence and concurrent expert resolution",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call);
+    const [student, r1, r2] = paths;
+    const draft = await call(student + "/versions", "demo-student", {
+      document: sample,
+      operationId: "edit",
+    });
+    const post = (operationId: string) =>
+      call(student + "/submissions", "demo-student", {
+        operationId,
+        versionId: draft.document.versionId,
+      });
+    const first = await post("one");
+    const anchor = { submission: first.id, element: "r211" };
+    const dispute = {
+      category: "graph",
+      reason: "检查嵌套关系的图示",
+      outcome: "disputed",
+      targets: [first.id],
+      anchors: [anchor],
+    };
+    const path = r1 + "/reviews";
+    await call(student + "/reviews", "demo-student", dispute, 403);
+    await call(
+      path,
+      "reviewer",
+      { ...dispute, anchors: [{ ...anchor, element: "missing" }] },
+      400,
+    );
+    await call(path, "reviewer", { ...dispute, category: "label" }, 400);
+    await call(
+      path,
+      "reviewer",
+      { ...dispute, targets: [first.id, first.id] },
+      400,
+    );
+    const note = await call(path, "reviewer", dispute);
+    const resolution = {
+      ...dispute,
+      category: "expert",
+      reason: "讨论后保留原方向",
+      outcome: "resolved",
+      resolves: note.id,
+    };
+    const other = await publish(call);
+    await call(other.paths[1] + "/reviews", "reviewer", resolution, 400);
+    const source = "/review-sources/" + first.id;
+    await call(other.paths[1] + source, "reviewer", undefined, 404);
+    await call(student + source, "demo-student", undefined, 403);
+    const race = await Promise.all(
+      [r1, r2].map((path, i) =>
+        call(
+          path + "/reviews",
+          i ? "reviewer2" : "reviewer",
+          resolution,
+          [200, 409],
+        ),
+      ),
+    );
+    expect(race.sort()).toEqual([200, 409]);
+    const state = () => call(r1 + "/comparison", "reviewer");
+    expect((await state()).notes).toMatchObject([
+      { id: note.id, current: true, stage: "annotation", ...dispute },
+      { current: true, ...resolution },
+    ]);
+    const second = await post("two");
+    expect(second.id).not.toBe(first.id);
+    expect((await state()).notes).toMatchObject([
+      { current: false },
+      { current: false },
+    ]);
+    expect(await call(r1 + source, "reviewer")).toMatchObject({
+      id: first.id,
+      body: draft.document,
+    });
+    await call(path, "reviewer", dispute, 409);
+    await call(path, "reviewer", {
+      category: "label",
+      reason: "ok",
+      targets: [second.id],
+    });
+    expect((await state()).notes[2]).toMatchObject({
+      current: true,
+      outcome: "comment",
+      anchors: [],
+    });
+    await call(item + "/revoke", "teacher", { actor: "reviewer" });
+    await call(r1 + source, "reviewer", undefined, 403);
+  },
+);
