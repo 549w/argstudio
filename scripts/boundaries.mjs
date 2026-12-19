@@ -18,8 +18,8 @@ export default {
     ),
     deny(
       "document-to-teaching",
-      "^apps/server/src/(modules/)?documents?/",
-      "^apps/server/src/(modules/)?teaching/",
+      "^apps/server/src/(modules/)?documents?(/|[.]ts$)",
+      "^apps/server/src/(modules/)?teaching(/|[.]ts$)",
     ),
     deny("shared-to-app", "^packages/", "^apps/"),
     deny(
