@@ -121,6 +121,51 @@ describe("PR 5 feedback regressions", () => {
     ).toBe(false);
   });
 
+  it("preserves assignment operations during stale draft writes and keeps forks under the assignment", () => {
+    const incoming: LocalEntry = {
+      id: "assignment-a1",
+      title: "劳务案分派",
+      document: labor,
+      updated: 2,
+      assignment: {
+        id: "a1",
+        taskId: "t1",
+        title: "劳务案",
+        documentId: labor.documentId,
+        versionId: labor.versionId,
+      },
+      storageRevision: "first",
+      dirty: true,
+    };
+    const otherDraft = {
+      ...labor,
+      metadata: { ...labor.metadata, court: "另一窗口" },
+    };
+    const stored: LocalEntry = {
+      ...incoming,
+      storageRevision: "second",
+      document: otherDraft,
+      pendingSave: { operationId: "original-save", document: otherDraft },
+      pendingSubmission: {
+        operationId: "original-submit",
+        versionId: labor.versionId,
+      },
+    };
+    const result = prepareLibraryWrite(incoming, stored);
+    expect(result.archived).toBeUndefined();
+    expect(result.entry).toMatchObject({
+      assignment: stored.assignment,
+      document: incoming.document,
+      pendingSave: stored.pendingSave,
+      pendingSubmission: stored.pendingSubmission,
+      checkpoints: [{ document: otherDraft }],
+    });
+    expect(
+      prepareLibraryWrite(stored, { ...result.entry, pendingSave: undefined })
+        .entry.pendingSave,
+    ).toBeUndefined();
+  });
+
   it("decodes PNG, JPEG and SVG locally without a fetch of the data URL", async () => {
     for (const [format, mime] of [
       ["png", "image/png"],

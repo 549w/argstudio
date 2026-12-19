@@ -11,10 +11,11 @@ export class ApiError extends Error {
   constructor(
     public code: string,
     public status: number,
+    options?: ErrorOptions,
   ) {
     super(
       {
-        UNAUTHENTICATED: "会话已失效，请重新登录",
+        UNAUTHENTICATED: "会话已失效，请重新微信登录",
         FORBIDDEN: "当前用户无权操作，请刷新分派或核对微信身份",
         CLOSED: "当前阶段已关闭，请在开放后刷新分派再提交",
         NOT_FOUND: "分派或目标版本已不可用",
@@ -23,6 +24,7 @@ export class ApiError extends Error {
         OPERATION_CONFLICT: "此操作编号已用于不同内容",
         INVALID_REQUEST: "服务无法接受这份数据，请检查诊断",
       }[code] ?? "服务请求失败，请稍后重试",
+      options,
     );
   }
 }

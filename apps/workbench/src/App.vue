@@ -436,11 +436,11 @@ onUnmounted(() => {
                 另存到我的文书
               </button>
               <button
-                v-if="!active.assignment"
+                v-if="!active.assignment || active.checkpoints?.length"
                 class="quiet"
                 @click="dialog = 'history'"
               >
-                版本历史
+                {{ active.assignment ? "本机草稿" : "版本历史" }}
               </button>
               <button
                 v-if="active.assignment"
@@ -844,7 +844,7 @@ onUnmounted(() => {
           </form>
         </template>
         <template v-else-if="dialog === 'history' && active">
-          <h2>本机版本历史</h2>
+          <h2>{{ active.assignment ? "本机分派草稿" : "本机版本历史" }}</h2>
           <button
             v-if="!active.assignment"
             @click="workbench.checkpoint(active)"
@@ -855,21 +855,27 @@ onUnmounted(() => {
             保留重要版本后可在这里打开副本。
           </p>
           <button
-            v-for="version in active.checkpoints"
-            :key="version.document.versionId"
+            v-for="(version, index) in active.checkpoints"
+            :key="`${version.time}-${index}`"
             class="resource-row"
+            :disabled="requestBusy"
             @click="
-              workbench.add(
-                active.title + '（历史副本）',
-                localCopy(version.document),
-                active.origin,
-              );
+              active.assignment
+                ? workbench.restoreAssignmentDraft(active, version.document)
+                : workbench.add(
+                    active.title + '（历史副本）',
+                    localCopy(version.document),
+                    active.origin,
+                  );
               dialog = null;
             "
           >
             <span>{{ new Date(version.time).toLocaleString() }}</span><span
               class="row-arrow"
-              >打开为独立副本 →</span
+              >{{
+                active.assignment ? "恢复到当前分派" : "打开为独立副本"
+              }}
+              →</span
             >
           </button>
           <div class="dialog-actions">

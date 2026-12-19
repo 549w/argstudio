@@ -120,13 +120,39 @@ export async function loadLibrary(owner: string): Promise<LocalEntry[]> {
     .sort((a, b) => b.updated - a.updated);
 }
 
+export async function readLibraryEntry(owner: string, id: string) {
+  if (window.argDesktop)
+    return decodeLibrary(await window.argDesktop.readLibrary(owner)).find(
+      (entry) => entry.id === id,
+    );
+  const db = await browserLibrary();
+  const stored: StoredEntry | undefined = await requested(
+    db.transaction("documents").objectStore("documents").get([owner, id]),
+  );
+  return stored?.entry;
+}
+
 export function prepareLibraryWrite(incoming: LocalEntry, stored?: LocalEntry) {
+  const stale = stored && stored.storageRevision !== incoming.storageRevision;
+  if (stored?.assignment && incoming.assignment) {
+    const checkpoints =
+      stale && !sameDocument(stored.document, incoming.document)
+        ? preserveAssignmentDraft(stored)
+        : stored.checkpoints;
+    return {
+      entry: {
+        ...stored,
+        document: incoming.document,
+        dirty: incoming.dirty,
+        updated: incoming.updated,
+        checkpoints,
+        storageRevision: crypto.randomUUID(),
+      },
+      savedFork: checkpoints !== stored.checkpoints,
+    };
+  }
   let archived: LocalEntry | undefined;
-  if (
-    stored &&
-    stored.storageRevision !== incoming.storageRevision &&
-    JSON.stringify(stored.document) !== JSON.stringify(incoming.document)
-  ) {
+  if (stale && !sameDocument(stored.document, incoming.document)) {
     const document = localCopy(stored.document);
     archived = {
       id: document.documentId,
@@ -134,13 +160,7 @@ export function prepareLibraryWrite(incoming: LocalEntry, stored?: LocalEntry) {
       title: stored.title + "（本机冲突副本）",
       updated: Date.now(),
       checkpoints: stored.checkpoints,
-      origin: stored.assignment
-        ? {
-            taskId: stored.assignment.taskId,
-            taskTitle: stored.assignment.title,
-            assignmentId: stored.assignment.id,
-          }
-        : stored.origin,
+      origin: stored.origin,
     };
   }
   return {
@@ -149,17 +169,39 @@ export function prepareLibraryWrite(incoming: LocalEntry, stored?: LocalEntry) {
   };
 }
 
-export async function persistEntry(owner: string, incoming: LocalEntry) {
+export function sameDocument(left: ArgumentDocument, right: ArgumentDocument) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+export function preserveAssignmentDraft(entry: LocalEntry) {
+  if (
+    !entry.dirty ||
+    entry.checkpoints?.some(({ document }) =>
+      sameDocument(document, entry.document),
+    )
+  )
+    return entry.checkpoints;
+  return [
+    { time: entry.updated, document: entry.document },
+    ...(entry.checkpoints ?? []),
+  ];
+}
+
+type LibraryWrite = {
+  entry: LocalEntry;
+  archived?: LocalEntry;
+  savedFork?: boolean;
+};
+
+async function writeEntry(
+  owner: string,
+  id: string,
+  prepare: (stored?: LocalEntry) => LibraryWrite,
+) {
   if (window.argDesktop) {
     const entries = decodeLibrary(await window.argDesktop.readLibrary(owner));
-    const result = prepareLibraryWrite(
-      incoming,
-      entries.find(({ id }) => id === incoming.id),
-    );
-    const next = [
-      result.entry,
-      ...entries.filter(({ id }) => id !== incoming.id),
-    ];
+    const result = prepare(entries.find((entry) => entry.id === id));
+    const next = [result.entry, ...entries.filter((entry) => entry.id !== id)];
     if (result.archived) next.unshift(result.archived);
     await window.argDesktop.writeLibrary(owner, JSON.stringify(next));
     return result;
@@ -170,17 +212,48 @@ export async function persistEntry(owner: string, incoming: LocalEntry) {
   const documents = transaction.objectStore("documents");
   try {
     const stored: StoredEntry | undefined = await requested(
-      documents.get([owner, incoming.id]),
+      documents.get([owner, id]),
     );
-    const result = prepareLibraryWrite(incoming, stored?.entry);
+    const result = prepare(stored?.entry);
     documents.put({ owner, entry: result.entry });
     if (result.archived) documents.put({ owner, entry: result.archived });
     await done;
     return result;
   } catch (error) {
+    try {
+      transaction.abort();
+    } catch {
+      /* Already finished. */
+    }
     await done.catch(() => undefined);
     throw error;
   }
+}
+
+export function persistEntry(owner: string, incoming: LocalEntry) {
+  return writeEntry(owner, incoming.id, (stored) =>
+    prepareLibraryWrite(incoming, stored),
+  );
+}
+
+export async function updateAssignmentEntry(
+  owner: string,
+  id: string,
+  update: (stored?: LocalEntry) => LocalEntry,
+) {
+  const { entry } = await writeEntry(owner, id, (stored) => {
+    const next = update(stored);
+    return {
+      entry: {
+        ...next,
+        storageRevision:
+          stored && sameDocument(stored.document, next.document)
+            ? stored.storageRevision
+            : crypto.randomUUID(),
+      },
+    };
+  });
+  return entry;
 }
 
 export function localCopy(document: ArgumentDocument): ArgumentDocument {
