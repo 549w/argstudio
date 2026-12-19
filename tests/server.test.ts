@@ -1529,3 +1529,58 @@ pg(
     expect(race.sort()).toEqual([200, 409]);
   },
 );
+pg(
+  "version paths and writes count Unicode code points and reject oversize IDs",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const tooLong = "𠮷".repeat(201);
+    const material = (versionId: string) => ({
+      materials: [{ from: { document: { ...sample, versionId } } }],
+    });
+    for (const invalid of [tooLong, ".", "..", "a\u0001", "\ud800"]) {
+      await call(
+        "/tasks",
+        "teacher",
+        { title: "invalid", ...material(invalid) },
+        400,
+      );
+    }
+    for (const versionId of ["v:7", "𠮷".repeat(101), "𠮷".repeat(200)]) {
+      const { paths } = await publish(call, material(versionId), ["other"]);
+      const path = paths[0]!;
+      const body = {
+        versionId,
+        operationId: "submit-" + Array.from(versionId).length,
+      };
+      await call(path + "/submissions", "other", body);
+      expect(
+        await call(
+          path + "/versions/" + encodeURIComponent(versionId),
+          "other",
+        ),
+      ).toEqual((await call(path, "other")).document);
+      await call(
+        path + "/versions/" + encodeURIComponent(tooLong),
+        "other",
+        undefined,
+        400,
+      );
+      await call(
+        path + "/submissions",
+        "other",
+        { ...body, versionId: tooLong },
+        400,
+      );
+    }
+    const route = api.paths["/assignments/{id}/versions/{version}"].get;
+    expect(route.parameters.find((p) => p.name === "version")?.schema).toEqual(
+      schema.properties.versionId,
+    );
+    expect(
+      api.paths["/assignments/{id}/submissions"].post.requestBody.content[
+        "application/json"
+      ].schema.properties.versionId,
+    ).toEqual(schema.properties.versionId);
+  },
+);

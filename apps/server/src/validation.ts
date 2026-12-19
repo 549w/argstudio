@@ -13,7 +13,11 @@ const schema = JSON.parse(
     "utf8",
   ),
 );
-const check = new Ajv({ strict: false }).compile<Doc>(schema);
+const ajv = new Ajv({ strict: false });
+const check = ajv.compile<Doc>(schema);
+// AJV counts Unicode code points. Use the document rule for request bodies and decoded routes too.
+export const versionSchema = schema.properties.versionId;
+export const checkVersion = ajv.compile<string>(versionSchema);
 export const documentInput = z
   .custom<Doc>((v) => check(v))
   .describe("ARG_DOCUMENT_INPUT");

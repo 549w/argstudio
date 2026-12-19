@@ -17,7 +17,7 @@ import { ZodError } from "zod";
 import { Failure, transaction, valid } from "./db.ts";
 import { identify } from "./identity.ts";
 import { routes } from "./routes.ts";
-import type { Endpoint, Providers } from "./http.ts";
+import { versionId, type Endpoint, type Providers } from "./http.ts";
 
 // Each route definition is also used to publish the request schema. Apply Nest
 // decorators at registration so the same sources run under native Node TS.
@@ -29,8 +29,10 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
           /^Bearer ([^ ]+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
         const params = req.params as Record<string, string>;
         valid(
-          Object.values(params).every(
-            (v) => v.length <= 200 && !v.includes("\0"),
+          Object.entries(params).every(([name, v]) =>
+            name === "version"
+              ? versionId.safeParse(v).success
+              : v.length <= 200 && !v.includes("\0"),
           ),
         );
         return await transaction(pool, async (db) => {

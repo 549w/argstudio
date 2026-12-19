@@ -1,3 +1,4 @@
+import { versionSchema } from "./validation.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { routes } from "./routes.ts";
@@ -59,8 +60,8 @@ const assignment = {
   id: str,
   documentId: str,
   taskDocumentId: str,
-  versionId: str,
-  submittedVersionId: nullable,
+  versionId: versionSchema,
+  submittedVersionId: { ...versionSchema, type: ["string", "null"] },
   epoch: num,
   actions: ref("AllowedActions"),
 };
@@ -88,6 +89,7 @@ Object.assign(api.components.schemas, {
     compare: bool,
     decide: bool,
   }),
+  Submission: shape({ id: str, assignmentId: str, versionId: versionSchema }),
   Assignment: { ...shape(assignment), additionalProperties: false },
   Invitation: {
     ...shape({
@@ -378,7 +380,7 @@ for (const r of routes) {
       name,
       in: "path",
       required: true,
-      schema: str,
+      schema: name === "version" ? versionSchema : str,
     })),
     ...body,
     responses: {

@@ -837,7 +837,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
             }
           }
         ],
@@ -959,7 +962,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]+$"
+                    "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                   }
                 },
                 "required": ["version"],
@@ -1333,7 +1336,10 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
             }
           }
         ],
@@ -1451,7 +1457,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]+$"
+                    "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                   }
                 },
                 "required": ["operationId", "versionId"],
@@ -1508,7 +1514,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]+$"
+                    "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                   }
                 },
                 "required": ["version"],
@@ -1895,7 +1901,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
-                                  "pattern": "^[^\\p{Cc}]+$"
+                                  "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                                 }
                               },
                               "required": ["library", "version"],
@@ -1914,7 +1920,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
-                                  "pattern": "^[^\\p{Cc}]+$"
+                                  "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                                 }
                               },
                               "required": ["assignment", "version"],
@@ -1966,7 +1972,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
-                                  "pattern": "^[^\\p{Cc}]+$"
+                                  "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                                 }
                               },
                               "required": ["library", "version"],
@@ -1985,7 +1991,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
-                                  "pattern": "^[^\\p{Cc}]+$"
+                                  "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                                 }
                               },
                               "required": ["assignment", "version"],
@@ -2241,7 +2247,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
-                            "pattern": "^[^\\p{Cc}]+$"
+                            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                           }
                         },
                         "required": ["library", "version"],
@@ -2260,7 +2266,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
-                            "pattern": "^[^\\p{Cc}]+$"
+                            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                           }
                         },
                         "required": ["assignment", "version"],
@@ -2312,7 +2318,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
-                            "pattern": "^[^\\p{Cc}]+$"
+                            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                           }
                         },
                         "required": ["library", "version"],
@@ -2331,7 +2337,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
-                            "pattern": "^[^\\p{Cc}]+$"
+                            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                           }
                         },
                         "required": ["assignment", "version"],
@@ -3078,7 +3084,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]+$"
+                    "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                   },
                   "reason": {
                     "type": "string",
@@ -3421,7 +3427,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
-                            "pattern": "^[^\\p{Cc}]+$"
+                            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                           }
                         },
                         "required": ["library", "version"],
@@ -3440,7 +3446,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
-                            "pattern": "^[^\\p{Cc}]+$"
+                            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                           }
                         },
                         "required": ["assignment", "version"],
@@ -3968,7 +3974,7 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
-                              "pattern": "^[^\\p{Cc}]+$"
+                              "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                             },
                             "changes": {
                               "type": "object",
@@ -4202,7 +4208,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
-                                  "pattern": "^[^\\p{Cc}]+$"
+                                  "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                                 }
                               },
                               "required": ["library", "version"],
@@ -4221,7 +4227,7 @@
                                   "type": "string",
                                   "minLength": 1,
                                   "maxLength": 200,
-                                  "pattern": "^[^\\p{Cc}]+$"
+                                  "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
                                 }
                               },
                               "required": ["assignment", "version"],
@@ -4757,10 +4763,16 @@
             "type": "string"
           },
           "versionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
           },
           "submittedVersionId": {
-            "type": ["string", "null"]
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
           },
           "epoch": {
             "type": "integer"
@@ -4804,19 +4816,18 @@
       },
       "Submission": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "assignmentId": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "versionId": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
           }
         },
         "required": ["id", "assignmentId", "versionId"]
@@ -4973,10 +4984,16 @@
             "type": "string"
           },
           "versionId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
           },
           "submittedVersionId": {
-            "type": ["string", "null"]
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
           },
           "epoch": {
             "type": "integer"

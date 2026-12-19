@@ -1,3 +1,4 @@
+import { checkVersion, versionSchema } from "./validation.ts";
 import { z } from "zod";
 import type { Db } from "./db.ts";
 export const id = z
@@ -8,9 +9,8 @@ export const id = z
   .regex(/^[\p{L}\p{N}_.-]+$/u);
 export const versionId = z
   .string()
-  .min(1)
-  .max(200)
-  .regex(/^[^\p{Cc}]+$/u);
+  .refine((value) => checkVersion(value))
+  .meta(versionSchema);
 export const title = z.string().trim().min(1).max(240);
 export const empty = z.strictObject({});
 export type Providers = {
