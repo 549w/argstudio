@@ -1,5 +1,7 @@
 # 手机接受邀请，电脑继续标注
 
+**契约迁移提醒。** 以设计基线 DD-015 和最新三端交接为准。旧样例的 `space` 为待移除字段，不能用来展示、授权或定位分派。后端与两端一起更新定义、类型、Mock 和断言。
+
 首轮联调草案。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
 
 根目录运行 `pnpm mock`。另一终端模拟同一用户在手机接受邀请，电脑查询分派并打开文书。

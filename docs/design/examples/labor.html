@@ -25,7 +25,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}code,pre{font-f
 
 任务提交 ──引用──→ 内容版本
 教学答案 ──引用──→ 内容版本</pre>
-组织权限、提交记录、裁定、教学评价、操作回放和同步冲突各自由外围模块管理。这里展示一个普通文书版本，不包含这些记录。</section>
+任务权限、提交记录、裁定、教学评价、操作回放和同步冲突各自由外围模块管理。这里展示一个普通文书版本，不包含这些记录。</section>
 <details open><summary>字段说明　/　存储提案</summary>
 <dl><dt>formatVersion · documentId · versionId</dt><dd>JSON 格式版本、文书身份、这次保存的内容版本。示例 ID 人工指定，跨系统导入时重新分配并保持引用一致。</dd>
 <dt>source.revisionId · text · reasoningSpan</dt><dd>原文修订号、全文和说理范围。从全文首字符按 Unicode 码点从零计数，含起点、不含终点。换行 LF 计一个字符。命题用同一坐标系，文本从原文截取。</dd>
