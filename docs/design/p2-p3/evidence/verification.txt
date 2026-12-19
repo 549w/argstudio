@@ -1,0 +1,62 @@
+RUN  v4.1.12 <isolated-checkout>
+
+stdout | tests/arg-proof.test.ts > first
+first 200 {"s":1,"o":1,"m":1,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > first 223ms
+stdout | tests/arg-proof.test.ts > deadline
+deadline 409 {"s":0,"o":0,"m":0,"closed":false}
+
+stdout | tests/arg-proof.test.ts > late
+late 409 {"s":0,"o":0,"m":0,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > deadline 104ms
+ ✓ tests/arg-proof.test.ts > late 99ms
+ ✓ tests/server.test.ts > same handoff contract on Nest + PostgreSQL 367ms
+stdout | tests/arg-proof.test.ts > retry
+retry 200/200/409 {"s":1,"o":1,"m":1,"closed":true}
+
+ ✓ tests/arg-proof.test.ts > retry 121ms
+ ✓ tests/server.test.ts > two connections race one save, sessions and receipts survive retries only for their actor 147ms
+stdout | tests/arg-proof.test.ts > parallel
+parallel 200/200 {"s":1,"o":1,"m":1,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > parallel 98ms
+stdout | tests/arg-proof.test.ts > reused
+reused 200/409 {"s":1,"o":1,"m":1,"closed":false}
+
+ ✓ tests/server.test.ts > two reviewers cannot both commit the same decision and a correction preserves the old one 171ms
+stdout | tests/arg-proof.test.ts > other
+other 403 {"s":0,"o":0,"m":0,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > reused 98ms
+ ✓ tests/arg-proof.test.ts > other 89ms
+ ✓ tests/server.test.ts > revocation and delivery serialize; replay cannot bypass permission 125ms
+stdout | tests/arg-proof.test.ts > wrongVersion
+wrongVersion 409 {"s":0,"o":0,"m":0,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > wrongVersion 112ms
+stdout | tests/arg-proof.test.ts > resubmit
+resubmit 200/200 {"s":2,"o":2,"m":2,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > resubmit 100ms
+ ✓ tests/server.test.ts > cut alignment starts fresh; an old cut version is not an annotation submission 155ms
+stderr | tests/arg-proof.test.ts > rollback
+Request failed submitVersion 23514
+
+stdout | tests/arg-proof.test.ts > rollback
+rollback 500 {"s":0,"o":0,"m":0,"closed":false}
+
+ ✓ tests/arg-proof.test.ts > rollback 86ms
+ ✓ tests/server.test.ts > manual release protects the answer across reads, retries and replay; collection can be stopped 240ms
+ ✓ tests/server.test.ts > live and submitted policies remain independent of paused AI 98ms
+ ✓ tests/server.test.ts > membership revocation blocks cloud access while retained copies survive 111ms
+ ✓ tests/server.test.ts > JSON and ZIP round trips preserve nested links; draft holes and revoked downloads fail 165ms
+ ✓ tests/server.test.ts > private uploads never grant library access; deadline polling and delivery are idempotent 91ms
+ ✓ tests/server.test.ts > space governance can change scheduling but never inherits teacher access 90ms
+ ✓ tests/server.test.ts > retrying a library save once offline keeps both branches without moving the cloud head 84ms
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  15:11:32
+   Duration  2.44s (transform 140ms, setup 0ms, import 874ms, tests 2.98s, environment 0ms)

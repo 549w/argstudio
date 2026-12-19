@@ -1,0 +1,133 @@
+import { test, expect, vi } from "vitest";
+import { Pool } from "pg";
+import { randomUUID } from "node:crypto";
+import { fixture } from "../scripts/server-fixture.mts";
+import { createApp } from "../apps/server/src/app.ts";
+import sample from "../docs/design/examples/labor.json";
+const cases = [
+  "first",
+  "deadline",
+  "late",
+  "retry",
+  "parallel",
+  "reused",
+  "other",
+  "wrongVersion",
+  "resubmit",
+  "rollback",
+];
+test.each(cases)("%s", async (name) => {
+  if (
+    process.env.ARG_TEST_PG !== "1" ||
+    process.env.PGDATABASE !== "arg_test" ||
+    process.env.PGHOST !== "127.0.0.1"
+  )
+    throw Error("local arg_test required");
+  const schema = "proof_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ options: "-c search_path=" + schema });
+  const app = await createApp(pool);
+  try {
+    await pool.query("create schema " + schema);
+    await fixture(pool);
+    await app.listen(0, "127.0.0.1");
+    const url = await app.getUrl();
+    async function post(path: string, body: unknown, actor = "demo-student") {
+      const r = await fetch(url + path, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + actor,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: r.status, body: await r.json() };
+    }
+    expect((await post("/invitations/demo/accept", {})).status).toBe(200);
+    const D = Date.parse("2026-12-19T18:00:00+08:00");
+    await pool.query("update cases set deadline=$1 where id='td1'", [
+      new Date(D),
+    ]);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(D - 1);
+    const send = (
+      operationId = "submit7",
+      versionId = "ver-07",
+      user = "demo-student",
+    ) => post("/assignments/a1/submissions", { operationId, versionId }, user);
+    let n = 1;
+    const statuses: number[] = [];
+    const check = async (
+      p: ReturnType<typeof send>,
+      status = 200,
+      code?: string,
+    ) => {
+      const r = await p;
+      statuses.push(r.status);
+      expect(r.status).toBe(status);
+      if (code) expect(r.body.code).toBe(code);
+      if (status === 200)
+        expect(r.body).toMatchObject({
+          assignmentId: "a1",
+          versionId: "ver-07",
+          id: expect.any(String),
+        });
+      return r.body;
+    };
+    if (name === "parallel") {
+      const [a, b] = await Promise.all([check(send()), check(send())]);
+      expect(a).toEqual(b);
+    } else if (name === "deadline" || name === "late") {
+      clock.mockReturnValue(D + (name === "late" ? 1 : 0));
+      await check(send(), 409, "CLOSED");
+      n = 0;
+    } else if (name === "other") {
+      await check(send("submit7", "ver-07", "other"), 403, "FORBIDDEN");
+      n = 0;
+    } else if (name === "wrongVersion") {
+      await check(send("submit7", "absent"), 409, "VERSION_CONFLICT");
+      n = 0;
+    } else if (name === "rollback") {
+      await pool.query(
+        "alter table operations add constraint reject_test check (id <> 'submit7')",
+      );
+      await check(send(), 500);
+      n = 0;
+    } else {
+      const first = await check(send());
+      if (name === "retry") {
+        const save = await post("/assignments/a1/versions", {
+          operationId: "save8",
+          document: sample,
+        });
+        expect(save.status).toBe(200);
+        expect(save.body.assignment.submittedVersionId).toBe("ver-07");
+        clock.mockReturnValue(D + 1);
+        expect(await check(send())).toEqual(first);
+        await check(send("new", save.body.document.versionId), 409, "CLOSED");
+        const head = await pool.query(
+          "select head from assignments where id='a1'",
+        );
+        expect(head.rows[0].head).toBe(save.body.document.versionId);
+        expect(head.rows[0].head).not.toBe("ver-07");
+      }
+      if (name === "reused")
+        await check(send("submit7", "ver-08"), 409, "OPERATION_CONFLICT");
+      if (name === "resubmit") {
+        expect((await check(send("new"))).id).not.toBe(first.id);
+        n = 2;
+      }
+    }
+    const row = (
+      await pool.query(`select (select count(*)::int from submissions) as s,
+ (select count(*)::int from operations where id <> 'save8') as o,
+ (select count(*)::int from notices where kind='submitted') as m,
+ (select closed from cases where id='td1') as closed`)
+    ).rows[0];
+    expect([row.s, row.o, row.m]).toEqual([n, n, n]);
+    console.log(name, statuses.join("/"), JSON.stringify(row));
+  } finally {
+    vi.restoreAllMocks();
+    await app.close();
+    await pool.query("drop schema if exists " + schema + " cascade");
+    await pool.end();
+  }
+});
