@@ -1,3 +1,4 @@
+import examples from "../packages/contracts/examples/handoff.json";
 import { handoff } from "./handoff.ts";
 import { once } from "node:events";
 import { expect, test } from "vitest";
@@ -38,7 +39,45 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
   const addr = app.address();
   if (!addr || typeof addr === "string") throw Error("missing port");
   const port = addr.port;
-  await handoff("http://127.0.0.1:" + port);
+  const url = "http://127.0.0.1:" + port;
+  await handoff(url);
+  const post = async (path: string, body: unknown = {}) => {
+    const r = await fetch(url + path, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer demo-student",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, body: await r.json() };
+  };
+  const { wechat, closed } = examples;
+  expect(await post(closed.path)).toMatchObject({
+    status: closed.status,
+    body: closed.body,
+  });
+  expect(await post(wechat.path, { code: "unverified" })).toEqual(
+    wechat.unverified,
+  );
+  expect(await post(wechat.path, wechat.body)).toEqual(wechat.success);
+  const waiting = await post("/invitations/group/accept");
+  expect(waiting.body).toMatchObject({
+    status: "accepted",
+    allocation: "waiting",
+    assignments: [],
+  });
+  expect(ajv.validate("arg#/components/schemas/Invitation", waiting.body)).toBe(
+    true,
+  );
+  await post("/sessions/logout");
+  expect(
+    (
+      await fetch(url + "/me", {
+        headers: { authorization: "Bearer demo-student" },
+      })
+    ).status,
+  ).toBe(401);
 });
 test("consumer contract requires progress, decisions, grades and notification fields", () => {
   for (const [name, fields] of Object.entries({

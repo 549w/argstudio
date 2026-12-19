@@ -74,7 +74,9 @@ export function createMock() {
     documentId: document.documentId,
     versionId: document.versionId,
   });
-  let accepted = false;
+  let accepted = false,
+    waiting = false,
+    active = true;
   const versions = new Set([document.versionId]);
   const receipts = new Map<string, { request: unknown; result: unknown }>();
   return createServer(async (req, res) => {
@@ -93,17 +95,51 @@ export function createMock() {
       for await (const chunk of req) raw += chunk;
       try {
         const code = JSON.parse(raw).code;
-        if (code === "demo-code")
+        if (code === "demo-code") {
+          active = true;
           return reply(200, { id: "demo-student", token: "demo-student" });
+        }
         if (code === "unverified") return error(503, "PROVIDER_UNAVAILABLE");
       } catch {
         return error(400, "INVALID_REQUEST");
       }
       return error(401, "UNAUTHENTICATED");
     }
-    if (!req.headers.authorization) return error(401, "UNAUTHENTICATED");
+    if (!active || !req.headers.authorization)
+      return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
       return error(403, "FORBIDDEN");
+    if (route === "POST /sessions/logout") {
+      active = false;
+      return reply(200, { ok: true });
+    }
+    if (
+      route === "GET /invitations/group" ||
+      route === "POST /invitations/group/accept"
+    ) {
+      if (req.method === "POST") waiting = true;
+      return reply(200, {
+        ...task,
+        stage: "task",
+        status: waiting ? "accepted" : "pending",
+        allocation: waiting ? "waiting" : "pending",
+        assignments: [],
+        canAccept: !waiting,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    if (route === "GET /invitations/closed")
+      return reply(200, {
+        ...task,
+        closed: true,
+        status: "pending",
+        allocation: "pending",
+        assignments: [],
+        canAccept: false,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
     if (route === "GET /me")
       return reply(200, { id: "demo-student", displayName: "学生" });
     if (route === "GET /notifications")
@@ -145,6 +181,10 @@ export function createMock() {
     if (!accepted) return error(403, "FORBIDDEN");
     if (route === "GET /assignments/a1")
       return reply(200, { assignment: assignment(), document });
+    if (route.startsWith("GET /operations/")) {
+      const r = receipts.get(route.slice("GET /operations/".length));
+      return r ? reply(200, r.result) : error(404, "NOT_FOUND");
+    }
     const isSave = route === "POST /assignments/a1/versions";
     if (!isSave && route !== "POST /assignments/a1/submissions")
       return error(404, "NOT_FOUND");
@@ -184,6 +224,7 @@ export function createMock() {
       if (
         next.documentId !== document.documentId ||
         !isDeepStrictEqual(next.source, document.source) ||
+        !isDeepStrictEqual(next.metadata, document.metadata) ||
         !isDeepStrictEqual(next.notation, document.notation) ||
         !validReferences(next)
       )

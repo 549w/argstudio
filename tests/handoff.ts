@@ -94,6 +94,7 @@ export async function handoff(url: string) {
   });
   const submit = { operationId: "submit7", versionId: "ver-07" };
   const receipt = await call(item + "/submissions", "POST", submit);
+  expect(await call("/operations/submit7")).toEqual(receipt);
   const data = structuredClone(example);
   const write = { operationId: "save8", document: data };
   data.relations[0]!.args[0] = "missing";
