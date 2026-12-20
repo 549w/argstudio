@@ -1,5 +1,18 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.8.0**　[请求和响应示例](examples/phase-two.json)为独立分支示意，标识和凭据均为占位值。[同库启动及验收记录](../../apps/server/phase-two.md)使用合成数据和真实 Nest。先备份、升级服务端至 016，再接新端点。生产旧会话需重新微信登录。文书 Schema 未改。
+
+## 0.8.0 电脑确认候选流程与分享入口
+
+DD-026 尚待平台验证。仅在隔离库试用本人确认，正式环境和普通 Mock 对发起请求返回 503。路径中的 `{id}` 替换为当次 requestId。以下 1、3、4 的电脑请求均不带手机令牌。
+
+1. 电脑 POST `/sessions/device`，传 `{"client":"web"}` 或 `{"client":"electron"}`。展示用途、六位 code（保留前导零）和两分钟期限。二维码仅传 requestId。pollToken 仅留电脑内存，禁止进入链接、日志或二维码。
+2. 小程序先用微信换码得到本端会话，GET `/sessions/device/{id}`。请用户核对设备类型及两边数字，明确操作后 POST `/sessions/device/{id}/decision`，传 `{"decision":"approve"}` 或 `{"decision":"reject"}`。不传用户 ID。未登录 401，非微信会话 403。
+3. 电脑 POST `/sessions/device/poll`，传 `{requestId,pollToken}`。pending 时短暂等待，approved 时取得独立的 session。用两端各自的 GET `/me` 比较 id。单端退出 POST `/sessions/logout`，另一端已签发的会话继续有效。
+4. 用户取消时用相同请求体 POST `/sessions/device/cancel`。拒绝、取消、到期、消费过的请求、消费前手机退出及不匹配的轮询凭据统一按 410 结束。成功回包丢失需重新发起。关停时显示暂不可用，不切换到演示账号。
+5. 管理端按 GET `/tasks` 的 canManage 进入 GET `/tasks/{task}/invitations`，返回完整有效列表，按到期时间、id 排序，无分页。item 为空表示任务级，actor 为空表示群邀请。定向已接收的不再显示，群邀请可复用。标注需仍有开放文书，裁定可在关闭后进行。撤权 403 就清除旧列表。受限项仍经下节 private-activity、proof 流程，不降级。接收方继续 GET `/invitations`。
+6. GET `/assignments/{id}/history` 的 submissions 增加可空 operationId。用本人的非空值 GET `/operations/{id}` 找回原回执，历史空值不推测。手机按 submittedVersionId 显示提交，当前草稿 versionId 可不同。旧端可忽略新增字段，严格校验器需更新类型。
+
 **契约 0.7.0**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
 
 - GET `/invitations` 只列当前用户未接受且仍有效的定向邀请。保留 id、item、task，新增 title、creatorId、inviter、role、restricted、expiresAt。自建样例须补齐字段。按 id 打开邀请再检查 canAccept，列表不代表接收资格。受限邀请核验失败时保留原邀请，不重发普通邀请。
