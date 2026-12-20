@@ -90,6 +90,19 @@ pnpm --filter @arg/server start
 
 真实服务从等待开始由教师批派，Mock 的 multi 直接演示选择。微信平台登录仅走 /sessions/wechat，测试身份不通过此接口签发。
 
+### 单独补一条首页待接受邀请
+
+在执行过基础种子或共用场景的隔离 arg_test 库中，沿用同一数据库环境。测试会话有效期一小时。以下命令不重置已有接受记录，可与已启动的本机 Nest 服务共用数据库。每次新建一个单独任务，定向邀请 demo-student，打印 entry、preview 和可选的撤销请求，随后退出。
+
+```powershell
+node scripts/client-scenarios.mts --pending
+node scripts/client-scenarios.mts --restricted
+```
+
+- 普通与受限是两份不同任务。受限邀请未接资格服务时首次接受应返回 503 并保持待接受，不能改发普通链接代替核验。重复执行会留下多条同名邀请，按 entry.id 区分。
+- 在小程序首页以 demo-student 查看 GET /invitations。保持列表页面不刷新，另用 teacher 向输出的 revoke.path 发送 POST，请求体为 `{}`。再点旧入口，预览与接受均应返回 410。刷新列表后只移除该邀请。重新运行 --pending 可继续测试，原 demo 和 a1 不变。
+- 换成 other 后列表里不应显示 demo-student 的邀请。订阅设置重进时重新读 GET /subscriptions，不能沿用上一个身份的偏好。
+
 ## 数据归属和恢复
 
 身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。

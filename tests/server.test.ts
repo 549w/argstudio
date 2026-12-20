@@ -45,7 +45,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
-import { scenarios } from "../scripts/client-scenarios.mts";
+import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff } from "./handoff.ts";
@@ -2612,4 +2612,44 @@ pg(
     }
   },
   15000,
+);
+
+pg(
+  "repeatable pending invitations survive list reload and expire independently of accepted work",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    const me = "demo-student";
+    const original = await call("/invitations/demo/accept", me, {});
+    const first = await pendingInvitation(pool, url);
+    const second = await pendingInvitation(pool, url);
+    const restricted = await pendingInvitation(pool, url, true);
+    expect(first.entry.id).not.toEqual(second.entry.id);
+    expect(first.preview).toMatchObject({
+      status: "pending",
+      canAccept: true,
+      assignments: [],
+    });
+    expect(restricted.preview).toMatchObject({
+      status: "pending",
+      restricted: true,
+    });
+    expect(await call("/invitations", me)).toEqual(
+      expect.arrayContaining([first.entry, second.entry, restricted.entry]),
+    );
+    expect(await call("/invitations", "other")).toEqual([]);
+    await call(first.revoke.path, "teacher", {});
+    const path = "/invitations/" + first.entry.id;
+    await call(path, me, undefined, 410);
+    await call(path + "/accept", me, {}, 410);
+    await call("/invitations/" + restricted.entry.id + "/accept", me, {}, 503);
+    const accepted = await call(
+      "/invitations/" + second.entry.id + "/accept",
+      me,
+      {},
+    );
+    expect(accepted.assignments).toHaveLength(1);
+    expect(await call("/invitations", me)).toEqual([restricted.entry]);
+    expect(await call("/invitations/demo", me)).toEqual(original);
+  },
 );
