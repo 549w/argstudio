@@ -269,7 +269,7 @@ async function preview(
   if (accept && !prior) {
     requireThat(canAccept, 409, "CLOSED");
     if (i.restricted && !verified && !providers.eligible) {
-      await verifyMessage(db, ctx.token, i.id, message);
+      await verifyMessage(db, ctx.token, i.id, message ?? proof);
     } else if (i.restricted && !verified && providers.eligible) {
       const check = providers.eligible;
       requireThat(proof?.trim());

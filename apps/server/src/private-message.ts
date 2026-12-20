@@ -98,13 +98,25 @@ function decode(
   }
 }
 
+// The shipped mini program serializes the two WeChat fields into proof.
+// Never treat that text as an activity ID or as a client-side verdict.
+function readProof(proof: string) {
+  try {
+    return privateMessage.safeParse(JSON.parse(proof)).data;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function verifyMessage(
   db: Db,
   token: string,
   invitation: string,
-  message?: PrivateMessage,
+  evidence?: PrivateMessage | string,
 ) {
   const { app, master } = privateIssuer();
+  const message = typeof evidence === "string" ? readProof(evidence) : evidence;
+  requireThat(message);
   const session = digest(token);
   const row = (
     await db.query(
@@ -113,8 +125,7 @@ export async function verifyMessage(
     )
   ).rows[0];
   requireThat(
-    message &&
-      row?.wechat_key &&
+    row?.wechat_key &&
       decode(message, row.wechat_key, session, app, master) === row.activity_id,
   );
 }

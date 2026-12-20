@@ -43,7 +43,13 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCipheriv, randomBytes, randomUUID } from "node:crypto";
+import { wechatFixture, phone } from "./wechat-handoff.ts";
+import {
+  acceptWithRecheck,
+  listAssignments,
+} from "../apps/miniprogram/miniprogram/services/api";
+import { privateProof } from "../apps/miniprogram/miniprogram/services/wechat";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
@@ -2676,43 +2682,8 @@ pg(
   async ({ onTestFinished }) => {
     const { pool, call, close } = await setup();
     onTestFinished(close);
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-    });
-    vi.stubEnv("WECHAT_APP_ID", "mini");
-    vi.stubEnv("WECHAT_APP_SECRET", "test-only");
-    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
-    vi.stubEnv("WECHAT_SESSION_WRAP_KEY", randomBytes(32).toString("base64"));
-    const original = globalThis.fetch;
-    const key = randomBytes(16);
-    let count = 0;
-    const hooks: { duringIssue?: () => Promise<void> } = {};
-    vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
-      const url = new URL(input);
-      if (url.hostname === "127.0.0.1") return original(input, options);
-      if (url.origin !== "https://api.weixin.qq.com")
-        throw Error("unexpected host");
-      if (url.pathname === "/sns/jscode2session") {
-        const first = url.searchParams.get("js_code") === "first";
-        return Response.json({
-          openid: "one-person",
-          session_key: (first ? key : randomBytes(16)).toString("base64"),
-        });
-      }
-      if (
-        url.pathname !== "/cgi-bin/message/wxopen/activityid/create" ||
-        url.searchParams.get("access_token") !== "test-only"
-      )
-        throw Error("unknown adapter");
-      const activity_id = "private-" + ++count;
-      await hooks.duringIssue?.();
-      return Response.json({
-        errcode: 0,
-        activity_id,
-        expiration_time: Math.floor(Date.now() / 1000) + 3600,
-      });
-    });
+    const platform = wechatFixture(onTestFinished);
+    const { hooks, proof } = platform;
     const first = await call("/sessions/wechat", "", { code: "first" });
     const second = await call("/sessions/wechat", "", { code: "second" });
     expect(first.id).toBe(second.id);
@@ -2722,7 +2693,7 @@ pg(
       ])
     ).rows[0].wechat_key;
     expect(Buffer.isBuffer(sealed)).toBe(true);
-    expect(sealed.includes(key)).toBe(false);
+    expect(sealed.includes(platform.key)).toBe(false);
     async function invite(restricted = true) {
       const [row] = await call("/tasks/t1/invitations", "teacher", {
         items: ["td1"],
@@ -2738,25 +2709,16 @@ pg(
     vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
     await call(issue, "teacher", {}, 503);
     vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
-    expect(count).toBe(0);
+    expect(platform.count).toBe(0);
     const [a, b] = await Promise.all([
       call(issue, "teacher", {}),
       call(issue, "teacher", {}),
     ]);
     expect(a).toEqual(b);
-    const calls = count;
+    const calls = platform.count;
     expect(await call(issue, "teacher", {})).toEqual(a);
-    expect(count).toBe(calls);
+    expect(platform.count).toBe(calls);
     expect(await call(path, first.token)).not.toHaveProperty("activityId");
-    function proof(activityId: string, appid = "mini") {
-      const iv = randomBytes(16);
-      const cipher = createCipheriv("aes-128-cbc", key, iv);
-      const encryptedData = Buffer.concat([
-        cipher.update(JSON.stringify({ activityId, watermark: { appid } })),
-        cipher.final(),
-      ]).toString("base64");
-      return { privateMessage: { encryptedData, iv: iv.toString("base64") } };
-    }
     const body = proof(a.activityId);
     await call(
       accept,
@@ -2772,16 +2734,28 @@ pg(
       { privateMessage: { iv: "?", encryptedData: "bad" } },
       403,
     );
+    const serialized = { proof: JSON.stringify(body.privateMessage) };
+    for (const value of [
+      "{",
+      "null",
+      JSON.stringify({ valid: true, activityId: a.activityId }),
+      JSON.stringify({ ...body.privateMessage, valid: true }),
+    ]) {
+      await call(accept, first.token, { proof: value }, 403);
+    }
+    await call(accept, second.token, serialized, 403);
     await call(accept, second.token, body, 403);
     await call(accept, first.token, proof(a.activityId, "other-app"), 403);
     const other = await invite();
     await call(other + "/private-activity", "teacher", {});
+    await call(other + "/accept", first.token, serialized, 403);
     await call(other + "/accept", first.token, body, 403);
     await pool.query(
       "update private_activities set expires=now() where activity_id=$1",
       [a.activityId],
     );
     await call(accept, first.token, body, 403);
+    await call(accept, first.token, serialized, 403);
     const replacement = await call(issue, "teacher", {});
     expect(replacement.activityId).not.toBe(a.activityId);
     await call(accept, first.token, body, 403);
@@ -2815,5 +2789,57 @@ pg(
       (await pool.query("select count(*)::int n from private_activities"))
         .rows[0].n,
     ).toBe(2);
+  },
+);
+
+pg(
+  "miniprogram private card reaches Nest and recovers exactly one assignment after response loss",
+  async ({ onTestFinished }) => {
+    const { pool, call, url, close } = await setup();
+    onTestFinished(close);
+    const { proof } = wechatFixture(onTestFinished);
+    const login = await call("/sessions/wechat", "", { code: "first" });
+    const [invite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator", restricted: true }],
+    });
+    const path = "/invitations/" + invite.id;
+    const { activityId } = await call(
+      path + "/private-activity",
+      "teacher",
+      {},
+    );
+    const evidence = proof(activityId).privateMessage;
+    const { client, state } = phone(url, invite.id, evidence);
+    state.token = login.token;
+    const accept = () =>
+      acceptWithRecheck(client, invite.id, undefined, undefined, () =>
+        privateProof(invite.id),
+      );
+    state.loseNextAcceptance = true;
+    const result = await accept();
+    expect(result).toMatchObject({
+      kind: "accepted",
+      recovered: true,
+      invitation: {
+        status: "accepted",
+        restricted: true,
+        allocation: "assigned",
+      },
+    });
+    if (result.kind !== "accepted") throw result.error;
+    const retry = await acceptWithRecheck(client, invite.id);
+    expect(retry).toEqual({ ...result, recovered: false });
+    const copies = await listAssignments(client);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.id).toBe(result.invitation.assignments[0]!.id);
+    expect(
+      (
+        await pool.query(
+          "select copy from allocations where invitation=$1 and actor=$2",
+          [invite.id, login.id],
+        )
+      ).rows,
+    ).toEqual([{ copy: copies[0]!.id }]);
   },
 );
