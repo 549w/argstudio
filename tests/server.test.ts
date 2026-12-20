@@ -3192,3 +3192,172 @@ pg(
     expect((await call("/me", mobile.token)).id).toBe(mobile.id);
   },
 );
+
+pg(
+  "E10 E13 private answers stay out of history, retained documents, downloads and stale receipts",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const { paths, item } = await publish(call, { teaching }, [
+      "demo-student",
+      "other",
+    ]);
+    const actor = "demo-student";
+    const path = paths[0]!;
+    const version = sample.versionId;
+    const receipt = await call(path + "/submissions", actor, {
+      operationId: "private-work",
+      versionId: version,
+    });
+    const own = await call(path, actor);
+    const copy = own.assignment.id;
+    const self = { assignment: copy, version };
+    const job = await call("/exports", actor, {
+      format: "json",
+      entries: [{ name: "own", source: self }],
+    });
+    const url = "/exports/" + job.id;
+    await call(url + "/build", actor, {});
+    const file = await call(url + "/download", actor, {});
+    const personal = await call(path + "/save-as", actor, { version });
+    for (const d of [
+      JSON.parse(Buffer.from(file.base64, "base64").toString()),
+      personal,
+      await call(path + "/versions/" + version, actor),
+    ]) {
+      expect(d.annotations).toEqual([]);
+      expect(d.relations).toEqual([]);
+      expect(d).not.toHaveProperty("answer");
+    }
+    await call(
+      "/exports",
+      "other",
+      { format: "json", entries: [{ name: "foreign", source: self }] },
+      403,
+    );
+    await call(
+      paths[1] + "/feedback",
+      "other",
+      { submission: receipt.id },
+      403,
+    );
+    await call(item + "/answer", actor, undefined, 403);
+    await call(item + "/release", "teacher", {});
+    await call(
+      paths[1] + "/feedback",
+      "other",
+      { submission: receipt.id },
+      403,
+    );
+    expect(
+      (await call(path + "/feedback", actor, { submission: receipt.id }))
+        .answer,
+    ).toEqual(sample);
+    await call(item + "/revoke", "teacher", { actor });
+    for (const endpoint of [
+      path,
+      path + "/history",
+      "/operations/private-work",
+    ])
+      await call(endpoint, actor, undefined, 403);
+    await call(url + "/download", actor, {}, 403);
+    await call(
+      path + "/submissions",
+      actor,
+      { operationId: "after-removal", versionId: version },
+      403,
+    );
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from submissions where copy=$1",
+          [copy],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (await pool.query("select 1 from operations where id='after-removal'"))
+        .rowCount,
+    ).toBe(0);
+    expect(
+      (await call("/documents/" + personal.documentId, actor)).document,
+    ).toEqual(personal);
+  },
+);
+
+pg(
+  "E07 E14 admission before a competing close retains one receipt, the reverse order admits no write",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const actor = "demo-student";
+    for (const closeFirst of [false, true]) {
+      const { paths, item, result } = await publish(call, {}, [actor]);
+      const submit = {
+        operationId: "compete-" + closeFirst,
+        versionId: sample.versionId,
+      };
+      const endpoint = paths[0] + "/submissions";
+      const deliver = () =>
+        call(endpoint, actor, submit, closeFirst ? 409 : 200);
+      const stop = () =>
+        call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+      const blocker = await pool.connect();
+      const running: Promise<unknown>[] = [];
+      try {
+        await blocker.query("begin");
+        await blocker.query("select id from cases where id=$1 for update", [
+          result.items[0],
+        ]);
+        const wait = async (n: number) => {
+          await vi.waitFor(
+            async () => {
+              await blocker.query("select pg_stat_clear_snapshot()");
+              const r = await blocker.query(
+                "select count(*)::int n from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%from cases c join tasks t%' and pid<>pg_backend_pid()",
+              );
+              expect(r.rows[0].n).toBeGreaterThanOrEqual(n);
+            },
+            { timeout: 3000 },
+          );
+        };
+        running.push(closeFirst ? stop() : deliver());
+        await wait(1);
+        running.push(closeFirst ? deliver() : stop());
+        await wait(2);
+      } finally {
+        await blocker.query("rollback");
+        blocker.release();
+        await Promise.all(running);
+      }
+      const count = closeFirst ? 0 : 1;
+      const state = await call(paths[0]!, actor);
+      expect(state.assignment).toMatchObject({
+        epoch: 1,
+        closed: true,
+        submittedVersionId: closeFirst ? null : sample.versionId,
+      });
+      if (!closeFirst)
+        expect(await deliver()).toEqual(
+          await call("/operations/" + submit.operationId, actor),
+        );
+      expect(
+        (
+          await pool.query(
+            "select 1 from operations where actor=$1 and id=$2",
+            [actor, submit.operationId],
+          )
+        ).rowCount,
+      ).toBe(count);
+      expect(
+        (
+          await pool.query("select 1 from submissions where copy=$1", [
+            state.assignment.id,
+          ])
+        ).rowCount,
+      ).toBe(count);
+    }
+  },
+  20000,
+);
