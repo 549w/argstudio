@@ -1,3 +1,4 @@
+import workflow from "../packages/contracts/examples/workflow.json";
 import captured from "../packages/contracts/examples/review.json";
 import examples from "../packages/contracts/examples/handoff.json";
 import { handoff } from "./handoff.ts";
@@ -164,4 +165,47 @@ test("recorded Nest responses cover waiting, direct opening, choice and answer c
   ).toBe(true);
   expect(answer.body.expected).toBe(answer.current.answerRef);
   expect(answer.success.answerRef).not.toBe(answer.current.answerRef);
+});
+test("review and learning examples keep private rationale out of author feedback", () => {
+  const check = (
+    path: string,
+    method: string,
+    data: unknown,
+    part = "responses/200",
+  ) => {
+    const ref =
+      "arg#/paths/" +
+      path.replaceAll("/", "~1") +
+      "/" +
+      method +
+      "/" +
+      part +
+      "/content/application~1json/schema";
+    expect(
+      ajv.validate(ref, data),
+      ref + " " + JSON.stringify(ajv.errors),
+    ).toBe(true);
+  };
+  const copy = "/assignments/{id}/";
+  for (const request of [workflow.note, workflow.reply])
+    check(copy + "reviews", "post", request, "requestBody");
+  for (const result of [workflow.first, workflow.closed])
+    check(copy + "reviews", "post", result);
+  check(copy + "reviews", "post", workflow.conflict, "responses/default");
+  check(copy + "workflow", "get", workflow.workflow);
+  check(copy + "review-sources/{submission}", "get", workflow.source);
+  check(
+    copy + "review-sources/{submission}",
+    "get",
+    workflow.privateOnly,
+    "responses/default",
+  );
+  check(copy + "final", "get", workflow.final);
+  check(copy + "final", "get", workflow.missing, "responses/default");
+  check("/tasks/{task}/learning/query", "post", workflow.query, "requestBody");
+  check("/tasks/{task}/learning/query", "post", workflow.learning);
+  expect(workflow.workflow.feedback[0]?.submission).toBe(workflow.source.id);
+  expect(workflow.source.body).toEqual(workflow.final.work);
+  expect(workflow.final.differences.labels.different).toHaveLength(1);
+  expect(JSON.stringify(workflow.workflow)).not.toContain(workflow.note.reason);
 });

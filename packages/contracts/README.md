@@ -1,8 +1,8 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.4.0**　按 DD-015、016、026 迁移。删除旧组织字段与路由。用任务、任务文书和分派 ID 定位工作。客户端按生成类型读取必填字段，替换旧测试数据。
+**契约 0.5.0**　沿用 0.4.0 的邀请与版本规则，增加裁定证据、工作流提示、定稿回看与学情筛选。用任务、任务文书和分派 ID 定位工作。客户端更新生成类型时，同步补齐测试数据中的裁定记录、阶段及学情字段。
 
-本版更改了单份邀请的接受响应、答案替换的并发条件和版本路径的校验。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
+从 0.4.0 起，单份邀请的接受响应、答案替换的并发条件和版本路径的校验有变。按 DD-015、016、026 迁移，删除旧组织字段与路由。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
 
 根目录运行 `pnpm mock`。另一终端模拟同一用户在手机接受邀请，电脑查询分派并打开文书。
 
@@ -50,6 +50,16 @@ Mock 可用 demo、group、multi、closed、expired 走查单份、等待、多�
 - Vue 的“我参与的任务”先筛 GET /tasks 中 participating 为 true 的行。按任务 id 左连接 GET /assignments 的 taskId，两个请求均成功才判断空组。样例中 t1 直达 a1，另一项已参与且当前无分派。恢复某一邀请时仍以 GET 原邀请为准，用 allocation 区分等待和未接受。任务名、原文 documentId 都不能代替分派 id。
 - 授权以每份 actions 和服务端复核为准。区分保存与提交两个版本。GET /tasks/{task}/next 返回下一份可提交且未提交的 assignment 或 null。GET /notifications/{id} 重查可见通知。GET /documents/{copy}/operations/{op} 取个人文书保存回执。
 - 教师用 GET /items/{item}/answer 取得 answer 和 answerRef。替换时按样例 answer.body 将 answerRef 原样传作 expected，answer 可引用文书来源。POST 成功保存返回的新 answerRef。换同号文书或选回历史答案都会生成新引用，过期请求收到 409 VERSION_CONFLICT，重新读取并让教师确认。已有批改不会自动重算。查看 grades[].report.reference 和 answerVersion 可追溯原依据，新记录也含 answerRef。学生读取教师接口返回 403。样例 answer.current、success、stale 分别对应读取、切换和旧请求冲突。
+
+## 裁定、工作流与学情
+
+[请求及真实响应样例](examples/workflow.json)来自本机 Nest 和隔离 PostgreSQL，使用合成身份和文书。下列分派路径以 `/assignments/{id}` 为前缀。Mock 演示初始工作流和未定稿状态，完整争议处理与学情查询需启动真实服务。
+
+- 裁定者从 GET `/comparison` 取得当前提交。POST `/reviews` 的 targets 填提交 ID，anchors 用 submission 和 element 标记具体要素。reason 供裁定者讨论。只在普通任务且仅针对一份提交时可以另填 feedback 发给作者。样例 note 发起争议，reply 用 resolves 指向 first.id 并保持同一组 targets。并发解决时只有一次成功，409 后刷新比对。记录意见不会自动定稿。
+- 切换阶段或目标已有新提交时，旧意见的 current 为 false。裁定者用 GET `/review-sources/{submission}` 查同一任务文书的原始证据。标注者无此权限。
+- 标注者用 GET `/workflow` 读取阶段、版本和本人反馈。EARLY_ANNOTATIONS 提醒切分阶段已提前标注，BOUNDARIES_CHANGED 提醒边界偏离统一起点。两者均不阻止保存。按 feedback 内的 submission 和 version 定位历史反馈，避免套在最新草稿上。
+- 普通任务标注者用 GET `/final` 回看已确认定稿。work 是定稿采用的本人提交版本，未引用本人提交时 submission、work、differences 均为空。无定稿返回 404，教学分派返回 403。
+- 教师用 GET `/tasks/{task}/learning` 取当前学情，或 POST `/tasks/{task}/learning/query` 按示例 query 筛选。actor 与 metadata 均可省略，同时提供时须同时匹配。提交数与批改数仅统计有效学生分派在当前阶段的最新提交，切分阶段的提交不会带入下一阶段。
 
 ## 工作台交换
 

@@ -1,0 +1,233 @@
+{
+  "reviewer": "/assignments/694db91e-de56-4624-88a7-2864dc408675",
+  "annotator": "/assignments/fe7e24f7-4473-4f7c-a4d1-e9981049deb6",
+  "note": {
+    "category": "label",
+    "reason": "仅供裁定者讨论",
+    "feedback": "请核对 p1 的标签",
+    "outcome": "disputed",
+    "anchors": [
+      {
+        "submission": "1aa6c909-f348-47d4-be51-61312abb2731",
+        "element": "p1"
+      }
+    ],
+    "targets": ["1aa6c909-f348-47d4-be51-61312abb2731"]
+  },
+  "first": {
+    "id": "24516967-5d1f-4e60-9ac0-b5783711bc49"
+  },
+  "reply": {
+    "category": "expert",
+    "reason": "采用规范判断",
+    "outcome": "resolved",
+    "resolves": "24516967-5d1f-4e60-9ac0-b5783711bc49",
+    "targets": ["1aa6c909-f348-47d4-be51-61312abb2731"]
+  },
+  "closed": {
+    "id": "6950d046-0dc9-468b-81a7-b443e713ef70"
+  },
+  "conflict": {
+    "code": "VERSION_CONFLICT"
+  },
+  "workflow": {
+    "workflow": false,
+    "stage": "annotation",
+    "versionId": "4815cb33-62d1-47b2-951c-df64c426116b",
+    "alignedVersion": null,
+    "warnings": [],
+    "feedback": [
+      {
+        "id": "24516967-5d1f-4e60-9ac0-b5783711bc49",
+        "created": "2026-12-19T14:06:28.891Z",
+        "category": "label",
+        "feedback": "请核对 p1 的标签",
+        "submission": "1aa6c909-f348-47d4-be51-61312abb2731",
+        "version": "4815cb33-62d1-47b2-951c-df64c426116b",
+        "stage": "annotation",
+        "elements": ["p1"]
+      }
+    ]
+  },
+  "privateOnly": {
+    "code": "FORBIDDEN"
+  },
+  "source": {
+    "id": "1aa6c909-f348-47d4-be51-61312abb2731",
+    "stage": "annotation",
+    "created": "2026-12-19T14:06:28.880Z",
+    "version": "4815cb33-62d1-47b2-951c-df64c426116b",
+    "actor": "other",
+    "body": {
+      "layout": {},
+      "source": {
+        "text": "甲应还款。",
+        "revisionId": "text-01",
+        "reasoningSpan": [0, 5]
+      },
+      "metadata": {
+        "kind": "练习"
+      },
+      "notation": {
+        "labels": {
+          "SF": "个别事实判断",
+          "SM": "个别规范判断",
+          "GM-L": "法律条文"
+        },
+        "version": "1.2",
+        "relations": {
+          "A": "反对",
+          "J": "组合",
+          "M": "匹配",
+          "S": "支持"
+        }
+      },
+      "relations": [],
+      "versionId": "4815cb33-62d1-47b2-951c-df64c426116b",
+      "documentId": "doc-labor",
+      "annotations": [
+        {
+          "id": "p1",
+          "span": [0, 5],
+          "label": "SF"
+        }
+      ],
+      "formatVersion": "draft-02"
+    }
+  },
+  "missing": {
+    "code": "NOT_FOUND"
+  },
+  "final": {
+    "decision": "36511261-7949-4d6d-947f-3c2dd759fdef",
+    "result": {
+      "layout": {},
+      "source": {
+        "text": "甲应还款。",
+        "revisionId": "text-01",
+        "reasoningSpan": [0, 5]
+      },
+      "metadata": {
+        "kind": "练习"
+      },
+      "notation": {
+        "labels": {
+          "SF": "个别事实判断",
+          "SM": "个别规范判断",
+          "GM-L": "法律条文"
+        },
+        "version": "1.2",
+        "relations": {
+          "A": "反对",
+          "J": "组合",
+          "M": "匹配",
+          "S": "支持"
+        }
+      },
+      "relations": [],
+      "versionId": "26c24a39-a205-45d5-8f8c-5b6e94fd14ad",
+      "documentId": "doc-labor",
+      "annotations": [
+        {
+          "id": "p1",
+          "span": [0, 5],
+          "label": "SM"
+        }
+      ],
+      "formatVersion": "draft-02"
+    },
+    "submission": "1aa6c909-f348-47d4-be51-61312abb2731",
+    "work": {
+      "layout": {},
+      "source": {
+        "text": "甲应还款。",
+        "revisionId": "text-01",
+        "reasoningSpan": [0, 5]
+      },
+      "metadata": {
+        "kind": "练习"
+      },
+      "notation": {
+        "labels": {
+          "SF": "个别事实判断",
+          "SM": "个别规范判断",
+          "GM-L": "法律条文"
+        },
+        "version": "1.2",
+        "relations": {
+          "A": "反对",
+          "J": "组合",
+          "M": "匹配",
+          "S": "支持"
+        }
+      },
+      "relations": [],
+      "versionId": "4815cb33-62d1-47b2-951c-df64c426116b",
+      "documentId": "doc-labor",
+      "annotations": [
+        {
+          "id": "p1",
+          "span": [0, 5],
+          "label": "SF"
+        }
+      ],
+      "formatVersion": "draft-02"
+    },
+    "differences": {
+      "boundaries": {
+        "matched": [
+          {
+            "answer": "p1",
+            "work": "p1",
+            "label": false
+          }
+        ],
+        "missing": [],
+        "review": [],
+        "extra": []
+      },
+      "labels": {
+        "matched": 0,
+        "different": [
+          {
+            "answer": "p1",
+            "work": "p1",
+            "label": false
+          }
+        ]
+      },
+      "relations": {
+        "matched": [],
+        "missing": [],
+        "extra": [],
+        "unresolved": []
+      }
+    }
+  },
+  "query": {
+    "actor": "other",
+    "metadata": {
+      "kind": "练习"
+    }
+  },
+  "learning": [
+    {
+      "item": "66b6533c-5214-4209-a8db-95a66d193556",
+      "stage": "annotation",
+      "metadata": {
+        "kind": "练习"
+      },
+      "students": [
+        {
+          "copy": "fd7dc47a-ece2-4a49-beca-272aeb091405",
+          "actor": "other",
+          "report": null,
+          "version": null,
+          "submission": null
+        }
+      ],
+      "submitted": 0,
+      "graded": 0
+    }
+  ]
+}

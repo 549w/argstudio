@@ -91,6 +91,15 @@ export async function handoff(url: string) {
     { taskId: "t1", assignmentId: "a1" },
   ]);
   expect(await call("/assignments")).toEqual([one]);
+  expect(await call(item + "/workflow")).toEqual({
+    workflow: false,
+    stage: "annotation",
+    versionId: one.versionId,
+    alignedVersion: null,
+    warnings: [],
+    feedback: [],
+  });
+  await call(item + "/final", "GET", undefined, 404);
   const first = await call(item);
   expect(first.document).toMatchObject({
     versionId: "ver-07",
@@ -115,6 +124,9 @@ export async function handoff(url: string) {
   const second = await call(item + "/versions", "POST", save);
   expect(second.assignment.submittedVersionId).toBe("ver-07");
   expect(second.document.versionId).not.toBe("ver-07");
+  expect((await call(item + "/workflow")).versionId).toBe(
+    second.document.versionId,
+  );
   expect(await call(item + "/versions", "POST", save)).toEqual(second);
   await call(
     item + "/versions",

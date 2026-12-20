@@ -234,6 +234,22 @@ export function createMock() {
         return reply(200, { assignment: selected, document: initial });
     }
     if (!accepted) return error(403, "FORBIDDEN");
+    if (route === "GET /assignments/a1/workflow")
+      return reply(200, {
+        workflow: false,
+        stage: task.stage,
+        versionId: document.versionId,
+        alignedVersion: null,
+        warnings: [],
+        feedback: [],
+      });
+    if (route === "GET /assignments/a1/final") return error(404, "NOT_FOUND");
+    if (
+      route === "POST /assignments/a1/reviews" ||
+      route.startsWith("GET /assignments/a1/review-sources/") ||
+      route === "POST /tasks/t1/learning/query"
+    )
+      return error(403, "FORBIDDEN");
     const prefix = "GET /assignments/a1/versions/";
     if (route.startsWith(prefix)) {
       let key: string;
