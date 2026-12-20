@@ -1,59 +1,58 @@
 /**app.wxss**/
-// 集中维护 ARG 小程序主题：对齐工作台的靛蓝配色、细线卡片与克制圆角
+// 集中维护 ARG 小程序主题：办公风格的白底、细灰线、黑字与克制的蓝色强调
 page {
-  --td-brand-color: #3d508e;
-  --td-brand-color-hover: #33457c;
-  --td-brand-color-active: #273968;
-  --td-brand-color-focus: #f2f5fc;
-  --td-brand-color-light: #e9eef9;
-  --td-brand-color-light-active: #dbe3f5;
-  --td-success-color: #3f7a67;
-  --td-success-color-active: #336354;
-  --td-success-color-focus: #e7f2ee;
-  --td-success-color-light: #e7f2ee;
-  --td-error-color: #a63d38;
-  --td-error-color-active: #8c3330;
-  --td-error-color-focus: #fbeceb;
-  --td-error-color-light: #fbeceb;
-  --td-warning-color: #a9741f;
-  --td-warning-color-active: #8c5f15;
-  --td-warning-color-focus: #fbf1d9;
-  --td-warning-color-light: #fbf1d9;
-  --td-bg-color-page: #f5f6fa;
+  --td-brand-color: #2563eb;
+  --td-brand-color-hover: #1d4ed8;
+  --td-brand-color-active: #1e40af;
+  --td-brand-color-focus: #f5f8ff;
+  --td-brand-color-light: #eff4ff;
+  --td-brand-color-light-active: #dbe7fe;
+  --td-success-color: #15803d;
+  --td-success-color-active: #166534;
+  --td-success-color-focus: #ecfdf3;
+  --td-success-color-light: #ecfdf3;
+  --td-error-color: #b42318;
+  --td-error-color-active: #912018;
+  --td-error-color-focus: #fef3f2;
+  --td-error-color-light: #fef3f2;
+  --td-warning-color: #b45309;
+  --td-warning-color-active: #92400e;
+  --td-warning-color-focus: #fffbeb;
+  --td-warning-color-light: #fffbeb;
+  --td-bg-color-page: #ffffff;
   --td-bg-color-container: #ffffff;
-  --td-bg-color-secondarycontainer: #f0f3f9;
-  --td-text-color-primary: #1e2638;
-  --td-text-color-secondary: #627087;
-  --td-text-color-placeholder: #8e9bb1;
-  --td-component-border: #dde2eb;
-  --td-component-stroke: #eef0f5;
+  --td-bg-color-secondarycontainer: #f7f8fa;
+  --td-text-color-primary: #1f2329;
+  --td-text-color-secondary: #6b7280;
+  --td-text-color-placeholder: #9ca3af;
+  --td-component-border: #e5e7eb;
+  --td-component-stroke: #f0f1f3;
   --td-radius-default: 14rpx;
 
-  --arg-heading: #222f50;
-  --arg-ink: #1e2638;
-  --arg-muted: #627087;
-  --arg-line: #dde2eb;
-  --arg-line-soft: #eef0f5;
+  --arg-heading: #111827;
+  --arg-ink: #1f2329;
+  --arg-muted: #6b7280;
+  --arg-faint: #9ca3af;
+  --arg-line: #e5e7eb;
+  --arg-line-soft: #f0f1f3;
   --arg-surface: #ffffff;
-  --arg-soft: #f5f6fa;
-  --arg-accent: #3d508e;
-  --arg-accent-dark: #273968;
-  --arg-accent-soft: #e9eef9;
-  --arg-hero-bg: #eef2fa;
-  --arg-hero-line: #dce4f2;
-  --arg-note-bg: #f3f6fc;
-  --arg-error-bg: #fbeceb;
-  --arg-error-line: #f0d2cf;
-  --arg-error-ink: #8c3330;
-  --arg-warn-bg: #fbf1d9;
-  --arg-warn-line: #eddeb9;
-  --arg-warn-ink: #664f23;
+  --arg-soft: #f7f8fa;
+  --arg-accent: #2563eb;
+  --arg-note-bg: #f8f9fb;
+  --arg-note-line: #e9ecf0;
+  --arg-note-ink: #4b5563;
+  --arg-error-bg: #fef3f2;
+  --arg-error-line: #fecdca;
+  --arg-error-ink: #b42318;
+  --arg-warn-bg: #fffbeb;
+  --arg-warn-line: #fde68a;
+  --arg-warn-ink: #92400e;
   --arg-space-page: 32rpx;
   --arg-space-section: 24rpx;
   --arg-font-size-base: 28rpx;
   --arg-font-size-title: 44rpx;
 
-  background: var(--arg-soft);
+  background: var(--arg-surface);
   color: var(--arg-ink);
   font-family:
     "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
@@ -66,6 +65,7 @@ page {
   padding-bottom: 64rpx;
   box-sizing: border-box;
   min-height: 100vh;
+  background: var(--arg-surface);
 }
 
 .page-title {
@@ -79,63 +79,61 @@ page {
 }
 
 .eyebrow {
-  color: var(--arg-accent);
+  color: var(--arg-muted);
   font-size: 22rpx;
-  font-weight: 600;
-  letter-spacing: 4rpx;
+  font-weight: 500;
+  letter-spacing: 3rpx;
   margin-bottom: 10rpx;
 }
 
 .hero {
-  background: var(--arg-hero-bg);
-  border: 1rpx solid var(--arg-hero-line);
-  border-radius: 20rpx;
-  padding: 32rpx;
-  margin-bottom: var(--arg-space-section);
+  padding: 8rpx 0 28rpx;
+  border-bottom: 1rpx solid var(--arg-line-soft);
+  margin-bottom: 28rpx;
 }
 
 .hero .page-title {
-  margin-bottom: 12rpx;
+  margin-bottom: 10rpx;
 }
 
 .brand-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  margin-bottom: 28rpx;
+  gap: 14rpx;
+  margin-bottom: 26rpx;
 }
 
 .brand-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 56rpx;
-  height: 56rpx;
-  background: var(--arg-accent-dark);
+  width: 48rpx;
+  height: 48rpx;
+  background: var(--arg-heading);
   color: #ffffff;
-  border-radius: 14rpx;
+  border-radius: 10rpx;
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 36rpx;
+  font-size: 32rpx;
   line-height: 1;
 }
 
 .brand-name {
   color: var(--arg-heading);
-  font-size: 28rpx;
-  font-weight: 700;
-  letter-spacing: 4rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  letter-spacing: 3rpx;
   line-height: 1.2;
 }
 
 .brand-sub {
-  color: var(--arg-muted);
+  color: var(--arg-faint);
   font-size: 20rpx;
   letter-spacing: 0.5rpx;
   margin-top: 2rpx;
 }
 
 .hero-copy {
-  color: #4d5d77;
+  color: var(--arg-muted);
   font-size: 26rpx;
   line-height: 1.7;
 }
@@ -143,7 +141,7 @@ page {
 .card {
   background: var(--arg-surface);
   border: 1rpx solid var(--arg-line);
-  border-radius: 16rpx;
+  border-radius: 14rpx;
   overflow: hidden;
   margin-bottom: var(--arg-space-section);
 }
@@ -151,8 +149,8 @@ page {
 .head-card {
   background: var(--arg-surface);
   border: 1rpx solid var(--arg-line);
-  border-radius: 16rpx;
-  padding: 32rpx;
+  border-radius: 14rpx;
+  padding: 30rpx 32rpx;
   margin-bottom: var(--arg-space-section);
 }
 
@@ -173,13 +171,13 @@ page {
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
-  padding: 24rpx 32rpx 20rpx;
+  padding: 24rpx 32rpx 18rpx;
   border-bottom: 1rpx solid var(--arg-line-soft);
 }
 
 .card-title {
-  color: var(--arg-accent-dark);
-  font-size: 24rpx;
+  color: var(--arg-heading);
+  font-size: 25rpx;
   font-weight: 600;
   letter-spacing: 1rpx;
 }
@@ -253,11 +251,10 @@ page {
 
 .note {
   background: var(--arg-note-bg);
-  border: 1rpx solid var(--arg-hero-line);
-  border-left: 6rpx solid var(--arg-accent);
-  border-radius: 12rpx;
+  border: 1rpx solid var(--arg-note-line);
+  border-radius: 10rpx;
   padding: 20rpx 24rpx;
-  color: #44506b;
+  color: var(--arg-note-ink);
   font-size: 25rpx;
   line-height: 1.7;
   margin-bottom: var(--arg-space-section);
@@ -266,7 +263,7 @@ page {
 .notice-warn {
   background: var(--arg-warn-bg);
   border: 1rpx solid var(--arg-warn-line);
-  border-radius: 12rpx;
+  border-radius: 10rpx;
   padding: 20rpx 24rpx;
   color: var(--arg-warn-ink);
   font-size: 26rpx;
@@ -277,8 +274,7 @@ page {
 .notice-error {
   background: var(--arg-error-bg);
   border: 1rpx solid var(--arg-error-line);
-  border-left: 6rpx solid var(--td-error-color);
-  border-radius: 12rpx;
+  border-radius: 10rpx;
   padding: 20rpx 24rpx;
   color: var(--arg-error-ink);
   font-size: 26rpx;
@@ -292,7 +288,7 @@ page {
   line-height: 1.75;
   margin-top: var(--arg-space-section);
   padding-top: 20rpx;
-  border-top: 1rpx solid var(--arg-line);
+  border-top: 1rpx solid var(--arg-line-soft);
 }
 
 .error-text {

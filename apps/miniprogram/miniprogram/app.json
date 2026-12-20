@@ -10,7 +10,7 @@
     "navigationBarTitleText": "ARG",
     "navigationBarBackgroundColor": "#ffffff",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f5f6fa"
+    "backgroundColor": "#ffffff"
   },
   "style": "v2",
   "componentFramework": "glass-easel",
