@@ -2244,3 +2244,112 @@ pg(
     await call("/documents/joint", "old", undefined, 403);
   },
 );
+
+pg(
+  "restricted proof never bypasses revocation, provider failure or logout during verification",
+  async ({ onTestFinished }) => {
+    let during = async () => true;
+    const { call, pool, close } = await setup({
+      eligible: async () => during(),
+    });
+    onTestFinished(close);
+    const create = async () =>
+      (
+        await call("/tasks/t1/invitations", "teacher", {
+          items: ["td1"],
+          targets: [{ duty: "annotator", restricted: true }],
+        })
+      )[0].id;
+    const link = "/invitations/" + (await create());
+    const attempt = (path: string, status: number) =>
+      call(path + "/accept", "other", { proof: "test" }, status);
+    during = async () => {
+      throw Error("platform down");
+    };
+    await attempt(link, 503);
+    during = async () => {
+      await call(link + "/revoke", "teacher", {});
+      return true;
+    };
+    await attempt(link, 410);
+    const second = "/invitations/" + (await create());
+    during = async () => {
+      await call("/sessions/logout", "other", {});
+      return true;
+    };
+    await attempt(second, 401);
+    expect((await pool.query("select id from assignments")).rowCount).toBe(0);
+    expect((await pool.query("select actor from acceptances")).rowCount).toBe(
+      0,
+    );
+  },
+  15000,
+);
+
+pg(
+  "WeChat adapter exchanges a code and sends only an authorized notice link",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+    for (const [name, value] of Object.entries({
+      WECHAT_APP_ID: "mini",
+      WECHAT_APP_SECRET: "local-only",
+      WECHAT_ACCESS_TOKEN: "test-only",
+      WECHAT_TEMPLATE_ID: "mock",
+      WECHAT_TEMPLATE_FIELD: "thing1",
+    }))
+      vi.stubEnv(name, value);
+    const original = globalThis.fetch;
+    const messages: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: string, opts: RequestInit) => {
+      const url = new URL(input);
+      if (url.hostname === "127.0.0.1") return original(input, opts);
+      if (url.origin !== "https://api.weixin.qq.com")
+        throw Error("unexpected external request");
+      if (url.pathname === "/sns/jscode2session") {
+        const code = url.searchParams.get("js_code");
+        if (code === "invalid") return Response.json({ errcode: 40029 });
+        if (code === "down") return Response.json({}, { status: 503 });
+        return Response.json({ openid: "synthetic", session_key: "private" });
+      }
+      if (url.pathname !== "/cgi-bin/message/subscribe/send")
+        throw Error("unknown adapter");
+      messages.push(JSON.parse(String(opts.body)));
+      return Response.json({ errcode: 0 });
+    });
+    await call("/sessions/wechat", "", { code: "invalid" }, 401);
+    await call("/sessions/wechat", "", { code: "down" }, 503);
+    const login = await call("/sessions/wechat", "", { code: "ok" });
+    expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    const person = await call("/me", login.token);
+    expect(person.id).toBe(login.id);
+    await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator", restricted: true }],
+    });
+    const [pending] = await call("/invitations", login.token);
+    expect(pending.restricted).toBe(true);
+    await call("/invitations/" + pending.id + "/accept", login.token, {}, 503);
+    const [notice] = await call("/notifications", login.token);
+    expect(await deliver(pool)).toBe(false);
+    await call("/subscriptions", login.token, { allowed: true });
+    expect(await call("/subscriptions", "other")).toEqual({ allowed: false });
+    expect(await deliver(pool)).toBe(true);
+    expect(await deliver(pool)).toBe(false);
+    expect(messages).toEqual([
+      {
+        touser: "synthetic",
+        template_id: "mock",
+        page: "pages/index/index?notice=" + notice.id,
+        data: { thing1: { value: "任务进度已更新" } },
+      },
+    ]);
+    await call("/invitations/" + pending.id + "/revoke", "teacher", {});
+    await call("/notifications/" + notice.id, login.token, undefined, 403);
+    expect(await call("/invitations", login.token)).toEqual([]);
+  },
+);
