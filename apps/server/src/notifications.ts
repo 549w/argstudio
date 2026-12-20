@@ -25,13 +25,29 @@ export async function deadlines(pool: Pool) {
   });
 }
 type Message = { openid: string; id: string; kind: string };
-async function send({ openid, id, kind }: Message) {
+function templateConfig() {
   const {
     WECHAT_ACCESS_TOKEN: token,
     WECHAT_TEMPLATE_ID: template,
     WECHAT_TEMPLATE_FIELD: field,
   } = process.env;
-  if (!token || !template || !field) return false;
+  if (
+    !process.env.WECHAT_APP_ID?.trim() ||
+    !token?.trim() ||
+    !template?.trim() ||
+    !field?.trim()
+  )
+    return null;
+  return { token, template, field };
+}
+export function subscriptionConfig() {
+  const config = templateConfig();
+  return { templateId: config?.template ?? null, field: config?.field ?? null };
+}
+async function send({ openid, id, kind }: Message) {
+  const config = templateConfig();
+  if (!config) return false;
+  const { token, template, field } = config;
   const resp = await fetch(
     "https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=" +
       encodeURIComponent(token),
@@ -85,11 +101,7 @@ export function schedule(pool: Pool) {
     busy = true;
     try {
       await deadlines(pool);
-      if (
-        process.env.WECHAT_ACCESS_TOKEN &&
-        process.env.WECHAT_TEMPLATE_ID &&
-        process.env.WECHAT_TEMPLATE_FIELD
-      ) {
+      if (templateConfig()) {
         for (let i = 0; i < 10; i++) if (!(await deliver(pool))) break;
       }
     } catch {

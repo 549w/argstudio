@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.6.1"
+    "version": "0.7.0"
   },
   "paths": {
     "/sessions/wechat": {
@@ -1678,6 +1678,43 @@
                     }
                   },
                   "required": ["ok"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/subscriptions/config": {
+      "get": {
+        "operationId": "subscriptionConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "templateId": {
+                      "type": ["string", "null"]
+                    },
+                    "field": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["templateId", "field"]
                 }
               }
             }

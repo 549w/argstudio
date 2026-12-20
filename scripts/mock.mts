@@ -136,6 +136,8 @@ export function createMock() {
       active = false;
       return reply(200, { ok: true });
     }
+    if (route === "GET /subscriptions/config")
+      return reply(200, { templateId: null, field: null });
     if (route === "GET /subscriptions")
       return reply(200, { allowed: subscribed });
     if (route === "POST /subscriptions") {

@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.6.1" };
+api.info = { title: "ARG 协作与教学 API", version: "0.7.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -300,6 +300,7 @@ const responses: Record<string, unknown> = {
   receipt: { oneOf: [ref("Workspace"), ref("Submission")] },
   markRead: ok,
   subscription: shape({ allowed: bool }),
+  subscriptionConfig: shape({ templateId: nullable, field: nullable }),
   readSubscription: shape({ allowed: bool }),
   publishTask: shape({ id: str, items: arr(str), invitations: invites }),
   addTaskItem: key,

@@ -2436,6 +2436,16 @@ pg(
     await call("/sessions/wechat", "", { code: "down" }, 503);
     const login = await call("/sessions/wechat", "", { code: "ok" });
     expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    expect(await call("/subscriptions/config", login.token)).toEqual({
+      templateId: "mock",
+      field: "thing1",
+    });
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    expect(await call("/subscriptions/config", login.token)).toEqual({
+      templateId: null,
+      field: null,
+    });
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
     const person = await call("/me", login.token);
     expect(person.id).toBe(login.id);
     await call("/tasks/t1/invitations", "teacher", {
