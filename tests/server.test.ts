@@ -461,6 +461,70 @@ pg(
       assignment: uploaded.assignment.id,
       version: uploaded.document.versionId,
     };
+    const diagram = {
+      documentId: sample.documentId,
+      versionId: source.version,
+      png: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVR4AWP8z/D/P8N/BgYmhv8MYAAAQPUE/ymOX+IAAAAASUVORK5CYII=",
+    };
+    const attachment = (image: typeof diagram, format = "zip") => ({
+      format,
+      entries: [{ name: "劳务", source, diagram: image }],
+    });
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, versionId: "stale" }),
+      409,
+    );
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, documentId: "foreign" }),
+      409,
+    );
+    await call("/exports", "other", attachment(diagram, "json"), 400);
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: "YWJj" }),
+      400,
+    );
+    const huge = Buffer.from(diagram.png, "base64");
+    huge.writeUInt32BE(8000, 16);
+    huge.writeUInt32BE(8000, 20);
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: huge.toString("base64") }),
+      400,
+    );
+    const brokenPng = Buffer.from(diagram.png, "base64");
+    brokenPng[30] = brokenPng[30]! ^ 1;
+    const failed = await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: brokenPng.toString("base64") }),
+    );
+    await call("/exports/" + failed.id + "/build", "other", {}, 400);
+    await call("/exports/" + failed.id + "/download", "other", {}, 409);
+    const illustrated = await call("/exports", "other", attachment(diagram));
+    const illustratedPath = "/exports/" + illustrated.id;
+    await writeFile(
+      join(dir, "1.2.json"),
+      JSON.stringify({ ...sample.notation, labels: {} }),
+    );
+    await call(illustratedPath + "/build", "other", {}, 503);
+    await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
+    await call(illustratedPath + "/build", "other", {});
+    const bundle = await call(illustratedPath + "/download", "other", {});
+    expect(
+      Buffer.from(bundle.base64, "base64").includes(
+        Buffer.from("1-劳务/劳务.png"),
+      ),
+    ).toBe(true);
+    const [restored] = await call("/imports", "other", { zip: bundle.base64 });
+    expect(restored.relations).toEqual(sample.relations);
+    expect(restored).not.toHaveProperty("diagram");
     const entries = [{ name: "劳务", source }];
     for (const format of ["json", "zip"]) {
       const job = await call("/exports", "other", { format, entries });

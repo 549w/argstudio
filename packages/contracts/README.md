@@ -68,6 +68,12 @@ Mock 可用 demo、group、multi、closed、expired 走查单份、等待、多�
 - 普通任务标注者用 GET `/final` 回看已确认定稿。work 是定稿采用的本人提交版本，未引用本人提交时 submission、work、differences 均为空。无定稿返回 404，教学分派返回 403。
 - 教师用 GET `/tasks/{task}/learning` 取当前学情，或 POST `/tasks/{task}/learning/query` 按示例 query 筛选。actor 与 metadata 均可省略，同时提供时须同时匹配。提交数与批改数仅统计有效学生分派在当前阶段的最新提交，切分阶段的提交不会带入下一阶段。
 
+## 工作台图示随 ZIP 导出
+
+POST `/exports` 选择 zip 时，每项可选传 `diagram: { documentId, versionId, png }`。由工作台导出相应快照图示，png 为 PNG 字节的 Base64 正文，去掉 data URL 前缀。服务按 source 再校验访问权和文书、版本标识，失配返回 409，须刷新文书并重绘。图片由客户端提供，标识一致不能证明像素忠实于文书。JSON 导出不接受图示，旧请求不受影响。
+
+采用 8 位非交错 RGB 或 RGBA，单边最多 8192 像素，每图 Base64 最长 4 MiB，单请求累计最多 1200 万像素，仍受 10 MB 请求上限约束。创建时校验标识和尺寸，构建时解析、重编码，失败返回 400。ZIP 内同目录同名 PNG 仅供查看，导入仍只认文书 JSON。JPG、SVG 保留工作台本地导出。此路径使用真实服务，Mock 不生成 ZIP。
+
 ## 工作台交换
 
 [劳务案诊断样例](examples/diagnostics.json) 的 target 指向要替换的要素，issues 是阻断位置。未分类标记保留 null 并由工作台提示，关系空端点、M 方向颠倒等阻断正式定稿、成果导入和导出，返回 422 INVALID_SYNTAX 和要素 ID。允许暂存和提交问题草稿。相同规范版本必须对应相同定义，冲突返回 400 INVALID_REQUEST。模板、任务、批改和授权信息不得混入交换文书。

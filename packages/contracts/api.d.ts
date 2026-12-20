@@ -3963,6 +3963,12 @@ export interface operations {
                             item: string;
                             decision?: string;
                         };
+                        diagram?: {
+                            documentId: string;
+                            versionId: string;
+                            /** Format: base64 */
+                            png: string;
+                        };
                     }[];
                 };
             };

@@ -1,3 +1,4 @@
+import { diagram, pixels, encodeDiagram } from "./diagram.ts";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,7 +16,12 @@ const target = z.union([
   z.strictObject({ item: id, decision: id.optional() }),
 ]);
 type Target = z.infer<typeof target>;
-type Entry = { name: string; source: Target; document: Doc };
+type Entry = {
+  name: string;
+  source: Target;
+  document: Doc;
+  diagram?: z.infer<typeof diagram>;
+};
 type Manifest = { entries: Entry[]; format: "json" | "zip" };
 async function readTarget(db: Db, user: string, t: Target) {
   if ("library" in t) {
@@ -66,9 +72,14 @@ async function pack(m: Manifest) {
   const files: Record<string, Uint8Array> = {};
   const book = new ExcelJS.Workbook();
   const listing = book.addWorksheet("成果清单");
-  listing.addRow(["文件", "文书", "版本", "指南版本", "类型"]);
-  for (const [i, { name, document: d }] of m.entries.entries()) {
+  listing.addRow(["文件", "文书", "版本", "指南版本", "类型", "图示"]);
+  for (const [
+    i,
+    { name, document: d, diagram: image },
+  ] of m.entries.entries()) {
     const prefix = i + 1 + "-" + name + "/";
+    const imagePath = image ? prefix + name + ".png" : "";
+    if (image) files[imagePath] = encodeDiagram(image.png);
     files[prefix + name + ".json"] = Buffer.from(JSON.stringify(d));
     listing.addRow([
       name,
@@ -76,6 +87,7 @@ async function pack(m: Manifest) {
       d.versionId,
       d.notation.version,
       d.metadata.kind,
+      imagePath,
     ]);
     const sheet = new ExcelJS.Workbook();
     const marks = sheet.addWorksheet("标注");
@@ -110,6 +122,11 @@ async function pack(m: Manifest) {
     }
   }
   files["成果清单.xlsx"] = new Uint8Array(await book.xlsx.writeBuffer());
+  valid(
+    Object.values(files).reduce((n, file) => n + file.byteLength, 0) <=
+      24 * 1024 * 1024,
+    "ZIP exceeds import limit",
+  );
   return Buffer.from(zipSync(files, { level: 1 }));
 }
 function unpack(base64: string) {
@@ -151,6 +168,7 @@ export const exchange = [
           z.strictObject({
             name: z.string().regex(/^[\p{L}\p{N}_-]{1,80}$/u),
             source: target,
+            diagram: diagram.optional(),
           }),
         )
         .min(1)
@@ -159,8 +177,18 @@ export const exchange = [
     async ({ db, user }, b) => {
       valid(b.format === "zip" || b.entries.length === 1);
       const entries: Entry[] = [];
+      let totalPixels = 0;
       for (const entry of b.entries) {
         const document = await readTarget(db, user, entry.source);
+        if (entry.diagram) {
+          valid(b.format === "zip");
+          current(
+            entry.diagram.documentId === document.documentId &&
+              entry.diagram.versionId === document.versionId,
+          );
+          totalPixels += pixels(entry.diagram.png);
+          valid(totalPixels <= 12_000_000, "Diagram pixel budget exceeded");
+        }
         publishable(document);
         await checkNotation(db, document.notation);
         entries.push({ ...entry, document });
