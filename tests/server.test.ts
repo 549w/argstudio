@@ -43,6 +43,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
 import { digest } from "../apps/server/src/db.ts";
+import { scenarios } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff } from "./handoff.ts";
@@ -2179,4 +2180,48 @@ pg(
       });
   },
   45000,
+);
+
+pg(
+  "shared client scenarios expose the same assignment versions and isolate review evidence",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    const log = await scenarios(pool, url);
+    for (const entry of Object.values(log))
+      assertPayload(
+        entry.path,
+        entry.method.toLowerCase(),
+        entry.status,
+        entry.response,
+      );
+    const me = "demo-student";
+    expect(await call("/invitations", me)).toEqual([]);
+    expect(await call("/invitations/restricted", me)).toMatchObject({
+      status: "pending",
+      restricted: true,
+    });
+    expect(await call("/invitations/multi", "other")).toMatchObject({
+      status: "pending",
+      assignments: [],
+    });
+    expect(await call("/invitations/group", me)).toMatchObject({
+      allocation: "waiting",
+      assignments: [],
+    });
+    const tasks = await call("/tasks", me);
+    expect(tasks).toHaveLength(3);
+    expect(new Set(tasks.map((t: { title: string }) => t.title)).size).toBe(1);
+    const assigned = await call("/assignments", me);
+    expect(assigned).toHaveLength(3);
+    for (const item of assigned)
+      expect((await call("/assignments/" + item.id, me)).assignment).toEqual(
+        item,
+      );
+    expect(log.learning!.response).toMatchObject([
+      { submitted: 1, students: [{ actor: "other" }] },
+    ]);
+    expect(JSON.stringify(log.workflow!.response)).not.toContain("内部复核");
+  },
+  20000,
 );

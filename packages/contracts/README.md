@@ -1,5 +1,12 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.6.0**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
+
+- GET `/invitations` 只列当前用户未接受且仍有效的定向邀请。保留 id、item、task，新增 title、creatorId、inviter、role、restricted、expiresAt。自建样例须补齐字段。按 id 打开邀请再检查 canAccept，列表不代表接收资格。受限邀请核验失败时保留原邀请，不重发普通邀请。
+- GET `/subscriptions` 返回当前用户的消息投递偏好 `{allowed}`，未设置为 false。POST 传相同结构。该值不代表微信平台授权或送达。按 id 重新 GET `/notifications/{id}` 再标记已读，失权时清除本地详情。
+- 接受、重试和预览都读 Invitation。按当前用户和原邀请恢复，先看 status，已接受时看 assignments 数量。0 份显示待分派，1 份直达，多份选择。手机和工作台对照 assignment.id、versionId、submittedVersionId。
+- 先升级服务端再采用新字段。仅消费原字段的客户端可继续使用。
+
 **契约 0.5.0**　沿用 0.4.0 的邀请与版本规则，增加裁定证据、工作流提示、定稿回看与学情筛选。用任务、任务文书和分派 ID 定位工作。客户端更新生成类型时，同步补齐测试数据中的裁定记录、阶段及学情字段。
 
 从 0.4.0 起，单份邀请的接受响应、答案替换的并发条件和版本路径的校验有变。按 DD-015、016、026 迁移，删除旧组织字段与路由。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。

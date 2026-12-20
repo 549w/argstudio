@@ -68,6 +68,26 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - 只有用户订阅且服务端配置 WECHAT_ACCESS_TOKEN、WECHAT_TEMPLATE_ID、WECHAT_TEMPLATE_FIELD 时才尝试微信投递。短效令牌由部署侧管理。模板字段和落地页待真机核对。通知失败保留站内记录，定时任务按当前截止与 epoch 检查。对话内容、原文及答案不放入推送。
 - AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
 
+## 两端共用场景
+
+使用上方本机测试库配置与一个全新空库。以下脚本包含基础种子，替代单独的 server-fixture.mts 步骤。只执行一次。它在本机随机端口短暂启动 Nest，经真实 API 完成邀请、批派、提交、裁定意见和教师查询。退出后启动同库的常规服务，使用输出中本次生成的 ID。
+
+```powershell
+node scripts/client-scenarios.mts
+pnpm --filter @arg/server start
+```
+
+开发代理指向 http://127.0.0.1:4311。身份名只用作本地 Bearer 令牌。Mock 端口 4310 独立。[请求与响应记录](../../packages/contracts/examples/clients.json)含教师和裁定者私有视图，仅供本地测试。
+
+| 身份              | 路径与预期                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| demo-student      | GET /invitations/demo 对应 a1，group 已接受但未分派，multi 有两份。重复 POST 原路径加 /accept 不增加分派。GET /tasks 有三个同名任务，按 id 对照 GET /assignments。 |
+| demo-student      | POST /invitations/closed/accept 返回 409，expired 返回 410，restricted 未接资格服务时返回 503。GET /invitations 在脚本结束时为空，pending 记录截取于首次接受之前。 |
+| other             | 同一 multi 邀请仍待本人接受，不能访问 demo-student 的副本。按 workflow 取自己的反馈，不能读取 reviewer 的证据。                                                    |
+| reviewer、teacher | 分别按 source 路径取被引用的提交，按 learning 请求筛选 other 的练习。换成 other 调用教师查询返回 403。                                                             |
+
+真实服务从等待开始由教师批派，Mock 的 multi 直接演示选择。微信平台登录仅走 /sessions/wechat，测试身份不通过此接口签发。
+
 ## 数据归属和恢复
 
 身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。

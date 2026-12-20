@@ -1,0 +1,806 @@
+{
+  "expiredSession": {
+    "actor": "expired-session",
+    "path": "/me",
+    "method": "GET",
+    "status": 401,
+    "response": {
+      "code": "UNAUTHENTICATED"
+    }
+  },
+  "me": {
+    "actor": "demo-student",
+    "path": "/me",
+    "method": "GET",
+    "status": 200,
+    "response": {
+      "id": "demo-student",
+      "displayName": "demo-student"
+    }
+  },
+  "pending": {
+    "actor": "demo-student",
+    "path": "/invitations",
+    "method": "GET",
+    "status": 200,
+    "response": [
+      {
+        "id": "demo",
+        "item": "td1",
+        "task": "t1",
+        "title": "劳务合同案练习",
+        "creatorId": "teacher",
+        "inviter": "teacher",
+        "role": "annotator",
+        "restricted": false,
+        "expiresAt": "2026-12-21T05:01:23.165Z"
+      }
+    ]
+  },
+  "wrongActor": {
+    "actor": "other",
+    "path": "/invitations/demo/accept",
+    "method": "POST",
+    "body": {},
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN"
+    }
+  },
+  "expired": {
+    "actor": "demo-student",
+    "path": "/invitations/expired/accept",
+    "method": "POST",
+    "body": {},
+    "status": 410,
+    "response": {
+      "code": "UNAVAILABLE"
+    }
+  },
+  "closed": {
+    "actor": "demo-student",
+    "path": "/invitations/closed/accept",
+    "method": "POST",
+    "body": {},
+    "status": 409,
+    "response": {
+      "code": "CLOSED"
+    }
+  },
+  "restricted": {
+    "actor": "demo-student",
+    "path": "/invitations/restricted",
+    "method": "GET",
+    "status": 200,
+    "response": {
+      "taskId": "t1",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "annotation",
+      "closed": false,
+      "status": "pending",
+      "allocation": "pending",
+      "canAccept": true,
+      "restricted": true,
+      "expiresAt": "2026-12-21T05:01:23.389Z",
+      "assignments": []
+    }
+  },
+  "unavailable": {
+    "actor": "demo-student",
+    "path": "/invitations/restricted/accept",
+    "method": "POST",
+    "body": {},
+    "status": 503,
+    "response": {
+      "code": "PROVIDER_UNAVAILABLE"
+    }
+  },
+  "single": {
+    "actor": "demo-student",
+    "path": "/invitations/demo/accept",
+    "method": "POST",
+    "body": {},
+    "status": 200,
+    "response": {
+      "taskId": "t1",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "annotation",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "assigned",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.165Z",
+      "assignments": [
+        {
+          "taskId": "t1",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "a1",
+          "taskDocumentId": "td1",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        }
+      ]
+    }
+  },
+  "retry": {
+    "actor": "demo-student",
+    "path": "/invitations/demo/accept",
+    "method": "POST",
+    "body": {},
+    "status": 200,
+    "response": {
+      "taskId": "t1",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "annotation",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "assigned",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.165Z",
+      "assignments": [
+        {
+          "taskId": "t1",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "a1",
+          "taskDocumentId": "td1",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        }
+      ]
+    }
+  },
+  "waiting": {
+    "actor": "demo-student",
+    "path": "/invitations/group/accept",
+    "method": "POST",
+    "body": {},
+    "status": 200,
+    "response": {
+      "taskId": "t2",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "waiting",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.389Z",
+      "assignments": []
+    }
+  },
+  "beforeAllocation": {
+    "actor": "demo-student",
+    "path": "/invitations/multi/accept",
+    "method": "POST",
+    "body": {},
+    "status": 200,
+    "response": {
+      "taskId": "t3",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "waiting",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.389Z",
+      "assignments": []
+    }
+  },
+  "allocate": {
+    "actor": "teacher",
+    "path": "/tasks/t3/allocations",
+    "method": "POST",
+    "body": {
+      "items": ["part0", "part1"],
+      "participants": [
+        {
+          "invitation": "multi",
+          "actor": "demo-student"
+        }
+      ]
+    },
+    "status": 200,
+    "response": [
+      {
+        "actor": "demo-student",
+        "item": "part0",
+        "id": "846cede3-225d-4777-afad-a30fd8b1bf6e"
+      },
+      {
+        "actor": "demo-student",
+        "item": "part1",
+        "id": "d2998e36-e3ab-4e35-9b2f-44b9dd1d7c12"
+      }
+    ]
+  },
+  "multi": {
+    "actor": "demo-student",
+    "path": "/invitations/multi",
+    "method": "GET",
+    "status": 200,
+    "response": {
+      "taskId": "t3",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "assigned",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.389Z",
+      "assignments": [
+        {
+          "taskId": "t3",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "846cede3-225d-4777-afad-a30fd8b1bf6e",
+          "taskDocumentId": "part0",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        },
+        {
+          "taskId": "t3",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "d2998e36-e3ab-4e35-9b2f-44b9dd1d7c12",
+          "taskDocumentId": "part1",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        }
+      ]
+    }
+  },
+  "recover": {
+    "actor": "demo-student",
+    "path": "/invitations/multi/accept",
+    "method": "POST",
+    "body": {},
+    "status": 200,
+    "response": {
+      "taskId": "t3",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "accepted",
+      "allocation": "assigned",
+      "canAccept": false,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.389Z",
+      "assignments": [
+        {
+          "taskId": "t3",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "846cede3-225d-4777-afad-a30fd8b1bf6e",
+          "taskDocumentId": "part0",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        },
+        {
+          "taskId": "t3",
+          "title": "劳务合同案练习",
+          "role": "annotator",
+          "inviter": "teacher",
+          "creatorId": "teacher",
+          "creator": "teacher",
+          "deadline": null,
+          "stage": "annotation",
+          "closed": false,
+          "id": "d2998e36-e3ab-4e35-9b2f-44b9dd1d7c12",
+          "taskDocumentId": "part1",
+          "documentId": "doc-labor",
+          "versionId": "ver-07",
+          "submittedVersionId": null,
+          "actions": {
+            "save": true,
+            "submit": true,
+            "compare": false,
+            "decide": false
+          },
+          "epoch": 0
+        }
+      ]
+    }
+  },
+  "tasks": {
+    "actor": "demo-student",
+    "path": "/tasks",
+    "method": "GET",
+    "status": 200,
+    "response": [
+      {
+        "id": "t1",
+        "title": "劳务合同案练习",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "created": false,
+        "teaching": false,
+        "workflow": false,
+        "participating": true,
+        "canManage": false
+      },
+      {
+        "id": "t2",
+        "title": "劳务合同案练习",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "created": false,
+        "teaching": false,
+        "workflow": false,
+        "participating": true,
+        "canManage": false
+      },
+      {
+        "id": "t3",
+        "title": "劳务合同案练习",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "created": false,
+        "teaching": false,
+        "workflow": false,
+        "participating": true,
+        "canManage": false
+      }
+    ]
+  },
+  "assignments": {
+    "actor": "demo-student",
+    "path": "/assignments",
+    "method": "GET",
+    "status": 200,
+    "response": [
+      {
+        "taskId": "t3",
+        "title": "劳务合同案练习",
+        "role": "annotator",
+        "inviter": "teacher",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "deadline": null,
+        "stage": "annotation",
+        "closed": false,
+        "id": "846cede3-225d-4777-afad-a30fd8b1bf6e",
+        "taskDocumentId": "part0",
+        "documentId": "doc-labor",
+        "versionId": "ver-07",
+        "submittedVersionId": null,
+        "actions": {
+          "save": true,
+          "submit": true,
+          "compare": false,
+          "decide": false
+        },
+        "epoch": 0
+      },
+      {
+        "taskId": "t3",
+        "title": "劳务合同案练习",
+        "role": "annotator",
+        "inviter": "teacher",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "deadline": null,
+        "stage": "annotation",
+        "closed": false,
+        "id": "d2998e36-e3ab-4e35-9b2f-44b9dd1d7c12",
+        "taskDocumentId": "part1",
+        "documentId": "doc-labor",
+        "versionId": "ver-07",
+        "submittedVersionId": null,
+        "actions": {
+          "save": true,
+          "submit": true,
+          "compare": false,
+          "decide": false
+        },
+        "epoch": 0
+      },
+      {
+        "taskId": "t1",
+        "title": "劳务合同案练习",
+        "role": "annotator",
+        "inviter": "teacher",
+        "creatorId": "teacher",
+        "creator": "teacher",
+        "deadline": null,
+        "stage": "annotation",
+        "closed": false,
+        "id": "a1",
+        "taskDocumentId": "td1",
+        "documentId": "doc-labor",
+        "versionId": "ver-07",
+        "submittedVersionId": null,
+        "actions": {
+          "save": true,
+          "submit": true,
+          "compare": false,
+          "decide": false
+        },
+        "epoch": 0
+      }
+    ]
+  },
+  "newIdentity": {
+    "actor": "other",
+    "path": "/invitations/multi",
+    "method": "GET",
+    "status": 200,
+    "response": {
+      "taskId": "t3",
+      "title": "劳务合同案练习",
+      "creator": "teacher",
+      "creatorId": "teacher",
+      "role": "annotator",
+      "inviter": "teacher",
+      "deadline": null,
+      "stage": "task",
+      "closed": false,
+      "status": "pending",
+      "allocation": "pending",
+      "canAccept": true,
+      "restricted": false,
+      "expiresAt": "2026-12-21T05:01:23.389Z",
+      "assignments": []
+    }
+  },
+  "isolated": {
+    "actor": "other",
+    "path": "/assignments/846cede3-225d-4777-afad-a30fd8b1bf6e",
+    "method": "GET",
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN"
+    }
+  },
+  "submission": {
+    "actor": "other",
+    "path": "/assignments/b74e2f94-4e1f-4ff6-8fd0-3daf71b7bae5/submissions",
+    "method": "POST",
+    "body": {
+      "operationId": "submit",
+      "versionId": "b3120b23-791a-4b52-b548-da1b07a1ce72"
+    },
+    "status": 200,
+    "response": {
+      "id": "21193c76-2e87-46f0-a045-45ac10556f48",
+      "assignmentId": "b74e2f94-4e1f-4ff6-8fd0-3daf71b7bae5",
+      "versionId": "b3120b23-791a-4b52-b548-da1b07a1ce72"
+    }
+  },
+  "review": {
+    "actor": "reviewer",
+    "path": "/assignments/344465ab-c46e-4f06-9571-656c1d4e94f9/reviews",
+    "method": "POST",
+    "body": {
+      "targets": ["21193c76-2e87-46f0-a045-45ac10556f48"],
+      "category": "label",
+      "reason": "内部复核",
+      "feedback": "请核对标签",
+      "outcome": "disputed",
+      "anchors": [
+        {
+          "submission": "21193c76-2e87-46f0-a045-45ac10556f48",
+          "element": "p1"
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "id": "761f2758-fe79-4d9c-aa93-558571004a52"
+    }
+  },
+  "source": {
+    "actor": "reviewer",
+    "path": "/assignments/344465ab-c46e-4f06-9571-656c1d4e94f9/review-sources/21193c76-2e87-46f0-a045-45ac10556f48",
+    "method": "GET",
+    "status": 200,
+    "response": {
+      "id": "21193c76-2e87-46f0-a045-45ac10556f48",
+      "stage": "annotation",
+      "created": "2026-12-20T05:01:23.546Z",
+      "version": "b3120b23-791a-4b52-b548-da1b07a1ce72",
+      "actor": "other",
+      "body": {
+        "layout": {},
+        "source": {
+          "text": "甲应还款。",
+          "revisionId": "text-01",
+          "reasoningSpan": [0, 5]
+        },
+        "metadata": {
+          "kind": "练习"
+        },
+        "notation": {
+          "labels": {
+            "SF": "个别事实判断",
+            "SM": "个别规范判断",
+            "GM-L": "法律条文"
+          },
+          "version": "1.2",
+          "relations": {
+            "A": "反对",
+            "J": "组合",
+            "M": "匹配",
+            "S": "支持"
+          }
+        },
+        "relations": [],
+        "versionId": "b3120b23-791a-4b52-b548-da1b07a1ce72",
+        "documentId": "doc-labor",
+        "annotations": [
+          {
+            "id": "p1",
+            "span": [0, 5],
+            "label": "SF"
+          }
+        ],
+        "formatVersion": "draft-02"
+      }
+    }
+  },
+  "denied": {
+    "actor": "other",
+    "path": "/assignments/344465ab-c46e-4f06-9571-656c1d4e94f9/review-sources/21193c76-2e87-46f0-a045-45ac10556f48",
+    "method": "GET",
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN"
+    }
+  },
+  "workflow": {
+    "actor": "other",
+    "path": "/assignments/b74e2f94-4e1f-4ff6-8fd0-3daf71b7bae5/workflow",
+    "method": "GET",
+    "status": 200,
+    "response": {
+      "workflow": false,
+      "stage": "annotation",
+      "versionId": "b3120b23-791a-4b52-b548-da1b07a1ce72",
+      "alignedVersion": null,
+      "warnings": [],
+      "feedback": [
+        {
+          "id": "761f2758-fe79-4d9c-aa93-558571004a52",
+          "created": "2026-12-20T05:01:23.551Z",
+          "category": "label",
+          "feedback": "请核对标签",
+          "submission": "21193c76-2e87-46f0-a045-45ac10556f48",
+          "version": "b3120b23-791a-4b52-b548-da1b07a1ce72",
+          "stage": "annotation",
+          "elements": ["p1"]
+        }
+      ]
+    }
+  },
+  "practice": {
+    "actor": "other",
+    "path": "/assignments/911e33f9-2d57-428e-898a-b8a9a50fd681/submissions",
+    "method": "POST",
+    "body": {
+      "operationId": "practice",
+      "versionId": "ver-07"
+    },
+    "status": 200,
+    "response": {
+      "id": "c56f7bc1-bc15-49ff-b068-b437ec52cf22",
+      "assignmentId": "911e33f9-2d57-428e-898a-b8a9a50fd681",
+      "versionId": "ver-07"
+    }
+  },
+  "learning": {
+    "actor": "teacher",
+    "path": "/tasks/b32f40af-eb11-4818-9049-11ad9739b1ff/learning/query",
+    "method": "POST",
+    "body": {
+      "actor": "other",
+      "metadata": {
+        "kind": "练习"
+      }
+    },
+    "status": 200,
+    "response": [
+      {
+        "item": "76826ca8-5ab2-44b3-9bae-c9f9dd6b7bfe",
+        "stage": "annotation",
+        "metadata": {
+          "kind": "练习"
+        },
+        "students": [
+          {
+            "copy": "911e33f9-2d57-428e-898a-b8a9a50fd681",
+            "actor": "other",
+            "report": {
+              "method": "rules",
+              "answerRef": "1d320a12-00c3-466c-977a-90b79c3fbd69",
+              "reference": {
+                "layout": {},
+                "source": {
+                  "text": "甲应还款。",
+                  "revisionId": "text-01",
+                  "reasoningSpan": [0, 5]
+                },
+                "metadata": {
+                  "kind": "练习"
+                },
+                "notation": {
+                  "labels": {
+                    "SF": "个别事实判断",
+                    "SM": "个别规范判断",
+                    "GM-L": "法律条文"
+                  },
+                  "version": "1.2",
+                  "relations": {
+                    "A": "反对",
+                    "J": "组合",
+                    "M": "匹配",
+                    "S": "支持"
+                  }
+                },
+                "relations": [],
+                "versionId": "ver-07",
+                "documentId": "doc-labor",
+                "annotations": [
+                  {
+                    "id": "p1",
+                    "span": [0, 5],
+                    "label": "SM"
+                  }
+                ],
+                "formatVersion": "draft-02"
+              },
+              "differences": {
+                "labels": {
+                  "matched": 0,
+                  "different": []
+                },
+                "relations": {
+                  "extra": [],
+                  "matched": [],
+                  "missing": [],
+                  "unresolved": []
+                },
+                "boundaries": {
+                  "extra": [],
+                  "review": [],
+                  "matched": [],
+                  "missing": ["p1"]
+                }
+              },
+              "workVersion": "ver-07",
+              "answerVersion": "ver-07"
+            },
+            "version": "ver-07",
+            "submission": "c56f7bc1-bc15-49ff-b068-b437ec52cf22"
+          }
+        ],
+        "submitted": 1,
+        "graded": 1
+      }
+    ]
+  },
+  "private": {
+    "actor": "other",
+    "path": "/tasks/b32f40af-eb11-4818-9049-11ad9739b1ff/learning/query",
+    "method": "POST",
+    "body": {
+      "actor": "other",
+      "metadata": {
+        "kind": "练习"
+      }
+    },
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN"
+    }
+  }
+}
