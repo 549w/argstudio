@@ -10,10 +10,10 @@ apps/miniprogram
 │   ├── app.ts / app.json / app.scss   入口与集中主题变量
 │   ├── assets/share-cover.png        转发卡片的中性封面
 │   ├── pages/index                   欢迎、身份状态、待接受邀请、站内通知入口与提醒落地
-│   ├── pages/invitation              邀请详情与接受
-│   ├── pages/assignments             我参与的任务
+│   ├── pages/invitation              邀请详情、接受、分派选择与重新定位
+│   ├── pages/assignments             我参与的任务（区分待分派与已分派）
 │   ├── pages/assignment              任务进度与电脑交接提示
-│   ├── pages/notifications           站内通知
+│   ├── pages/notifications           站内通知（点击前重新读取）
 │   └── services/
 │       ├── transport.ts   wx.request 适配，可替换为其他传输
 │       ├── client.ts     Bearer 注入、状态码到契约错误的映射
@@ -51,25 +51,36 @@ pnpm check
 
 ## 测试数据与复现路径
 
-Mock 固定身份 `demo-student`，邀请标识 `demo`，接受后生成分派 `a1`，题面为[劳务合同案](../../docs/design/examples/labor.json)（不含标注）。为便于演示，Mock 还预置两份已接受任务：`a2` 劳务合同案复核（复核者、复核、已提交 ver-09、有截止时间）、`a3` 劳务合同案论证图（标注者、论证图、已结束、未提交），以及两条通知 `n2` 可复核（未读，关联 a2）和 `n3` 已结束（已读，关联 a3）。因此欢迎页初始显示 1 条未读和 1 条待接受邀请（`demo`，来自 `GET /invitations` 并用 `GET /invitations/{id}` 补充展示信息），点开即可查看并接受；接受 `demo` 后待接受邀请消失，分派共 3 条、通知共 3 条（2 条未读）。在 `services/env.ts` 中切换 `env`；测试服务地址为占位值，待后端提供后替换。
+Mock 固定身份 `demo-student`，题面来自[劳务合同案](../../packages/contracts/examples/labor.json)（不含标注）。初始可接受邀请共 3 条，初始没有通知：
 
-| 场景           | 操作                                                                                | 预期                                                                                                                                                                                                                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 欢迎页身份     | 打开欢迎页                                                                          | 显示“学生（demo-student） · 本机模拟身份，不是正式登录”，来自 `GET /me`；未读 1 条（预置通知 `n2`）；待接受的邀请列出“劳务合同案练习 / 学生 · 标注 · 邀请方 demo-teacher / 查看并接受”                                                                                                          |
-| 查看并接受     | 欢迎页点待接受邀请，或添加编译模式，启动页 `pages/invitation/index`，参数 `id=demo` | 显示任务名、待确认、邀请方 demo-teacher、职责学生、阶段标注、截止未设置；接受后显示“已接受”和“查看任务进度”，回到欢迎页后该邀请不再列出                                                                                                                                                         |
-| 重复接受       | 接受后再进入同一邀请                                                                | 状态为已接受，不产生重复分派（列表中来自该邀请的仅 a1）                                                                                                                                                                                                                                         |
-| 已失效邀请     | 启动参数 `id=expired`                                                               | 显示“这份邀请已失效”                                                                                                                                                                                                                                                                            |
-| 无效身份       | `env.ts` 把 `mockToken` 改为其他字符串                                              | 欢迎页显示无权限提示；邀请页显示无权限提示；改回后恢复                                                                                                                                                                                                                                          |
-| 响应丢失       | 单测 `tests/miniprogram.test.ts` 用丢弃首次响应的传输复现                           | 按邀请重查状态后重新取得本人分派，不产生重复分派                                                                                                                                                                                                                                                |
-| 任务列表与进度 | 欢迎页进入“我参与的任务”，打开分派                                                  | 列表共 3 条：a1“学生 · 标注 · 邀请方 demo-teacher · 分派 a1”、a2“复核者 · 复核 · 邀请方 demo-teacher · 分派 a2”、a3“标注者 · 论证图 · 邀请方 demo-reviewer · 分派 a3 · 已结束”；进度页显示任务状态、职责与邀请方、当前阶段、交付状态（未提交/已提交版本）、当前版本、截止时间及电脑端继续的提示 |
-| 站内通知       | 接受邀请后回到欢迎页，点“站内通知”                                                  | 欢迎页按钮显示“2 条未读”；通知列表共 3 条：n1“新任务 / 未读”、n2“可复核 / 未读”、n3“已结束 / 已读”；点开 n1 后变为已读并进入进度页；再次进入 n1 已读、n2 仍未读                                                                                                                                 |
-| 订阅消息落地   | 编译模式启动页 `pages/index/index`，参数 `notice=n1`（需先接受）                    | 自动标记已读并跳到对应分派；参数不存在时提示“这条提醒已失效或不属于当前账号”                                                                                                                                                                                                                    |
+- `demo`：单份邀请，接受后 `allocation=assigned`，生成分派 `a1`（任务 `t1`、任务文书 `td1`）。
+- `group`：任务级（`stage=task`）邀请，接受后 `allocation=waiting`、没有分派 ID，`GET /tasks` 中包含该任务，`GET /assignments` 中不包含，用于验证“待分派”。
+- `multi`：多份邀请，接受后 `allocation=assigned`，返回两份分派 `b1`/`b2`（`taskDocumentId` 分别为 `part0`/`part1`），用于验证按 `taskDocumentId` + 分派 ID 选择。
+- `closed`：已关闭邀请，`canAccept=false`，`POST /invitations/closed/accept` 返回 409 `CLOSED`。
+- `expired`：已失效邀请，`GET /invitations/expired` 返回 410 `UNAVAILABLE`。
 
-自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具。开发者工具界面流程另见下文。
+接受 `demo` 后 `GET /notifications` 出现未读通知 `n1`（`kind=assigned`，`assignmentId=a1`）。所有待接受邀请通过 `GET /invitations`（返回 `{id, item, task}`）列出，再逐条用 `GET /invitations/{id}` 预览；`GET /tasks` 与 `GET /assignments` 左连接用于区分待分派。在 `services/env.ts` 中切换 `env`；测试服务地址为占位值，待后端提供后替换。
+
+| 场景           | 操作                                                                                          | 预期                                                                                                                                                                                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 欢迎页初始状态 | 打开欢迎页                                                                                    | 显示“学生（demo-student） · 本机模拟身份，不是正式登录”，来自 `GET /me`；未读 0 条；待接受的邀请 3 条：`demo`（标注者 · 标注 · 邀请方 teacher）、`group` 与 `multi`（标注者 · 任务级 · 邀请方 teacher）                                                                                |
+| 查看并接受     | 欢迎页点 `demo` 邀请，或编译模式启动页 `pages/invitation/index`，参数 `id=demo`               | 显示任务名、待确认、邀请方 teacher、创建者、职责标注者、阶段标注、截止未设置；点“确认接受任务”后显示已接受、分派 `a1` 与“查看任务进度”，回到欢迎页后该邀请不再列出；可再次进入同一邀请直接定位原分派 `a1`                                                                              |
+| 已关闭邀请     | 启动参数 `id=closed`                                                                          | 显示“已关闭”与“该文书已关闭，当前无法接受邀请。”，不显示确认接受按钮（`canAccept=false`）；`CLOSED` 错误码映射为同一文案，`VERSION_CONFLICT`/未知错误码不误报关闭                                                                                                                      |
+| 已失效邀请     | 启动参数 `id=expired`                                                                         | 显示“这份邀请已失效”                                                                                                                                                                                                                                                                   |
+| 任务级待分派   | 启动参数 `id=group`，点确认接受                                                               | 接受后显示“待分派”和待分派说明，不显示“查看任务进度”，不跳任务列表；“我参与的任务”页把该任务列在“待分派”区块                                                                                                                                                                           |
+| 多份邀请选择   | 启动参数 `id=multi`，点确认接受                                                               | 接受后列出两份分派“文书 part0 · 分派 b1”“文书 part1 · 分派 b2”，点击进入对应分派；重新打开该邀请仍列出两份选择                                                                                                                                                                         |
+| 响应丢失与重查 | 单测 `tests/miniprogram.test.ts` 用丢弃首次响应的传输复现                                     | 先调 `GET /invitations/{id}` 重查状态，已接受时直接复用该响应，不再第二次 POST 接受；不产生重复分派                                                                                                                                                                                    |
+| 身份切换与会话 | 单测覆盖退出登录、换号、401 保留邀请定位、过期响应丢弃                                        | 退出后欢迎页立即清空上一账号的身份、未读与邀请，旧请求晚到也不覆盖新结果；邀请页 401 保留邀请定位，微信登录后重新预览并等待用户手动确认，不自动接受                                                                                                                                    |
+| 登录           | 测试环境（`env.mockToken` 为空）打开欢迎页 / 邀请页；Mock 用 `demo-code` 或 `unverified` 登录 | 欢迎页或邀请页进入“请先完成微信登录”，`wx.login` 临时代码发 `POST /sessions/wechat`，首次登录与后续登录共用此入口，无需预先绑定账号；`PROVIDER_UNAVAILABLE` 提示稍后重试并保留邀请入口，`FORBIDDEN` 提示核对微信账号；退出登录后不保留上一账号数据                                     |
+| 任务列表与进度 | 接受 `demo`/`group`/`multi` 后进入“我参与的任务”，打开分派                                    | “待分派”区块列出 `t2`；“已分派”区块列出 `a1`、`b1`、`b2`（含角色、阶段、邀请方、创建者（如不同）、分派 ID、已结束标记）；进度页显示职责与邀请方、创建者、分派、任务文书、阶段、交付状态（未提交/已提交版本）、当前保存版本、电脑端可用操作（如“保存、提交”）、截止时间及电脑端继续提示 |
+| 站内通知       | 接受 `demo` 后回到欢迎页，点“站内通知”                                                        | 欢迎页按钮显示“1 条未读”；通知列表显示 `n1` 未读；点击时先 `GET /notifications/{id}` 重查，仍未读则 `POST /notifications/{id}/read` 并进入 `a1` 进度页；再次进入显示已读；通知失效或无权访问时给出说明且不跳转                                                                         |
+| 订阅消息落地   | 编译模式启动页 `pages/index/index`，参数 `notice=n1`（需先接受 `demo`）                       | 先重查通知再跳转并标记已读；参数不存在或已失效时提示“这条提醒已失效或不属于当前账号”，停留在欢迎页；`POST /subscriptions` 契约已接入，用于对接订阅授权结果                                                                                                                             |
+
+自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具；其中包含页面级测试，用注入的传输驱动页面逻辑验证登录、退出、邀请、待分派、多份选择、通知重查与过期响应隔离。开发者工具界面流程另见下文。
 
 ## 开发者工具自动化
 
-`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（`http://127.0.0.1:4310`），在真实模拟器中走完上表全部界面路径（欢迎页待接受邀请入口、邀请接受、任务列表与进度、站内通知标记已读、订阅落地、失效提示共 16 步）。
+`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（`http://127.0.0.1:4310`），在真实模拟器中走完上表界面路径（欢迎页待接受邀请入口、接受与重开定位、进度字段、已关闭/已失效、待分派、多份选择、任务列表、通知重查与已读、订阅落地、失效提示共 20 步）。
 
 在仓库根目录运行：
 
@@ -86,15 +97,15 @@ pnpm --filter @arg/miniprogram test:e2e
 
 脚本会先退出旧的自动化会话，再用 CLI 以 `--auto-port 9420` 启动自动化；结束或失败时关闭自动化连接并停止 Mock。若当前工具的自动化不支持截图，会打印提示并跳过截图；支持时截图写入 `tmp/miniprogram-e2e/`（已忽略，不入库）。断言以页面数据和元素文案为准。
 
-注意：微信开发者工具的自动化对 `reLaunch` 和点击偶发超时或丢事件，脚本对路由跳转做了重试；重试仍失败时先完全退出开发者工具再重跑。`project.config.json` 需保持 `"es6": true`，否则懒加载页面中的 TDesign npm 组件（ESM 产物）会加载失败；TDesign 列表项使用 `bind:click`（组件抛出自定义 `click` 事件）而非 `bind:tap`。
+注意：微信开发者工具的自动化对 `reLaunch` 和点击偶发超时或丢事件，脚本对路由跳转做了重试；其中已压栈页面再次 `navigateTo` 在自动化里可能不生效（模拟器手动操作正常），流程对需要继续跳转的页面改用 `reLaunch` 重新进入。重试仍失败时先完全退出开发者工具再重跑。`project.config.json` 需保持 `"es6": true`，否则懒加载页面中的 TDesign npm 组件（ESM 产物）会加载失败；TDesign 列表项使用 `bind:click`（组件抛出自定义 `click` 事件）而非 `bind:tap`；相邻的 `wx:if/wx:elif/wx:else` 若复用同一 TDesign 自定义组件节点，可能导致事件绑定停留在旧分支，页面中改用独立 `wx:if` 块或统一为一个固定处理函数的按钮。
 
 ## 当前限制与待确认
 
-- 契约来源：`packages/contracts`、`scripts/mock.mts` 和 `tests/handoff.ts` 对齐了后端分支 `feat/server-collaboration`（提交 `0e4c3ba`），该分支尚未合并；合并前如主线契约有变需重新对齐。小程序代码不再读取或展示 `space`。
-- 接受超时重查：先查 `GET /invitations/{id}`，已接受时再调一次 `POST /invitations/{id}/accept`（服务端按邀请与账号去重）拿回本人分派，不再按 `taskId` 匹配列表。
-- 待接受邀请：欢迎页通过契约中的 `GET /invitations`（Mock 已补该路由，返回 `{id, item}`）列出当前账号的待接受邀请，再逐条调用 `GET /invitations/{id}` 展示任务名、职责、阶段与邀请方；契约只返回 `item` 标识，暂不展示。预览失败的邀请不列出。
-- 登录：客户端的微信登录请求（`wx.login` → `POST /sessions/wechat` 保存令牌）、退出登录与切换账号清本地令牌已实现，在测试环境（`env.mockToken` 为空）显示登录/退出按钮；Mock 不支持 `/sessions/wechat`，服务端需配置 `WECHAT_APP_ID/WECHAT_APP_SECRET` 且账号须预先绑定，尚未真机验证。Mock 模式仍用固定模拟身份，不是正式登录。
-- 待分派：任务书提到的“尚未分派文书显示待分派”在契约中没有对应状态（分派必带 `documentId`/`versionId`），暂未实现。
-- 站内通知：`GET /notifications`、`POST /notifications/{id}/read` 已接入（Mock 已补这两个路由与 `POST /subscriptions`）；订阅消息的模板 ID 与字段由服务端配置、契约未暴露给客户端，暂无法调用 `wx.requestSubscribeMessage`，模板、触发条件和真机跳转待与后端核对。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
+- 契约来源：`packages/contracts`（0.4.0）、`scripts/mock.mts` 和 `tests/handoff.ts` 对齐了后端分支 `feat/server-collaboration`（提交 `34dc625`），该分支尚未合并；合并前如主线契约有变需重新对齐。小程序代码不再读取或展示 `space`。
+- 接受与重查：接受和重查统一返回 `Invitation` 并用同一解析函数（`pending`=未接受、`waiting`=待分派、`assigned`=读 `assignments`）。接受遇到网络或 5xx 时只重查 `GET /invitations/{id}`，已接受则直接复用该响应，不再第二次 POST 接受；请求前后校验令牌与请求序号，身份切换或过期响应会被丢弃，不覆盖新结果。
+- 待接受邀请：欢迎页用 `GET /invitations` 列出并逐条 `GET /invitations/{id}` 预览；列表或预览失败时明确显示错误与重试/该项原因，不再静默显示为空列表。
+- 待分派：`group` 邀请接受后 `allocation=waiting` 无分派 ID，邀请页与任务列表明确显示“待分派”且不提供进度跳转；“我参与的任务”通过 `GET /tasks` 与 `GET /assignments` 左连接区分待分派与已分派。
+- 登录：三端只用微信登录，首次与后续共用 `POST /sessions/wechat`，无需预先绑定 ARG 账号；`wx.login` 临时代码换令牌、`GET /me` 检查身份、`POST /sessions/logout` 退出均已实现，测试环境（`env.mockToken` 为空）显示登录/退出按钮；Mock 支持 `demo-code`（成功）与 `unverified`（503 `PROVIDER_UNAVAILABLE`）。尚未真机验证；Mock 模式仍用固定模拟身份，不是正式登录。
+- 站内通知：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 与 `POST /subscriptions` 已接入；点击通知先重查可见通知，禁止从通知内容推导权限。订阅消息模板 ID 与字段由服务端配置、契约未暴露给客户端，暂无法调用 `wx.requestSubscribeMessage`，模板、触发条件和真机跳转待与后端核对。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
 - AppID：`project.config.json` 中的 AppID 来自当前模板，正式项目 AppID 由负责人确认。
-- 验证范围：开发者工具自动化已覆盖模拟器内的邀请、列表、进度、通知与失效场景；真机预览、订阅消息模板与私密消息、`miniprogram-ci` 上传、正式登录与待分派尚未验证或实现。
+- 验证范围：开发者工具自动化与页面级单测已覆盖模拟器内的邀请、待分派、多份选择、列表、进度、通知、登录错误与失效场景；真机预览、两账号转发、订阅消息模板与私密消息、`miniprogram-ci` 上传、正式微信登录尚未验证。

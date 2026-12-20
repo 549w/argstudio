@@ -7,23 +7,41 @@
     text="正在打开邀请…"
   />
 
-  <block wx:elif="{{state === 'failed'}}">
-    <view class="page-title">无法打开邀请</view>
+  <t-loading
+    wx:if="{{state === 'logging'}}"
+    theme="circular"
+    size="40rpx"
+    text="正在登录…"
+  />
+
+  <block wx:if="{{state === 'login'}}">
+    <view class="page-title">请先完成微信登录</view>
+    <view class="section section-value">
+      登录状态已失效。邀请入口会保留，登录后再由你确认是否接受。
+    </view>
+    <view class="actions">
+      <t-button theme="primary" block bind:tap="loginAndReload">
+        微信登录后继续
+      </t-button>
+    </view>
+  </block>
+
+  <block wx:if="{{state === 'failed'}}">
+    <view class="page-title">{{failedTitle}}</view>
     <view class="section error-text">{{errorText}}</view>
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">重试</t-button>
     </view>
   </block>
 
-  <block wx:else>
+  <block
+    wx:if="{{state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'accepted'}}"
+  >
     <view class="page-title">{{view.title}}</view>
     <view class="section">
       <view class="section-label">状态</view>
       <view class="tag-row">
-        <t-tag
-          theme="{{view.statusText === '已接受' ? 'success' : 'default'}}"
-          variant="light"
-        >
+        <t-tag theme="{{view.statusTheme}}" variant="light">
           {{view.statusText}}
         </t-tag>
         <t-tag wx:if="{{view.closed}}" theme="warning" variant="light">
@@ -34,6 +52,10 @@
     <view class="section">
       <view class="section-label">邀请方</view>
       <view class="section-value">{{view.inviter}}</view>
+    </view>
+    <view class="section">
+      <view class="section-label">创建者</view>
+      <view class="section-value">{{view.creator}}</view>
     </view>
     <view class="section">
       <view class="section-label">职责</view>
@@ -47,39 +69,42 @@
       <view class="section-label">截止时间</view>
       <view class="section-value">{{view.deadline}}</view>
     </view>
+    <view class="section hint" wx:if="{{hint}}">{{hint}}</view>
 
     <view class="actions">
-      <t-button
-        wx:if="{{state === 'ready'}}"
-        theme="primary"
-        block
-        bind:tap="accept"
-      >
-        确认接受任务
-      </t-button>
-      <t-button
-        wx:elif="{{state === 'accepting'}}"
-        theme="primary"
-        block
-        loading
-        disabled
-      >
-        正在接受…
-      </t-button>
-      <t-button
-        wx:elif="{{state === 'rechecking'}}"
-        theme="primary"
-        block
-        loading
-        disabled
-      >
-        正在确认接受结果…
-      </t-button>
-      <view wx:else>
-        <t-button theme="primary" block bind:tap="openAssignment">
-          查看任务进度
-        </t-button>
+      <view wx:if="{{state === 'accepted' && choices.length > 1}}" class="section">
+        <view class="section-label">请选择要查看的分派</view>
+        <t-cell-group>
+          <t-cell
+            wx:for="{{choices}}"
+            wx:key="id"
+            title="{{item.label}}"
+            note="查看"
+            arrow
+            hover
+            data-id="{{item.id}}"
+            bind:click="openChoice"
+          />
+        </t-cell-group>
       </view>
+      <t-button
+        wx:if="{{showPrimary}}"
+        theme="primary"
+        block
+        loading="{{primaryBusy}}"
+        disabled="{{primaryBusy}}"
+        bind:tap="primaryAction"
+      >
+        {{primaryText}}
+      </t-button>
+      <t-button
+        wx:if="{{state === 'accepted'}}"
+        variant="outline"
+        block
+        bind:tap="load"
+      >
+        刷新邀请状态
+      </t-button>
       <t-button
         wx:if="{{state === 'ready' || state === 'accepted'}}"
         variant="text"

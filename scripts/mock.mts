@@ -51,102 +51,55 @@ export function createMock() {
   };
   if (!documentValid(initial)) throw Error("Invalid question fixture");
   let document: Model["Document"] = initial;
-  const question = document;
-  const documentAt = (versionId: string): Model["Document"] => ({
-    ...question,
-    versionId,
-  });
   const task = {
     taskId: "t1",
     title: "劳务合同案练习",
-    space: "个人",
-    role: "student" as const,
-    inviter: "demo-teacher",
+    creator: "teacher",
+    creatorId: "teacher",
+    role: "annotator" as const,
+    inviter: "teacher",
     stage: "annotation",
     closed: false,
-    organizationId: null,
+
     deadline: null,
   };
-  const seededAssignments = [
-    {
-      taskId: "t2",
-      title: "劳务合同案复核",
-      space: "团队",
-      role: "reviewer" as const,
-      inviter: "demo-teacher",
-      stage: "review",
-      closed: false,
-      organizationId: null,
-      deadline: "2026-12-24T10:00:00Z",
-      id: "a2",
-      taskDocumentId: "td2",
-      submittedVersionId: "ver-09",
-      documentId: question.documentId,
-      versionId: "ver-09",
-    },
-    {
-      taskId: "t3",
-      title: "劳务合同案论证图",
-      space: "个人",
-      role: "annotator" as const,
-      inviter: "demo-reviewer",
-      stage: "graph",
-      closed: true,
-      organizationId: null,
-      deadline: null,
-      id: "a3",
-      taskDocumentId: "td3",
-      submittedVersionId: null,
-      documentId: question.documentId,
-      versionId: "ver-11",
-    },
-  ];
-  const seededNotices = [
-    {
-      id: "n2",
-      taskId: "t2",
-      kind: "review-ready",
-      assignmentId: "a2",
-      createdAt: "2026-12-15T02:30:00Z",
-    },
-    {
-      id: "n3",
-      taskId: "t3",
-      kind: "closed",
-      assignmentId: "a3",
-      createdAt: "2026-12-13T09:15:00Z",
-    },
-  ];
   let submittedVersionId: string | null = null;
   const assignment = () => ({
     ...task,
     id: "a1",
     taskDocumentId: "td1",
+    epoch: 0,
+    actions: { save: true, submit: true, compare: false, decide: false },
     submittedVersionId,
     documentId: document.documentId,
     versionId: document.versionId,
   });
-  let accepted = false;
-  const noticeRead = new Set(["n3"]);
-  const notifications = (): Model["Notification"][] => [
-    ...(accepted
-      ? [
-          {
-            id: "n1",
-            taskId: "t1",
-            kind: "assigned",
-            assignmentId: "a1",
-            createdAt: "2026-12-14T00:00:00Z",
-            read: noticeRead.has("n1"),
-          },
-        ]
-      : []),
-    ...seededNotices.map((notice) => ({
-      ...notice,
-      read: noticeRead.has(notice.id),
-    })),
-  ];
-  const versions = new Set([document.versionId]);
+  let accepted = false,
+    waiting = false,
+    multiple = false,
+    active = true,
+    noticeRead = false;
+  const versions = new Map([[document.versionId, document]]);
+  const choices = () =>
+    ["b1", "b2"].map((id, index) => ({
+      ...assignment(),
+      taskId: "t3",
+      id,
+      taskDocumentId: "part" + index,
+      versionId: sample.versionId,
+      submittedVersionId: null,
+    }));
+  const participation = (id: string) => ({
+    id,
+    title: task.title,
+    creator: task.creator,
+    creatorId: task.creatorId,
+    created: false,
+    canManage: false,
+    teaching: false,
+    workflow: false,
+    participating: true,
+  });
   const receipts = new Map<string, { request: unknown; result: unknown }>();
   return createServer(async (req, res) => {
     const reply = (status: number, data: unknown) => {
@@ -159,67 +112,176 @@ export function createMock() {
     const error = (status: number, code: Model["Error"]["code"]) =>
       reply(status, { code });
     const route = req.method + " " + req.url;
-    if (!req.headers.authorization) return error(401, "UNAUTHENTICATED");
+    if (route === "POST /sessions/wechat") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      try {
+        const code = JSON.parse(raw).code;
+        if (code === "demo-code") {
+          active = true;
+          return reply(200, { id: "demo-student", token: "demo-student" });
+        }
+        if (code === "unverified") return error(503, "PROVIDER_UNAVAILABLE");
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+      return error(401, "UNAUTHENTICATED");
+    }
+    if (!active || !req.headers.authorization)
+      return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
       return error(403, "FORBIDDEN");
+    if (route === "POST /sessions/logout") {
+      active = false;
+      return reply(200, { ok: true });
+    }
+    if (route === "GET /tasks")
+      return reply(200, [
+        ...(accepted ? [participation("t1")] : []),
+        ...(waiting ? [participation("t2")] : []),
+        ...(multiple ? [participation("t3")] : []),
+      ]);
+    if (route === "GET /invitations")
+      return reply(200, [
+        ...(!accepted ? [{ id: "demo", item: "td1", task: "t1" }] : []),
+        ...(!waiting ? [{ id: "group", item: null, task: "t2" }] : []),
+        ...(!multiple ? [{ id: "multi", item: null, task: "t3" }] : []),
+      ]);
+    if (
+      route === "GET /invitations/multi" ||
+      route === "POST /invitations/multi/accept"
+    ) {
+      if (req.method === "POST") multiple = true;
+      return reply(200, {
+        ...task,
+        taskId: "t3",
+        stage: "task",
+        status: multiple ? "accepted" : "pending",
+        allocation: multiple ? "assigned" : "pending",
+        assignments: multiple ? choices() : [],
+        canAccept: !multiple,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    if (
+      route === "GET /invitations/group" ||
+      route === "POST /invitations/group/accept"
+    ) {
+      if (req.method === "POST") waiting = true;
+      return reply(200, {
+        ...task,
+        taskId: "t2",
+        stage: "task",
+        status: waiting ? "accepted" : "pending",
+        allocation: waiting ? "waiting" : "pending",
+        assignments: [],
+        canAccept: !waiting,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    if (route === "GET /invitations/closed")
+      return reply(200, {
+        ...task,
+        closed: true,
+        status: "pending",
+        allocation: "pending",
+        assignments: [],
+        canAccept: false,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
     if (route === "GET /me")
       return reply(200, { id: "demo-student", displayName: "学生" });
+    const notices = () =>
+      accepted
+        ? [
+            {
+              id: "n1",
+              taskId: "t1",
+              kind: "assigned",
+              assignmentId: "a1",
+              invitationId: null,
+              createdAt: "2026-12-14T00:00:00Z",
+              read: noticeRead,
+            },
+          ]
+        : [];
+    if (route === "GET /notifications") return reply(200, notices());
+    if (route.startsWith("GET /notifications/")) {
+      const notice = notices().find(
+        (item) => item.id === route.slice("GET /notifications/".length),
+      );
+      return notice ? reply(200, notice) : error(404, "NOT_FOUND");
+    }
+    if (route.startsWith("POST /notifications/") && route.endsWith("/read")) {
+      const id = route.slice("POST /notifications/".length, -"/read".length);
+      if (!accepted || id !== "n1") return error(404, "NOT_FOUND");
+      noticeRead = true;
+      return reply(200, { ok: true });
+    }
     if (route === "POST /subscriptions") {
       let raw = "";
       try {
-        req.setEncoding("utf8");
-        for await (const part of req) raw += part;
+        for await (const chunk of req) raw += chunk;
+        const body = JSON.parse(raw);
+        if (typeof body.allowed === "boolean")
+          return reply(200, { allowed: body.allowed });
       } catch {
         return error(400, "INVALID_REQUEST");
       }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        return error(400, "INVALID_REQUEST");
-      }
-      const allowed = (parsed as { allowed?: unknown } | null)?.allowed;
-      if (typeof allowed !== "boolean") return error(400, "INVALID_REQUEST");
-      return reply(200, { allowed });
+      return error(400, "INVALID_REQUEST");
     }
-    if (route === "GET /notifications") return reply(200, notifications());
-    const readMatch = route.match(/^POST \/notifications\/([^/]+)\/read$/);
-    if (readMatch) {
-      const id = decodeURIComponent(readMatch[1] ?? "");
-      const exists = accepted
-        ? id === "n1" || seededNotices.some((notice) => notice.id === id)
-        : seededNotices.some((notice) => notice.id === id);
-      if (!exists) return error(404, "NOT_FOUND");
-      noticeRead.add(id);
-      return reply(200, { ok: true });
-    }
-    if (route === "GET /invitations")
-      return reply(200, accepted ? [] : [{ id: "demo", item: "td1" }]);
-    if (route === "GET /invitations/demo")
-      return reply(200, { ...task, status: accepted ? "accepted" : "pending" });
-    if (route === "POST /invitations/demo/accept") {
-      accepted = true;
-      return reply(200, assignment());
-    }
+    if (route === "POST /invitations/closed/accept")
+      return error(409, "CLOSED");
+    if (route === "POST /invitations/demo/accept") accepted = true;
+    if (
+      route === "GET /invitations/demo" ||
+      route === "POST /invitations/demo/accept"
+    )
+      return reply(200, {
+        ...task,
+        assignments: accepted ? [assignment()] : [],
+        allocation: accepted ? "assigned" : "pending",
+        canAccept: !accepted,
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+        status: accepted ? "accepted" : "pending",
+      });
     if (req.url?.startsWith("/invitations/")) return error(410, "UNAVAILABLE");
     if (route === "GET /assignments")
-      return reply(
-        200,
-        accepted ? [assignment(), ...seededAssignments] : seededAssignments,
+      return reply(200, [
+        ...(accepted ? [assignment()] : []),
+        ...(multiple ? choices() : []),
+      ]);
+    if (multiple) {
+      const selected = choices().find(
+        (a) => route === "GET /assignments/" + a.id,
       );
-    if (route === "GET /assignments/a1") {
-      if (!accepted) return error(403, "FORBIDDEN");
-      return reply(200, { assignment: assignment(), document });
+      if (selected)
+        return reply(200, { assignment: selected, document: initial });
     }
-    const seeded = seededAssignments.find(
-      (item) => route === "GET /assignments/" + item.id,
-    );
-    if (seeded)
-      return reply(200, {
-        assignment: seeded,
-        document: documentAt(seeded.versionId),
-      });
     if (!accepted) return error(403, "FORBIDDEN");
+    const prefix = "GET /assignments/a1/versions/";
+    if (route.startsWith(prefix)) {
+      let key: string;
+      try {
+        key = decodeURIComponent(route.slice(prefix.length));
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+      if (!ajv.validate(schema.properties.versionId, key))
+        return error(400, "INVALID_REQUEST");
+      const stored = versions.get(key);
+      return stored ? reply(200, stored) : error(404, "NOT_FOUND");
+    }
+    if (route === "GET /assignments/a1")
+      return reply(200, { assignment: assignment(), document });
+    if (route.startsWith("GET /operations/")) {
+      const r = receipts.get(route.slice("GET /operations/".length));
+      return r ? reply(200, r.result) : error(404, "NOT_FOUND");
+    }
     const isSave = route === "POST /assignments/a1/versions";
     if (!isSave && route !== "POST /assignments/a1/submissions")
       return error(404, "NOT_FOUND");
@@ -259,6 +321,7 @@ export function createMock() {
       if (
         next.documentId !== document.documentId ||
         !isDeepStrictEqual(next.source, document.source) ||
+        !isDeepStrictEqual(next.metadata, document.metadata) ||
         !isDeepStrictEqual(next.notation, document.notation) ||
         !validReferences(next)
       )
@@ -267,7 +330,7 @@ export function createMock() {
         ...next,
         versionId: "ver-" + String(versions.size + 7).padStart(2, "0"),
       };
-      versions.add(document.versionId);
+      versions.set(document.versionId, document);
       return record(body.operationId, { assignment: assignment(), document });
     }
     if (!submit(body)) return error(400, "INVALID_REQUEST");

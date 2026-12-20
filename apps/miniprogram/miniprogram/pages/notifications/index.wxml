@@ -9,7 +9,7 @@
     text="正在加载…"
   />
 
-  <block wx:elif="{{state === 'failed'}}">
+  <block wx:if="{{state === 'failed'}}">
     <view class="section error-text">{{errorText}}</view>
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">重试</t-button>
@@ -17,12 +17,15 @@
   </block>
 
   <t-empty
-    wx:elif="{{items.length === 0}}"
+    wx:if="{{state === 'ready' && items.length === 0}}"
     icon="notification"
     description="暂时没有通知。新任务、阶段交接和临近截止时会出现在这里。"
   />
 
-  <block wx:else>
+  <block wx:if="{{state === 'ready' && items.length > 0}}">
+    <view class="section" wx:if="{{openError}}">
+      <view class="section-value error-text">{{openError}}</view>
+    </view>
     <t-cell-group>
       <t-cell
         wx:for="{{items}}"
@@ -37,7 +40,7 @@
       />
     </t-cell-group>
     <view class="hint">
-      点击通知会重新读取最新权限和任务状态。若任务或权限已变化，会提示原因并回到任务列表。下拉可刷新。
+      点击通知会先重新读取这条通知和对应任务的最新权限与状态。若通知已失效或权限已变化，会提示原因并不再跳转。下拉可刷新。
     </view>
   </block>
 </view>

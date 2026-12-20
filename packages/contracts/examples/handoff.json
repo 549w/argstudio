@@ -1,0 +1,91 @@
+{
+  "wechat": {
+    "method": "POST",
+    "path": "/sessions/wechat",
+    "body": {
+      "code": "demo-code"
+    },
+    "success": {
+      "status": 200,
+      "body": {
+        "id": "demo-student",
+        "token": "demo-student"
+      }
+    },
+    "unverified": {
+      "status": 503,
+      "body": {
+        "code": "PROVIDER_UNAVAILABLE"
+      }
+    },
+    "expired": {
+      "status": 401,
+      "body": {
+        "code": "UNAUTHENTICATED"
+      }
+    }
+  },
+  "closed": {
+    "method": "POST",
+    "path": "/invitations/closed/accept",
+    "status": 409,
+    "body": {
+      "code": "CLOSED"
+    }
+  },
+  "submit": {
+    "method": "POST",
+    "path": "/assignments/a1/submissions",
+    "body": {
+      "operationId": "submit7",
+      "versionId": "ver-07"
+    },
+    "rejected": {
+      "status": 409,
+      "body": {
+        "code": "CLOSED"
+      }
+    },
+    "unknown": {
+      "method": "GET",
+      "path": "/operations/submit7",
+      "success": {
+        "id": "sub-1",
+        "assignmentId": "a1",
+        "versionId": "ver-07"
+      }
+    },
+    "afterReopen": {
+      "operationId": "resubmit8",
+      "versionId": "ver-08"
+    }
+  },
+  "group": {
+    "method": "POST",
+    "path": "/tasks/t1/invitations",
+    "body": {
+      "targets": [
+        {
+          "duty": "annotator"
+        }
+      ]
+    },
+    "allocate": {
+      "method": "POST",
+      "path": "/tasks/t1/allocations",
+      "body": {
+        "items": ["td1"],
+        "participants": [
+          {
+            "invitation": "group",
+            "actor": "demo-student"
+          },
+          {
+            "invitation": "group",
+            "actor": "other"
+          }
+        ]
+      }
+    }
+  }
+}

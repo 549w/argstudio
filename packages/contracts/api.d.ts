@@ -4,22 +4,6 @@
  */
 
 export interface paths {
-    "/spaces/{space}/defaults": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["memberDefaults"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/sessions/wechat": {
         parameters: {
             query?: never;
@@ -68,30 +52,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/spaces": {
+    "/rosters": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["spaces"];
+        get: operations["listRosters"];
         put?: never;
-        post: operations["createSpace"];
+        post: operations["saveRoster"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/spaces/{space}/members": {
+    "/tasks/{task}/rosters/{roster}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["listMembers"];
+        get: operations["checkRoster"];
         put?: never;
         post?: never;
         delete?: never;
@@ -100,23 +84,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/spaces/{space}/invites": {
+    "/invitations/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["previewInvitation"];
         put?: never;
-        post: operations["inviteMember"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/joins/{code}": {
+    "/invitations/{id}/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -125,14 +109,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["joinSpace"];
+        post: operations["acceptInvitation"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/spaces/{space}/members/{actor}": {
+    "/invitations/{id}/revoke": {
         parameters: {
             query?: never;
             header?: never;
@@ -141,7 +125,55 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["changeMembership"];
+        post: operations["withdrawInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["participants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["batchAllocate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{copy}/operations/{op}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["documentReceipt"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -212,7 +244,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{copy}/transfer": {
+    "/documents/{copy}/copy": {
         parameters: {
             query?: never;
             header?: never;
@@ -221,7 +253,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["transferDocument"];
+        post: operations["copyDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -244,32 +276,16 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/invitations/{id}": {
+    "/tasks/{task}/next": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["previewInvitation"];
+        get: operations["nextAssignment"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/{id}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["acceptInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -420,6 +436,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["openNotice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications/{id}/read": {
         parameters: {
             query?: never;
@@ -446,6 +478,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["subscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/delegations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delegate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -516,22 +564,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tasks/{task}/owner": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["delegateTask"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/invitations": {
         parameters: {
             query?: never;
@@ -542,6 +574,22 @@ export interface paths {
         get: operations["pendingInvitations"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/participants/{actor}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["removeParticipant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -660,7 +708,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/items/{item}/answer": {
+    "/learning/comparison": {
         parameters: {
             query?: never;
             header?: never;
@@ -668,6 +716,22 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
+        post: operations["compareLearning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{item}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["currentAnswer"];
         put?: never;
         post: operations["replaceAnswer"];
         delete?: never;
@@ -940,33 +1004,41 @@ export interface components {
         Invitation: {
             taskId: string;
             title: string;
-            space: string;
+            creatorId: string;
+            creator: string;
+            inviter: string;
             /** @enum {string} */
-            status: "pending" | "accepted";
-            inviter?: string;
+            role: "student" | "reviewer" | "annotator";
+            deadline: string | null;
+            stage: string;
+            closed: boolean;
             /** @enum {string} */
-            role?: "annotator" | "reviewer" | "student";
-            deadline?: string | null;
-            organizationId?: string | null;
-            stage?: string;
-            closed?: boolean;
+            status: "accepted" | "pending";
+            /** @enum {string} */
+            allocation: "pending" | "waiting" | "assigned";
+            assignments: components["schemas"]["Assignment"][];
+            canAccept: boolean;
+            restricted: boolean;
+            expiresAt: string;
         };
         Assignment: {
-            id: string;
             taskId: string;
             title: string;
-            space: string;
-            documentId: string;
-            versionId: string;
-            inviter?: string;
+            creatorId: string;
+            creator: string;
+            inviter: string;
             /** @enum {string} */
-            role?: "annotator" | "reviewer" | "student";
-            deadline?: string | null;
-            organizationId?: string | null;
-            stage?: string;
-            closed?: boolean;
-            submittedVersionId?: string | null;
-            taskDocumentId?: string;
+            role: "student" | "reviewer" | "annotator";
+            deadline: string | null;
+            stage: string;
+            closed: boolean;
+            id: string;
+            documentId: string;
+            taskDocumentId: string;
+            versionId: string;
+            submittedVersionId: string | null;
+            epoch: number;
+            actions: components["schemas"]["AllowedActions"];
         };
         Workspace: {
             assignment: components["schemas"]["Assignment"];
@@ -984,15 +1056,163 @@ export interface components {
         };
         Notification: {
             id: string;
-            taskId: string;
             kind: string;
+            taskId: string;
+            assignmentId: string | null;
+            invitationId: string | null;
             read: boolean;
-            assignmentId?: string | null;
             createdAt: string;
         };
         Identity: {
             id: string;
             displayName: string;
+        };
+        WechatSession: {
+            token: string;
+            id: string;
+        };
+        AllowedActions: {
+            save: boolean;
+            submit: boolean;
+            compare: boolean;
+            decide: boolean;
+        };
+        Participant: {
+            taskId: string;
+            title: string;
+            creatorId: string;
+            creator: string;
+            inviter: string;
+            /** @enum {string} */
+            role: "student" | "reviewer" | "annotator";
+            deadline: string | null;
+            stage: string;
+            closed: boolean;
+            id: string;
+            documentId: string;
+            taskDocumentId: string;
+            versionId: string;
+            submittedVersionId: string | null;
+            epoch: number;
+            actions: components["schemas"]["AllowedActions"];
+            actor: string;
+        };
+        AcceptedParticipant: {
+            invitation: string;
+            actor: string;
+            display: string;
+            /** @enum {string} */
+            role: "student" | "reviewer" | "annotator";
+            assignments: string[];
+        };
+        Agreement: {
+            actors: string[];
+            ratio: number | null;
+            warn: boolean;
+        };
+        Decision: {
+            id: string;
+            item: string;
+            stage: string;
+            reviewer: string;
+            reviewed: string[];
+            result: components["schemas"]["document.schema"];
+            reason: string;
+            previous: string | null;
+            created: string;
+            agreement: components["schemas"]["Agreement"][] | null;
+        };
+        Review: {
+            id: string;
+            item: string;
+            actor: string;
+            category: string;
+            reason: string;
+            targets: string[];
+            created: string;
+        };
+        Differences: {
+            boundaries: {
+                matched: {
+                    answer: string;
+                    work: string;
+                    label: boolean;
+                }[];
+                missing: string[];
+                review: string[];
+                extra: string[];
+            };
+            labels: {
+                matched: number;
+                different: {
+                    answer: string;
+                    work: string;
+                    label: boolean;
+                }[];
+            };
+            relations: {
+                matched: {
+                    answer: string;
+                    work: string;
+                }[];
+                missing: string[];
+                extra: string[];
+                unresolved: string[];
+            };
+        };
+        GradeReport: {
+            /** @enum {string} */
+            method: "rules" | "ai";
+            reference: components["schemas"]["document.schema"];
+            answerVersion: string;
+            answerRef?: string;
+            workVersion: string;
+            differences: components["schemas"]["Differences"];
+            review?: string;
+            evaluation?: {
+                model: string;
+                comments: {
+                    target: string;
+                    text: string;
+                }[];
+            };
+        };
+        Grade: {
+            id: string;
+            submission: string;
+            report: components["schemas"]["GradeReport"];
+            by_actor: string;
+            created: string;
+        };
+        Student: {
+            actor: string;
+            copy: string;
+            submission: string | null;
+            version: string | null;
+            report: components["schemas"]["GradeReport"] | null;
+        };
+        RosterEntry: {
+            name: string;
+            number: string;
+            actor?: string;
+        };
+        Reconciliation: {
+            name: string;
+            number: string;
+            actor?: string;
+            /** @enum {string} */
+            status: "notAccepted" | "accepted" | "submitted" | "check";
+            issues: string[];
+        };
+        LearningObservation: {
+            task: string;
+            item: string;
+            participating: boolean;
+            copy: string | null;
+            submission: string | null;
+            version: string | null;
+            hasRecording: boolean;
+            report: components["schemas"]["GradeReport"] | null;
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -1053,47 +1273,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    memberDefaults: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                space: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    edit: boolean;
-                    invite: boolean;
-                    create: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        ok: boolean;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     wechatLogin: {
         parameters: {
             query?: never;
@@ -1115,10 +1294,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        token: string;
-                        id: string;
-                    };
+                    "application/json": components["schemas"]["WechatSession"];
                 };
             };
             /** @description 业务错误 */
@@ -1181,7 +1357,7 @@ export interface operations {
                     "application/json": components["schemas"]["Identity"];
                 };
             };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1192,7 +1368,7 @@ export interface operations {
             };
         };
     };
-    spaces: {
+    listRosters: {
         parameters: {
             query?: never;
             header?: never;
@@ -1210,11 +1386,7 @@ export interface operations {
                     "application/json": {
                         id: string;
                         title: string;
-                        owner_id: string;
-                        admin: boolean;
-                        rights: {
-                            [key: string]: unknown;
-                        };
+                        entries: components["schemas"]["RosterEntry"][];
                     }[];
                 };
             };
@@ -1229,7 +1401,7 @@ export interface operations {
             };
         };
     };
-    createSpace: {
+    saveRoster: {
         parameters: {
             query?: never;
             header?: never;
@@ -1240,6 +1412,11 @@ export interface operations {
             content: {
                 "application/json": {
                     title: string;
+                    entries: {
+                        name: string;
+                        number: string;
+                        actor?: string;
+                    }[];
                 };
             };
         };
@@ -1266,12 +1443,13 @@ export interface operations {
             };
         };
     };
-    listMembers: {
+    checkRoster: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                space: string;
+                task: string;
+                roster: string;
             };
             cookie?: never;
         };
@@ -1284,12 +1462,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        rows: components["schemas"]["Reconciliation"][];
+                        unmatched: {
+                            actor: string;
+                            submitted: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    proof?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    withdrawInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    participants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedParticipant"][];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    batchAllocate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    participants: {
+                        invitation: string;
                         actor: string;
-                        display: string;
-                        admin: boolean;
-                        rights: {
-                            [key: string]: unknown;
-                        };
+                        kind?: string;
+                    }[];
+                    items: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        actor: string;
+                        item: string;
+                        id: string;
                     }[];
                 };
             };
@@ -1304,51 +1659,13 @@ export interface operations {
             };
         };
     };
-    inviteMember: {
+    documentReceipt: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                space: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    actor: string;
-                };
-            };
-        };
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: string;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    joinSpace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code: string;
+                copy: string;
+                op: string;
             };
             cookie?: never;
         };
@@ -1361,55 +1678,11 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        id: string;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    changeMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                space: string;
-                actor: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    admin: boolean;
-                    active: boolean;
-                    rights: {
-                        admin?: boolean;
-                        manageTasks?: boolean;
-                        edit: boolean;
-                        invite: boolean;
-                        create: boolean;
-                    };
-                };
-            };
-        };
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        ok: boolean;
+                        operationId: string;
+                        expectedHead: string;
+                        head: string;
+                        document: components["schemas"]["document.schema"];
+                        preservedBranch: boolean;
                     };
                 };
             };
@@ -1441,7 +1714,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        space: string | null;
                         head: string;
                         origin: Record<string, never> | null;
                         metadata: {
@@ -1472,7 +1744,6 @@ export interface operations {
             content: {
                 "application/json": {
                     document: components["schemas"]["document.schema"];
-                    space?: string;
                 };
             };
         };
@@ -1609,7 +1880,7 @@ export interface operations {
             };
         };
     };
-    transferDocument: {
+    copyDocument: {
         parameters: {
             query?: never;
             header?: never;
@@ -1622,8 +1893,6 @@ export interface operations {
             content: {
                 "application/json": {
                     version: string;
-                    move: boolean;
-                    space: string | null;
                 };
             };
         };
@@ -1634,9 +1903,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        id: string;
-                    } | components["schemas"]["document.schema"];
+                    "application/json": components["schemas"]["document.schema"];
                 };
             };
             /** @description 业务错误 */
@@ -1691,6 +1958,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    onBehalfOf?: string;
                     version: string;
                     labels: {
                         [key: string]: string;
@@ -1730,12 +1998,12 @@ export interface operations {
             };
         };
     };
-    previewInvitation: {
+    nextAssignment: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                task: string;
             };
             cookie?: never;
         };
@@ -1747,41 +2015,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Invitation"];
+                    "application/json": {
+                        assignment: components["schemas"]["Assignment"] | null;
+                    };
                 };
             };
-            /** @description 业务错误，见 README */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    acceptInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Assignment"];
-                };
-            };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1810,7 +2049,7 @@ export interface operations {
                     "application/json": components["schemas"]["Assignment"][];
                 };
             };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1841,7 +2080,7 @@ export interface operations {
                     "application/json": components["schemas"]["Workspace"];
                 };
             };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1955,7 +2194,7 @@ export interface operations {
                     "application/json": components["schemas"]["Workspace"];
                 };
             };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1993,7 +2232,7 @@ export interface operations {
                     "application/json": components["schemas"]["Submission"];
                 };
             };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2090,7 +2329,38 @@ export interface operations {
                     "application/json": components["schemas"]["Notification"][];
                 };
             };
-            /** @description 业务错误，见 README */
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            /** @description 业务错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2171,6 +2441,46 @@ export interface operations {
             };
         };
     };
+    delegate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    actor: string;
+                    createTask: boolean;
+                    upload: boolean;
+                    labels: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     myTasks: {
         parameters: {
             query?: never;
@@ -2189,7 +2499,10 @@ export interface operations {
                     "application/json": {
                         id: string;
                         title: string;
-                        space: string | null;
+                        creatorId: string;
+                        creator: string;
+                        participating: boolean;
+                        canManage: boolean;
                         created: boolean;
                         teaching: boolean;
                         workflow: boolean;
@@ -2218,7 +2531,7 @@ export interface operations {
             content: {
                 "application/json": {
                     title: string;
-                    space?: string;
+                    onBehalfOf?: string;
                     /** @default false */
                     workflow?: boolean;
                     teaching?: {
@@ -2262,10 +2575,12 @@ export interface operations {
                         deadline?: string;
                     }[];
                     targets?: {
-                        actor: string;
+                        actor?: string;
                         /** @enum {string} */
                         duty: "annotator" | "student" | "reviewer";
                         kind?: string;
+                        /** @default false */
+                        restricted?: boolean;
                     }[];
                 };
             };
@@ -2281,9 +2596,12 @@ export interface operations {
                         id: string;
                         items: string[];
                         invitations: {
-                            item: string;
-                            actor: string;
+                            item: string | null;
+                            actor: string | null;
                             id: string;
+                            /** @enum {string} */
+                            role: "student" | "reviewer" | "annotator";
+                            restricted: boolean;
                         }[];
                     };
                 };
@@ -2375,15 +2693,15 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    items: [
-                        string,
-                        ...string[]
-                    ];
+                    /** @default [] */
+                    items?: string[];
                     targets: {
-                        actor: string;
+                        actor?: string;
                         /** @enum {string} */
                         duty: "annotator" | "student" | "reviewer";
                         kind?: string;
+                        /** @default false */
+                        restricted?: boolean;
                     }[];
                     /** Format: date-time */
                     expires?: string;
@@ -2398,9 +2716,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        item: string;
-                        actor: string;
+                        item: string | null;
+                        actor: string | null;
                         id: string;
+                        /** @enum {string} */
+                        role: "student" | "reviewer" | "annotator";
+                        restricted: boolean;
                     }[];
                 };
             };
@@ -2439,49 +2760,13 @@ export interface operations {
                         deadline: string | null;
                         closed: boolean;
                         final: string | null;
-                        participants: {
-                            [key: string]: unknown;
-                        }[];
+                        participants: components["schemas"]["Participant"][];
+                        documentId: string;
+                        kind: string;
+                        assigned: number;
+                        submitted: number;
+                        reviewers: number;
                     }[];
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    delegateTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    actor: string;
-                };
-            };
-        };
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        ok: boolean;
-                    };
                 };
             };
             /** @description 业务错误 */
@@ -2512,8 +2797,43 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        item: string;
+                        item: string | null;
+                        task: string;
                     }[];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeParticipant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+                actor: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
                 };
             };
             /** @description 业务错误 */
@@ -2636,15 +2956,9 @@ export interface operations {
                             version: string;
                             body: components["schemas"]["document.schema"];
                         }[];
-                        agreement: {
-                            [key: string]: unknown;
-                        }[];
-                        decisions: {
-                            [key: string]: unknown;
-                        }[];
-                        notes: {
-                            [key: string]: unknown;
-                        }[];
+                        agreement: components["schemas"]["Agreement"][];
+                        decisions: components["schemas"]["Decision"][];
+                        notes: components["schemas"]["Review"][];
                     };
                 };
             };
@@ -2832,6 +3146,76 @@ export interface operations {
             };
         };
     };
+    compareLearning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    actor: string;
+                    tasks: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningObservation"][];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    currentAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        answerRef: string;
+                        answer: components["schemas"]["document.schema"];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     replaceAnswer: {
         parameters: {
             query?: never;
@@ -2869,6 +3253,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         version: string;
+                        answerRef: string;
                     };
                 };
             };
@@ -3033,9 +3418,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         answer: components["schemas"]["document.schema"];
-                        report: {
-                            [key: string]: unknown;
-                        };
+                        report: components["schemas"]["GradeReport"];
                     };
                 };
             };
@@ -3076,9 +3459,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        report: {
-                            [key: string]: unknown;
-                        };
+                        report: components["schemas"]["GradeReport"];
                     };
                 };
             };
@@ -3114,9 +3495,7 @@ export interface operations {
                     "application/json": {
                         answer: components["schemas"]["document.schema"];
                         work: components["schemas"]["document.schema"];
-                        grades: {
-                            [key: string]: unknown;
-                        }[];
+                        grades: components["schemas"]["Grade"][];
                     };
                 };
             };
@@ -3241,9 +3620,7 @@ export interface operations {
                         metadata: {
                             [key: string]: unknown;
                         };
-                        students: {
-                            [key: string]: unknown;
-                        }[];
+                        students: components["schemas"]["Student"][];
                         submitted: number;
                         graded: number;
                     }[];
@@ -3465,6 +3842,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    onBehalfOf?: string;
                     files: {
                         name: string;
                         /** Format: base64 */

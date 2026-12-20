@@ -4,6 +4,8 @@ import type {
   Identity,
   Invitation,
   Notification,
+  PendingInvitation,
+  TaskParticipation,
   Workspace,
 } from "./api";
 
@@ -19,7 +21,15 @@ export function describeError(error: unknown): string {
     case "NOT_FOUND":
       return "没有找到这份任务，可能已被撤回。";
     case "CLOSED":
-      return "任务已结束，无法继续操作。";
+      return "该文书已关闭，当前无法接受邀请。";
+    case "VERSION_CONFLICT":
+      return "内容已被更新，请刷新后重试。";
+    case "OPERATION_CONFLICT":
+      return "操作与之前的请求不一致，请刷新后重试。";
+    case "INVALID_REQUEST":
+      return "请求内容无效，请刷新后重试。";
+    case "LIMIT_EXCEEDED":
+      return "操作过于频繁，请稍后再试。";
     case "NETWORK":
       return "网络连接失败，请检查网络后重试。";
     default:
@@ -30,10 +40,10 @@ export function describeError(error: unknown): string {
 export function describeLoginError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "FORBIDDEN") {
-      return "当前微信账号尚未绑定 ARG 账号，请联系管理员绑定后再试。";
+      return "当前微信身份无法登录，请核对微信账号后再试。";
     }
     if (error.code === "PROVIDER_UNAVAILABLE") {
-      return "服务端尚未开启微信登录，请联系管理员。";
+      return "微信身份暂时无法核验，请稍后重试，邀请入口会保留。";
     }
   }
   return describeError(error);
@@ -54,6 +64,7 @@ const STAGE_TEXT: Record<string, string> = {
   annotation: "标注",
   review: "复核",
   graph: "论证图",
+  task: "任务级",
 };
 
 export function stageText(stage: string | undefined): string {
@@ -97,27 +108,96 @@ export function identityText(identity: Identity, mock: boolean): string {
 export interface TaskView {
   title: string;
   statusText: string;
+  statusTheme: "default" | "success" | "warning";
   inviter: string;
+  creator: string;
   role: string;
   stage: string;
   deadline: string;
   closed: boolean;
+  waiting: boolean;
+  canAccept: boolean;
+  restricted: boolean;
 }
 
 type TaskInfo = Pick<
   Invitation,
-  "title" | "inviter" | "role" | "stage" | "deadline" | "closed"
+  | "title"
+  | "creator"
+  | "inviter"
+  | "role"
+  | "stage"
+  | "deadline"
+  | "closed"
+  | "status"
+  | "allocation"
+  | "canAccept"
+  | "restricted"
 >;
 
-export function describeTask(info: TaskInfo, accepted: boolean): TaskView {
+export function describeTask(info: TaskInfo): TaskView {
+  const accepted = info.status === "accepted";
+  const waiting = accepted && info.allocation === "waiting";
+  const canAccept = !accepted && info.canAccept;
+  const statusText = waiting
+    ? "待分派"
+    : accepted
+      ? "已接受"
+      : info.closed && !info.canAccept
+        ? "已关闭"
+        : "待确认";
+  const statusTheme = waiting
+    ? "warning"
+    : accepted
+      ? "success"
+      : statusText === "已关闭"
+        ? "warning"
+        : "default";
   return {
     title: info.title,
-    statusText: accepted ? "已接受" : "待确认",
+    statusText,
+    statusTheme,
     inviter: info.inviter ?? "未说明",
+    creator: info.creator ?? "未说明",
     role: roleText(info.role),
     stage: stageText(info.stage),
     deadline: deadlineText(info.deadline),
     closed: Boolean(info.closed),
+    waiting,
+    canAccept,
+    restricted: Boolean(info.restricted),
+  };
+}
+
+export function invitationHint(view: TaskView): string {
+  if (view.waiting) {
+    return "已接受，当前待分派：等待发起人分派文书；分派后会出现在“我参与的任务”里。";
+  }
+  if (view.statusText === "已关闭") {
+    return "该文书已关闭，当前无法接受邀请。";
+  }
+  if (view.statusText === "待确认" && view.restricted && !view.canAccept) {
+    return "这份邀请需要先在微信内完成身份核验后才能接受。";
+  }
+  if (view.statusText === "待确认" && !view.canAccept) {
+    return "当前账号暂时无法接受这份邀请，请核对邀请入口。";
+  }
+  return "";
+}
+
+export interface AssignmentChoiceView {
+  id: string;
+  label: string;
+}
+
+export function describeAssignmentChoice(
+  assignment: Assignment,
+): AssignmentChoiceView {
+  const suffix = assignment.closed ? " · 已结束" : "";
+  return {
+    id: assignment.id,
+    label:
+      "文书 " + assignment.taskDocumentId + " · 分派 " + assignment.id + suffix,
   };
 }
 
@@ -142,6 +222,17 @@ export function describeInvitationItem(
   };
 }
 
+export function describeInvitationFailure(
+  entry: PendingInvitation,
+  error: unknown,
+): InvitationItemView {
+  return {
+    id: entry.id,
+    title: "任务 " + entry.task,
+    description: "暂时无法读取这份邀请：" + describeError(error),
+  };
+}
+
 export interface AssignmentItemView {
   id: string;
   title: string;
@@ -155,8 +246,11 @@ export function describeAssignmentItem(
     roleText(assignment.role),
     stageText(assignment.stage),
     "邀请方 " + (assignment.inviter ?? "未说明"),
-    "分派 " + assignment.id,
   ];
+  if (assignment.creator && assignment.creator !== assignment.inviter) {
+    parts.push("创建者 " + assignment.creator);
+  }
+  parts.push("分派 " + assignment.id);
   if (assignment.closed) parts.push("已结束");
   return {
     id: assignment.id,
@@ -165,15 +259,59 @@ export function describeAssignmentItem(
   };
 }
 
+export interface WaitingTaskView {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export function describeWaitingTask(task: TaskParticipation): WaitingTaskView {
+  return {
+    id: task.id,
+    title: task.title,
+    description: ["待分派", "创建者 " + task.creator, "任务 " + task.id].join(
+      " · ",
+    ),
+  };
+}
+
+export function describeWaitingTasks(
+  tasks: TaskParticipation[],
+  assignments: Assignment[],
+): WaitingTaskView[] {
+  const assignedTasks = new Set(assignments.map((item) => item.taskId));
+  return tasks
+    .filter((task) => task.participating && !assignedTasks.has(task.id))
+    .map(describeWaitingTask);
+}
+
+const ACTION_TEXT: Array<[keyof Assignment["actions"], string]> = [
+  ["save", "保存"],
+  ["submit", "提交"],
+  ["compare", "比对"],
+  ["decide", "裁定"],
+];
+
+export function actionsText(actions: Assignment["actions"]): string {
+  const labels = ACTION_TEXT.filter(([key]) => actions[key]).map(
+    ([, label]) => label,
+  );
+  return labels.length > 0 ? labels.join("、") : "无";
+}
+
 export interface ProgressView {
   title: string;
   inviter: string;
+  creator: string;
   role: string;
   stage: string;
   deadline: string;
   closed: boolean;
   versionId: string;
   submission: string;
+  assignmentId: string;
+  taskDocumentId: string;
+  actions: string;
 }
 
 export function describeProgress(workspace: Workspace): ProgressView {
@@ -181,12 +319,16 @@ export function describeProgress(workspace: Workspace): ProgressView {
   return {
     title: assignment.title,
     inviter: assignment.inviter ?? "未说明",
+    creator: assignment.creator ?? "未说明",
     role: roleText(assignment.role),
     stage: stageText(assignment.stage),
     deadline: deadlineText(assignment.deadline),
     closed: Boolean(assignment.closed),
     versionId: assignment.versionId,
     submission: submissionText(assignment.submittedVersionId),
+    assignmentId: assignment.id,
+    taskDocumentId: assignment.taskDocumentId,
+    actions: actionsText(assignment.actions),
   };
 }
 
@@ -208,6 +350,7 @@ export interface NoticeView {
   description: string;
   read: boolean;
   assignmentId: string | null;
+  invitationId: string | null;
 }
 
 export function describeNotice(notice: Notification): NoticeView {
@@ -217,9 +360,22 @@ export function describeNotice(notice: Notification): NoticeView {
     description: "任务 " + notice.taskId + " · " + formatTime(notice.createdAt),
     read: notice.read,
     assignmentId: notice.assignmentId ?? null,
+    invitationId: notice.invitationId ?? null,
   };
 }
 
 export function unreadCount(notices: Notification[]): number {
   return notices.filter((notice) => !notice.read).length;
+}
+
+export function describeNoticeError(error: unknown): string {
+  if (
+    error instanceof ApiError &&
+    (error.code === "NOT_FOUND" ||
+      error.code === "FORBIDDEN" ||
+      error.code === "UNAVAILABLE")
+  ) {
+    return "这条提醒已失效或不属于当前账号，请在“我参与的任务”中查看最新进度。";
+  }
+  return describeError(error);
 }

@@ -9,21 +9,43 @@
     <view class="section-label">服务地址</view>
     <view class="section-value">{{envLabel}}</view>
   </view>
-  <view class="section" wx:if="{{invitations.length > 0}}">
+  <view class="section" wx:if="{{invitationsState !== 'idle'}}">
     <view class="section-label">待接受的邀请</view>
-    <t-cell-group>
-      <t-cell
-        wx:for="{{invitations}}"
-        wx:key="id"
-        title="{{item.title}}"
-        description="{{item.description}}"
-        note="去接受"
-        arrow
-        hover
-        data-id="{{item.id}}"
-        bind:click="openInvitation"
-      />
-    </t-cell-group>
+    <t-loading
+      wx:if="{{invitationsState === 'loading'}}"
+      theme="circular"
+      size="32rpx"
+      text="正在加载待接受的邀请…"
+    />
+    <block wx:if="{{invitationsState === 'failed'}}">
+      <view class="section-value error-text">{{invitationsError}}</view>
+      <view class="actions">
+        <t-button variant="outline" block bind:tap="retryInvitations">
+          重新加载邀请
+        </t-button>
+      </view>
+    </block>
+    <block wx:if="{{invitationsState === 'ready' && invitations.length > 0}}">
+      <t-cell-group>
+        <t-cell
+          wx:for="{{invitations}}"
+          wx:key="id"
+          title="{{item.title}}"
+          description="{{item.description}}"
+          note="去接受"
+          arrow
+          hover
+          data-id="{{item.id}}"
+          bind:click="openInvitation"
+        />
+      </t-cell-group>
+    </block>
+    <view
+      wx:if="{{invitationsState === 'ready' && invitations.length === 0}}"
+      class="section-value hint"
+    >
+      暂无待接受的邀请。
+    </view>
   </view>
   <view class="section" wx:if="{{noticeHint}}">
     <view class="section-value error-text">{{noticeHint}}</view>
@@ -56,7 +78,9 @@
     >
       重试读取身份
     </t-button>
-    <t-button theme="primary" block bind:tap="openAssignments">我参与的任务</t-button>
+    <t-button theme="primary" block bind:tap="openAssignments">
+      我参与的任务
+    </t-button>
     <t-button variant="outline" block bind:tap="openNotifications">
       站内通知{{unread > 0 ? '（' + unread + ' 条未读）' : ''}}
     </t-button>

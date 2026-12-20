@@ -1,27 +1,53 @@
-import { acceptWithRecheck, previewInvitation } from "../../services/api";
-import { client } from "../../services/env";
 import {
+  acceptWithRecheck,
+  type Invitation,
+  previewInvitation,
+} from "../../services/api";
+import { loginWithWechat } from "../../services/auth";
+import { ApiError } from "../../services/client";
+import { client, env } from "../../services/env";
+import {
+  describeAssignmentChoice,
   describeError,
+  describeLoginError,
   describeTask,
+  invitationHint,
+  type AssignmentChoiceView,
   type TaskView,
 } from "../../services/view";
 
 type State =
-  "loading" | "ready" | "accepting" | "rechecking" | "accepted" | "failed";
+  | "loading"
+  | "logging"
+  | "ready"
+  | "accepting"
+  | "rechecking"
+  | "accepted"
+  | "login"
+  | "failed";
+
+let requestSeq = 0;
 
 Page({
   data: {
     id: "",
     state: "loading" as State,
     view: null as TaskView | null,
+    hint: "",
     assignmentId: "",
+    choices: [] as AssignmentChoiceView[],
+    failedTitle: "无法打开邀请",
     errorText: "",
+    showPrimary: false,
+    primaryText: "",
+    primaryBusy: false,
   },
   onLoad(query: Record<string, string | undefined>) {
     const id = query.id;
     if (!id) {
       this.setData({
         state: "failed",
+        failedTitle: "无法打开邀请",
         errorText: "链接不完整，无法打开邀请。",
       });
       return;
@@ -29,49 +55,192 @@ Page({
     this.setData({ id });
   },
   onShow() {
-    if (this.data.id && this.data.state !== "accepting") void this.load();
+    const busy =
+      this.data.state === "accepting" ||
+      this.data.state === "rechecking" ||
+      this.data.state === "logging";
+    if (this.data.id && !busy) void this.load();
+  },
+  applyInvitation(invitation: Invitation) {
+    const view = describeTask(invitation);
+    const accepted = invitation.status === "accepted";
+    const assigned = accepted && invitation.allocation === "assigned";
+    const choices =
+      assigned && invitation.assignments.length > 1
+        ? invitation.assignments.map(describeAssignmentChoice)
+        : [];
+    const assignmentId =
+      assigned && invitation.assignments.length === 1
+        ? invitation.assignments[0]!.id
+        : "";
+    const hint =
+      assigned && invitation.assignments.length === 0
+        ? "暂时没有可打开的分派，请刷新邀请状态后重试。"
+        : invitationHint(view);
+    this.setData({
+      view,
+      hint,
+      assignmentId,
+      choices,
+      state: accepted ? "accepted" : "ready",
+      errorText: "",
+      showPrimary: accepted ? Boolean(assignmentId) : view.canAccept,
+      primaryText: accepted ? "查看任务进度" : "确认接受任务",
+      primaryBusy: false,
+    });
   },
   async load() {
-    this.setData({ state: "loading", errorText: "" });
+    const id = this.data.id;
+    if (!id) return;
+    const seq = ++requestSeq;
+    const token = client.getToken();
+    this.setData({
+      state: "loading",
+      failedTitle: "无法打开邀请",
+      errorText: "",
+      view: null,
+      hint: "",
+      assignmentId: "",
+      choices: [],
+      showPrimary: false,
+      primaryText: "",
+      primaryBusy: false,
+    });
     try {
-      const invitation = await previewInvitation(client, this.data.id);
-      const accepted = invitation.status === "accepted";
-      this.setData({
-        view: describeTask(invitation, accepted),
-        state: accepted ? "accepted" : "ready",
-      });
+      const invitation = await previewInvitation(client, id);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      this.applyInvitation(invitation);
     } catch (error) {
-      this.setData({ state: "failed", errorText: describeError(error) });
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (
+        error instanceof ApiError &&
+        error.code === "UNAUTHENTICATED" &&
+        env.mockToken === null
+      ) {
+        this.setData({
+          state: "login",
+          showPrimary: false,
+          primaryText: "",
+          primaryBusy: false,
+        });
+        return;
+      }
+      this.setData({
+        state: "failed",
+        failedTitle: "无法打开邀请",
+        errorText: describeError(error),
+        showPrimary: false,
+        primaryText: "",
+        primaryBusy: false,
+      });
     }
   },
   async accept() {
-    if (this.data.state !== "ready") return;
-    this.setData({ state: "accepting", errorText: "" });
-    const result = await acceptWithRecheck(client, this.data.id, () =>
-      this.setData({ state: "rechecking" }),
+    const view = this.data.view;
+    if (this.data.state !== "ready" || !view || !view.canAccept) return;
+    const id = this.data.id;
+    const seq = ++requestSeq;
+    const token = client.getToken();
+    this.setData({
+      state: "accepting",
+      errorText: "",
+      showPrimary: true,
+      primaryText: "正在接受…",
+      primaryBusy: true,
+    });
+    const result = await acceptWithRecheck(
+      client,
+      id,
+      () => {
+        if (seq === requestSeq) {
+          this.setData({
+            state: "rechecking",
+            showPrimary: true,
+            primaryText: "正在确认接受结果…",
+            primaryBusy: true,
+          });
+        }
+      },
+      () => seq === requestSeq && client.getToken() === token,
     );
+    if (seq !== requestSeq || client.getToken() !== token) return;
     if (result.kind === "rejected") {
-      this.setData({ state: "failed", errorText: describeError(result.error) });
+      if (result.error.code === "UNAUTHENTICATED" && env.mockToken === null) {
+        this.setData({
+          state: "login",
+          view: null,
+          hint: "",
+          assignmentId: "",
+          choices: [],
+          showPrimary: false,
+          primaryText: "",
+          primaryBusy: false,
+        });
+        return;
+      }
+      this.setData({
+        state: "failed",
+        failedTitle: "无法完成操作",
+        errorText: describeError(result.error),
+        view: null,
+        hint: "",
+        assignmentId: "",
+        choices: [],
+        showPrimary: false,
+        primaryText: "",
+        primaryBusy: false,
+      });
       return;
     }
+    this.applyInvitation(result.invitation);
+  },
+  async loginAndReload() {
+    if (this.data.state !== "login") return;
+    const seq = ++requestSeq;
     this.setData({
-      state: "accepted",
-      assignmentId: result.assignment.id,
-      view: describeTask(result.assignment, true),
+      state: "logging",
+      errorText: "",
+      showPrimary: false,
+      primaryText: "",
+      primaryBusy: false,
     });
+    try {
+      await loginWithWechat(client);
+    } catch (error) {
+      if (seq !== requestSeq) return;
+      this.setData({
+        state: "failed",
+        failedTitle: "微信登录未完成",
+        errorText: describeLoginError(error),
+      });
+      return;
+    }
+    if (seq !== requestSeq) return;
+    await this.load();
+  },
+  primaryAction() {
+    if (this.data.state === "ready") void this.accept();
+    else if (this.data.state === "accepted") this.openAssignment();
   },
   openAssignment() {
-    if (!this.data.view) return;
+    const id = this.data.assignmentId;
+    if (!id) return;
     wx.navigateTo({
-      url: this.data.assignmentId
-        ? "/pages/assignment/index?id=" + this.data.assignmentId
-        : "/pages/assignments/index",
+      url: "/pages/assignment/index?id=" + encodeURIComponent(id),
     });
+  },
+  openChoice(event: WechatMiniprogram.BaseEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (typeof id === "string" && id) {
+      wx.navigateTo({
+        url: "/pages/assignment/index?id=" + encodeURIComponent(id),
+      });
+    }
   },
   onShareAppMessage() {
     return {
       title: "ARG 任务邀请",
-      path: "/pages/invitation/index?id=" + this.data.id,
+      path: "/pages/invitation/index?id=" + encodeURIComponent(this.data.id),
       imageUrl: "/assets/share-cover.png",
     };
   },

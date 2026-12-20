@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
 import schema from "../packages/contracts/document.schema.json";
-import example from "../docs/design/examples/labor.json";
+import example from "../packages/contracts/examples/labor.json";
 
 const ajv = new Ajv({ strict: false })
   .addSchema(schema, "document.schema.json")
@@ -48,27 +48,49 @@ export async function handoff(url: string) {
     accept = invitation + "/accept",
     item = "/assignments/a1";
   await call(invitation, "GET", undefined, 401, "");
-  await call("/invitations", "GET", undefined, 401, "");
   await call("/invitations/expired/accept", "POST", undefined, 410);
   await call(accept, "POST", undefined, 403, "other");
   await call(item, "GET", undefined, 403);
-  expect(await call("/invitations")).toEqual([{ id: "demo", item: "td1" }]);
-  const seeded: Array<{ id: string }> = await call("/assignments");
-  expect(seeded.map(({ id }) => id)).toEqual(["a2", "a3"]);
+  expect(await call("/assignments")).toEqual([]);
   expect(await call(invitation)).toMatchObject({ status: "pending" });
-  const [one, two] = await Promise.all([
+  const [accepted, two] = await Promise.all([
     call(accept, "POST"),
     call(accept, "POST"),
   ]);
-  expect(one).toEqual(two);
-  const notices: Array<{ id: string; taskId: string; assignmentId: string }> =
-    await call("/notifications");
-  expect(notices).toContainEqual(
-    expect.objectContaining({ taskId: "t1", assignmentId: "a1" }),
-  );
-  expect(notices.map(({ id }) => id)).toEqual(["n1", "n2", "n3"]);
-  expect(await call("/invitations")).toEqual([]);
-  expect(await call("/assignments")).toEqual([one, ...seeded]);
+  expect(accepted).toEqual(two);
+  expect(await call(invitation)).toEqual(accepted);
+  const [one] = accepted.assignments;
+  expect(one.id).toBe("a1");
+  expect(await call("/tasks")).toMatchObject([
+    { id: one.taskId, participating: true },
+  ]);
+  expect(await call(invitation)).toMatchObject({
+    status: "accepted",
+    allocation: "assigned",
+    canAccept: false,
+    assignments: [one],
+  });
+  for (const field of [
+    "creatorId",
+    "inviter",
+    "role",
+    "stage",
+    "actions",
+    "deadline",
+    "versionId",
+    "submittedVersionId",
+    "taskDocumentId",
+  ]) {
+    const broken = { ...one };
+    delete broken[field];
+    expect(ajv.validate("arg#/components/schemas/Assignment", broken)).toBe(
+      false,
+    );
+  }
+  expect(await call("/notifications")).toMatchObject([
+    { taskId: "t1", assignmentId: "a1" },
+  ]);
+  expect(await call("/assignments")).toEqual([one]);
   const first = await call(item);
   expect(first.document).toMatchObject({
     versionId: "ver-07",
@@ -78,6 +100,7 @@ export async function handoff(url: string) {
   });
   const submit = { operationId: "submit7", versionId: "ver-07" };
   const receipt = await call(item + "/submissions", "POST", submit);
+  expect(await call("/operations/submit7")).toEqual(receipt);
   const data = structuredClone(example);
   const write = { operationId: "save8", document: data };
   data.relations[0]!.args[0] = "missing";
