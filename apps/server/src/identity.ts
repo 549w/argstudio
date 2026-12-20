@@ -9,17 +9,56 @@ export async function clearExpiredKeys(pool: Pool) {
   );
 }
 
+export function deviceLab() {
+  const env = process.env;
+  return (
+    env.WECHAT_DEVICE_LOGIN === "isolated" &&
+    env.NODE_ENV !== "production" &&
+    env.ARG_TEST_PG === "1" &&
+    env.PGDATABASE === "arg_test" &&
+    ["127.0.0.1", "localhost"].includes(env.PGHOST ?? "") &&
+    ["127.0.0.1", "localhost"].includes(env.HOST ?? "127.0.0.1")
+  );
+}
 export async function identify(
   db: Db,
   token: string,
   logout = false,
 ): Promise<string> {
   const query = logout
-    ? "select actor from sessions where digest=$1 and expires>now() for update"
-    : "select actor from sessions where digest=$1 and expires>now() for share";
+    ? "select actor,channel from sessions where digest=$1 and expires>now() for update"
+    : "select actor,channel from sessions where digest=$1 and expires>now() for share";
   const s = (await db.query(query, [digest(token)])).rows[0];
-  requireThat(token && s, 401, "UNAUTHENTICATED");
+  requireThat(
+    token &&
+      s &&
+      (s.channel === "wechat" ||
+        (s.channel === "device"
+          ? deviceLab()
+          : process.env.NODE_ENV !== "production")),
+    401,
+    "UNAUTHENTICATED",
+  );
   return s.actor;
+}
+
+export async function issueSession(
+  db: Db,
+  id: string,
+  wechat?: { app: string; key: unknown },
+) {
+  const token = uid() + uid();
+  const session = digest(token);
+  await db.query(
+    "insert into sessions(digest,actor,expires,wechat_key,channel) values($1,$2,now()+interval '12 hours',$3,$4)",
+    [
+      session,
+      id,
+      wechat ? sealSession(wechat.key, session, wechat.app) : null,
+      wechat ? "wechat" : "device",
+    ],
+  );
+  return { token, id };
 }
 
 // The mini program is the only verified issuer today. A client cannot supply a user id.
@@ -78,17 +117,10 @@ export const identity = [
       const person = (
         await db.query("select id from people where wechat=$1", [handle])
       ).rows[0];
-      const token = uid() + uid();
-      const session = digest(token);
-      await db.query(
-        "insert into sessions(digest,actor,expires,wechat_key) values($1,$2,now()+interval '12 hours',$3)",
-        [
-          session,
-          person.id,
-          sealSession(verified.data.sessionKey, session, app),
-        ],
-      );
-      return { token, id: person.id };
+      return issueSession(db, person.id, {
+        app,
+        key: verified.data.sessionKey,
+      });
     },
   ),
   post("/sessions/logout", "logout", empty, async ({ db, token }) => {

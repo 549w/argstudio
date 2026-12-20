@@ -8,9 +8,11 @@ import { review } from "./review.ts";
 import { tasks } from "./tasks.ts";
 import { assignments } from "./assignments.ts";
 import { documents } from "./documents.ts";
+import { deviceLogin } from "./device-login.ts";
 import { identity } from "./identity.ts";
 export const routes = [
   ...identity,
+  ...deviceLogin,
   ...rosters,
   ...invitations,
   ...documents,
@@ -22,3 +24,12 @@ export const routes = [
   ...exchange,
   ...uploads,
 ];
+
+export function isPublic(name: string) {
+  return [
+    "wechatLogin",
+    "startDeviceLogin",
+    "pollDeviceLogin",
+    "cancelDeviceLogin",
+  ].includes(name);
+}
