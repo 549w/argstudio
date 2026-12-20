@@ -43,6 +43,7 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { assignmentApi } from "../apps/workbench/src/api.ts";
 import { wechatFixture, phone } from "./wechat-handoff.ts";
 import {
   acceptWithRecheck,
@@ -2965,5 +2966,229 @@ pg.each([true, false])(
       ).toEqual([{ delivery: "failed", attempts: 5 }]);
       expect((await openNotice(client, id)).read).toBe(true);
     }
+  },
+);
+
+pg(
+  "device login requires live WeChat consent and consumes once under concurrent polling",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup({
+      wechat: async (code) => ({ app: "mini", openid: code }),
+    });
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    const first = await call("/sessions/wechat", "", { code: "first" });
+    const second = await call("/sessions/wechat", "", { code: "second" });
+    const root = "/sessions/device";
+    const start = () => call(root, "", { client: "electron" });
+    const { requestId, pollToken, client, code, expiresAt } = await start();
+    const secret = { requestId, pollToken };
+    const path = root + "/" + requestId;
+    const decision = path + "/decision";
+    const approve = { decision: "approve" };
+    const poll = root + "/poll";
+    await call(path, "", undefined, 401);
+    await call(path, "teacher", undefined, 403);
+    expect(await call(path, first.token)).toEqual({ client, code, expiresAt });
+    expect(await call(poll, "", secret)).toEqual({ status: "pending" });
+    await call(poll, "", { requestId, pollToken: "0".repeat(64) }, 410);
+    await call(decision, first.token, { ...approve, actor: second.id }, 400);
+    await call(decision, first.token, approve);
+    await call(decision, second.token, approve, 410);
+    expect(
+      (
+        await Promise.all([
+          call(poll, "", secret, [200, 410]),
+          call(poll, "", secret, [200, 410]),
+        ])
+      ).sort(),
+    ).toEqual([200, 410]);
+    expect(
+      (
+        await pool.query(
+          "select actor,wechat_key from sessions where channel='device'",
+        )
+      ).rows,
+    ).toEqual([{ actor: first.id, wechat_key: null }]);
+    await call(poll, "", secret, 410);
+    const expired = await start();
+    await pool.query("update device_logins set expires=now() where id=$1", [
+      expired.requestId,
+    ]);
+    await call(
+      root + "/" + expired.requestId + "/decision",
+      first.token,
+      approve,
+      410,
+    );
+    for (const action of ["cancel", "reject", "logout"]) {
+      const { requestId, pollToken } = await start();
+      const body = { requestId, pollToken };
+      const url = root + "/" + requestId + "/decision";
+      if (action === "cancel") await call(root + "/cancel", "", body);
+      else if (action === "reject")
+        await call(url, first.token, { decision: "reject" });
+      else {
+        await call(url, first.token, approve);
+        await call("/sessions/logout", first.token, {});
+      }
+      await call(poll, "", body, 410);
+    }
+    vi.stubEnv("NODE_ENV", "production");
+    await call(root, "", { client: "web" }, 503);
+    await call("/me", "teacher", undefined, 401);
+    expect((await call("/me", second.token)).id).toBe(second.id);
+  },
+);
+
+pg(
+  "management invitation list follows delegation, scope, acceptance, deadlines and withdrawal",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const grant = (createTask: boolean) =>
+      call("/delegations", "teacher", {
+        actor: "delegate",
+        createTask,
+        upload: true,
+        labels: false,
+      });
+    await grant(true);
+    const t = await call("/tasks", "delegate", {
+      onBehalfOf: "teacher",
+      title: "同名",
+      materials: [{ from: { document: sample } }],
+      targets: [
+        { duty: "annotator", actor: "other" },
+        { duty: "annotator", restricted: true },
+        { duty: "reviewer" },
+      ],
+    });
+    const path = "/tasks/" + t.id + "/invitations";
+    const rows = await call(path, "delegate");
+    expect(rows).toEqual(await call(path));
+    expect(rows).toHaveLength(3);
+    expect(
+      rows.find((x: { restricted: boolean }) => x.restricted),
+    ).toMatchObject({
+      id: t.invitations[1].id,
+      task: t.id,
+      item: t.items[0],
+      actor: null,
+    });
+    expect(JSON.stringify(rows)).not.toContain("activityId");
+    await call(path, "other", undefined, 403);
+    await call("/invitations/" + t.invitations[0].id + "/accept", "other", {});
+    expect(await call(path)).toHaveLength(2);
+    const [group] = await call(path, "delegate", {
+      targets: [{ duty: "annotator" }],
+    });
+    await call("/invitations/" + group.id + "/accept", "other", {});
+    expect(await call(path)).toHaveLength(3);
+    await call("/invitations/" + group.id + "/revoke", "delegate", {});
+    await grant(false);
+    await call(path, "delegate", undefined, 403);
+    await pool.query("update cases set deadline=now() where task=$1", [t.id]);
+    expect(await call(path)).toMatchObject([{ role: "reviewer" }]);
+    await pool.query("update invitations set expires=now() where task=$1", [
+      t.id,
+    ]);
+    expect(await call(path)).toEqual([]);
+  },
+);
+
+pg(
+  "E01 E02 E06 E07 same WeChat actor accepts on phone, submits V8 on desktop and sees V9 unsubmitted on phone",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    vi.stubEnv("VITE_ARG_API_BASE_URL", url);
+    const { client, state } = phone(url);
+    const mobile = await wechatLogin(client, "first");
+    state.token = mobile.token;
+    const root = "/sessions/device";
+    const { requestId, pollToken, code } = await call(root, "", {
+      client: "web",
+    });
+    const path = root + "/" + requestId;
+    expect(await call(path, mobile.token)).toMatchObject({
+      client: "web",
+      code,
+    });
+    await call(path + "/decision", mobile.token, { decision: "approve" });
+    const { session } = await call(root + "/poll", "", {
+      requestId,
+      pollToken,
+    });
+    expect(session.id).toBe(mobile.id);
+    expect(session.token).not.toBe(mobile.token);
+    expect(await call("/me", session.token)).toEqual(
+      await call("/me", mobile.token),
+    );
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "off");
+    await call("/me", session.token, undefined, 401);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    const next = await call(root, "", { client: "web" });
+    await call(
+      root + "/" + next.requestId + "/decision",
+      session.token,
+      { decision: "approve" },
+      403,
+    );
+    const task = await call("/tasks", "teacher", {
+      title: "劳务案",
+      materials: [{ from: { document: sample } }],
+      targets: [{ duty: "annotator" }],
+    });
+    const [share] = await call("/tasks/" + task.id + "/invitations");
+    const accepted = await acceptWithRecheck(client, share.id);
+    if (accepted.kind !== "accepted") throw accepted.error;
+    const id = accepted.invitation.assignments[0]!.id;
+    const desktop = assignmentApi(session.token);
+    const start = await desktop.open(id);
+    expect(start.document.versionId).toBe(sample.versionId);
+    const eight = await desktop.save(id, {
+      operationId: "save-v8",
+      document: sample as unknown as Doc,
+    });
+    const body = {
+      operationId: "submit-v8",
+      versionId: eight.document.versionId,
+    };
+    const receipt = await desktop.submit(id, body);
+    const nine = await desktop.save(id, {
+      operationId: "save-v9",
+      document: eight.document,
+    });
+    expect(await listAssignments(client)).toMatchObject([
+      {
+        id,
+        versionId: nine.document.versionId,
+        submittedVersionId: eight.document.versionId,
+      },
+    ]);
+    const schedule = "/items/" + task.items[0] + "/schedule";
+    await call(schedule, "teacher", { action: "close", epoch: 0 });
+    expect(await desktop.submit(id, body)).toEqual(receipt);
+    expect(await call("/operations/submit-v8", session.token)).toEqual(receipt);
+    await expect(
+      desktop.submit(id, {
+        operationId: "submit-new",
+        versionId: nine.document.versionId,
+      }),
+    ).rejects.toMatchObject({ code: "CLOSED" });
+    await call(schedule, "teacher", { action: "reopen", epoch: 1 });
+    expect(
+      (await pool.query("select version from submissions where copy=$1", [id]))
+        .rows,
+    ).toEqual([{ version: body.versionId }]);
+    await call("/sessions/logout", session.token, {});
+    await call("/me", session.token, undefined, 401);
+    expect((await call("/me", mobile.token)).id).toBe(mobile.id);
   },
 );
