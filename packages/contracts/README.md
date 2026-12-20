@@ -1,8 +1,15 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.4.0**　按 DD-015、016、026 迁移。删除旧组织字段与路由。用任务、任务文书和分派 ID 定位工作。客户端按生成类型读取必填字段，替换旧测试数据。
+**契约 0.6.1**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
 
-本版更改了单份邀请的接受响应、答案替换的并发条件和版本路径的校验。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
+- GET `/invitations` 只列当前用户未接受且仍有效的定向邀请。保留 id、item、task，新增 title、creatorId、inviter、role、restricted、expiresAt。自建样例须补齐字段。按 id 打开邀请再检查 canAccept，列表不代表接收资格。受限邀请核验失败时保留原邀请，不重发普通邀请。
+- GET `/subscriptions` 返回当前用户的消息投递偏好 `{allowed}`，未设置为 false。POST 传相同结构。该值不代表微信平台授权或送达。按 id 重新 GET `/notifications/{id}` 再标记已读，失权时清除本地详情。
+- 接受、重试和预览都读 Invitation。按当前用户和原邀请恢复，先看 status，已接受时看 assignments 数量。0 份显示待分派，1 份直达，多份选择。手机和工作台对照 assignment.id、versionId、submittedVersionId。
+- 先升级服务端再采用新字段。仅消费原字段的客户端可继续使用。
+
+**契约 0.5.0**　沿用 0.4.0 的邀请与版本规则，增加裁定证据、工作流提示、定稿回看与学情筛选。用任务、任务文书和分派 ID 定位工作。客户端更新生成类型时，同步补齐测试数据中的裁定记录、阶段及学情字段。
+
+从 0.4.0 起，单份邀请的接受响应、答案替换的并发条件和版本路径的校验有变。按 DD-015、016、026 迁移，删除旧组织字段与路由。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
 
 根目录运行 `pnpm mock`。另一终端模拟同一用户在手机接受邀请，电脑查询分派并打开文书。
 
@@ -51,6 +58,28 @@ Mock 可用 demo、group、multi、closed、expired 走查单份、等待、多�
 - 授权以每份 actions 和服务端复核为准。区分保存与提交两个版本。GET /tasks/{task}/next 返回下一份可提交且未提交的 assignment 或 null。GET /notifications/{id} 重查可见通知。GET /documents/{copy}/operations/{op} 取个人文书保存回执。
 - 教师用 GET /items/{item}/answer 取得 answer 和 answerRef。替换时按样例 answer.body 将 answerRef 原样传作 expected，answer 可引用文书来源。POST 成功保存返回的新 answerRef。换同号文书或选回历史答案都会生成新引用，过期请求收到 409 VERSION_CONFLICT，重新读取并让教师确认。已有批改不会自动重算。查看 grades[].report.reference 和 answerVersion 可追溯原依据，新记录也含 answerRef。学生读取教师接口返回 403。样例 answer.current、success、stale 分别对应读取、切换和旧请求冲突。
 
+## 裁定、工作流与学情
+
+[请求及真实响应样例](examples/workflow.json)来自本机 Nest 和隔离 PostgreSQL，使用合成身份和文书。下列分派路径以 `/assignments/{id}` 为前缀。Mock 演示初始工作流和未定稿状态，完整争议处理与学情查询需启动真实服务。
+
+- 裁定者从 GET `/comparison` 取得当前提交。POST `/reviews` 的 targets 填提交 ID，anchors 用 submission 和 element 标记具体要素。reason 供裁定者讨论。只在普通任务且仅针对一份提交时可以另填 feedback 发给作者。样例 note 发起争议，reply 用 resolves 指向 first.id 并保持同一组 targets。并发解决时只有一次成功，409 后刷新比对。记录意见不会自动定稿。
+- 切换阶段或目标已有新提交时，旧意见的 current 为 false。裁定者用 GET `/review-sources/{submission}` 查同一任务文书的原始证据。标注者无此权限。
+- 标注者用 GET `/workflow` 读取阶段、版本和本人反馈。EARLY_ANNOTATIONS 提醒切分阶段已提前标注，BOUNDARIES_CHANGED 提醒边界偏离统一起点。两者均不阻止保存。按 feedback 内的 submission 和 version 定位历史反馈，避免套在最新草稿上。
+- 普通任务标注者用 GET `/final` 回看已确认定稿。work 是定稿采用的本人提交版本，未引用本人提交时 submission、work、differences 均为空。无定稿返回 404，教学分派返回 403。
+- 教师用 GET `/tasks/{task}/learning` 取当前学情，或 POST `/tasks/{task}/learning/query` 按示例 query 筛选。actor 与 metadata 均可省略，同时提供时须同时匹配。提交数与批改数仅统计有效学生分派在当前阶段的最新提交，切分阶段的提交不会带入下一阶段。
+
+## 工作台图示随 ZIP 导出
+
+POST `/exports` 选择 zip 时，每项可选传 `diagram: { documentId, versionId, png }`。由工作台导出相应快照图示，png 为 PNG 字节的 Base64 正文，去掉 data URL 前缀。服务按 source 再校验访问权和文书、版本标识，失配返回 409，须刷新文书并重绘。图片由客户端提供，标识一致不能证明像素忠实于文书。JSON 导出不接受图示，旧请求不受影响。
+
+采用 8 位非交错 RGB 或 RGBA，单边最多 8192 像素，每图 Base64 最长 4 MiB，单请求累计最多 1200 万像素，仍受 10 MB 请求上限约束。创建时校验标识和尺寸，构建时解析、重编码，失败返回 400。ZIP 内同目录同名 PNG 仅供查看，导入仍只认文书 JSON。JPG、SVG 保留工作台本地导出。此路径使用真实服务，Mock 不生成 ZIP。
+
 ## 工作台交换
 
 [劳务案诊断样例](examples/diagnostics.json) 的 target 指向要替换的要素，issues 是阻断位置。未分类标记保留 null 并由工作台提示，关系空端点、M 方向颠倒等阻断正式定稿、成果导入和导出，返回 422 INVALID_SYNTAX 和要素 ID。允许暂存和提交问题草稿。相同规范版本必须对应相同定义，冲突返回 400 INVALID_REQUEST。模板、任务、批改和授权信息不得混入交换文书。
+
+### 0.6.1 导出状态与 ZIP 回导
+
+GET /exports/{job} 返回 state、progress、failureCode、retryable 和 downloads。queued 等待构建，ready 可下载，failed 时停止轮询。指南缺失或版本不符时返回 UNAVAILABLE，修正后可重试同一任务的 build。损坏 PNG、超出容量等 INVALID_REQUEST 需修改素材或拆分后另建任务。重试成功后 failureCode 为 null，retryable 为 false。
+
+ZIP 压缩后和解压后各不超过 24 MiB。POST /imports 的 JSON 请求上限为 32 MiB 加 1 KiB 包装余量，其他接口仍为 10 MiB。客户端直接传下载得到的 Base64 正文。

@@ -44,6 +44,23 @@ export async function handoff(url: string) {
     return payload;
   }
   expect(await call("/me")).toMatchObject({ id: "demo-student" });
+  await call("/invitations", "GET", undefined, 401, "");
+  expect(await call("/invitations")).toMatchObject([
+    {
+      id: "demo",
+      item: "td1",
+      task: "t1",
+      inviter: "teacher",
+      role: "annotator",
+      restricted: false,
+    },
+  ]);
+  expect(await call("/subscriptions")).toEqual({ allowed: false });
+  for (const allowed of [true, false]) {
+    await call("/subscriptions", "POST", { allowed });
+    expect(await call("/subscriptions")).toEqual({ allowed });
+  }
+  await call("/subscriptions", "POST", { allowed: "false" }, 400);
   const invitation = "/invitations/demo",
     accept = invitation + "/accept",
     item = "/assignments/a1";
@@ -58,6 +75,15 @@ export async function handoff(url: string) {
     call(accept, "POST"),
   ]);
   expect(accepted).toEqual(two);
+  expect(await call("/invitations")).toEqual([]);
+  const [notice] = await call("/notifications");
+  const noticePath = "/notifications/" + notice.id;
+  expect(await call(noticePath)).toMatchObject({
+    assignmentId: "a1",
+    read: false,
+  });
+  await call(noticePath + "/read", "POST", {});
+  expect(await call(noticePath)).toMatchObject({ read: true });
   expect(await call(invitation)).toEqual(accepted);
   const [one] = accepted.assignments;
   expect(one.id).toBe("a1");
@@ -91,6 +117,15 @@ export async function handoff(url: string) {
     { taskId: "t1", assignmentId: "a1" },
   ]);
   expect(await call("/assignments")).toEqual([one]);
+  expect(await call(item + "/workflow")).toEqual({
+    workflow: false,
+    stage: "annotation",
+    versionId: one.versionId,
+    alignedVersion: null,
+    warnings: [],
+    feedback: [],
+  });
+  await call(item + "/final", "GET", undefined, 404);
   const first = await call(item);
   expect(first.document).toMatchObject({
     versionId: "ver-07",
@@ -115,6 +150,9 @@ export async function handoff(url: string) {
   const second = await call(item + "/versions", "POST", save);
   expect(second.assignment.submittedVersionId).toBe("ver-07");
   expect(second.document.versionId).not.toBe("ver-07");
+  expect((await call(item + "/workflow")).versionId).toBe(
+    second.document.versionId,
+  );
   expect(await call(item + "/versions", "POST", save)).toEqual(second);
   await call(
     item + "/versions",

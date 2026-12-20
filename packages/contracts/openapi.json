@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.4.0"
+    "version": "0.6.1"
   },
   "paths": {
     "/sessions/wechat": {
@@ -1696,6 +1696,38 @@
       }
     },
     "/subscriptions": {
+      "get": {
+        "operationId": "readSubscription",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["allowed"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "subscription",
         "parameters": [],
@@ -2626,19 +2658,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "item": {
-                        "type": ["string", "null"]
-                      },
-                      "task": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["id", "item", "task"]
+                    "$ref": "#/components/schemas/PendingInvitation"
                   }
                 }
               }
@@ -2849,6 +2869,268 @@
         }
       }
     },
+    "/assignments/{id}/workflow": {
+      "get": {
+        "operationId": "assignmentWorkflow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflow": {
+                      "type": "boolean"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "versionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
+                    },
+                    "alignedVersion": {
+                      "type": ["string", "null"]
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["EARLY_ANNOTATIONS", "BOUNDARIES_CHANGED"]
+                      }
+                    },
+                    "feedback": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "feedback": {
+                            "type": "string"
+                          },
+                          "submission": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "elements": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "created",
+                          "category",
+                          "feedback",
+                          "submission",
+                          "version",
+                          "stage",
+                          "elements"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "workflow",
+                    "stage",
+                    "versionId",
+                    "alignedVersion",
+                    "warnings",
+                    "feedback"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assignments/{id}/final": {
+      "get": {
+        "operationId": "readFinal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "decision": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "submission": {
+                      "type": ["string", "null"]
+                    },
+                    "work": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Document"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "differences": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Differences"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "decision",
+                    "result",
+                    "submission",
+                    "work",
+                    "differences"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assignments/{id}/review-sources/{submission}": {
+      "get": {
+        "operationId": "reviewSource",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "submission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "actor": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "created": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "stage",
+                    "version",
+                    "actor",
+                    "body",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assignments/{id}/comparison": {
       "get": {
         "operationId": "compareSubmissions",
@@ -2987,6 +3269,50 @@
                       "maxLength": 160,
                       "pattern": "^[\\p{L}\\p{N}_.-]+$"
                     }
+                  },
+                  "anchors": {
+                    "default": [],
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "submission": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160,
+                          "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                        },
+                        "element": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["submission", "element"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "outcome": {
+                    "default": "comment",
+                    "type": "string",
+                    "enum": [
+                      "comment",
+                      "approved",
+                      "changes",
+                      "disputed",
+                      "resolved"
+                    ]
+                  },
+                  "resolves": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
                   }
                 },
                 "required": ["category", "reason", "targets"],
@@ -4118,6 +4444,9 @@
                       "item": {
                         "type": "string"
                       },
+                      "stage": {
+                        "type": "string"
+                      },
                       "metadata": {
                         "type": "object",
                         "additionalProperties": true
@@ -4137,6 +4466,119 @@
                     },
                     "required": [
                       "item",
+                      "stage",
+                      "metadata",
+                      "students",
+                      "submitted",
+                      "graded"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{task}/learning/query": {
+      "post": {
+        "operationId": "filterLearning",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "type": "string"
+                      },
+                      "stage": {
+                        "type": "string"
+                      },
+                      "metadata": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "students": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/Student"
+                        }
+                      },
+                      "submitted": {
+                        "type": "integer"
+                      },
+                      "graded": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "stage",
                       "metadata",
                       "students",
                       "submitted",
@@ -4246,6 +4688,31 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "diagram": {
+                          "type": "object",
+                          "properties": {
+                            "documentId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "versionId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
+                            },
+                            "png": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4194304,
+                              "format": "base64",
+                              "contentEncoding": "base64",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            }
+                          },
+                          "required": ["documentId", "versionId", "png"],
+                          "additionalProperties": false
                         }
                       },
                       "required": ["name", "source"],
@@ -4360,7 +4827,14 @@
                   "type": "object",
                   "properties": {
                     "state": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": ["queued", "ready", "failed"]
+                    },
+                    "failureCode": {
+                      "type": ["string", "null"]
+                    },
+                    "retryable": {
+                      "type": "boolean"
                     },
                     "progress": {
                       "type": "integer"
@@ -4373,7 +4847,13 @@
                       }
                     }
                   },
-                  "required": ["state", "progress", "downloads"]
+                  "required": [
+                    "state",
+                    "failureCode",
+                    "retryable",
+                    "progress",
+                    "downloads"
+                  ]
                 }
               }
             }
@@ -4462,6 +4942,7 @@
                     "properties": {
                       "zip": {
                         "type": "string",
+                        "maxLength": 33554432,
                         "format": "base64",
                         "contentEncoding": "base64",
                         "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
@@ -5124,6 +5605,37 @@
       "Review": {
         "type": "object",
         "properties": {
+          "feedback": {
+            "type": ["string", "null"]
+          },
+          "stage": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "submission": {
+                  "type": "string"
+                },
+                "element": {
+                  "type": "string"
+                }
+              },
+              "required": ["submission", "element"]
+            }
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["comment", "approved", "changes", "disputed", "resolved"]
+          },
+          "resolves": {
+            "type": ["string", "null"]
+          },
           "id": {
             "type": "string"
           },
@@ -5150,6 +5662,12 @@
           }
         },
         "required": [
+          "feedback",
+          "stage",
+          "current",
+          "anchors",
+          "outcome",
+          "resolves",
           "id",
           "item",
           "actor",
@@ -5423,6 +5941,9 @@
       "LearningObservation": {
         "type": "object",
         "properties": {
+          "stage": {
+            "type": "string"
+          },
           "task": {
             "type": "string"
           },
@@ -5456,6 +5977,7 @@
           }
         },
         "required": [
+          "stage",
           "task",
           "item",
           "participating",
@@ -5464,6 +5986,50 @@
           "version",
           "hasRecording",
           "report"
+        ]
+      },
+      "PendingInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "item": {
+            "type": ["string", "null"]
+          },
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "creatorId": {
+            "type": "string"
+          },
+          "inviter": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["student", "reviewer", "annotator"]
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "task",
+          "title",
+          "creatorId",
+          "inviter",
+          "role",
+          "restricted",
+          "expiresAt"
         ]
       }
     },

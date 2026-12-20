@@ -1,0 +1,2455 @@
+import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
+import { legacy, legacy010, verifyHistory } from "./legacy.ts";
+import examples from "../packages/contracts/examples/handoff.json";
+import cases from "../packages/contracts/examples/diagnostics.json";
+import { diagnostics } from "../apps/server/src/validation.ts";
+import type { Doc } from "../apps/server/src/db.ts";
+import { deadlines, deliver } from "../apps/server/src/notifications.ts";
+import Ajv from "ajv/dist/2020.js";
+import api from "../packages/contracts/openapi.json";
+import schema from "../packages/contracts/document.schema.json";
+import { routes } from "../apps/server/src/routes.ts";
+const contract = new Ajv({ strict: false, validateFormats: false })
+  .addSchema(schema, "document.schema.json")
+  .addSchema(api, "arg");
+function assertPayload(
+  path: string,
+  verb: string,
+  status: number,
+  data: unknown,
+) {
+  const route = routes.find(
+    (r) =>
+      r.method === verb &&
+      new RegExp("^" + r.path.replace(/:\w+/g, "[^/]+") + "$").test(path),
+  );
+  if (!route) throw Error(path);
+  const key = route.path.replace(/:(\w+)/g, "{$1}").replaceAll("/", "~1");
+  const ref =
+    "arg#/paths/" +
+    key +
+    "/" +
+    verb +
+    "/responses/" +
+    (status === 200 ? "200" : "default") +
+    "/content/application~1json/schema";
+  const check = contract.getSchema(ref) ?? contract.compile({ $ref: ref });
+  expect(check(data), path + " " + JSON.stringify(check.errors)).toBe(true);
+}
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { test, expect, vi } from "vitest";
+import { digest, migrate } from "../apps/server/src/db.ts";
+import { scenarios } from "../scripts/client-scenarios.mts";
+import { fixture } from "../scripts/server-fixture.mts";
+import { createApp } from "../apps/server/src/app.ts";
+import { handoff } from "./handoff.ts";
+import sample from "../packages/contracts/examples/labor.json";
+const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
+async function setup(
+  providers: Parameters<typeof createApp>[1] = {},
+  upgrade: boolean | "010" = false,
+) {
+  const schema = "arg_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ options: "-c search_path=" + schema });
+  if (
+    process.env.PGDATABASE !== "arg_test" ||
+    (await pool.query("select current_database() db")).rows[0].db !== "arg_test"
+  )
+    throw Error("arg_test only");
+  await pool.query("create schema " + schema);
+  const app = await createApp(pool, providers);
+  if (upgrade === "010") await legacy010(pool);
+  else if (upgrade) await legacy(pool);
+  await fixture(pool);
+  await app.listen(0, "127.0.0.1");
+  const url = await app.getUrl();
+  const call = async (
+    path: string,
+    user = "teacher",
+    body?: unknown,
+    status: number | number[] = 200,
+  ) => {
+    const res = await fetch(url + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        authorization: "Bearer " + user,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    assertPayload(path, body === undefined ? "get" : "post", res.status, data);
+    if (Array.isArray(status)) {
+      expect(status, path).toContain(res.status);
+      return res.status;
+    }
+    expect(res.status, path + " " + JSON.stringify(data).slice(0, 200)).toBe(
+      status,
+    );
+    return data;
+  };
+  return {
+    call,
+    pool,
+    url,
+    close: async () => {
+      await app.close();
+      await pool.query("drop schema " + schema + " cascade");
+      await pool.end();
+    },
+  };
+}
+pg("same handoff contract on Nest + PostgreSQL", async ({ onTestFinished }) => {
+  const { url, close } = await setup();
+  onTestFinished(close);
+  await handoff(url);
+});
+pg(
+  "two connections race one save, sessions and receipts survive retries only for their actor",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const user = "demo-student";
+    await call("/invitations/demo/accept", user, {});
+    const write = (operationId: string) =>
+      call(
+        "/assignments/a1/versions",
+        user,
+        { operationId, document: sample },
+        [200, 409],
+      );
+    expect((await Promise.all([write("one"), write("two")])).sort()).toEqual([
+      200, 409,
+    ]);
+    expect(
+      (await pool.query("select count(*)::int n from revisions")).rows[0].n,
+    ).toBe(2);
+    await call("/assignments/a1", "other", undefined, 403);
+    await call("/sessions/logout", user, {});
+    await call("/me", user, undefined, 401);
+  },
+);
+
+type Call = Awaited<ReturnType<typeof setup>>["call"];
+async function publish(
+  call: Call,
+  options: Record<string, unknown> = {},
+  actors = ["demo-student", "reviewer", "reviewer2"],
+) {
+  const result = await call("/tasks", "teacher", {
+    title: "劳务案",
+    materials: [
+      {
+        from: { document: sample },
+        ...(options.teaching ? { answer: { document: sample } } : {}),
+      },
+    ],
+    targets: actors.map((actor) => ({
+      actor,
+      duty: actor.startsWith("reviewer")
+        ? "reviewer"
+        : options.teaching
+          ? "student"
+          : "annotator",
+    })),
+    ...options,
+  });
+  const paths: string[] = [];
+  for (const { id, actor } of result.invitations) {
+    const a = (await call("/invitations/" + id + "/accept", actor, {}))
+      .assignments[0];
+    paths.push("/assignments/" + a.id);
+  }
+  return { result, paths, item: "/items/" + result.items[0] };
+}
+pg(
+  "two reviewers cannot both commit the same decision and a correction preserves the old one",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call);
+    const [student, first, second] = paths;
+    const submit = { operationId: "first", versionId: sample.versionId };
+    const receipt = await call(
+      student + "/submissions",
+      "demo-student",
+      submit,
+    );
+    const versions: string[] = [];
+    for (const [path, user] of [
+      [first, "reviewer"],
+      [second, "reviewer2"],
+    ] as const) {
+      const saved = await call(path + "/versions", user, {
+        operationId: "draft",
+        document: sample,
+      });
+      versions.push(saved.document.versionId);
+    }
+    const schedule = item + "/schedule";
+    await call(schedule, "teacher", { action: "close", epoch: 0 });
+    expect(
+      await call(student + "/submissions", "demo-student", submit),
+    ).toEqual(receipt);
+    await call(
+      student + "/submissions",
+      "demo-student",
+      { ...submit, operationId: "late" },
+      409,
+    );
+    const decide = {
+      epoch: 1,
+      targets: [receipt.id],
+      expectedFinal: null,
+      reason: "review",
+    };
+    const statuses = await Promise.all(
+      [first, second].map((path, i) =>
+        call(
+          path + "/decisions",
+          i ? "reviewer2" : "reviewer",
+          { ...decide, version: versions[i] },
+          [200, 409],
+        ),
+      ),
+    );
+    expect(statuses.sort()).toEqual([200, 409]);
+    const state = await call(first + "/comparison", "reviewer");
+    expect(state.decisions).toHaveLength(1);
+    const changed = await call(first + "/versions", "reviewer", {
+      operationId: "revision",
+      document: { ...sample, layout: {}, versionId: versions[0] },
+    });
+    await call(first + "/decisions", "reviewer", {
+      ...decide,
+      epoch: 2,
+      expectedFinal: state.current,
+      version: changed.document.versionId,
+    });
+    expect(
+      (await pool.query("select count(*)::int n from decisions")).rows[0].n,
+    ).toBe(2);
+    await call(schedule, "teacher", { action: "reopen", epoch: 3 });
+    await call(schedule, "teacher", { action: "close", epoch: 1 }, 409);
+  },
+);
+pg(
+  "revocation and delivery serialize; replay cannot bypass permission",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const { paths, item, result } = await publish(call, {}, ["other"]);
+    const b = { operationId: "race", versionId: sample.versionId };
+    const path = paths[0] + "/submissions";
+    const [status] = await Promise.all([
+      call(path, "other", b, [200, 403]),
+      call(item + "/revoke", "teacher", { actor: "other" }),
+    ]);
+    expect(
+      (await pool.query("select count(*)::int n from submissions")).rows[0].n,
+    ).toBe(status === 200 ? 1 : 0);
+    await call(path, "other", b, 403);
+    await call(
+      "/invitations/" + result.invitations[0].id + "/accept",
+      "other",
+      {},
+      410,
+    );
+  },
+);
+pg(
+  "cut alignment starts fresh; an old cut version is not an annotation submission",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call, { workflow: true }, [
+      "demo-student",
+      "other",
+      "reviewer",
+    ]);
+    for (const [i, u] of ["demo-student", "other", "reviewer"].entries()) {
+      const d = await call(paths[i] + "/versions", u, {
+        operationId: "draft",
+        document: sample,
+      });
+      if (i < 2)
+        await call(paths[i] + "/submissions", u, {
+          operationId: "cut",
+          versionId: d.document.versionId,
+        });
+    }
+    await call(item + "/schedule", "teacher", { epoch: 0, action: "close" });
+    const state = await call(paths[2] + "/comparison", "reviewer");
+    expect(state.agreement[0].ratio).toBe(1);
+    await call(paths[2] + "/decisions", "reviewer", {
+      version: (await call(paths[2]!, "reviewer")).document.versionId,
+      epoch: 1,
+      expectedFinal: null,
+      targets: state.rows.map((x: { id: string }) => x.id),
+      reason: "align",
+    });
+    const next = await call(paths[0]!, "demo-student");
+    expect(next.document.relations).toEqual([]);
+    expect(next.document.annotations[0].label).toBeNull();
+    await call(
+      paths[0] + "/submissions",
+      "demo-student",
+      { operationId: "new", versionId: sample.versionId },
+      409,
+    );
+  },
+);
+
+pg(
+  "manual release protects the answer across reads, retries and replay; collection can be stopped",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const student = "other";
+    const { paths, item, result } = await publish(call, { teaching }, [
+      student,
+    ]);
+    const path = paths[0]!;
+    const work = await call(path, student);
+    expect(work.document.annotations).toEqual([]);
+    const submit = await call(path + "/submissions", student, {
+      operationId: "op",
+      versionId: sample.versionId,
+    });
+    const request = { submission: submit.id };
+    for (const url of [
+      path,
+      path + "/history",
+      path + "/policy",
+      "/operations/op",
+      "/assignments",
+      "/notifications",
+      "/documents",
+      "/tasks",
+    ])
+      expect(JSON.stringify(await call(url, student))).not.toContain("r201");
+    await call(path + "/feedback", student, request, 403);
+    await call(item + "/grades/" + submit.id, student, undefined, 403);
+    await call("/tasks/" + result.id + "/learning", student, undefined, 403);
+    await call(path + "/suggestions", student, {}, 403);
+    const events = [
+      {
+        seq: 2,
+        atMs: 4,
+        action: { kind: "edit", version: sample.versionId, changes: {} },
+      },
+    ];
+    await call(path + "/events", student, { events });
+    const replay = item + "/replay/" + work.assignment.id;
+    await call(replay, student, undefined, 403);
+    expect((await call(replay)).gaps).toEqual([[1, 1]]);
+    await call(item + "/policy", "teacher", { ...teaching, record: false });
+    await call(path + "/events", student, { events }, 403);
+    expect(
+      (await pool.query("select count(*)::int n from events")).rows[0].n,
+    ).toBe(1);
+    await call(item + "/grade", "teacher", {
+      ...request,
+      review: "please check anchors",
+    });
+    expect((await call(item + "/grades/" + submit.id)).grades).toHaveLength(2);
+    await call(item + "/release", "teacher", {});
+    const feedback = await call(path + "/feedback", student, request);
+    expect(feedback.answer).toEqual(sample);
+    expect(feedback.report.review).toBe("please check anchors");
+    await call(item + "/answer", "teacher", {
+      expected: (await call(item + "/answer")).answerRef,
+      answer: { document: { ...sample, versionId: "next" } },
+    });
+    await call(item + "/release", "teacher", {});
+    expect(
+      (await call(path + "/feedback", student, request)).answer.versionId,
+    ).toBe(sample.versionId);
+    await call(item + "/grade", "teacher", request);
+    expect(
+      (await call(path + "/feedback", student, request)).answer.versionId,
+    ).toBe("next");
+    expect((await call("/tasks/" + result.id + "/learning"))[0].graded).toBe(1);
+  },
+);
+pg(
+  "live and submitted policies remain independent of paused AI",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const env = process.env.AI_ENABLED;
+    process.env.AI_ENABLED = "false";
+    onTestFinished(() => {
+      if (env) process.env.AI_ENABLED = env;
+      else delete process.env.AI_ENABLED;
+    });
+    const t = {
+      mode: "practice",
+      feedback: "live",
+      grading: "rules",
+      studentAI: true,
+    };
+    const { paths, item } = await publish(call, { teaching: t }, ["other"]);
+    const path = paths[0]!;
+    expect((await call(path + "/feedback", "other", {})).answer).toEqual(
+      sample,
+    );
+    await call(item + "/policy", "teacher", { ...t, feedback: "submitted" });
+    await call(path + "/feedback", "other", {}, 403);
+    await call(path + "/suggestions", "other", {}, 503);
+    const save = await call(path + "/versions", "other", {
+      operationId: "s",
+      document: sample,
+    });
+    const sub = await call(path + "/submissions", "other", {
+      operationId: "submit",
+      versionId: save.document.versionId,
+    });
+    const { report } = await call(path + "/feedback", "other", {
+      submission: sub.id,
+    });
+    expect(report.differences.relations.matched).toHaveLength(
+      sample.relations.length,
+    );
+  },
+);
+pg(
+  "revocation blocks cloud access while retained copies survive",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call, {}, ["other"]);
+    const own = await call(paths[0] + "/save-as", "other", {
+      version: sample.versionId,
+    });
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    await call(paths[0]!, "other", undefined, 403);
+    expect(await call("/assignments", "other")).toEqual([]);
+    expect(
+      (await call("/documents/" + own.documentId, "other")).document,
+    ).toEqual(own);
+  },
+);
+
+pg(
+  "JSON and ZIP round trips preserve nested links; draft holes and revoked downloads fail",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const before = process.env.GUIDE_DIR;
+    const dir = await mkdtemp(join(tmpdir(), "arg-guide-"));
+    onTestFinished(async () => {
+      if (before) process.env.GUIDE_DIR = before;
+      else delete process.env.GUIDE_DIR;
+      await rm(dir, { recursive: true, force: true });
+    });
+    process.env.GUIDE_DIR = dir;
+    await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
+    await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
+    const { paths, item } = await publish(call, {}, ["other"]);
+    const path = paths[0]!;
+    const uploaded = await call(path + "/versions", "other", {
+      operationId: "edit",
+      document: sample,
+    });
+    const source = {
+      assignment: uploaded.assignment.id,
+      version: uploaded.document.versionId,
+    };
+    const diagram = {
+      documentId: sample.documentId,
+      versionId: source.version,
+      png: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVR4AWP8z/D/P8N/BgYmhv8MYAAAQPUE/ymOX+IAAAAASUVORK5CYII=",
+    };
+    const attachment = (image: typeof diagram, format = "zip") => ({
+      format,
+      entries: [{ name: "劳务", source, diagram: image }],
+    });
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, versionId: "stale" }),
+      409,
+    );
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, documentId: "foreign" }),
+      409,
+    );
+    await call("/exports", "other", attachment(diagram, "json"), 400);
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: "YWJj" }),
+      400,
+    );
+    const huge = Buffer.from(diagram.png, "base64");
+    huge.writeUInt32BE(8000, 16);
+    huge.writeUInt32BE(8000, 20);
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: huge.toString("base64") }),
+      400,
+    );
+    const brokenPng = Buffer.from(diagram.png, "base64");
+    brokenPng[30] = brokenPng[30]! ^ 1;
+    const failed = await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: brokenPng.toString("base64") }),
+    );
+    await call("/exports/" + failed.id + "/build", "other", {}, 400);
+    expect(await call("/exports/" + failed.id, "other")).toMatchObject({
+      state: "failed",
+      failureCode: "INVALID_REQUEST",
+      retryable: false,
+    });
+    await call("/exports/" + failed.id + "/download", "other", {}, 409);
+    const illustrated = await call("/exports", "other", attachment(diagram));
+    const illustratedPath = "/exports/" + illustrated.id;
+    await writeFile(
+      join(dir, "1.2.json"),
+      JSON.stringify({ ...sample.notation, labels: {} }),
+    );
+    await call(illustratedPath + "/build", "other", {}, 503);
+    expect(await call(illustratedPath, "other")).toMatchObject({
+      state: "failed",
+      failureCode: "UNAVAILABLE",
+      retryable: true,
+    });
+    await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
+    await call(illustratedPath + "/build", "other", {});
+    expect(await call(illustratedPath, "other")).toMatchObject({
+      state: "ready",
+      failureCode: null,
+      retryable: false,
+    });
+    const bundle = await call(illustratedPath + "/download", "other", {});
+    expect(
+      Buffer.from(bundle.base64, "base64").includes(
+        Buffer.from("1-劳务/劳务.png"),
+      ),
+    ).toBe(true);
+    const [restored] = await call("/imports", "other", { zip: bundle.base64 });
+    expect(restored.relations).toEqual(sample.relations);
+    expect(restored).not.toHaveProperty("diagram");
+    // A non-compressible guide exercises the same Base64 envelope as a large diagram bundle.
+    await writeFile(join(dir, "1.2.docx"), randomBytes(8 * 1024 * 1024));
+    const large = await call("/exports", "other", attachment(diagram));
+    const largePath = "/exports/" + large.id;
+    await call(largePath + "/build", "other", {});
+    const { base64: zip } = await call(largePath + "/download", "other", {});
+    expect(zip.length).toBeGreaterThan(10 * 1024 * 1024);
+    const [largeDoc] = await call("/imports", "other", { zip });
+    expect(largeDoc.relations).toEqual(sample.relations);
+    await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
+    const entries = [{ name: "劳务", source }];
+    for (const format of ["json", "zip"]) {
+      const job = await call("/exports", "other", { format, entries });
+      const link = "/exports/" + job.id;
+      await call(link + "/build", "other", {});
+      await call(link + "/download", "teacher", {}, 403);
+      const result = await call(link + "/download", "other", {});
+      const body =
+        format === "json"
+          ? {
+              document: JSON.parse(
+                Buffer.from(result.base64, "base64").toString(),
+              ),
+            }
+          : { zip: result.base64 };
+      const [copy] = await call("/imports", "other", body);
+      expect(copy).toEqual({
+        ...uploaded.document,
+        documentId: copy.documentId,
+        versionId: copy.versionId,
+      });
+      expect(copy.documentId).not.toBe(sample.documentId);
+      expect((await call(link, "other")).downloads).toHaveLength(1);
+      if (format === "zip") {
+        await call(item + "/revoke", "teacher", { actor: "other" });
+        await call(link + "/download", "other", {}, 403);
+      }
+    }
+    const broken = structuredClone(sample);
+    broken.relations[0]!.args.length = 1;
+    const bad = await call("/documents", "teacher", { document: broken });
+    await call(
+      "/exports",
+      "teacher",
+      {
+        format: "json",
+        entries: [
+          {
+            name: "bad",
+            source: { library: bad.documentId, version: bad.versionId },
+          },
+        ],
+      },
+      422,
+    );
+    await call("/imports", "teacher", { zip: "YWJj" }, 400);
+  },
+  15000,
+);
+
+pg(
+  "private uploads never grant library access; deadline polling and delivery are idempotent",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const old = process.env.WECHAT_APP_ID;
+    process.env.WECHAT_APP_ID = "mock";
+    onTestFinished(() => {
+      if (old) process.env.WECHAT_APP_ID = old;
+      else delete process.env.WECHAT_APP_ID;
+    });
+    const files = [
+      { name: "案情.txt", base64: Buffer.from("示例").toString("base64") },
+    ];
+    const [key] = await call("/uploads", "teacher", { files });
+    await call("/uploads/" + key.id, "other", undefined, 403);
+    expect(await call("/uploads/" + key.id)).toEqual(files[0]);
+    const { item, paths, result } = await publish(call, {}, ["other"]);
+    const d = new Date(Date.now() + 60000).toISOString();
+    await call(item + "/schedule", "teacher", {
+      action: "reschedule",
+      epoch: 0,
+      deadline: d,
+    });
+    await deadlines(pool);
+    await deadlines(pool);
+    expect(
+      (await pool.query("select id from notices where kind='due'")).rowCount,
+    ).toBe(1);
+    await pool.query("update people set wechat='mock:person' where id='other'");
+    expect(await deliver(pool, async () => true)).toBe(false);
+    await call("/subscriptions", "other", { allowed: true });
+    const adapter = async () => false;
+    expect(await deliver(pool, adapter)).toBe(true);
+    expect(
+      (await pool.query("select id from notices where attempts=1")).rowCount,
+    ).toBe(1);
+    await pool.query(
+      "update cases set deadline=now()-interval '1 minute' where id=$1",
+      [result.items[0]],
+    );
+    await deadlines(pool);
+    await call(
+      paths[0] + "/submissions",
+      "other",
+      { operationId: "late", versionId: sample.versionId },
+      409,
+    );
+    expect((await call(paths[0]!, "other")).assignment.closed).toBe(true);
+  },
+);
+
+pg(
+  "a participant never inherits teacher access",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { item, result } = await publish(
+      call,
+      { teaching: { mode: "practice", grading: "rules", feedback: "manual" } },
+      ["other"],
+    );
+    await call(item + "/schedule", "other", { epoch: 0, action: "close" }, 403);
+    await call(item + "/release", "other", {}, 403);
+    await call(item + "/release", "teacher", {});
+    await call("/tasks/" + result.id + "/learning", "other", undefined, 403);
+  },
+);
+
+pg(
+  "retrying a library save once offline keeps both branches without moving the cloud head",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const doc = await call("/documents", "teacher", { document: sample });
+    const path = "/documents/" + doc.documentId;
+    const save = (body: object, status = 200) =>
+      call(path + "/versions", "teacher", body, status);
+    const b = {
+      document: doc,
+      expectedHead: doc.versionId,
+      operationId: "cloud",
+    };
+    const cloud = await save(b);
+    expect(await save(b)).toEqual(cloud);
+    const offline = {
+      ...b,
+      document: { ...doc, layout: {} },
+      operationId: "local",
+    };
+    await save(offline, 409);
+    const fork = await save({ ...offline, preserveBranch: true });
+    expect((await call(path)).document).toEqual(cloud);
+    expect((await call(path)).history).toHaveLength(3);
+    expect(
+      (
+        await save({
+          document: fork,
+          expectedHead: cloud.versionId,
+          operationId: "continue",
+        })
+      ).layout,
+    ).toEqual({});
+    await save({ ...b, document: fork }, 409);
+  },
+);
+pg(
+  "WeChat first use, concurrent login, unverified identity, logout and account isolation",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup({
+      wechat: async (code) =>
+        code === "missing"
+          ? {}
+          : {
+              app: code === "unverified" ? "unknown" : "mini",
+              openid: code === "switch" ? "B" : "A",
+            },
+    });
+    onTestFinished(close);
+    const login = (code: string, status = 200) =>
+      call("/sessions/wechat", "", { code }, status);
+    expect(await login("missing", 503)).toEqual({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+    const [phone, desktop] = await Promise.all([
+      login("first"),
+      login("again"),
+    ]);
+    expect(desktop.id).toBe(phone.id);
+    expect(phone.token).not.toBe(desktop.token);
+    expect(await call("/assignments", phone.token)).toEqual([]);
+    const [privateLink] = await call("/tasks/t1/invitations", "teacher", {
+      targets: [{ duty: "annotator", restricted: true }],
+    });
+    const path = "/invitations/" + privateLink.id;
+    expect(
+      await call(path + "/accept", phone.token, { proof: "unverified" }, 503),
+    ).toEqual(examples.wechat.unverified.body);
+    expect((await call(path, phone.token)).status).toBe("pending");
+    const task = await call("/tasks", "teacher", {
+      title: "首次登录",
+      materials: [{ from: { document: sample } }],
+      targets: [{ actor: phone.id, duty: "annotator" }],
+    });
+    const invite = "/invitations/" + task.invitations[0].id;
+    await login("unverified", 503);
+    expect((await call(invite, phone.token)).status).toBe("pending");
+    const a = (await call(invite + "/accept", phone.token, {})).assignments[0];
+    expect(await call("/assignments", desktop.token)).toEqual([a]);
+    const other = await login("switch");
+    expect(other.id).not.toBe(phone.id);
+    await call(invite, other.token, undefined, 403);
+    await call("/assignments/" + a.id, other.token, undefined, 403);
+    await call("/sessions/logout", phone.token, {});
+    expect(await call("/me", phone.token, undefined, 401)).toEqual({
+      code: "UNAUTHENTICATED",
+    });
+    await pool.query("update sessions set expires=now() where actor=$1", [
+      desktop.id,
+    ]);
+    await call("/me", desktop.token, undefined, 401);
+    expect(
+      (await pool.query("select id from people where wechat is not null")).rows,
+    ).toHaveLength(2);
+  },
+);
+pg(
+  "V03 V15 group retry, pending acceptance, exact multi-document recovery and revocation",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const material = { from: { document: sample } };
+    const publish = () =>
+      call("/tasks", "teacher", {
+        title: "同名",
+        materials: [material, material],
+      });
+    const t = await publish(),
+      other = await publish();
+    const url = "/tasks/" + t.id;
+    const [i] = await call(url + "/invitations", "teacher", {
+      targets: [{ duty: "annotator" }],
+    });
+    const path = "/invitations/" + i.id;
+    const people = ["demo-student", "other"];
+    const waiting = await Promise.all(
+      [...people, "other"].map((actor) => call(path + "/accept", actor, {})),
+    );
+    expect(waiting[1]).toEqual(await call(path, "other"));
+    expect(await call(path, "other")).toMatchObject({
+      status: "accepted",
+      allocation: "waiting",
+      assignments: [],
+    });
+    expect(await call("/tasks", "other")).toMatchObject([
+      { id: t.id, participating: true },
+    ]);
+    expect(await call(url + "/participants")).toHaveLength(2);
+    const batch = {
+      items: t.items,
+      participants: people.map((actor) => ({
+        actor,
+        invitation: i.id,
+        kind: sample.metadata.kind,
+      })),
+    };
+    await call(url + "/allocations", "other", batch, 403);
+    await call(
+      url + "/allocations",
+      "teacher",
+      { ...batch, items: other.items },
+      400,
+    );
+    const copies = await call(url + "/allocations", "teacher", batch);
+    expect(copies).toHaveLength(4);
+    expect(await call(url + "/allocations", "teacher", batch)).toEqual(copies);
+    for (const actor of people) {
+      const mine = await call("/assignments", actor);
+      expect(mine).toHaveLength(2);
+      expect((await call(path, actor)).assignments).toEqual(mine);
+      expect(await call(path + "/accept", actor, {})).toEqual(
+        await call(path, actor),
+      );
+      expect(
+        new Set(mine.map((a: { taskDocumentId: string }) => a.taskDocumentId)),
+      ).toEqual(new Set(t.items));
+    }
+    const a = (await call("/assignments", "other"))[0];
+    const submit = await call(
+      "/assignments/" + a.id + "/submissions",
+      "other",
+      { operationId: "accepted", versionId: a.versionId },
+    );
+    await call("/items/" + a.taskDocumentId + "/revoke", "teacher", {
+      actor: "other",
+    });
+    await call("/assignments/" + a.id, "other", undefined, 403);
+    await call("/operations/accepted", "other", undefined, 403);
+    expect((await call(path, "other")).assignments).toHaveLength(1);
+    expect(
+      (
+        await pool.query(
+          "select a.actor,s.version from assignments a join submissions s on s.copy=a.id where s.id=$1",
+          [submit.id],
+        )
+      ).rows,
+    ).toEqual([{ actor: "other", version: a.versionId }]);
+  },
+);
+pg(
+  "restricted acceptance needs server proof once and never silently falls back",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup({
+      eligible: async ({ proof, actor }) => proof === "ok" && actor === "other",
+    });
+    onTestFinished(close);
+    const [inv] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ duty: "annotator", restricted: true }],
+    });
+    const path = "/invitations/" + inv.id + "/accept";
+    await call(path, "other", {}, 403);
+    await call(path, "reviewer", { proof: "ok" }, 403);
+    const a = await call(path, "other", { proof: "ok" });
+    await call("/invitations/" + inv.id + "/revoke", "teacher", {});
+    expect(await call(path, "other", {})).toEqual(a);
+    await call(path, "reviewer", {}, 410);
+  },
+);
+pg(
+  "V21 CLOSED only blocks first annotation and new submissions, reviewer appointments survive close",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const invite = async (actor: string) =>
+      (
+        await call("/tasks/t1/invitations", "teacher", {
+          items: ["td1"],
+          targets: [{ duty: "reviewer", actor }],
+        })
+      )[0];
+    const before = await invite("reviewer");
+    const closeItem = () =>
+      call("/items/td1/schedule", "teacher", { action: "close", epoch: 0 });
+    expect(await closeItem()).toEqual(await closeItem());
+    expect(
+      await call(
+        "/invitations/demo/accept",
+        "demo-student",
+        {},
+        examples.closed.status,
+      ),
+    ).toEqual(examples.closed.body);
+    expect((await pool.query("select * from assignments")).rowCount).toBe(0);
+    expect((await call("/invitations/demo", "demo-student")).canAccept).toBe(
+      false,
+    );
+    for (const i of [before, await invite("teacher")]) {
+      const a = (await call("/invitations/" + i.id + "/accept", i.actor, {}))
+        .assignments[0];
+      expect(a.actions).toMatchObject({ decide: true, submit: false });
+    }
+    await call("/items/td1/schedule", "teacher", {
+      action: "reopen",
+      epoch: 1,
+    });
+    await call(
+      "/items/td1/schedule",
+      "teacher",
+      { action: "close", epoch: 0 },
+      409,
+    );
+    const a = (await call("/invitations/demo/accept", "demo-student", {}))
+      .assignments[0];
+    expect(a.actions.submit).toBe(true);
+  },
+);
+pg(
+  "V02 V07 notation identity, JSON roundtrip and opaque v:7",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const notation = { ...sample.notation, version: "fresh" };
+    await call("/notations", "teacher", notation);
+    const document = { ...sample, notation, versionId: "v:7" };
+    const clash = {
+      ...document,
+      notation: {
+        ...notation,
+        labels: { ...notation.labels, SM: "different" },
+      },
+    };
+    for (const path of ["/documents", "/imports"])
+      await call(path, "teacher", { document: clash }, 400);
+    const { paths } = await publish(
+      call,
+      { materials: [{ from: { document } }] },
+      ["other"],
+    );
+    const a = (await call(paths[0]!, "other")).assignment;
+    expect(a.versionId).toBe("v:7");
+    await call(paths[0] + "/submissions", "other", {
+      operationId: "submit",
+      versionId: a.versionId,
+    });
+    const doc = await call("/documents", "teacher", { document });
+    const json = await exported(call, {
+      library: doc.documentId,
+      version: doc.versionId,
+    });
+    expect(json).toEqual(doc);
+    expect(await call("/imports", "teacher", { document: json })).toMatchObject(
+      [{ notation }],
+    );
+  },
+);
+async function exported(call: Call, source: object) {
+  const job = await call("/exports", "teacher", {
+    format: "json",
+    entries: [{ name: "case", source }],
+  });
+  const url = "/exports/" + job.id;
+  await call(url + "/build", "teacher", {});
+  const file = await call(url + "/download", "teacher", {});
+  return JSON.parse(Buffer.from(file.base64, "base64").toString());
+}
+test("shared labor diagnostics preserve unclassified marks and locate reversed M, empty and nested endpoints", () => {
+  for (const c of cases) {
+    const d = structuredClone(sample) as unknown as Doc;
+    if (c.args) d.relations.find((r) => r.id === c.target)!.args = c.args;
+    else d.annotations.find((a) => a.id === c.target)!.label = null;
+    expect(diagnostics(d)).toEqual(c.issues);
+  }
+});
+pg(
+  "reversed M stays editable and submittable but blocks import, export and finalization",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call, {}, ["other", "reviewer"]);
+    const document = structuredClone(sample);
+    document.relations[1]!.args = ["p108", "p122"];
+    const error = { code: "INVALID_SYNTAX", issues: ["r206"] };
+    expect(await call("/imports", "teacher", { document }, 422)).toEqual(error);
+    const saved = await call(paths[0] + "/versions", "other", {
+      operationId: "save",
+      document,
+    });
+    const reviewed = await call(paths[1] + "/versions", "reviewer", {
+      operationId: "save",
+      document,
+    });
+    const receipt = await call(paths[0] + "/submissions", "other", {
+      operationId: "submit",
+      versionId: saved.document.versionId,
+    });
+    expect(
+      await call(
+        "/exports",
+        "other",
+        {
+          format: "json",
+          entries: [
+            {
+              name: "draft",
+              source: {
+                assignment: saved.assignment.id,
+                version: saved.document.versionId,
+              },
+            },
+          ],
+        },
+        422,
+      ),
+    ).toEqual(error);
+    await call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+    expect(
+      await call(
+        paths[1] + "/decisions",
+        "reviewer",
+        {
+          epoch: 1,
+          targets: [receipt.id],
+          expectedFinal: null,
+          version: reviewed.document.versionId,
+          reason: "review",
+        },
+        422,
+      ),
+    ).toEqual(error);
+    expect(
+      (await call(paths[1] + "/comparison", "reviewer")).current,
+    ).toBeNull();
+  },
+);
+pg(
+  "V22 V08 distinct V12 and V13 exports, pinned grades and independent new practice",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const { result, paths, item } = await publish(call, {}, [
+      "other",
+      "reviewer",
+    ]);
+    const [learner, review] = paths;
+    const receipt = await call(learner + "/submissions", "other", {
+      operationId: "first",
+      versionId: sample.versionId,
+    });
+    await call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+    const v12 = (
+      await call(review + "/versions", "reviewer", {
+        operationId: "v12",
+        document: sample,
+      })
+    ).document;
+    const decision = {
+      epoch: 1,
+      targets: [receipt.id],
+      expectedFinal: null,
+      version: v12.versionId,
+      reason: "confirm",
+    };
+    const first = await call(review + "/decisions", "reviewer", decision);
+    const source = { item: result.items[0] };
+    expect(await exported(call, source)).toEqual(v12);
+    const practice = async (op: string) => {
+      const lesson = await publish(
+        call,
+        {
+          materials: [
+            {
+              from: { document: sample },
+              answer: { ...source, decision: first.id },
+            },
+          ],
+          teaching: { mode: "practice", grading: "rules", feedback: "manual" },
+        },
+        ["other"],
+      );
+      const work = await call(lesson.paths[0]!, "other");
+      expect(work.document.annotations).toHaveLength(0);
+      const submit = await call(lesson.paths[0] + "/submissions", "other", {
+        operationId: op,
+        versionId: work.document.versionId,
+      });
+      return { ...lesson, submit };
+    };
+    const p = await practice("practice1"),
+      again = await practice("practice2");
+    expect(p.result.id).not.toBe(again.result.id);
+    const compare = { actor: "other", tasks: [p.result.id, again.result.id] };
+    const evidence = await call("/learning/comparison", "teacher", compare);
+    expect(evidence).toHaveLength(2);
+    expect(evidence).toMatchObject(
+      [0, 1].map(() => ({
+        participating: true,
+        hasRecording: false,
+        report: { answerVersion: v12.versionId },
+      })),
+    );
+    await call("/learning/comparison", "other", compare, 403);
+    await call(
+      "/learning/comparison",
+      "teacher",
+      { ...compare, tasks: [...compare.tasks, result.id] },
+      403,
+    );
+    expect(
+      await call("/learning/comparison", "teacher", {
+        ...compare,
+        actor: "reviewer",
+      }),
+    ).toMatchObject(
+      [0, 1].map(() => ({
+        participating: false,
+        submission: null,
+        hasRecording: false,
+      })),
+    );
+    expect(p.paths[0]).not.toBe(again.paths[0]);
+    expect(p.submit.id).not.toBe(again.submit.id);
+    expect((await pool.query("select * from grades")).rowCount).toBe(2);
+    const next = { ...decision, epoch: 2, expectedFinal: first.id };
+    await call(review + "/decisions", "reviewer", next, 409);
+    const v13 = (
+      await call(review + "/versions", "reviewer", {
+        operationId: "v13",
+        document: { ...v12, layout: {} },
+      })
+    ).document;
+    expect(v12.layout).not.toEqual(v13.layout);
+    expect(await exported(call, source)).toEqual(v12);
+    const second = await call(review + "/decisions", "reviewer", {
+      ...next,
+      version: v13.versionId,
+    });
+    const [extra] = await call(
+      "/tasks/" + result.id + "/invitations",
+      "teacher",
+      {
+        items: result.items,
+        targets: [{ actor: "teacher", duty: "reviewer" }],
+      },
+    );
+    const late = (
+      await call("/invitations/" + extra.id + "/accept", "teacher", {})
+    ).assignments[0];
+    expect(
+      (await call("/assignments/" + late.id + "/comparison")).current,
+    ).toBe(second.id);
+    expect(await exported(call, source)).toEqual(v13);
+    expect(await exported(call, { ...source, decision: first.id })).toEqual(
+      v12,
+    );
+    const history = async () =>
+      (await call(p.item + "/grades/" + p.submit.id)).grades.map(
+        (x: { report: { answerVersion: string } }) => x.report.answerVersion,
+      );
+    await call(p.item + "/answer", "teacher", {
+      expected: (await call(p.item + "/answer")).answerRef,
+      answer: { ...source, decision: second.id },
+    });
+    expect(await history()).toEqual([v12.versionId]);
+    await call(p.item + "/grade", "teacher", { submission: p.submit.id });
+    expect(await history()).toEqual([v12.versionId, v13.versionId]);
+  },
+  15000,
+);
+pg(
+  "upgrade from 005 preserves ownership, versions, signatures and final references without opening shared files",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup({}, true);
+    onTestFinished(close);
+    expect(await call("/documents", "old")).toMatchObject([
+      { id: "personal", head: "ver-08" },
+    ]);
+    expect((await call("/documents/personal", "old")).history).toHaveLength(2);
+    await call("/documents/joint", "old", undefined, 403);
+    await call("/documents/personal", "other", undefined, 403);
+    expect(
+      (await call("/invitations/prior-link", "old")).assignments,
+    ).toMatchObject([{ id: "work", submittedVersionId: "ver-07" }]);
+    expect(
+      (
+        await pool.query(
+          "select d.reviewer,s.version,r.author from decisions d join cases c on c.current_final=d.id join submissions s on s.id=any(d.reviewed) join revisions r on s.copy=r.copy and s.version=r.id",
+        )
+      ).rows,
+    ).toEqual([{ reviewer: "judge", version: "ver-07", author: "old" }]);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from library where legacy_collection is not null",
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (
+        await pool.query(
+          "select tablename from pg_tables where schemaname=current_schema() and tablename in ('spaces','members','join_codes')",
+        )
+      ).rows,
+    ).toEqual([]);
+  },
+);
+pg(
+  "V24 delegate upload, publish labels and create a task without transferring library or grading rights",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const rights = {
+      actor: "other",
+      createTask: true,
+      upload: true,
+      labels: true,
+    };
+    const onBehalfOf = "teacher";
+    const spec = { ...sample.notation, version: "delegated", onBehalfOf };
+    const material = { from: { document: sample } };
+    const task = {
+      title: "受委派任务",
+      materials: [material, material],
+      onBehalfOf,
+    };
+    await call("/tasks", "other", task, 403);
+    await call("/notations", "other", spec, 403);
+    await call("/delegations", "teacher", rights);
+    const [upload] = await call("/uploads", "other", {
+      onBehalfOf,
+      files: [{ name: "文本.txt", base64: "YQ==" }],
+    });
+    expect((await call("/uploads/" + upload.id)).base64).toBe("YQ==");
+    await call("/notations", "other", spec);
+    expect(
+      (await pool.query("select publisher,maintained_by from notations")).rows,
+    ).toEqual([{ publisher: "teacher", maintained_by: "other" }]);
+    const t = await call("/tasks", "other", task);
+    const path = "/tasks/" + t.id;
+    const targets = [
+      { actor: "other", duty: "reviewer" },
+      { actor: "other", duty: "annotator" },
+      { actor: "reviewer", duty: "reviewer" },
+    ];
+    const tickets = await call(path + "/invitations", "other", {
+      items: [t.items[0]],
+      targets,
+    });
+    for (const i of tickets)
+      await call("/invitations/" + i.id + "/accept", i.actor, {});
+    const mine = await call("/assignments", "other");
+    expect(mine).toHaveLength(2);
+    expect(new Set(mine.map((a: { role: string }) => a.role))).toEqual(
+      new Set(["reviewer", "annotator"]),
+    );
+    expect(await call("/assignments", "reviewer")).toHaveLength(1);
+    const progress = await call(path + "/progress", "other");
+    expect(
+      progress.find((i: { id: string }) => i.id === t.items[0]).participants,
+    ).toHaveLength(3);
+    await call(
+      path + "/items",
+      "other",
+      {
+        from: {
+          document: {
+            ...sample,
+            notation: { ...sample.notation, version: "other" },
+          },
+        },
+      },
+      400,
+    );
+    await call("/delegations", "teacher", { ...rights, createTask: false });
+    await call(path + "/progress", "other", undefined, 403);
+    expect(await call("/assignments", "other")).toHaveLength(2);
+  },
+);
+pg(
+  "V14 V15 teacher roster checks never grant access, two submissions survive revocation and only one student retains a copy",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const entries = [
+      { actor: "other", name: "甲", number: "1" },
+      { actor: "demo-student", name: "乙", number: "2" },
+      { actor: "reviewer", name: "丙", number: "3" },
+      { name: "丁", number: "4" },
+      { name: "丁", number: "4" },
+    ];
+    const roster = await call("/rosters", "teacher", {
+      title: "班级",
+      entries,
+    });
+    const t = await call("/tasks", "teacher", {
+      title: "班级练习",
+      teaching: { mode: "practice", grading: "rules", feedback: "manual" },
+      materials: [{ from: { document: sample }, answer: { document: sample } }],
+      targets: [{ duty: "student" }],
+    });
+    const path = "/tasks/" + t.id,
+      match = path + "/rosters/" + roster.id;
+    const invite = "/invitations/" + t.invitations[0].id;
+    expect(await call("/rosters", "other")).toEqual([]);
+    await call(match, "other", undefined, 403);
+    expect((await call(match)).rows[0].status).toBe("notAccepted");
+    const a = (await call(invite + "/accept", "other", {})).assignments[0],
+      b = (await call(invite + "/accept", "demo-student", {})).assignments[0];
+    const submit = async (id: string, user: string) =>
+      call("/assignments/" + id + "/submissions", user, {
+        operationId: "work",
+        versionId: sample.versionId,
+      });
+    await submit(a.id, "other");
+    expect(
+      (await call(match)).rows.map((r: { status: string }) => r.status),
+    ).toEqual(["submitted", "accepted", "notAccepted", "check", "check"]);
+    await submit(b.id, "demo-student");
+    const own = await call("/assignments/" + a.id + "/save-as", "other", {
+      version: a.versionId,
+    });
+    await call("/items/" + t.items[0] + "/schedule", "teacher", {
+      action: "close",
+      epoch: 0,
+    });
+    for (const actor of ["other", "demo-student"]) {
+      await call(path + "/participants/" + actor + "/revoke", "teacher", {});
+      await call(invite, actor, undefined, 410);
+      expect(await call("/notifications", actor)).toEqual([]);
+    }
+    expect(await call("/documents", "demo-student")).toEqual([]);
+    expect(await call("/documents", "other")).toMatchObject([
+      { id: own.documentId },
+    ]);
+    expect(own.annotations).toEqual([]);
+    await call("/documents/" + own.documentId + "/versions", "other", {
+      expectedHead: own.versionId,
+      operationId: "private",
+      document: {
+        ...own,
+        source: { ...own.source, text: own.source.text + "!" },
+      },
+    });
+    expect((await pool.query("select version from submissions")).rows).toEqual([
+      { version: a.versionId },
+      { version: b.versionId },
+    ]);
+  },
+);
+pg(
+  "shared engine and exact historic labor projection coexist without accepting redefined labels",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    await call("/invitations/demo/accept", "demo-student", {});
+    const document = { ...sample, notation: defaultNotation };
+    await call("/documents", "teacher", { document });
+    await call(
+      "/documents",
+      "teacher",
+      {
+        document: {
+          ...document,
+          notation: {
+            ...defaultNotation,
+            labels: { ...defaultNotation.labels, SM: "different" },
+          },
+        },
+      },
+      400,
+    );
+    const out = structuredClone(document);
+    out.annotations[0]!.span = [0, 2];
+    expect(
+      (await call("/imports", "teacher", { document: out }, 422)).issues,
+    ).toContain(out.annotations[0]!.id);
+  },
+);
+pg(
+  "V03 next assignment, three locked sources, progress and stale notice isolation",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const doc = await call("/documents", "teacher", { document: sample });
+    const seed = (await call("/invitations/demo/accept", "demo-student", {}))
+      .assignments[0];
+    const t = await call("/tasks", "demo-student", {
+      title: "同名案",
+      materials: [
+        { from: { document: sample } },
+        { from: { assignment: seed.id, version: seed.versionId } },
+      ],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    const path = "/tasks/" + t.id;
+    await call(
+      path + "/items",
+      "demo-student",
+      { from: { library: doc.documentId, version: doc.versionId } },
+      403,
+    );
+    const own = await call("/documents", "demo-student", { document: sample });
+    const more = await call(path + "/items", "demo-student", {
+      from: { library: own.documentId, version: own.versionId },
+    });
+    const latest = await call(
+      "/documents/" + own.documentId + "/versions",
+      "demo-student",
+      {
+        document: {
+          ...own,
+          source: { ...own.source, text: own.source.text + "!" },
+        },
+        operationId: "edit",
+        expectedHead: own.versionId,
+      },
+    );
+    const [extra] = await call(path + "/invitations", "demo-student", {
+      items: [more.id],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    for (const invite of [...t.invitations, extra])
+      await call("/invitations/" + invite.id + "/accept", "other", {});
+    const next = async () => (await call(path + "/next", "other")).assignment;
+    await call(path + "/next", "teacher", undefined, 403);
+    const ids = new Set();
+    for (let i = 0; i < 3; i++) {
+      const a = await next();
+      ids.add(a.id);
+      const base = "/assignments/" + a.id;
+      const work = await call(base, "other");
+      expect(work.document.source).toEqual(sample.source);
+      await call(
+        base + "/versions",
+        "other",
+        {
+          operationId: "locked",
+          document: { ...work.document, source: latest.source },
+        },
+        400,
+      );
+      await call(base + "/submissions", "other", {
+        operationId: "s" + i,
+        versionId: a.versionId,
+      });
+    }
+    expect(ids.size).toBe(3);
+    expect(await next()).toBeNull();
+    const progress = await call(path + "/progress", "demo-student");
+    expect(progress).toMatchObject(
+      [1, 2, 3].map(() => ({ assigned: 1, submitted: 1, reviewers: 0 })),
+    );
+    const notice = (await call("/notifications", "other")).find(
+      (n: { assignmentId: string }) => ids.has(n.assignmentId),
+    );
+    const link = "/notifications/" + notice.id;
+    expect(await call(link, "other")).toEqual(notice);
+    await call(link, "teacher", undefined, 403);
+    await call(path + "/participants/other/revoke", "demo-student", {});
+    await call(link, "other", undefined, 403);
+    await call(link + "/read", "other", {}, 403);
+    await call(path + "/next", "other", undefined, 403);
+  },
+);
+pg(
+  "V19 library receipt recovers a lost fork response without changing the current version",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const document = await call("/documents", "teacher", { document: sample });
+    const path = "/documents/" + document.documentId;
+    const b = {
+      operationId: "online",
+      expectedHead: document.versionId,
+      document,
+    };
+    const head = await call(path + "/versions", "teacher", b);
+    const fork = await call(path + "/versions", "teacher", {
+      ...b,
+      operationId: "offline",
+      preserveBranch: true,
+      document: { ...document, layout: {} },
+    });
+    const receipt = path + "/operations/offline";
+    expect(await call(receipt)).toMatchObject({
+      document: fork,
+      head: head.versionId,
+      preservedBranch: true,
+    });
+    await call(receipt, "other", undefined, 403);
+    await call(path + "/operations/missing", "teacher", undefined, 404);
+    const restored = await call(path + "/versions", "teacher", {
+      operationId: "restore",
+      expectedHead: head.versionId,
+      document: fork,
+    });
+    expect((await call(receipt)).head).toBe(restored.versionId);
+    expect((await call(path)).history).toHaveLength(4);
+  },
+);
+pg(
+  "targeted invitation retries, extension and shorter expiry govern the original link",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    const send = async (actor: string, expires?: string) => {
+      const [inv] = await call("/tasks/t1/invitations", "teacher", {
+        items: ["td1"],
+        targets: [{ actor, duty: "annotator" }],
+        expires,
+      });
+      return "/invitations/" + inv.id;
+    };
+    const student = "demo-student",
+      original = "/invitations/demo";
+    const after = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const hour = after(3600000),
+      day = after(86400000);
+    for (const expires of [day, hour, hour, undefined]) {
+      expect(await send(student, expires)).toBe(original);
+      expect((await call(original, student)).expiresAt).toBe(expires ?? hour);
+    }
+    const other = await send("other", day);
+    const short = after(1400);
+    for (const [actor, path] of [
+      [student, original],
+      ["other", other],
+    ] as const) {
+      expect(await send(actor, short)).toBe(path);
+      expect((await call(path, actor)).expiresAt).toBe(short);
+    }
+    const extended = await send("reviewer", short);
+    expect(await send("reviewer", day)).toBe(extended);
+    expect((await call(extended, "reviewer")).expiresAt).toBe(day);
+    await call(other + "/accept", "other", {});
+    await new Promise((r) =>
+      setTimeout(r, Date.parse(short) - Date.now() + 50),
+    );
+    await call(original, student, undefined, 410);
+    expect(await call(original + "/accept", student, {}, 410)).toMatchObject({
+      code: "UNAVAILABLE",
+    });
+    await call(extended + "/accept", "reviewer", {});
+    expect((await call(other, "other")).assignments).toHaveLength(1);
+    await call(other + "/accept", "other", {});
+    expect(
+      (await pool.query("select actor from assignments order by actor")).rows,
+    ).toEqual([{ actor: "other" }, { actor: "reviewer" }]);
+    expect((await pool.query("select id from invitations")).rowCount).toBe(3);
+  },
+  15000,
+);
+pg(
+  "two teacher clients can switch same-number answers without ABA or automatic regrading",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(
+      call,
+      {
+        teaching: { mode: "practice", feedback: "submitted", grading: "rules" },
+      },
+      ["other"],
+    );
+    const path = item + "/answer";
+    await call(path, "other", undefined, 403);
+    const [a, stale] = await Promise.all([call(path), call(path)]);
+    expect(a.answer).toEqual(sample);
+    const { id } = await call(paths[0] + "/submissions", "other", {
+      operationId: "first",
+      versionId: sample.versionId,
+    });
+    const cDoc = {
+      ...sample,
+      documentId: "another",
+      annotations: [],
+      relations: [],
+      layout: {},
+    };
+    const change = (expected: string, document: unknown, status = 200) =>
+      call(path, "teacher", { expected, answer: { document } }, status);
+    await call(
+      path,
+      "other",
+      { expected: a.answerRef, answer: { document: cDoc } },
+      403,
+    );
+    const b = await change(a.answerRef, { ...sample, versionId: "v8" });
+    const c = await change(b.answerRef, cDoc);
+    expect(c.version).toEqual(a.answer.versionId);
+    expect(c.answerRef).not.toBe(a.answerRef);
+    expect(await change(stale.answerRef, sample, 409)).toEqual({
+      code: "VERSION_CONFLICT",
+    });
+    expect(await call(path)).toEqual({ answerRef: c.answerRef, answer: cDoc });
+    const history = await call(item + "/grades/" + id);
+    expect(history.grades).toHaveLength(1);
+    expect(history.grades[0].report).toMatchObject({
+      answerRef: a.answerRef,
+      reference: sample,
+    });
+    expect(
+      (await call(paths[0] + "/feedback", "other", { submission: id })).answer,
+    ).toEqual(sample);
+    const restored = await change(c.answerRef, sample);
+    expect(restored.answerRef).not.toBe(a.answerRef);
+    await change(stale.answerRef, cDoc, 409);
+    expect(await call(path)).toEqual({
+      answerRef: restored.answerRef,
+      answer: sample,
+    });
+    const race = await Promise.all(
+      [sample, cDoc].map((document) =>
+        call(
+          path,
+          "teacher",
+          { expected: restored.answerRef, answer: { document } },
+          [200, 409],
+        ),
+      ),
+    );
+    expect(race.sort()).toEqual([200, 409]);
+  },
+);
+pg(
+  "version paths and writes count Unicode code points and reject oversize IDs",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const tooLong = "𠮷".repeat(201);
+    const material = (versionId: string) => ({
+      materials: [{ from: { document: { ...sample, versionId } } }],
+    });
+    for (const invalid of [tooLong, ".", "..", "a\u0001", "\ud800"]) {
+      await call(
+        "/tasks",
+        "teacher",
+        { title: "invalid", ...material(invalid) },
+        400,
+      );
+    }
+    for (const versionId of ["v:7", "𠮷".repeat(101), "𠮷".repeat(200)]) {
+      const { paths } = await publish(call, material(versionId), ["other"]);
+      const path = paths[0]!;
+      const body = {
+        versionId,
+        operationId: "submit-" + Array.from(versionId).length,
+      };
+      await call(path + "/submissions", "other", body);
+      expect(
+        await call(
+          path + "/versions/" + encodeURIComponent(versionId),
+          "other",
+        ),
+      ).toEqual((await call(path, "other")).document);
+      await call(
+        path + "/versions/" + encodeURIComponent(tooLong),
+        "other",
+        undefined,
+        400,
+      );
+      await call(
+        path + "/submissions",
+        "other",
+        { ...body, versionId: tooLong },
+        400,
+      );
+    }
+    const route = api.paths["/assignments/{id}/versions/{version}"].get;
+    expect(route.parameters.find((p) => p.name === "version")?.schema).toEqual(
+      schema.properties.versionId,
+    );
+    expect(
+      api.paths["/assignments/{id}/submissions"].post.requestBody.content[
+        "application/json"
+      ].schema.properties.versionId,
+    ).toEqual(schema.properties.versionId);
+  },
+);
+pg(
+  "lost single acceptance recovers by invitation and identity even with two copies in one task",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const from = { document: sample };
+    const t = await call("/tasks", "teacher", {
+      title: "同名案",
+      materials: [{ from }, { from }],
+      targets: [{ duty: "annotator" }],
+    });
+    const links = t.invitations.map(
+      (i: { id: string }) => "/invitations/" + i.id,
+    );
+    for (const link of links) await call(link + "/accept", "other", {});
+    const [first, second] = await call("/assignments", "other");
+    const target = links.find(
+      (_: string, index: number) =>
+        t.invitations[index].item === second.taskDocumentId,
+    );
+    const recover = await call(target, "other");
+    expect(recover.assignments).toEqual([second]);
+    expect(second.id).not.toBe(first.id);
+    expect(await call(target + "/accept", "other", {})).toEqual(recover);
+    expect((await call(target, "demo-student")).assignments).toEqual([]);
+    const mine = await call(target + "/accept", "demo-student", {});
+    expect(mine.assignments[0].id).not.toBe(second.id);
+    expect(await call(target, "demo-student")).toEqual(mine);
+  },
+);
+pg(
+  "V08 V15 current-stage learning and roster exclude past cuts and revoked copies",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const { result, paths, item } = await publish(
+      call,
+      { teaching, workflow: true },
+      ["other", "demo-student", "reviewer"],
+    );
+    const task = "/tasks/" + result.id;
+    const read = () => call(task + "/learning");
+    const filter = task + "/learning/query";
+    const roster = await call("/rosters", "teacher", {
+      title: "test",
+      entries: [{ actor: "other", name: "A", number: "01" }],
+    });
+    const status = async () =>
+      (await call(task + "/rosters/" + roster.id)).rows[0].status;
+    const learner = async () =>
+      (
+        await call("/learning/comparison", "teacher", {
+          tasks: [result.id],
+          actor: "other",
+        })
+      )[0];
+    const cut = [];
+    let version;
+    for (const [i, user] of ["other", "demo-student", "reviewer"].entries()) {
+      const draft = await call(paths[i] + "/versions", user, {
+        document: sample,
+        operationId: "edit",
+      });
+      version = draft.document.versionId;
+      if (i < 2)
+        cut.push(
+          await call(paths[i] + "/submissions", user, {
+            operationId: "cut",
+            versionId: version,
+          }),
+        );
+    }
+    expect(await read()).toMatchObject([
+      { stage: "cut", graded: 2, submitted: 2 },
+    ]);
+    expect(await status()).toBe("submitted");
+    await call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+    const { result: unified } = await call(
+      paths[2] + "/decisions",
+      "reviewer",
+      {
+        epoch: 1,
+        expectedFinal: null,
+        version,
+        targets: cut.map((c) => c.id),
+        reason: "confirmed",
+      },
+    );
+    expect(await read()).toMatchObject([
+      { stage: "annotation", graded: 0, submitted: 0 },
+    ]);
+    expect(await learner()).toMatchObject({
+      submission: null,
+      stage: "annotation",
+      report: null,
+    });
+    expect(await status()).toBe("accepted");
+    const sub = await call(paths[0] + "/submissions", "other", {
+      operationId: "annotate",
+      versionId: unified.versionId,
+    });
+    const query = { metadata: { kind: sample.metadata.kind }, actor: "other" };
+    const results = await call(filter, "teacher", query);
+    expect(results).toMatchObject([
+      {
+        submitted: 1,
+        graded: 1,
+        students: [{ actor: "other", submission: sub.id }],
+      },
+    ]);
+    expect(
+      await call(filter, "teacher", { metadata: { kind: "absent" } }),
+    ).toEqual([]);
+    await call(filter, "other", query, 403);
+    await call("/tasks/t1/learning", "teacher", undefined, 403);
+    const lock = await pool.connect();
+    try {
+      await lock.query("begin");
+      await lock.query("select id from cases where id=$1 for update", [
+        result.items[0],
+      ]);
+      await Promise.race([
+        read(),
+        new Promise((_, reject) => {
+          const t = setTimeout(
+            () => reject(Error("class read waits on editor")),
+            2000,
+          );
+          t.unref();
+        }),
+      ]);
+    } finally {
+      await lock.query("rollback");
+      lock.release();
+    }
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    expect(await call(filter, "teacher", query)).toEqual([]);
+    expect(await read()).toMatchObject([
+      { submitted: 0, graded: 0, students: [{ actor: "demo-student" }] },
+    ]);
+    expect((await call(item + "/grades/" + sub.id)).grades).toHaveLength(1);
+    expect(await status()).toBe("notAccepted");
+  },
+  15000,
+);
+pg(
+  "V22 annotator compares only their submitted version against the current final",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call, {}, [
+      "other",
+      "reviewer",
+      "demo-student",
+    ]);
+    const [mine, judge, peer] = paths;
+    const report = mine + "/final";
+    await call(report, "other", undefined, 404);
+    await call(report, "demo-student", undefined, 403);
+    const submitted = await call(mine + "/submissions", "other", {
+      versionId: sample.versionId,
+      operationId: "v7",
+    });
+    await call(mine + "/versions", "other", {
+      document: sample,
+      operationId: "save-v8",
+    });
+    const saved = await call(judge + "/versions", "reviewer", {
+      document: sample,
+      operationId: "review",
+    });
+    await call(item + "/schedule", "teacher", { epoch: 0, action: "close" });
+    const decision = await call(judge + "/decisions", "reviewer", {
+      reason: "private",
+      expectedFinal: null,
+      version: saved.document.versionId,
+      targets: [submitted.id],
+      epoch: 1,
+    });
+    const read = await call(report, "other");
+    expect(read).toEqual({
+      decision: decision.id,
+      result: saved.document,
+      submission: submitted.id,
+      work: { ...sample, annotations: [], relations: [], layout: {} },
+      differences: expect.any(Object),
+    });
+    expect(read.differences.boundaries.missing).toHaveLength(
+      sample.annotations.length,
+    );
+    expect(await call(peer + "/final", "demo-student")).toEqual({
+      decision: decision.id,
+      result: saved.document,
+      submission: null,
+      work: null,
+      differences: null,
+    });
+    await call(item + "/schedule", "teacher", { epoch: 2, action: "reopen" });
+    await call(mine + "/submissions", "other", {
+      operationId: "v8",
+      versionId: (await call(mine!, "other")).document.versionId,
+    });
+    expect(await call(report, "other")).toEqual(read);
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    await call(report, "other", undefined, 403);
+    const lesson = await publish(
+      call,
+      { teaching: { mode: "practice", feedback: "manual", grading: "rules" } },
+      ["other"],
+    );
+    await call(lesson.paths[0] + "/final", "other", undefined, 403);
+  },
+);
+pg(
+  "V23 graph dispute, immutable evidence and concurrent expert resolution",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call);
+    const [student, r1, r2] = paths;
+    const draft = await call(student + "/versions", "demo-student", {
+      document: sample,
+      operationId: "edit",
+    });
+    const post = (operationId: string) =>
+      call(student + "/submissions", "demo-student", {
+        operationId,
+        versionId: draft.document.versionId,
+      });
+    const first = await post("one");
+    const anchor = { submission: first.id, element: "r211" };
+    const dispute = {
+      category: "graph",
+      reason: "检查嵌套关系的图示",
+      outcome: "disputed",
+      targets: [first.id],
+      anchors: [anchor],
+    };
+    const path = r1 + "/reviews";
+    await call(student + "/reviews", "demo-student", dispute, 403);
+    await call(
+      path,
+      "reviewer",
+      { ...dispute, anchors: [{ ...anchor, element: "missing" }] },
+      400,
+    );
+    await call(path, "reviewer", { ...dispute, category: "label" }, 400);
+    await call(
+      path,
+      "reviewer",
+      { ...dispute, targets: [first.id, first.id] },
+      400,
+    );
+    const note = await call(path, "reviewer", dispute);
+    const resolution = {
+      ...dispute,
+      category: "expert",
+      reason: "讨论后保留原方向",
+      outcome: "resolved",
+      resolves: note.id,
+    };
+    const other = await publish(call);
+    await call(other.paths[1] + "/reviews", "reviewer", resolution, 400);
+    const source = "/review-sources/" + first.id;
+    await call(other.paths[1] + source, "reviewer", undefined, 404);
+    await call(student + source, "demo-student", undefined, 403);
+    const race = await Promise.all(
+      [r1, r2].map((path, i) =>
+        call(
+          path + "/reviews",
+          i ? "reviewer2" : "reviewer",
+          resolution,
+          [200, 409],
+        ),
+      ),
+    );
+    expect(race.sort()).toEqual([200, 409]);
+    const state = () => call(r1 + "/comparison", "reviewer");
+    expect((await state()).notes).toMatchObject([
+      { id: note.id, current: true, stage: "annotation", ...dispute },
+      { current: true, ...resolution },
+    ]);
+    const second = await post("two");
+    expect(second.id).not.toBe(first.id);
+    expect((await state()).notes).toMatchObject([
+      { current: false },
+      { current: false },
+    ]);
+    expect(await call(r1 + source, "reviewer")).toMatchObject({
+      id: first.id,
+      body: draft.document,
+    });
+    await call(path, "reviewer", dispute, 409);
+    await call(path, "reviewer", {
+      category: "label",
+      reason: "ok",
+      targets: [second.id],
+    });
+    expect((await state()).notes[2]).toMatchObject({
+      current: true,
+      outcome: "comment",
+      anchors: [],
+    });
+    await call(item + "/revoke", "teacher", { actor: "reviewer" });
+    await call(r1 + source, "reviewer", undefined, 403);
+  },
+);
+pg(
+  "V03 research handoff warns at 80 percent, keeps prior drafts and partitions feedback",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const users = ["other", "demo-student", "reviewer"];
+    const { paths, item } = await publish(call, { workflow: true }, users);
+    const targets: string[] = [],
+      versions: string[] = [];
+    for (const [index, user] of users.entries()) {
+      const document = {
+        ...sample,
+        annotations: sample.annotations.slice(0, 5),
+        relations: [],
+        layout: {},
+      };
+      if (index === 1) document.annotations[4] = sample.annotations[5]!;
+      const d = await call(paths[index] + "/versions", user, {
+        document,
+        operationId: "draft",
+      });
+      versions.push(d.document.versionId);
+      if (index < 2)
+        targets.push(
+          (
+            await call(paths[index] + "/submissions", user, {
+              operationId: "cut",
+              versionId: d.document.versionId,
+            })
+          ).id,
+        );
+    }
+    const workflow = paths[0] + "/workflow";
+    expect(await call(workflow, "other")).toMatchObject({
+      stage: "cut",
+      warnings: ["EARLY_ANNOTATIONS"],
+    });
+    const feedback = "复核第一处边界";
+    const anchor = {
+      submission: targets[0],
+      element: sample.annotations[0]!.id,
+    };
+    const note = {
+      reason: "private",
+      category: "cut",
+      anchors: [anchor],
+      outcome: "changes",
+      feedback,
+    };
+    await call(paths[2] + "/reviews", "reviewer", { ...note, targets }, 400);
+    const { id } = await call(paths[2] + "/reviews", "reviewer", {
+      ...note,
+      targets: targets.slice(0, 1),
+    });
+    const data = (await call(workflow, "other")).feedback;
+    expect(data).toEqual([
+      {
+        id,
+        feedback,
+        category: "cut",
+        created: expect.any(String),
+        elements: [anchor.element],
+        stage: "cut",
+        submission: targets[0],
+        version: versions[0],
+      },
+    ]);
+    expect(
+      (await call(paths[1] + "/workflow", "demo-student")).feedback,
+    ).toEqual([]);
+    expect(
+      (await pool.query("select actor from notices where kind='review'")).rows,
+    ).toEqual([{ actor: "other" }]);
+    await call(item + "/schedule", "teacher", { epoch: 0, action: "close" });
+    const review = paths[2] + "/comparison";
+    const agreement = [{ ratio: 0.8, warn: true }];
+    expect((await call(review, "reviewer")).agreement).toMatchObject(agreement);
+    const confirmed = await call(paths[2] + "/decisions", "reviewer", {
+      epoch: 1,
+      expectedFinal: null,
+      version: versions[2],
+      targets,
+      reason: "人工核对",
+    });
+    const state = await call(review, "reviewer");
+    expect(state.decisions[0].agreement).toMatchObject(agreement);
+    expect(state.notes[0].current).toBe(false);
+    expect(
+      (await pool.query("select id from notices where kind='aligned'"))
+        .rowCount,
+    ).toBe(3);
+    const aligned = confirmed.result;
+    expect(await call(workflow, "other")).toMatchObject({
+      stage: "annotation",
+      alignedVersion: aligned.versionId,
+      warnings: [],
+      feedback: data,
+    });
+    await call(paths[0] + "/versions", "other", {
+      document: { ...aligned, annotations: aligned.annotations.slice(1) },
+      operationId: "adjust",
+    });
+    expect((await call(workflow, "other")).warnings).toEqual([
+      "BOUNDARIES_CHANGED",
+    ]);
+    expect((await call(paths[1]!, "demo-student")).document).toEqual(aligned);
+    expect(
+      (await call(paths[0] + "/versions/" + versions[0], "other"))
+        .annotations[0].label,
+    ).toBe(sample.annotations[0]!.label);
+    await call(item + "/revoke", "teacher", { actor: "other" });
+    await call(workflow, "other", undefined, 403);
+  },
+);
+pg(
+  "slow model work releases locks and rechecks version, answer, authorization and session",
+  async ({ onTestFinished }) => {
+    const { call, pool, close } = await setup();
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+    const url = "https://example.invalid/slow";
+    for (const [k, v] of Object.entries({
+      AI_URL: url,
+      AI_API_KEY: "test",
+      AI_MODEL: "test",
+      AI_ENABLED: "true",
+      AI_PAUSE_FILE: "",
+      AI_APPROVED_SHA256: digest(sample.source.text),
+    }))
+      vi.stubEnv(k, v);
+    const original = globalThis.fetch;
+    let during: () => Promise<unknown> = async () => {};
+    let missingTarget = false;
+    vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
+      if (input !== url) return original(input, options);
+      const request = JSON.parse(String(options.body));
+      const grading = !!JSON.parse(request.messages[1].content).answer;
+      await during();
+      const result = grading
+        ? { comments: [] }
+        : {
+            annotations: [],
+            relations: missingTarget
+              ? [{ id: "r1", kind: "S", args: ["missing", "also-missing"] }]
+              : [],
+          };
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify(result) } }],
+      });
+    });
+    const teaching = {
+      mode: "practice",
+      feedback: "submitted",
+      grading: "ai",
+      studentAI: true,
+    };
+    const { paths, item } = await publish(call, { teaching }, [
+      "other",
+      "demo-student",
+    ]);
+    const path = paths[0]!;
+    const sub = await call(path + "/submissions", "other", {
+      versionId: sample.versionId,
+      operationId: "s",
+    });
+    const b = { submission: sub.id };
+    missingTarget = true;
+    expect(await call(path + "/suggestions", "other", {}, 502)).toEqual({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+    missingTarget = false;
+    const ref = await call(item + "/answer");
+    during = () =>
+      call(item + "/answer", "teacher", {
+        expected: ref.answerRef,
+        answer: { document: { ...sample, documentId: "updated" } },
+      });
+    await call(item + "/grade", "teacher", b, 409);
+    expect((await pool.query("select id from grades")).rowCount).toBe(0);
+    during = () =>
+      call(item + "/policy", "teacher", { ...teaching, feedback: "manual" });
+    await call(path + "/feedback", "other", b, 409);
+    await call(path + "/feedback", "other", b, 403);
+    expect((await pool.query("select id from grades")).rowCount).toBe(0);
+    await call(item + "/release", "teacher", {});
+    during = async () => {};
+    const replies = await Promise.all(
+      [1, 2].map(() => call(path + "/feedback", "other", b)),
+    );
+    expect(replies[0]).toEqual(replies[1]);
+    expect((await pool.query("select id from grades")).rowCount).toBe(1);
+    during = () =>
+      call(path + "/versions", "other", {
+        operationId: "edit",
+        document: sample,
+      });
+    await call(path + "/suggestions", "other", {}, 409);
+    during = () => call(item + "/revoke", "teacher", { actor: "other" });
+    await call(path + "/suggestions", "other", {}, 403);
+    during = () => call("/sessions/logout", "demo-student", {});
+    await call(paths[1] + "/suggestions", "demo-student", {}, 401);
+  },
+  15000,
+);
+pg(
+  "V03 V15 class of 60 receives three independent copies each with idempotent retries",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const actors = Array.from({ length: 60 }, (_, i) => "class-" + i);
+    await pool.query(
+      "insert into people(id,display) select unnest($1::text[]),unnest($1::text[])",
+      [actors],
+    );
+    await pool.query(
+      "insert into sessions select unnest($1::text[]),unnest($2::text[]),now()+interval '1 hour'",
+      [actors.map(digest), actors],
+    );
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const from = { document: sample };
+    const task = await call("/tasks", "teacher", {
+      title: "Class",
+      materials: Array(3).fill({ from, answer: from }),
+      teaching,
+    });
+    const base = "/tasks/" + task.id;
+    const [inv] = await call(base + "/invitations", "teacher", {
+      targets: [{ duty: "student" }],
+    });
+    const link = "/invitations/" + inv.id;
+    for (let i = 0; i < actors.length; i += 10)
+      await Promise.all(
+        actors
+          .slice(i, i + 10)
+          .map((actor) => call(link + "/accept", actor, {})),
+      );
+    const participants = actors.map((actor) => ({ invitation: inv.id, actor }));
+    const allocate = (people: typeof participants) =>
+      call(base + "/allocations", "teacher", {
+        items: task.items,
+        participants: people,
+      });
+    const start = performance.now();
+    const copies = await allocate(participants);
+    const allocated = performance.now();
+    expect(new Set(copies.map((r: { id: string }) => r.id)).size).toBe(180);
+    expect(await allocate(participants)).toEqual(copies);
+    const retried = performance.now();
+    const teachingRows = await call(base + "/learning");
+    const read = performance.now();
+    expect(teachingRows).toHaveLength(3);
+    for (const item of teachingRows) expect(item.students).toHaveLength(60);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from notices where kind='assigned'",
+        )
+      ).rows[0].n,
+    ).toBe(180);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from revisions r join assignments a on a.id=r.copy where r.author=a.actor",
+        )
+      ).rows[0].n,
+    ).toBe(180);
+    const mine = (await call(link, actors[17])).assignments;
+    expect(mine).toHaveLength(3);
+    const path = "/assignments/" + mine[0].id;
+    await call(path, actors[18], undefined, 403);
+    await call(path + "/submissions", actors[17], {
+      operationId: "one",
+      versionId: sample.versionId,
+    });
+    const rows = await call(base + "/learning/query", "teacher", {
+      actor: actors[17],
+    });
+    expect(rows.filter((r: { graded: number }) => r.graded === 1)).toHaveLength(
+      1,
+    );
+    expect(
+      rows.every((r: { students: unknown[] }) => r.students.length === 1),
+    ).toBe(true);
+    if (process.env.ARG_REPORT_TIMING === "1")
+      console.log({
+        allocateMs: allocated - start,
+        retryMs: retried - allocated,
+        learningMs: read - retried,
+      });
+  },
+  45000,
+);
+
+pg(
+  "shared client scenarios expose the same assignment versions and isolate review evidence",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    const log = await scenarios(pool, url);
+    for (const entry of Object.values(log))
+      assertPayload(
+        entry.path,
+        entry.method.toLowerCase(),
+        entry.status,
+        entry.response,
+      );
+    const me = "demo-student";
+    expect(await call("/invitations", me)).toEqual([]);
+    expect(await call("/invitations/restricted", me)).toMatchObject({
+      status: "pending",
+      restricted: true,
+    });
+    expect(await call("/invitations/multi", "other")).toMatchObject({
+      status: "pending",
+      assignments: [],
+    });
+    expect(await call("/invitations/group", me)).toMatchObject({
+      allocation: "waiting",
+      assignments: [],
+    });
+    const tasks = await call("/tasks", me);
+    expect(tasks).toHaveLength(3);
+    expect(new Set(tasks.map((t: { title: string }) => t.title)).size).toBe(1);
+    const assigned = await call("/assignments", me);
+    expect(assigned).toHaveLength(3);
+    for (const item of assigned)
+      expect((await call("/assignments/" + item.id, me)).assignment).toEqual(
+        item,
+      );
+    expect(log.learning!.response).toMatchObject([
+      { submitted: 1, students: [{ actor: "other" }] },
+    ]);
+    expect(JSON.stringify(log.workflow!.response)).not.toContain("内部复核");
+  },
+  20000,
+);
+
+pg(
+  "upgrade 010 through 013 preserves review evidence and historical grade references",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup({}, "010");
+    onTestFinished(close);
+    await verifyHistory(pool);
+    await migrate(pool);
+    await verifyHistory(pool);
+    expect((await call("/assignments/work/workflow", "old")).feedback).toEqual(
+      [],
+    );
+    expect((await call("/assignments/work/final", "old")).submission).toBe(
+      "sub",
+    );
+    await call("/documents/joint", "old", undefined, 403);
+  },
+);
+
+pg(
+  "restricted proof never bypasses revocation, provider failure or logout during verification",
+  async ({ onTestFinished }) => {
+    let during = async () => true;
+    const { call, pool, close } = await setup({
+      eligible: async () => during(),
+    });
+    onTestFinished(close);
+    const create = async () =>
+      (
+        await call("/tasks/t1/invitations", "teacher", {
+          items: ["td1"],
+          targets: [{ duty: "annotator", restricted: true }],
+        })
+      )[0].id;
+    const link = "/invitations/" + (await create());
+    const attempt = (path: string, status: number) =>
+      call(path + "/accept", "other", { proof: "test" }, status);
+    during = async () => {
+      throw Error("platform down");
+    };
+    await attempt(link, 503);
+    during = async () => {
+      await call(link + "/revoke", "teacher", {});
+      return true;
+    };
+    await attempt(link, 410);
+    const second = "/invitations/" + (await create());
+    during = async () => {
+      await call("/sessions/logout", "other", {});
+      return true;
+    };
+    await attempt(second, 401);
+    expect((await pool.query("select id from assignments")).rowCount).toBe(0);
+    expect((await pool.query("select actor from acceptances")).rowCount).toBe(
+      0,
+    );
+  },
+  15000,
+);
+
+pg(
+  "WeChat adapter exchanges a code and sends only an authorized notice link",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+    for (const [name, value] of Object.entries({
+      WECHAT_APP_ID: "mini",
+      WECHAT_APP_SECRET: "local-only",
+      WECHAT_ACCESS_TOKEN: "test-only",
+      WECHAT_TEMPLATE_ID: "mock",
+      WECHAT_TEMPLATE_FIELD: "thing1",
+    }))
+      vi.stubEnv(name, value);
+    const original = globalThis.fetch;
+    const messages: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: string, opts: RequestInit) => {
+      const url = new URL(input);
+      if (url.hostname === "127.0.0.1") return original(input, opts);
+      if (url.origin !== "https://api.weixin.qq.com")
+        throw Error("unexpected external request");
+      if (url.pathname === "/sns/jscode2session") {
+        const code = url.searchParams.get("js_code");
+        if (code === "invalid") return Response.json({ errcode: 40029 });
+        if (code === "down") return Response.json({}, { status: 503 });
+        return Response.json({ openid: "synthetic", session_key: "private" });
+      }
+      if (url.pathname !== "/cgi-bin/message/subscribe/send")
+        throw Error("unknown adapter");
+      messages.push(JSON.parse(String(opts.body)));
+      return Response.json({ errcode: 0 });
+    });
+    await call("/sessions/wechat", "", { code: "invalid" }, 401);
+    await call("/sessions/wechat", "", { code: "down" }, 503);
+    const login = await call("/sessions/wechat", "", { code: "ok" });
+    expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    const person = await call("/me", login.token);
+    expect(person.id).toBe(login.id);
+    await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator", restricted: true }],
+    });
+    const [pending] = await call("/invitations", login.token);
+    expect(pending.restricted).toBe(true);
+    await call("/invitations/" + pending.id + "/accept", login.token, {}, 503);
+    const [notice] = await call("/notifications", login.token);
+    expect(await deliver(pool)).toBe(false);
+    await call("/subscriptions", login.token, { allowed: true });
+    expect(await call("/subscriptions", "other")).toEqual({ allowed: false });
+    expect(await deliver(pool)).toBe(true);
+    expect(await deliver(pool)).toBe(false);
+    expect(messages).toEqual([
+      {
+        touser: "synthetic",
+        template_id: "mock",
+        page: "pages/index/index?notice=" + notice.id,
+        data: { thing1: { value: "任务进度已更新" } },
+      },
+    ]);
+    await call("/invitations/" + pending.id + "/revoke", "teacher", {});
+    await call("/notifications/" + notice.id, login.token, undefined, 403);
+    expect(await call("/invitations", login.token)).toEqual([]);
+  },
+);
