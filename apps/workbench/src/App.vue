@@ -8,7 +8,7 @@ import {
   watch,
 } from "vue";
 import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
-import { demoEnabled } from "./api";
+import { demoEnabled, workbenchApi, type ApiResult } from "./api";
 import {
   download,
   exportArchive,
@@ -21,20 +21,21 @@ import { localCopy, type LocalEntry } from "./library";
 import { useWorkbench } from "./useWorkbench";
 import { exercisePolicy, recordExerciseEdit } from "./teachingReplay";
 import WorkflowLab from "./WorkflowLab.vue";
-import {
-  groupParticipatingTasks,
-  waitingTaskFixture,
-} from "./taskParticipation";
+import { groupParticipatingTasks } from "./taskParticipation";
 
 const DocumentEditor = defineAsyncComponent(
   () => import("./DocumentEditor.vue"),
 );
+const CloudExports = defineAsyncComponent(() => import("./CloudExports.vue"));
+const CloudReview = defineAsyncComponent(() => import("./CloudReview.vue"));
+const CloudTeaching = defineAsyncComponent(() => import("./CloudTeaching.vue"));
 
 const workbench = useWorkbench();
 const {
   active,
   activeId,
   assignments,
+  cloudTasks,
   error,
   history,
   initialized,
@@ -47,12 +48,16 @@ const {
   owner,
 } = workbench;
 const page = ref<"welcome" | "library" | "tasks" | "notifications">("welcome");
-const taskView = ref<"assigned" | "created">("assigned");
+const taskView = ref<"assigned" | "created" | "local">("assigned");
 const fileInput = ref<HTMLInputElement>();
 const dialog = ref<
   "paste" | "login" | "submit" | "device" | "history" | "archive" | null
 >(null);
 const device = ref("");
+const demoIdentity = ref("demo-student");
+const cloudExportsOpen = ref(false);
+const cloudReviewOpen = ref(false);
+const cloudNotifications = ref<ApiResult<"listNotifications">>([]);
 const importing = ref(false);
 const archiveName = ref("ARG-文书成果");
 const archiveFormats = ref<ArchiveFormat[]>(["json"]);
@@ -63,15 +68,14 @@ const paste = ref("");
 const query = ref("");
 const sidebar = ref(true);
 const desktop = Boolean(window.argDesktop);
-const participationFixture =
-  demoEnabled &&
-  new URLSearchParams(location.search).get("task-fixture") === "1";
-const assignedTasks = computed(() =>
-  groupParticipatingTasks(
-    assignments.value,
-    participationFixture ? [waitingTaskFixture] : [],
-  ),
-);
+const assignedTasks = computed(() => {
+  const participating = cloudTasks.value.filter((task) => task.participating);
+  const ids = new Set(participating.map(({ id }) => id));
+  return groupParticipatingTasks(
+    assignments.value.filter(({ taskId }) => ids.has(taskId)),
+    participating,
+  );
+});
 const taskTitleCounts = computed(() => {
   const counts = new Map<string, number>();
   for (const { title } of assignedTasks.value)
@@ -108,8 +112,46 @@ function go(next: typeof page.value) {
   activeId.value = null;
   page.value = next;
   if (next === "tasks" && token.value) void workbench.refresh();
+  if (next === "notifications" && token.value) void refreshNotifications();
   if (next === "library" || next === "welcome")
     void workbench.refreshLocalLibrary().catch(error);
+}
+
+watch(owner, () => {
+  cloudExportsOpen.value = cloudReviewOpen.value = false;
+  cloudNotifications.value = [];
+  taskView.value = "assigned";
+});
+
+async function refreshNotifications() {
+  const session = token.value;
+  try {
+    const rows = await workbenchApi(session).notifications();
+    if (session === token.value) cloudNotifications.value = rows;
+  } catch (failure) {
+    if (session === token.value) void workbench.reportCloudError(failure);
+  }
+}
+
+async function openNotification(id: string) {
+  const session = token.value;
+  try {
+    const notice = await workbenchApi(session).notification(id);
+    if (session !== token.value) return;
+    await workbench.refresh();
+    if (session !== token.value) return;
+    const assignment = assignments.value.find(
+      ({ id }) => id === notice.assignmentId,
+    );
+    if (assignment) await workbench.openAssignment(assignment);
+    else go("tasks");
+  } catch (failure) {
+    if (session !== token.value) return;
+    cloudNotifications.value = cloudNotifications.value.filter(
+      (item) => item.id !== id,
+    );
+    void workbench.reportCloudError(failure);
+  }
 }
 
 function openRecent(entry: LocalEntry) {
@@ -163,7 +205,7 @@ function create() {
 }
 
 async function startDemo() {
-  await workbench.signInDemo();
+  await workbench.signInDemo(demoIdentity.value);
   if (!token.value) return;
   device.value = localStorage.getItem(`arg.device.${owner.value}`) ?? "";
   dialog.value = desktop && !device.value ? "device" : null;
@@ -265,7 +307,7 @@ const deviceSync = () => {
   )
     return;
   const entry = library.value.find(
-    (item) => item.assignment && item.dirty && !item.conflict,
+    (item) => item.assignment?.actions?.save && item.dirty && !item.conflict,
   );
   if (entry) void workbench.sync(entry);
 };
@@ -305,6 +347,7 @@ onUnmounted(() => {
         <span class="connection"
           ><i></i>{{ token ? "联调会话" : "本机工作区" }}</span
         >
+        <button v-if="token" @click="cloudExportsOpen = true">云端成果</button>
         <button
           v-if="token && desktop"
           class="quiet"
@@ -444,7 +487,12 @@ onUnmounted(() => {
               </button>
               <button
                 v-if="active.assignment"
-                :disabled="!token || requestBusy || !!active.conflict"
+                :disabled="
+                  !token ||
+                  requestBusy ||
+                  !!active.conflict ||
+                  !active.assignment.actions?.save
+                "
                 @click="workbench.sync(active)"
               >
                 云端保存
@@ -455,12 +503,24 @@ onUnmounted(() => {
                 :disabled="
                   !token ||
                   requestBusy ||
-                  ((!!active.conflict || active.assignment.closed) &&
+                  ((!!active.conflict ||
+                    active.assignment.closed ||
+                    !active.assignment.actions?.submit) &&
                     !active.pendingSubmission)
                 "
                 @click="requestSubmit"
               >
                 {{ active.pendingSubmission ? "重试原提交" : "提交版本" }}
+              </button>
+              <button
+                v-if="token && active.assignment"
+                @click="cloudReviewOpen = true"
+              >
+                {{
+                  active.assignment.actions?.compare
+                    ? "裁定与证据"
+                    : "阶段反馈与定稿"
+                }}
               </button>
               <button
                 v-if="active.assignment?.closed"
@@ -622,6 +682,12 @@ onUnmounted(() => {
               >
                 我创建的任务
               </button>
+              <button
+                :class="{ chosen: taskView === 'local' }"
+                @click="taskView = 'local'"
+              >
+                本机演练
+              </button>
             </nav>
             <template v-if="taskView === 'assigned'">
               <p v-if="!token" class="empty-message">
@@ -647,9 +713,6 @@ onUnmounted(() => {
                   </h2>
                   <p v-if="!group.assignments.length" class="empty-message">
                     已接受 · 待创建者分派文书
-                    <small v-if="group.id === waitingTaskFixture.id">
-                      · 联调样例</small
-                    >
                   </p>
                   <button
                     v-for="assignment in group.assignments"
@@ -662,14 +725,26 @@ onUnmounted(() => {
                     ><span
                       ><strong>{{ assignment.title }}</strong
                       ><small
-                        >分派 {{ assignment.id }} ·
-                        {{ assignment.versionId }}</small
+                        >分派 {{ assignment.id }} · 已保存
+                        {{ assignment.versionId }}
+                        <template v-if="assignment.submittedVersionId">
+                          · 已提交 {{ assignment.submittedVersionId }}</template
+                        ></small
                       ></span
                     ><span class="row-arrow">打开 →</span>
                   </button>
                 </section>
               </template>
             </template>
+            <CloudTeaching
+              v-else-if="token && taskView === 'created'"
+              :key="owner"
+              :token="token"
+              :tasks="cloudTasks"
+              :documents="personalDocuments"
+              @unauthorized="workbench.reportCloudError"
+              @published="workbench.refresh"
+            />
             <WorkflowLab
               v-else
               :key="owner"
@@ -685,14 +760,27 @@ onUnmounted(() => {
               <button
                 v-if="token"
                 :disabled="requestBusy"
-                @click="workbench.refresh()"
+                @click="refreshNotifications"
               >
-                刷新当前分派
+                刷新通知
               </button>
             </div>
-            <p class="empty-message">
-              目前可从“我参与的任务”查询最新分派。站内通知等待服务接口。
+            <p v-if="!cloudNotifications.length" class="empty-message">
+              {{ token ? "暂无可查看的通知。" : "微信登录后查看通知。" }}
             </p>
+            <button
+              v-for="item in cloudNotifications"
+              :key="item.id"
+              class="resource-row"
+              @click="openNotification(item.id)"
+            >
+              {{
+                cloudTasks.find(({ id }) => id === item.taskId)?.title ??
+                item.taskId
+              }}
+              · {{ item.kind }} ·
+              {{ new Date(item.createdAt).toLocaleString() }}
+            </button>
             <button class="primary" @click="go('tasks')">查看我的任务</button>
           </template>
         </div>
@@ -766,8 +854,17 @@ onUnmounted(() => {
           <h2>微信登录</h2>
           <p>工作台的微信登录暂未开放。你仍可导入和编辑本机文书。</p>
           <p v-if="demoEnabled" class="muted">
-            本地联调可使用固定的演示学生身份访问 Mock 分派。
+            本地联调可使用隔离服务的测试身份。
           </p>
+          <label v-if="demoEnabled"
+            >联调身份
+            <select v-model="demoIdentity">
+              <option value="demo-student">学生 demo-student</option>
+              <option value="other">另一参与者 other</option>
+              <option value="reviewer">裁定者 reviewer</option>
+              <option value="teacher">教师 teacher</option>
+            </select>
+          </label>
           <div class="dialog-actions">
             <button @click="dialog = null">继续本机使用</button
             ><button
@@ -776,7 +873,11 @@ onUnmounted(() => {
               :disabled="requestBusy"
               @click="startDemo"
             >
-              使用演示学生身份
+              {{
+                demoIdentity === "demo-student"
+                  ? "使用演示学生身份"
+                  : "进入联调"
+              }}
             </button>
           </div>
         </template>
@@ -901,4 +1002,34 @@ onUnmounted(() => {
       </section>
     </div>
   </div>
+  <CloudExports
+    v-if="token"
+    :key="owner"
+    :open="cloudExportsOpen"
+    :token="token"
+    :assignments="assignments"
+    @close="cloudExportsOpen = false"
+    @unauthorized="
+      (failure) => {
+        cloudExportsOpen = false;
+        workbench.reportCloudError(failure);
+      }
+    "
+  />
+  <CloudReview
+    v-if="token && cloudReviewOpen && active?.assignment"
+    :key="active.assignment.id"
+    :token="token"
+    :assignment="active.assignment"
+    :teaching="
+      cloudTasks.find(({ id }) => id === active?.assignment?.taskId)?.teaching
+    "
+    @close="cloudReviewOpen = false"
+    @unauthorized="
+      (failure) => {
+        cloudReviewOpen = false;
+        workbench.reportCloudError(failure);
+      }
+    "
+  />
 </template>

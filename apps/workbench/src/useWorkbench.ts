@@ -2,6 +2,7 @@ import { computed, reactive, ref } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import {
   ApiError,
+  type ApiResult,
   assignmentApi,
   demoEnabled,
   isDefiniteSubmissionRejection,
@@ -30,6 +31,7 @@ export function useWorkbench() {
   const tabs = ref<string[]>([]);
   const activeId = ref<string | null>(null);
   const assignments = ref<Assignment[]>([]);
+  const cloudTasks = ref<ApiResult<"myTasks">>([]);
   const histories = reactive(new Map<string, History>());
   const notice = ref("");
   const localStatus = ref("");
@@ -168,7 +170,13 @@ export function useWorkbench() {
     const stored = await loadLibrary(account);
     if (account !== owner.value) return;
     const known = new Set(library.value.map(({ id }) => id));
-    library.value.push(...stored.filter(({ id }) => !known.has(id)));
+    const allowed = new Set(assignments.value.map(({ id }) => id));
+    library.value.push(
+      ...stored.filter(
+        ({ id, assignment }) =>
+          !known.has(id) && (!assignment || allowed.has(assignment.id)),
+      ),
+    );
   }
 
   function open(id: string) {
@@ -299,13 +307,42 @@ export function useWorkbench() {
     }
   }
 
-  function signInDemo() {
+  async function readCloudTasks(credential: string) {
+    const api = assignmentApi(credential);
+    const [tasks, current] = await Promise.all([api.tasks(), api.list()]);
+    return { tasks, current };
+  }
+
+  function applyCloudTasks({
+    tasks,
+    current,
+  }: Awaited<ReturnType<typeof readCloudTasks>>) {
+    assignments.value = current;
+    cloudTasks.value = tasks;
+    const byId = new Map(
+      current.map((assignment) => [assignment.id, assignment]),
+    );
+    for (const entry of library.value) {
+      if (!entry.assignment) continue;
+      const latest = byId.get(entry.assignment.id);
+      if (latest) entry.assignment = latest;
+      else close(entry.id);
+    }
+    library.value = library.value.filter(
+      ({ assignment }) => !assignment || byId.has(assignment.id),
+    );
+  }
+
+  function signInDemo(credential = "demo-student") {
     if (!demoEnabled) return;
     return run(async () => {
-      const credential = "demo-student";
-      const remote = await assignmentApi(credential).list();
-      await load(credential);
-      assignments.value = remote;
+      const api = assignmentApi(credential);
+      const [identity, remote] = await Promise.all([
+        api.myIdentity(),
+        readCloudTasks(credential),
+      ]);
+      await load(identity.id);
+      applyCloudTasks(remote);
       token.value = credential;
     });
   }
@@ -313,6 +350,7 @@ export function useWorkbench() {
   async function leaveSession() {
     token.value = "";
     assignments.value = [];
+    cloudTasks.value = [];
     try {
       await load("local");
     } catch (failure) {
@@ -328,13 +366,7 @@ export function useWorkbench() {
   function refresh() {
     if (!token.value) return;
     return run(async () => {
-      assignments.value = await assignmentApi(token.value).list();
-      for (const entry of library.value) {
-        const latest = assignments.value.find(
-          ({ id }) => id === entry.assignment?.id,
-        );
-        if (latest) entry.assignment = latest;
-      }
+      applyCloudTasks(await readCloudTasks(token.value));
     });
   }
 
@@ -342,7 +374,22 @@ export function useWorkbench() {
     return run(async () => {
       const id = `assignment-${assignment.id}`;
       const before = await readLibraryEntry(owner.value, id);
-      const workspace = await assignmentApi(token.value).open(assignment.id);
+      let workspace;
+      try {
+        workspace = await assignmentApi(token.value).open(assignment.id);
+      } catch (failure) {
+        if (
+          failure instanceof ApiError &&
+          [403, 404].includes(failure.status)
+        ) {
+          close(id);
+          library.value = library.value.filter((entry) => entry.id !== id);
+          assignments.value = assignments.value.filter(
+            (entry) => entry.id !== assignment.id,
+          );
+        }
+        throw failure;
+      }
       await writeAssignment(id, (stored) => {
         // A delayed GET must not replace a version confirmed while it was in flight.
         if (
@@ -592,6 +639,7 @@ export function useWorkbench() {
     tabs,
     activeId,
     assignments,
+    cloudTasks,
     active,
     history,
     localStatus,
@@ -601,6 +649,10 @@ export function useWorkbench() {
     load,
     refreshLocalLibrary,
     error,
+    reportCloudError: (failure: unknown) =>
+      run(async () => {
+        throw failure;
+      }),
     open,
     close,
     add,
