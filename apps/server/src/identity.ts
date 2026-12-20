@@ -1,6 +1,14 @@
+import type { Pool } from "pg";
+import { sealSession } from "./private-message.ts";
 import { z } from "zod";
 import { digest, requireThat, uid, type Db } from "./db.ts";
 import { get, post, empty, title } from "./http.ts";
+export async function clearExpiredKeys(pool: Pool) {
+  await pool.query(
+    "update sessions set wechat_key=null where wechat_key is not null and expires<=now()",
+  );
+}
+
 export async function identify(
   db: Db,
   token: string,
@@ -33,7 +41,7 @@ async function platform(code: string) {
   if (result?.errcode === 40029 || result?.errcode === 40163)
     requireThat(false, 401, "UNAUTHENTICATED");
   requireThat(result && !result.errcode, 503, "PROVIDER_UNAVAILABLE");
-  return { app, openid: result.openid };
+  return { app, openid: result.openid, sessionKey: result.session_key };
 }
 export const identity = [
   post(
@@ -44,6 +52,7 @@ export const identity = [
       const identity = await (providers.wechat ?? platform)(code);
       const verified = z
         .object({
+          sessionKey: z.unknown().optional(),
           app: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
           openid: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
         })
@@ -70,9 +79,14 @@ export const identity = [
         await db.query("select id from people where wechat=$1", [handle])
       ).rows[0];
       const token = uid() + uid();
+      const session = digest(token);
       await db.query(
-        "insert into sessions values($1,$2,now()+interval '12 hours')",
-        [digest(token), person.id],
+        "insert into sessions(digest,actor,expires,wechat_key) values($1,$2,now()+interval '12 hours',$3)",
+        [
+          session,
+          person.id,
+          sealSession(verified.data.sessionKey, session, app),
+        ],
       );
       return { token, id: person.id };
     },

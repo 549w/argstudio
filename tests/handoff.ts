@@ -55,6 +55,10 @@ export async function handoff(url: string) {
       restricted: false,
     },
   ]);
+  expect(await call("/subscriptions/config")).toEqual({
+    templateId: null,
+    field: null,
+  });
   expect(await call("/subscriptions")).toEqual({ allowed: false });
   for (const allowed of [true, false]) {
     await call("/subscriptions", "POST", { allowed });

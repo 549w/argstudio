@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { transaction } from "./db.ts";
+import { clearExpiredKeys } from "./identity.ts";
 import { announce } from "./access.ts";
 // Poll current rows, not timer snapshots. Rescheduling advances epoch under the same lock.
 export async function deadlines(pool: Pool) {
@@ -25,13 +26,29 @@ export async function deadlines(pool: Pool) {
   });
 }
 type Message = { openid: string; id: string; kind: string };
-async function send({ openid, id, kind }: Message) {
+function templateConfig() {
   const {
     WECHAT_ACCESS_TOKEN: token,
     WECHAT_TEMPLATE_ID: template,
     WECHAT_TEMPLATE_FIELD: field,
   } = process.env;
-  if (!token || !template || !field) return false;
+  if (
+    !process.env.WECHAT_APP_ID?.trim() ||
+    !token?.trim() ||
+    !template?.trim() ||
+    !field?.trim()
+  )
+    return null;
+  return { token, template, field };
+}
+export function subscriptionConfig() {
+  const config = templateConfig();
+  return { templateId: config?.template ?? null, field: config?.field ?? null };
+}
+async function send({ openid, id, kind }: Message) {
+  const config = templateConfig();
+  if (!config) return false;
+  const { token, template, field } = config;
   const resp = await fetch(
     "https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=" +
       encodeURIComponent(token),
@@ -55,7 +72,7 @@ async function send({ openid, id, kind }: Message) {
   return resp.ok && (await resp.json()).errcode === 0;
 }
 export async function deliver(pool: Pool, adapter = send) {
-  return transaction(pool, async (db) => {
+  const claimed = await transaction(pool, async (db) => {
     const row = (
       await db.query(`select n.id,n.kind,p.wechat from notices n join people p on p.id=n.actor
  join subscriptions s on s.actor=n.actor and s.allowed
@@ -63,20 +80,28 @@ export async function deliver(pool: Pool, adapter = send) {
  and exists(select from visible_notices v where v.id=n.id)
  order by n.next_try limit 1 for update of n skip locked`)
     ).rows[0];
-    if (!row) return false;
-    const [app, openid] = row.wechat.split(":");
-    const sent =
-      app === process.env.WECHAT_APP_ID &&
-      !!openid &&
-      (await adapter({ id: row.id, kind: row.kind, openid }).catch(
-        () => false,
-      ));
-    await db.query(
-      "update notices set delivery=case when $2 then 'sent' when attempts>=4 then 'failed' else 'pending' end,attempts=attempts+1,next_try=now()+interval '5 minutes' where id=$1",
-      [row.id, sent],
+    if (!row) return null;
+    // Reserve one retry window, then release the connection before sending.
+    // Return the exact PostgreSQL timestamp, including sub-millisecond precision.
+    const { rows } = await db.query(
+      "update notices set next_try=clock_timestamp()+interval '5 minutes' where id=$1 returning next_try::text as lease",
+      [row.id],
     );
-    return true;
+    return { ...row, lease: rows[0].lease };
   });
+  if (!claimed) return false;
+  const { id, kind, wechat, lease } = claimed;
+  const [app, openid] = wechat.split(":");
+  const sent =
+    app === process.env.WECHAT_APP_ID &&
+    !!openid &&
+    (await adapter({ id, kind, openid }).catch(() => false));
+  // If another worker reclaimed the notice, it owns the outcome.
+  await pool.query(
+    "update notices set delivery=case when $2 then 'sent' when attempts>=4 then 'failed' else 'pending' end,attempts=attempts+1,next_try=now()+interval '5 minutes' where id=$1 and delivery='pending' and next_try=$3::timestamptz",
+    [id, sent, lease],
+  );
+  return true;
 }
 export function schedule(pool: Pool) {
   let busy = false;
@@ -84,12 +109,9 @@ export function schedule(pool: Pool) {
     if (busy) return;
     busy = true;
     try {
+      await clearExpiredKeys(pool);
       await deadlines(pool);
-      if (
-        process.env.WECHAT_ACCESS_TOKEN &&
-        process.env.WECHAT_TEMPLATE_ID &&
-        process.env.WECHAT_TEMPLATE_FIELD
-      ) {
+      if (templateConfig()) {
         for (let i = 0; i < 10; i++) if (!(await deliver(pool))) break;
       }
     } catch {

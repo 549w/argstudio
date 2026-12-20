@@ -5,6 +5,7 @@ import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
 import type { Doc } from "../apps/server/src/db.ts";
+import { clearExpiredKeys } from "../apps/server/src/identity.ts";
 import { deadlines, deliver } from "../apps/server/src/notifications.ts";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
@@ -42,9 +43,24 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { wechatFixture, phone } from "./wechat-handoff.ts";
+import {
+  acceptWithRecheck,
+  listAssignments,
+  wechatLogin,
+  readSubscription,
+  updateSubscription,
+  openNotice,
+  markNoticeRead,
+  listNotifications,
+} from "../apps/miniprogram/miniprogram/services/api";
+import {
+  privateProof,
+  requestReminder,
+} from "../apps/miniprogram/miniprogram/services/wechat";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { test, expect, vi } from "vitest";
+import { test, expect, vi, onTestFinished } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
 import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
@@ -2436,6 +2452,16 @@ pg(
     await call("/sessions/wechat", "", { code: "down" }, 503);
     const login = await call("/sessions/wechat", "", { code: "ok" });
     expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    expect(await call("/subscriptions/config", login.token)).toEqual({
+      templateId: "mock",
+      field: "thing1",
+    });
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    expect(await call("/subscriptions/config", login.token)).toEqual({
+      templateId: null,
+      field: null,
+    });
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
     const person = await call("/me", login.token);
     expect(person.id).toBe(login.id);
     await call("/tasks/t1/invitations", "teacher", {
@@ -2657,5 +2683,287 @@ pg(
     expect(accepted.assignments).toHaveLength(1);
     expect(await call("/invitations", me)).toEqual([restricted.entry]);
     expect(await call("/invitations/demo", me)).toEqual(original);
+  },
+);
+
+pg(
+  "private messages bind the invitation to the receiving WeChat session and verify only once",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const platform = wechatFixture(onTestFinished);
+    const { hooks, proof } = platform;
+    const first = await call("/sessions/wechat", "", { code: "first" });
+    const second = await call("/sessions/wechat", "", { code: "second" });
+    expect(first.id).toBe(second.id);
+    const sealed = (
+      await pool.query("select wechat_key from sessions where digest=$1", [
+        digest(first.token),
+      ])
+    ).rows[0].wechat_key;
+    expect(Buffer.isBuffer(sealed)).toBe(true);
+    expect(sealed.includes(platform.key)).toBe(false);
+    async function invite(restricted = true) {
+      const [row] = await call("/tasks/t1/invitations", "teacher", {
+        items: ["td1"],
+        targets: [{ duty: "annotator", restricted }],
+      });
+      return "/invitations/" + row.id;
+    }
+    const path = await invite();
+    const issue = path + "/private-activity";
+    const accept = path + "/accept";
+    await call(issue, first.token, {}, 403);
+    await call((await invite(false)) + "/private-activity", "teacher", {}, 400);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    await call(issue, "teacher", {}, 503);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+    expect(platform.count).toBe(0);
+    const [a, b] = await Promise.all([
+      call(issue, "teacher", {}),
+      call(issue, "teacher", {}),
+    ]);
+    expect(a).toEqual(b);
+    const calls = platform.count;
+    expect(await call(issue, "teacher", {})).toEqual(a);
+    expect(platform.count).toBe(calls);
+    expect(await call(path, first.token)).not.toHaveProperty("activityId");
+    const body = proof(a.activityId);
+    await call(
+      accept,
+      first.token,
+      { valid: true, activityId: a.activityId },
+      400,
+    );
+    await call(accept, first.token, { proof: a.activityId }, 403);
+    await call(accept, first.token, { ...body, proof: "also" }, 400);
+    await call(
+      accept,
+      first.token,
+      { privateMessage: { iv: "?", encryptedData: "bad" } },
+      403,
+    );
+    const serialized = { proof: JSON.stringify(body.privateMessage) };
+    for (const value of [
+      "{",
+      "null",
+      JSON.stringify({ valid: true, activityId: a.activityId }),
+      JSON.stringify({ ...body.privateMessage, valid: true }),
+    ]) {
+      await call(accept, first.token, { proof: value }, 403);
+    }
+    await call(accept, second.token, serialized, 403);
+    await call(accept, second.token, body, 403);
+    await call(accept, first.token, proof(a.activityId, "other-app"), 403);
+    const other = await invite();
+    await call(other + "/private-activity", "teacher", {});
+    await call(other + "/accept", first.token, serialized, 403);
+    await call(other + "/accept", first.token, body, 403);
+    await pool.query(
+      "update private_activities set expires=now() where activity_id=$1",
+      [a.activityId],
+    );
+    await call(accept, first.token, body, 403);
+    await call(accept, first.token, serialized, 403);
+    const replacement = await call(issue, "teacher", {});
+    expect(replacement.activityId).not.toBe(a.activityId);
+    await call(accept, first.token, body, 403);
+    expect((await call(path, first.token)).status).toBe("pending");
+    const accepted = await call(
+      accept,
+      first.token,
+      proof(replacement.activityId),
+    );
+    expect(accepted.assignments).toHaveLength(1);
+    await call("/sessions/logout", first.token, {});
+    expect(await call(accept, second.token, {})).toEqual(accepted);
+    await pool.query("update sessions set expires=now() where digest=$1", [
+      digest(second.token),
+    ]);
+    await clearExpiredKeys(pool);
+    expect(
+      (
+        await pool.query(
+          "select digest from sessions where wechat_key is not null",
+        )
+      ).rowCount,
+    ).toBe(0);
+    await call(accept, second.token, {}, 401);
+    const withdrawn = await invite();
+    hooks.duringIssue = async () => {
+      await call(withdrawn + "/revoke", "teacher", {});
+    };
+    await call(withdrawn + "/private-activity", "teacher", {}, 410);
+    expect(
+      (await pool.query("select count(*)::int n from private_activities"))
+        .rows[0].n,
+    ).toBe(2);
+  },
+);
+
+pg(
+  "miniprogram private card reaches Nest and recovers exactly one assignment after response loss",
+  async ({ onTestFinished }) => {
+    const { pool, call, url, close } = await setup();
+    onTestFinished(close);
+    const { proof } = wechatFixture(onTestFinished);
+    const login = await call("/sessions/wechat", "", { code: "first" });
+    const [invite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator", restricted: true }],
+    });
+    const path = "/invitations/" + invite.id;
+    const { activityId } = await call(
+      path + "/private-activity",
+      "teacher",
+      {},
+    );
+    const evidence = proof(activityId).privateMessage;
+    const { client, state } = phone(url, invite.id, evidence);
+    state.token = login.token;
+    const accept = () =>
+      acceptWithRecheck(client, invite.id, undefined, undefined, () =>
+        privateProof(invite.id),
+      );
+    state.loseNextAcceptance = true;
+    const result = await accept();
+    expect(result).toMatchObject({
+      kind: "accepted",
+      recovered: true,
+      invitation: {
+        status: "accepted",
+        restricted: true,
+        allocation: "assigned",
+      },
+    });
+    if (result.kind !== "accepted") throw result.error;
+    const retry = await acceptWithRecheck(client, invite.id);
+    expect(retry).toEqual({ ...result, recovered: false });
+    const copies = await listAssignments(client);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.id).toBe(result.invitation.assignments[0]!.id);
+    expect(
+      (
+        await pool.query(
+          "select copy from allocations where invitation=$1 and actor=$2",
+          [invite.id, login.id],
+        )
+      ).rows,
+    ).toEqual([{ copy: copies[0]!.id }]);
+  },
+);
+
+pg(
+  "miniprogram subscription decisions control retries without losing the in-app notice",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const [invite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const { templateId } = await call("/subscriptions/config", login.token);
+    expect(templateId).toBe("fixture-id");
+    const choose = async (allowed: boolean) => {
+      state.subscribe = allowed;
+      await updateSubscription(client, await requestReminder(templateId));
+      expect(await readSubscription(client)).toEqual({ allowed });
+    };
+    const send = vi.fn(async () => false);
+    await choose(false);
+    expect(await deliver(pool, send)).toBe(false);
+    const [notice] = await listNotifications(client);
+    expect(notice?.invitationId).toBe(invite.id);
+    await choose(true);
+    expect(await deliver(pool, send)).toBe(true);
+    expect(await deliver(pool, send)).toBe(false);
+    await pool.query("update notices set next_try=now() where id=$1", [
+      notice!.id,
+    ]);
+    await choose(false);
+    expect(await deliver(pool, send)).toBe(false);
+    expect(await openNotice(client, notice!.id)).toEqual(notice);
+    await choose(true);
+    await call("/invitations/" + invite.id + "/revoke", "teacher", {});
+    expect(await deliver(pool, send)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await listNotifications(client)).toEqual([]);
+    await expect(openNotice(client, notice!.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  },
+);
+
+pg.each([true, false])(
+  "slow WeChat delivery allows marking read and ignores stale results when the newer send returns %s",
+  async (newer) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    await updateSubscription(client, true);
+    const [notice] = await listNotifications(client);
+    const id = notice!.id;
+    let finish!: (ok: boolean) => void;
+    const waiting = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    const started = vi.fn(() => waiting);
+    const pending = deliver(pool, started);
+    try {
+      await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1));
+      const retry = vi.fn(async () => newer);
+      expect(await deliver(pool, retry)).toBe(false);
+      // A separate connection should be able to mark the same notice read immediately.
+      await pool.query("select id from notices where id=$1 for update nowait", [
+        id,
+      ]);
+      await markNoticeRead(client, id);
+      expect((await openNotice(client, id)).read).toBe(true);
+      await pool.query("update notices set next_try=now() where id=$1", [id]);
+      expect(await deliver(pool, retry)).toBe(true);
+      expect(retry).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(!newer);
+      await pending;
+    }
+    expect(
+      (
+        await pool.query(
+          "select delivery,seen,attempts from notices where id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([
+      { delivery: newer ? "sent" : "pending", seen: true, attempts: 1 },
+    ]);
+    if (!newer) {
+      const failure = vi.fn(async () => false);
+      for (let i = 2; i <= 6; i++) {
+        await pool.query("update notices set next_try=now() where id=$1", [id]);
+        expect(await deliver(pool, failure)).toBe(i <= 5);
+      }
+      expect(
+        (
+          await pool.query(
+            "select delivery,attempts from notices where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ delivery: "failed", attempts: 5 }]);
+      expect((await openNotice(client, id)).read).toBe(true);
+    }
   },
 );

@@ -136,6 +136,8 @@ export function createMock() {
       active = false;
       return reply(200, { ok: true });
     }
+    if (route === "GET /subscriptions/config")
+      return reply(200, { templateId: null, field: null });
     if (route === "GET /subscriptions")
       return reply(200, { allowed: subscribed });
     if (route === "POST /subscriptions") {
@@ -182,6 +184,8 @@ export function createMock() {
         canAccept: true,
         expiresAt: "2099-01-01T00:00:00Z",
       });
+    if (route === "POST /invitations/restricted/private-activity")
+      return error(403, "FORBIDDEN");
     if (route === "POST /invitations/restricted/accept")
       return error(503, "PROVIDER_UNAVAILABLE");
     if (route === "GET /tasks")

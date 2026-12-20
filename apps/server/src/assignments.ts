@@ -1,3 +1,4 @@
+import { subscriptionConfig } from "./notifications.ts";
 import { automatic } from "./teaching.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
@@ -190,6 +191,9 @@ export const assignments = [
       );
       return { ok: true };
     },
+  ),
+  get("/subscriptions/config", "subscriptionConfig", async () =>
+    subscriptionConfig(),
   ),
   get("/subscriptions", "readSubscription", async ({ db, user }) => ({
     allowed:
