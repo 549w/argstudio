@@ -17,7 +17,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.6.1 要求先备份并执行至迁移 014，再启动服务。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
+契约 0.7.0 要求先备份并执行至迁移 015，再启动服务。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
@@ -83,6 +83,15 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 受限邀请首次接受必须经过服务端资格核验。未接入资格服务时返回 503，核验失败返回 403，核验期间撤销邀请返回 410，原会话已退出返回 401。不得改发普通邀请或按客户端声明放行。已接受者按原邀请与当前身份恢复。GET /subscriptions 仅读取本地偏好，不核发微信授权。
 
+### 微信私密邀请验收
+
+[契约 0.7.0 的请求、响应与失败处理](../../packages/contracts/README.md#070-小程序私密邀请与订阅)适用于同一个已核验的小程序。按[设计选型](../../docs/design/sdd/miniprogram-options.md)先做候选方案，默认关闭。启用前在服务端提供上述微信登录配置、同应用的 WECHAT_ACCESS_TOKEN 及独立的 WECHAT_SESSION_WRAP_KEY。后者为 32 字节随机值的标准 Base64 编码，由部署侧妥善保管，各实例一致，不得下发给客户端。
+
+- 迁移 015 增加可空会话密钥列和邀请活动表。启用后需重新微信登录才能首次接受受限邀请。对已有会话或更换保护密钥后的旧会话，重新登录并重新取凭据。普通邀请和已接受分派不依赖密钥。服务端仅保存绑定本会话的加密值，退出即删除会话，过期后定时清除密钥。
+- 任务所有者和当前代理人可申请活动。平台请求在事务外执行，返回时再检查原会话和当前管理权限、邀请、截止状态。活动已过期时由分享端重新申请并分享。接收端须在同一登录会话中取凭据，解密结果必须有匹配的 watermark.appid 和 activityId。格式不符时拒绝，待真机确认，不能改信客户端声明。
+- 隔离 arg_test 数据库按测试章节设置后执行 `pnpm exec vitest run tests/server.test.ts -t "private messages|restricted|WeChat"`。本机使用真实 Nest 和 PostgreSQL，微信请求由测试替身处理。覆盖跨邀请、跨会话、错误应用、过期与并发重取、撤回、退出、重试及通知配置缺失。
+- 正式联调须先核实小程序主体、接口权限、凭据、模板与 HTTPS 域名。用两个微信账号检查单聊、群内外、验证前后退群、只复制路径、重复接受、拒绝订阅、收到旧通知后失权。核对活动 API 和解密字段、有效期、模板文本以及落地页能否重查。不承诺只认首个群或微信消息一定送达。
+
 ## 两端共用场景
 
 使用上方本机测试库配置与一个全新空库。以下脚本包含基础种子，替代单独的 server-fixture.mts 步骤。只执行一次。它在本机随机端口短暂启动 Nest，经真实 API 完成邀请、批派、提交、裁定意见和教师查询。退出后启动同库的常规服务，使用输出中本次生成的 ID。
@@ -118,7 +127,7 @@ node scripts/client-scenarios.mts --restricted
 
 ## 数据归属和恢复
 
-身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
+身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、private_activities、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
 从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 014，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。014 为 exports 增加可空的 failure_code，已有 013 库也须先迁移再启动。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
 
