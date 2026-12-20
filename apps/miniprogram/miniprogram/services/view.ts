@@ -30,6 +30,8 @@ export function describeError(error: unknown): string {
       return "请求内容无效，请刷新后重试。";
     case "LIMIT_EXCEEDED":
       return "操作过于频繁，请稍后再试。";
+    case "PROVIDER_UNAVAILABLE":
+      return "身份核验暂时不可用，请稍后重新核验，邀请入口会保留。";
     case "NETWORK":
       return "网络连接失败，请检查网络后重试。";
     default:
@@ -176,8 +178,10 @@ export function invitationHint(view: TaskView): string {
   if (view.statusText === "已关闭") {
     return "该文书已关闭，当前无法接受邀请。";
   }
-  if (view.statusText === "待确认" && view.restricted && !view.canAccept) {
-    return "这份邀请需要先在微信内完成身份核验后才能接受。";
+  if (view.statusText === "待确认" && view.restricted) {
+    return view.canAccept
+      ? "这份邀请需要先在微信内完成身份核验后才能接受；若核验不可用，请稍后重试。"
+      : "这份邀请需要先在微信内完成身份核验后才能接受。";
   }
   if (view.statusText === "待确认" && !view.canAccept) {
     return "当前账号暂时无法接受这份邀请，请核对邀请入口。";
@@ -208,17 +212,19 @@ export interface InvitationItemView {
 }
 
 export function describeInvitationItem(
-  id: string,
+  entry: PendingInvitation,
   invitation: Invitation,
 ): InvitationItemView {
+  const parts = [
+    roleText(invitation.role ?? entry.role),
+    stageText(invitation.stage),
+    "邀请方 " + (invitation.inviter ?? entry.inviter ?? "未说明"),
+  ];
+  if (invitation.restricted || entry.restricted) parts.push("需身份核验");
   return {
-    id,
-    title: invitation.title,
-    description: [
-      roleText(invitation.role),
-      stageText(invitation.stage),
-      "邀请方 " + (invitation.inviter ?? "未说明"),
-    ].join(" · "),
+    id: entry.id,
+    title: invitation.title || entry.title || "任务 " + entry.task,
+    description: parts.join(" · "),
   };
 }
 
@@ -226,10 +232,13 @@ export function describeInvitationFailure(
   entry: PendingInvitation,
   error: unknown,
 ): InvitationItemView {
+  const parts = [roleText(entry.role), "邀请方 " + (entry.inviter ?? "未说明")];
+  if (entry.restricted) parts.push("需身份核验");
+  parts.push("暂时无法读取这份邀请：" + describeError(error));
   return {
     id: entry.id,
-    title: "任务 " + entry.task,
-    description: "暂时无法读取这份邀请：" + describeError(error),
+    title: entry.title || "任务 " + entry.task,
+    description: parts.join(" · "),
   };
 }
 
@@ -368,13 +377,17 @@ export function unreadCount(notices: Notification[]): number {
   return notices.filter((notice) => !notice.read).length;
 }
 
-export function describeNoticeError(error: unknown): string {
-  if (
+export function isNoticeGone(error: unknown): boolean {
+  return (
     error instanceof ApiError &&
     (error.code === "NOT_FOUND" ||
       error.code === "FORBIDDEN" ||
       error.code === "UNAVAILABLE")
-  ) {
+  );
+}
+
+export function describeNoticeError(error: unknown): string {
+  if (isNoticeGone(error)) {
     return "这条提醒已失效或不属于当前账号，请在“我参与的任务”中查看最新进度。";
   }
   return describeError(error);

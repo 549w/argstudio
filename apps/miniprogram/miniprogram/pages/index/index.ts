@@ -107,7 +107,7 @@ Page({
         pending.map(async (entry) => {
           try {
             const invitation = await previewInvitation(client, entry.id);
-            return describeInvitationItem(entry.id, invitation);
+            return describeInvitationItem(entry, invitation);
           } catch (error) {
             return describeInvitationFailure(entry, error);
           }

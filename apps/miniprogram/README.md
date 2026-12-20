@@ -20,7 +20,7 @@ apps/miniprogram
 │       ├── session.ts    会话令牌的本地存储
 │       ├── auth.ts       微信登录与退出会话
 │       ├── env.ts        Mock/测试服务地址切换与全局客户端
-│       ├── api.ts        邀请、分派、通知、会话接口及“超时后重查”的接受流程
+│       ├── api.ts        邀请、分派、通知、订阅偏好、会话接口及“超时后重查”的接受流程
 │       └── view.ts       页面文案与视图映射（纯函数）
 ├── typings/              微信官方类型声明
 ├── e2e/flow.mts          开发者工具自动化界面流程（miniprogram-automator）
@@ -51,36 +51,38 @@ pnpm check
 
 ## 测试数据与复现路径
 
-Mock 固定身份 `demo-student`，题面来自[劳务合同案](../../packages/contracts/examples/labor.json)（不含标注）。初始可接受邀请共 3 条，初始没有通知：
+Mock 固定身份 `demo-student`，题面来自[劳务合同案](../../packages/contracts/examples/labor.json)（不含标注）。初始 `GET /invitations` 只返回 1 条待接受邀请（含 `id,item,task,title,creatorId,inviter,role,restricted,expiresAt`），初始没有通知、消息投递偏好 `allowed=false`：
 
 - `demo`：单份邀请，接受后 `allocation=assigned`，生成分派 `a1`（任务 `t1`、任务文书 `td1`）。
 - `group`：任务级（`stage=task`）邀请，接受后 `allocation=waiting`、没有分派 ID，`GET /tasks` 中包含该任务，`GET /assignments` 中不包含，用于验证“待分派”。
 - `multi`：多份邀请，接受后 `allocation=assigned`，返回两份分派 `b1`/`b2`（`taskDocumentId` 分别为 `part0`/`part1`），用于验证按 `taskDocumentId` + 分派 ID 选择。
 - `closed`：已关闭邀请，`canAccept=false`，`POST /invitations/closed/accept` 返回 409 `CLOSED`。
-- `expired`：已失效邀请，`GET /invitations/expired` 返回 410 `UNAVAILABLE`。
+- `restricted`：受限邀请，`restricted=true`、`canAccept=true`，`POST /invitations/restricted/accept` 返回 503 `PROVIDER_UNAVAILABLE`，页面提示稍后重新核验并保留邀请入口。
+- `expired`：已失效邀请，`GET /invitations/expired` 与 `POST /invitations/expired/accept` 返回 410 `UNAVAILABLE`。
 
-接受 `demo` 后 `GET /notifications` 出现未读通知 `n1`（`kind=assigned`，`assignmentId=a1`）。所有待接受邀请通过 `GET /invitations`（返回 `{id, item, task}`）列出，再逐条用 `GET /invitations/{id}` 预览；`GET /tasks` 与 `GET /assignments` 左连接用于区分待分派。在 `services/env.ts` 中切换 `env`；测试服务地址为占位值，待后端提供后替换。
+`group`、`multi`、`closed`、`restricted`、`expired` 不在初始邀请列表中，可直接用邀请 id 打开。接受 `demo` 后 `GET /notifications` 出现未读通知 `n1`（`kind=assigned`，`assignmentId=a1`）。欢迎页用 `GET /invitations` 列出条目，再逐条用 `GET /invitations/{id}` 预览并以 `canAccept` 为准；列表失败或单项预览失败都会明确展示原因。`GET /tasks` 与 `GET /assignments` 左连接用于区分待分派。`GET /subscriptions` 初始返回 `{allowed:false}`，`POST /subscriptions` 只接受 `{allowed}` 布尔字段并返回同一结构。在 `services/env.ts` 中切换 `env`；测试服务地址为占位值，待后端提供后替换。
 
 | 场景           | 操作                                                                                          | 预期                                                                                                                                                                                                                                                                                   |
 | -------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 欢迎页初始状态 | 打开欢迎页                                                                                    | 显示“学生（demo-student） · 本机模拟身份，不是正式登录”，来自 `GET /me`；未读 0 条；待接受的邀请 3 条：`demo`（标注者 · 标注 · 邀请方 teacher）、`group` 与 `multi`（标注者 · 任务级 · 邀请方 teacher）                                                                                |
+| 欢迎页初始状态 | 打开欢迎页                                                                                    | 显示“学生（demo-student） · 本机模拟身份，不是正式登录”，来自 `GET /me`；未读 0 条；待接受的邀请 1 条：`demo`（标注者 · 标注 · 邀请方 teacher），列表字段来自 `GET /invitations`，逐条预览确认详情                                                                                     |
 | 查看并接受     | 欢迎页点 `demo` 邀请，或编译模式启动页 `pages/invitation/index`，参数 `id=demo`               | 显示任务名、待确认、邀请方 teacher、创建者、职责标注者、阶段标注、截止未设置；点“确认接受任务”后显示已接受、分派 `a1` 与“查看任务进度”，回到欢迎页后该邀请不再列出；可再次进入同一邀请直接定位原分派 `a1`                                                                              |
 | 已关闭邀请     | 启动参数 `id=closed`                                                                          | 显示“已关闭”与“该文书已关闭，当前无法接受邀请。”，不显示确认接受按钮（`canAccept=false`）；`CLOSED` 错误码映射为同一文案，`VERSION_CONFLICT`/未知错误码不误报关闭                                                                                                                      |
 | 已失效邀请     | 启动参数 `id=expired`                                                                         | 显示“这份邀请已失效”                                                                                                                                                                                                                                                                   |
+| 受限邀请       | 启动参数 `id=restricted`，点确认接受                                                          | 预览提示需先完成身份核验；接受返回 503 `PROVIDER_UNAVAILABLE` 时停留在邀请页，提示“身份核验暂时不可用，请稍后重新核验，邀请入口会保留。”，保留原邀请与接受按钮，不自动重试或退化为公开接受                                                                                             |
 | 任务级待分派   | 启动参数 `id=group`，点确认接受                                                               | 接受后显示“待分派”和待分派说明，不显示“查看任务进度”，不跳任务列表；“我参与的任务”页把该任务列在“待分派”区块                                                                                                                                                                           |
 | 多份邀请选择   | 启动参数 `id=multi`，点确认接受                                                               | 接受后列出两份分派“文书 part0 · 分派 b1”“文书 part1 · 分派 b2”，点击进入对应分派；重新打开该邀请仍列出两份选择                                                                                                                                                                         |
 | 响应丢失与重查 | 单测 `tests/miniprogram.test.ts` 用丢弃首次响应的传输复现                                     | 先调 `GET /invitations/{id}` 重查状态，已接受时直接复用该响应，不再第二次 POST 接受；不产生重复分派                                                                                                                                                                                    |
 | 身份切换与会话 | 单测覆盖退出登录、换号、401 保留邀请定位、过期响应丢弃                                        | 退出后欢迎页立即清空上一账号的身份、未读与邀请，旧请求晚到也不覆盖新结果；邀请页 401 保留邀请定位，微信登录后重新预览并等待用户手动确认，不自动接受                                                                                                                                    |
 | 登录           | 测试环境（`env.mockToken` 为空）打开欢迎页 / 邀请页；Mock 用 `demo-code` 或 `unverified` 登录 | 欢迎页或邀请页进入“请先完成微信登录”，`wx.login` 临时代码发 `POST /sessions/wechat`，首次登录与后续登录共用此入口，无需预先绑定账号；`PROVIDER_UNAVAILABLE` 提示稍后重试并保留邀请入口，`FORBIDDEN` 提示核对微信账号；退出登录后不保留上一账号数据                                     |
 | 任务列表与进度 | 接受 `demo`/`group`/`multi` 后进入“我参与的任务”，打开分派                                    | “待分派”区块列出 `t2`；“已分派”区块列出 `a1`、`b1`、`b2`（含角色、阶段、邀请方、创建者（如不同）、分派 ID、已结束标记）；进度页显示职责与邀请方、创建者、分派、任务文书、阶段、交付状态（未提交/已提交版本）、当前保存版本、电脑端可用操作（如“保存、提交”）、截止时间及电脑端继续提示 |
-| 站内通知       | 接受 `demo` 后回到欢迎页，点“站内通知”                                                        | 欢迎页按钮显示“1 条未读”；通知列表显示 `n1` 未读；点击时先 `GET /notifications/{id}` 重查，仍未读则 `POST /notifications/{id}/read` 并进入 `a1` 进度页；再次进入显示已读；通知失效或无权访问时给出说明且不跳转                                                                         |
-| 订阅消息落地   | 编译模式启动页 `pages/index/index`，参数 `notice=n1`（需先接受 `demo`）                       | 先重查通知再跳转并标记已读；参数不存在或已失效时提示“这条提醒已失效或不属于当前账号”，停留在欢迎页；`POST /subscriptions` 契约已接入，用于对接订阅授权结果                                                                                                                             |
+| 站内通知       | 接受 `demo` 后回到欢迎页，点“站内通知”                                                        | 欢迎页按钮显示“1 条未读”；通知列表显示 `n1` 未读；点击时先 `GET /notifications/{id}` 重查，仍未读则 `POST /notifications/{id}/read` 并进入 `a1` 进度页；再次进入显示已读；通知失效或无权访问（403/404/410）时给出说明、不跳转并从本地列表移除该条                                      |
+| 订阅消息落地   | 编译模式启动页 `pages/index/index`，参数 `notice=n1`（需先接受 `demo`）                       | 先重查通知再跳转并标记已读；参数不存在或已失效时提示“这条提醒已失效或不属于当前账号”，停留在欢迎页；`GET/POST /subscriptions` 已接入服务层与单测，用于对接投递偏好                                                                                                                     |
 
 自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具；其中包含页面级测试，用注入的传输驱动页面逻辑验证登录、退出、邀请、待分派、多份选择、通知重查与过期响应隔离。开发者工具界面流程另见下文。
 
 ## 开发者工具自动化
 
-`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（`http://127.0.0.1:4310`），在真实模拟器中走完上表界面路径（欢迎页待接受邀请入口、接受与重开定位、进度字段、已关闭/已失效、待分派、多份选择、任务列表、通知重查与已读、订阅落地、失效提示共 20 步）。
+`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（`http://127.0.0.1:4310`），在真实模拟器中走完上表界面路径（欢迎页待接受邀请入口、接受与重开定位、进度字段、已关闭/已失效、受限邀请核验不可用、待分派、多份选择、任务列表、通知重查与已读、订阅落地、失效提示共 21 步）。
 
 在仓库根目录运行：
 
@@ -101,11 +103,11 @@ pnpm --filter @arg/miniprogram test:e2e
 
 ## 当前限制与待确认
 
-- 契约来源：`packages/contracts`（0.4.0）、`scripts/mock.mts` 和 `tests/handoff.ts` 对齐了后端分支 `feat/server-collaboration`（提交 `34dc625`），该分支尚未合并；合并前如主线契约有变需重新对齐。小程序代码不再读取或展示 `space`。
-- 接受与重查：接受和重查统一返回 `Invitation` 并用同一解析函数（`pending`=未接受、`waiting`=待分派、`assigned`=读 `assignments`）。接受遇到网络或 5xx 时只重查 `GET /invitations/{id}`，已接受则直接复用该响应，不再第二次 POST 接受；请求前后校验令牌与请求序号，身份切换或过期响应会被丢弃，不覆盖新结果。
-- 待接受邀请：欢迎页用 `GET /invitations` 列出并逐条 `GET /invitations/{id}` 预览；列表或预览失败时明确显示错误与重试/该项原因，不再静默显示为空列表。
+- 契约来源：`packages/contracts`（0.6.1，已合并主线 `main`，`apps/server`、`scripts/mock.mts` 和 `tests/handoff.ts` 同步）；小程序已按 0.6.1 对齐邀请列表字段、订阅偏好接口、受限邀请 503 与通知失权处理。0.5.0/0.6.1 新增的裁定、工作流、定稿回看、学情与 ZIP 导出/回导属于工作台或服务端接口，小程序不需要接入。小程序代码不再读取或展示 `space`。
+- 接受与重查：接受和重查统一返回 `Invitation` 并用同一解析函数（`pending`=未接受、`waiting`=待分派、`assigned`=读 `assignments`）。接受遇到网络或 5xx 时只重查 `GET /invitations/{id}`，已接受则直接复用该响应，不再第二次 POST 接受；受限邀请返回 503 `PROVIDER_UNAVAILABLE` 时保留原邀请与接受入口并提示稍后重新核验，不退化。请求前后校验令牌与请求序号，身份切换或过期响应会被丢弃，不覆盖新结果。
+- 待接受邀请：欢迎页用 `GET /invitations` 列出并逐条 `GET /invitations/{id}` 预览；类型已对齐 0.6.1 新增的 `title,creatorId,inviter,role,restricted,expiresAt`，条目展示角色、阶段、邀请方与受限提示，预览失败时用列表字段保留标题并显示该项原因，列表失败时明确显示错误与重试，不再静默显示为空列表；接受资格始终以打开邀请页后的 `canAccept` 为准。
 - 待分派：`group` 邀请接受后 `allocation=waiting` 无分派 ID，邀请页与任务列表明确显示“待分派”且不提供进度跳转；“我参与的任务”通过 `GET /tasks` 与 `GET /assignments` 左连接区分待分派与已分派。
 - 登录：三端只用微信登录，首次与后续共用 `POST /sessions/wechat`，无需预先绑定 ARG 账号；`wx.login` 临时代码换令牌、`GET /me` 检查身份、`POST /sessions/logout` 退出均已实现，测试环境（`env.mockToken` 为空）显示登录/退出按钮；Mock 支持 `demo-code`（成功）与 `unverified`（503 `PROVIDER_UNAVAILABLE`）。尚未真机验证；Mock 模式仍用固定模拟身份，不是正式登录。
-- 站内通知：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 与 `POST /subscriptions` 已接入；点击通知先重查可见通知，禁止从通知内容推导权限。订阅消息模板 ID 与字段由服务端配置、契约未暴露给客户端，暂无法调用 `wx.requestSubscribeMessage`，模板、触发条件和真机跳转待与后端核对。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
+- 站内通知与订阅偏好：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 与 `GET/POST /subscriptions` 已接入服务层；点击通知先重查可见通知，禁止从通知内容推导权限，失权（`FORBIDDEN`/`NOT_FOUND`/`UNAVAILABLE`）时提示原因、不跳转并从本地列表移除该条。`GET /subscriptions` 只表示服务端消息投递偏好，不代表微信平台授权或送达；订阅消息模板 ID 与字段由服务端配置、契约未暴露给客户端，暂无法调用 `wx.requestSubscribeMessage`，模板、触发条件和真机跳转待与后端核对。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
 - AppID：`project.config.json` 中的 AppID 来自当前模板，正式项目 AppID 由负责人确认。
 - 验证范围：开发者工具自动化与页面级单测已覆盖模拟器内的邀请、待分派、多份选择、列表、进度、通知、登录错误与失效场景；真机预览、两账号转发、订阅消息模板与私密消息、`miniprogram-ci` 上传、正式微信登录尚未验证。

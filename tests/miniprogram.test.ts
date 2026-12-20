@@ -4,6 +4,7 @@ import { createMock } from "../scripts/mock.mts";
 import {
   type Assignment,
   type Invitation,
+  type PendingInvitation,
   acceptWithRecheck,
   currentUser,
   listAssignments,
@@ -14,6 +15,8 @@ import {
   openAssignment,
   openNotice,
   previewInvitation,
+  readSubscription,
+  updateSubscription,
 } from "../apps/miniprogram/miniprogram/services/api";
 import {
   loginWithWechat,
@@ -51,6 +54,7 @@ import {
   describeWaitingTasks,
   identityText,
   invitationHint,
+  isNoticeGone,
   noticeKindText,
   unreadCount,
 } from "../apps/miniprogram/miniprogram/services/view";
@@ -107,6 +111,23 @@ function invitationFixture(overrides: Partial<Invitation> = {}): Invitation {
     allocation: "pending",
     assignments: [],
     canAccept: true,
+    restricted: false,
+    expiresAt: "2099-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function pendingFixture(
+  overrides: Partial<PendingInvitation> = {},
+): PendingInvitation {
+  return {
+    id: "demo",
+    item: "td1",
+    task: "t1",
+    title: "劳务合同案练习",
+    creatorId: "teacher",
+    inviter: "teacher",
+    role: "annotator",
     restricted: false,
     expiresAt: "2099-01-01T00:00:00Z",
     ...overrides,
@@ -213,9 +234,17 @@ test("accepting twice yields one assignment and a lost response is rechecked", a
   });
   expect((await listAssignments(client)).map((item) => item.id)).toEqual([]);
   expect(await listPendingInvitations(client)).toEqual([
-    { id: "demo", item: "td1", task: "t1" },
-    { id: "group", item: null, task: "t2" },
-    { id: "multi", item: null, task: "t3" },
+    {
+      id: "demo",
+      item: "td1",
+      task: "t1",
+      title: "劳务合同案练习",
+      creatorId: "teacher",
+      inviter: "teacher",
+      role: "annotator",
+      restricted: false,
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
   ]);
 
   let dropNext = true;
@@ -273,10 +302,7 @@ test("accepting twice yields one assignment and a lost response is rechecked", a
     allocation: "assigned",
     assignments: [{ id: "a1" }],
   });
-  expect(await listPendingInvitations(client)).toEqual([
-    { id: "group", item: null, task: "t2" },
-    { id: "multi", item: null, task: "t3" },
-  ]);
+  expect(await listPendingInvitations(client)).toEqual([]);
   expect(await listMyTasks(client)).toEqual([
     expect.objectContaining({ id: "t1", participating: true }),
   ]);
@@ -370,10 +396,9 @@ test("waiting, multi-choice and closed invitations follow allocation and canAcce
   expect(await listMyTasks(client)).toEqual([
     expect.objectContaining({ id: "t2", participating: true }),
   ]);
-  expect(await listPendingInvitations(client)).toEqual([
-    { id: "demo", item: "td1", task: "t1" },
-    { id: "multi", item: null, task: "t3" },
-  ]);
+  expect((await listPendingInvitations(client)).map((item) => item.id)).toEqual(
+    ["demo"],
+  );
 
   const multi = await acceptWithRecheck(client, "multi");
   if (multi.kind !== "accepted") throw Error("multi accept failed");
@@ -428,6 +453,48 @@ test("waiting, multi-choice and closed invitations follow allocation and canAcce
   );
 });
 
+test("restricted invitations show verification guidance and keep the entry when verification is unavailable", async ({
+  onTestFinished,
+}) => {
+  const url = await mockUrl(onTestFinished);
+  const client = mockClient(url);
+  expect(await previewInvitation(client, "restricted")).toMatchObject({
+    restricted: true,
+    status: "pending",
+    allocation: "pending",
+    canAccept: true,
+    assignments: [],
+  });
+  const restricted = await previewInvitation(client, "restricted");
+  expect(invitationHint(describeTask(restricted))).toContain("身份核验");
+
+  const seen: string[] = [];
+  const recording = mockClient(
+    url,
+    "demo-student",
+    (transport) => async (req) => {
+      seen.push(req.method + " " + new URL(req.url).pathname);
+      return transport(req);
+    },
+  );
+  const result = await acceptWithRecheck(recording, "restricted");
+  expect(result).toMatchObject({
+    kind: "rejected",
+    error: { code: "PROVIDER_UNAVAILABLE", status: 503 },
+  });
+  expect(seen).toEqual([
+    "POST /invitations/restricted/accept",
+    "GET /invitations/restricted",
+  ]);
+  const error = result.kind === "rejected" ? result.error : null;
+  expect(describeError(error)).toContain("身份核验");
+  expect(describeError(error)).toContain("保留");
+  expect(await previewInvitation(client, "restricted")).toMatchObject({
+    status: "pending",
+    canAccept: true,
+  });
+});
+
 test("identity, invitation and progress views use the new contract fields", async ({
   onTestFinished,
 }) => {
@@ -456,29 +523,56 @@ test("identity, invitation and progress views use the new contract fields", asyn
     restricted: false,
   });
   expect(invitationHint(describeTask(invitation))).toBe("");
-  expect(describeInvitationItem("demo", invitation)).toEqual({
+  expect(describeInvitationItem(pendingFixture(), invitation)).toEqual({
     id: "demo",
     title: "劳务合同案练习",
     description: "标注者 · 标注 · 邀请方 teacher",
   });
   expect(
+    describeInvitationItem(
+      pendingFixture({ restricted: true }),
+      invitationFixture({ restricted: true }),
+    ),
+  ).toEqual({
+    id: "demo",
+    title: "劳务合同案练习",
+    description: "标注者 · 标注 · 邀请方 teacher · 需身份核验",
+  });
+  expect(
     describeInvitationFailure(
-      { id: "gone", item: null, task: "t9" },
+      pendingFixture({
+        id: "gone",
+        item: null,
+        task: "t9",
+        title: "已撤销的任务",
+      }),
       new ApiError("UNAVAILABLE"),
     ),
   ).toEqual({
     id: "gone",
+    title: "已撤销的任务",
+    description:
+      "标注者 · 邀请方 teacher · 暂时无法读取这份邀请：这份邀请已失效，无法接受。",
+  });
+  expect(
+    describeInvitationFailure(
+      pendingFixture({ id: "gone2", task: "t9", title: "", restricted: true }),
+      new ApiError("PROVIDER_UNAVAILABLE"),
+    ),
+  ).toEqual({
+    id: "gone2",
     title: "任务 t9",
-    description: "暂时无法读取这份邀请：这份邀请已失效，无法接受。",
+    description:
+      "标注者 · 邀请方 teacher · 需身份核验 · 暂时无法读取这份邀请：身份核验暂时不可用，请稍后重新核验，邀请入口会保留。",
   });
   expect(
     invitationHint(
-      describeTask(
-        invitationFixture({
-          canAccept: false,
-          restricted: true,
-        }),
-      ),
+      describeTask(invitationFixture({ canAccept: false, restricted: true })),
+    ),
+  ).toContain("身份核验");
+  expect(
+    invitationHint(
+      describeTask(invitationFixture({ canAccept: true, restricted: true })),
     ),
   ).toContain("身份核验");
   expect(
@@ -646,12 +740,14 @@ test("notifications can be opened, marked read and subscribed", async ({
   expect(unreadCount(notices)).toBe(1);
   expect(await openNotice(client, "n1")).toEqual(notices[0]);
   await expect(openNotice(client, "missing")).rejects.toMatchObject({
-    code: "NOT_FOUND",
-    status: 404,
+    code: "FORBIDDEN",
+    status: 403,
   });
-  expect(describeNoticeError(new ApiError("NOT_FOUND", 404))).toContain(
+  expect(describeNoticeError(new ApiError("FORBIDDEN", 403))).toContain(
     "已失效",
   );
+  expect(isNoticeGone(new ApiError("FORBIDDEN", 403))).toBe(true);
+  expect(isNoticeGone(new ApiError("NETWORK"))).toBe(false);
   expect(describeNoticeError(new ApiError("NETWORK"))).toContain("网络");
   expect(noticeKindText("due")).toBe("即将截止");
   expect(noticeKindText("something-new")).toBe("任务更新");
@@ -660,21 +756,21 @@ test("notifications can be opened, marked read and subscribed", async ({
   expect(unreadCount(await listNotifications(client))).toBe(0);
   expect(await openNotice(client, "n1")).toMatchObject({ read: true });
   await expect(markNoticeRead(client, "missing")).rejects.toMatchObject({
-    code: "NOT_FOUND",
-    status: 404,
+    code: "FORBIDDEN",
+    status: 403,
   });
 
+  expect(await readSubscription(client)).toEqual({ allowed: false });
   await expect(
-    callApi(mockClient(url, "other"), "POST", "/subscriptions", {
-      allowed: true,
-    }),
+    readSubscription(mockClient(url, "other")),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
-  expect(
-    await callApi(client, "POST", "/subscriptions", { allowed: true }),
-  ).toEqual({ allowed: true });
-  expect(
-    await callApi(client, "POST", "/subscriptions", { allowed: false }),
-  ).toEqual({ allowed: false });
+  expect(await updateSubscription(client, true)).toEqual({ allowed: true });
+  expect(await readSubscription(client)).toEqual({ allowed: true });
+  expect(await updateSubscription(client, false)).toEqual({ allowed: false });
+  expect(await readSubscription(client)).toEqual({ allowed: false });
+  await expect(
+    updateSubscription(mockClient(url, "other"), true),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 test("wechat login stores the session token and logout clears it even offline", async ({
@@ -896,7 +992,7 @@ test("welcome page clears previous account data on logout and ignores stale resp
     if (req.method === "GET" && path === "/invitations") {
       return {
         status: 200,
-        body: [{ id: "demo", item: "td1", task: "t1" }],
+        body: [pendingFixture()],
       };
     }
     if (req.method === "GET" && path === "/invitations/demo") {
@@ -958,7 +1054,7 @@ test("welcome page distinguishes invitation loading failure from an empty list",
       if (mode === "empty") return { status: 200, body: [] };
       return {
         status: 200,
-        body: [{ id: "demo", item: "td1", task: "t1" }],
+        body: [pendingFixture()],
       };
     }
     if (req.method === "GET" && path === "/invitations/demo") {
@@ -994,6 +1090,49 @@ test("welcome page distinguishes invitation loading failure from an empty list",
   );
   expect(page.data.invitations).toEqual([]);
   expect(page.data.invitationsError).toBe("");
+});
+
+test("welcome page shows per-item failure reason with pending invitation fields", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/me") {
+      return { status: 200, body: { id: "student-c", displayName: "丙" } };
+    }
+    if (req.method === "GET" && path === "/notifications") {
+      return { status: 200, body: [] };
+    }
+    if (req.method === "GET" && path === "/invitations") {
+      return {
+        status: 200,
+        body: [
+          pendingFixture({
+            id: "gone",
+            task: "t9",
+            title: "已结束的任务",
+            restricted: true,
+          }),
+        ],
+      };
+    }
+    if (req.method === "GET" && path === "/invitations/gone") {
+      return { status: 410, body: { code: "UNAVAILABLE" } };
+    }
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-c");
+  const page = await getPage("index");
+  await callPage(page, "refresh");
+  expect(page.data.invitations).toEqual([
+    {
+      id: "gone",
+      title: "已结束的任务",
+      description:
+        "标注者 · 邀请方 teacher · 需身份核验 · 暂时无法读取这份邀请：这份邀请已失效，无法接受。",
+    },
+  ]);
 });
 
 test("invitation page follows waiting, closed, multi-choice and reopened assignments", async ({
@@ -1323,6 +1462,104 @@ test("notifications and welcome notice landings recheck the notification before 
   await callPage(home, "onLoad", { notice: "ni" });
   await callPage(home, "refresh");
   expect(stub.navigations).toContain("/pages/invitation/index?id=group");
+});
+
+test("invitation page keeps the entry when restricted verification is unavailable", async ({
+  onTestFinished,
+}) => {
+  const stub = stubWx(onTestFinished);
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/invitations/restricted") {
+      return {
+        status: 200,
+        body: invitationFixture({ restricted: true, canAccept: true }),
+      };
+    }
+    if (req.method === "POST" && path === "/invitations/restricted/accept") {
+      return { status: 503, body: { code: "PROVIDER_UNAVAILABLE" } };
+    }
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-restricted");
+  const page = await getPage("invitation");
+  await callPage(page, "onLoad", { id: "restricted" });
+  await callPage(page, "load");
+  expect(page.data.state).toBe("ready");
+  expect(page.data.hint).toContain("身份核验");
+  expect(page.data.showPrimary).toBe(true);
+
+  await callPage(page, "accept");
+  expect(page.data.state).toBe("ready");
+  expect(page.data.errorText).toContain("身份核验");
+  expect(page.data.errorText).toContain("保留");
+  expect(page.data.view).toMatchObject({ canAccept: true, restricted: true });
+  expect(page.data.showPrimary).toBe(true);
+  expect(page.data.primaryText).toBe("确认接受任务");
+  expect(stub.navigations).toEqual([]);
+});
+
+test("notifications page clears a vanished notice from its local list", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/notifications") {
+      return {
+        status: 200,
+        body: [
+          {
+            id: "n1",
+            kind: "assigned",
+            taskId: "t1",
+            assignmentId: "a1",
+            invitationId: null,
+            read: false,
+            createdAt: "2026-12-14T00:00:00Z",
+          },
+          {
+            id: "gone",
+            kind: "assigned",
+            taskId: "t2",
+            assignmentId: null,
+            invitationId: "group",
+            read: false,
+            createdAt: "2026-12-14T00:00:00Z",
+          },
+        ],
+      };
+    }
+    if (req.method === "GET" && path === "/notifications/gone") {
+      return { status: 403, body: { code: "FORBIDDEN" } };
+    }
+    if (req.method === "GET" && path === "/notifications/n1") {
+      return { status: 500, body: { code: "INTERNAL_ERROR" } };
+    }
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-gone");
+  const page = await getPage("notifications");
+  await callPage(page, "load");
+  expect(
+    (page.data.items as Array<{ id: string }>).map((item) => item.id),
+  ).toEqual(["n1", "gone"]);
+
+  await callPage(page, "open", {
+    currentTarget: { dataset: { id: "gone" } },
+  });
+  expect(page.data.openError).toContain("已失效");
+  expect(
+    (page.data.items as Array<{ id: string }>).map((item) => item.id),
+  ).toEqual(["n1"]);
+
+  await callPage(page, "open", {
+    currentTarget: { dataset: { id: "n1" } },
+  });
+  expect(page.data.openError).not.toContain("已失效");
+  expect(
+    (page.data.items as Array<{ id: string }>).map((item) => item.id),
+  ).toEqual(["n1"]);
 });
 
 test("assignments page lists waiting tasks separately from assignments", async ({

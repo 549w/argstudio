@@ -14,6 +14,8 @@ export type LoginSession =
   operations["wechatLogin"]["responses"][200]["content"]["application/json"];
 export type PendingInvitation =
   operations["pendingInvitations"]["responses"][200]["content"]["application/json"][number];
+export type Subscription =
+  operations["readSubscription"]["responses"][200]["content"]["application/json"];
 
 const resource = (path: string, id: string) =>
   path + "/" + encodeURIComponent(id);
@@ -44,6 +46,14 @@ export function markNoticeRead(client: Client, id: string) {
     "POST",
     resource("/notifications", id) + "/read",
   );
+}
+
+export function readSubscription(client: Client) {
+  return callApi<Subscription>(client, "GET", "/subscriptions");
+}
+
+export function updateSubscription(client: Client, allowed: boolean) {
+  return callApi<Subscription>(client, "POST", "/subscriptions", { allowed });
 }
 
 export function listPendingInvitations(client: Client) {

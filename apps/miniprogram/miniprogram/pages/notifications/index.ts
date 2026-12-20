@@ -8,6 +8,7 @@ import {
   describeError,
   describeNotice,
   describeNoticeError,
+  isNoticeGone,
   type NoticeView,
 } from "../../services/view";
 
@@ -51,7 +52,16 @@ Page({
       notice = await openNotice(client, id);
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      this.setData({ openError: describeNoticeError(error) });
+      this.setData({
+        openError: describeNoticeError(error),
+        ...(isNoticeGone(error)
+          ? {
+              items: (this.data.items as NoticeView[]).filter(
+                (item) => item.id !== id,
+              ),
+            }
+          : {}),
+      });
       return;
     }
     if (seq !== requestSeq || client.getToken() !== token) return;

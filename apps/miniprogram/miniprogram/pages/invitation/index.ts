@@ -178,6 +178,16 @@ Page({
         });
         return;
       }
+      if (result.error.code === "PROVIDER_UNAVAILABLE" && view) {
+        this.setData({
+          state: "ready",
+          errorText: describeError(result.error),
+          showPrimary: view.canAccept,
+          primaryText: "确认接受任务",
+          primaryBusy: false,
+        });
+        return;
+      }
       this.setData({
         state: "failed",
         failedTitle: "无法完成操作",

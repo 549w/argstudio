@@ -70,6 +70,7 @@
       <view class="section-value">{{view.deadline}}</view>
     </view>
     <view class="section hint" wx:if="{{hint}}">{{hint}}</view>
+    <view class="section error-text" wx:if="{{errorText}}">{{errorText}}</view>
 
     <view class="actions">
       <view wx:if="{{state === 'accepted' && choices.length > 1}}" class="section">

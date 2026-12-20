@@ -422,7 +422,7 @@ async function main() {
       "pages/index/index",
       40000,
     );
-    await step("欢迎页显示 Mock 身份、3 条待接受邀请与空通知", async () => {
+    await step("欢迎页显示 Mock 身份、1 条待接受邀请与空通知", async () => {
       const data = await waitForData(
         index,
         "欢迎页数据",
@@ -431,7 +431,7 @@ async function main() {
           d.identity.includes("demo-student") &&
           d.invitationsState === "ready" &&
           Array.isArray(d.invitations) &&
-          d.invitations.length === 3,
+          d.invitations.length === 1,
       );
       equal(
         data.identity,
@@ -443,15 +443,11 @@ async function main() {
       equal(data.mock, true, "Mock 标记");
       equal(data.unread, 0, "接受前未读通知数");
       const invitations = data.invitations as Data[];
-      const [demo, group, multi] = invitations;
-      if (!demo || !group || !multi) fail("欢迎页缺少待接受邀请");
+      const demo = invitations[0];
+      if (!demo) fail("欢迎页缺少待接受邀请");
       equal(demo.id, "demo", "单份邀请标识");
       equal(demo.title, "劳务合同案练习", "单份邀请任务名");
       equal(demo.description, "标注者 · 标注 · 邀请方 teacher", "单份邀请描述");
-      equal(group.id, "group", "群组邀请标识");
-      equal(group.description, "标注者 · 任务级 · 邀请方 teacher", "群组描述");
-      equal(multi.id, "multi", "多份邀请标识");
-      equal(multi.description, "标注者 · 任务级 · 邀请方 teacher", "多份描述");
       equal(
         await textOf(index, ".page-title", "欢迎页标题"),
         "ARG 论证标注",
@@ -621,6 +617,37 @@ async function main() {
       );
       equal(data.errorText, "这份邀请已失效，无法接受。", "失效邀请文案");
       await screenshot(mp, "07-invitation-expired");
+    });
+
+    await step("受限邀请提示身份核验，核验不可用时保留入口", async () => {
+      const page = await open(
+        mp,
+        "/pages/invitation/index?id=restricted",
+        "pages/invitation/index",
+      );
+      const before = await waitForData(
+        page,
+        "受限邀请",
+        (d) => d.state === "ready",
+      );
+      equal((before.view as Data).restricted, true, "受限标记");
+      equal((before.view as Data).canAccept, true, "受限邀请可发起接受");
+      includes(before.hint, "身份核验", "受限邀请提示");
+      await tapByText(page, ".t-button", "确认接受任务", "接受受限邀请");
+      const after = await waitForData(
+        page,
+        "受限邀请核验失败",
+        (d) =>
+          d.state === "ready" &&
+          typeof d.errorText === "string" &&
+          d.errorText.length > 0,
+        12000,
+      );
+      includes(after.errorText, "身份核验", "核验不可用提示");
+      includes(after.errorText, "保留", "核验不可用保留入口");
+      equal(after.showPrimary, true, "保留接受按钮");
+      equal((after.view as Data).restricted, true, "核验失败仍保留邀请");
+      await screenshot(mp, "07b-invitation-restricted");
     });
 
     await step("task 级邀请接受后显示待分派且不显示查看任务进度", async () => {
