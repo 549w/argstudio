@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import { strict as assert } from "node:assert";
+import { packResults } from "../apps/server/src/exchange.ts";
+import type { Doc } from "../apps/server/src/db.ts";
 import { digest, transaction } from "../apps/server/src/db.ts";
 import sample from "../packages/contracts/examples/labor.json" with { type: "json" };
 async function install(db: PoolClient, start: number, end: number) {
@@ -133,4 +135,33 @@ export async function verifyHistory(pool: Pool) {
       .head,
     "ver-08",
   );
+}
+
+// Recreate a populated schema before failure_code existed. Use the ZIP writer
+// to produce real XLSX and JSON files, not an arbitrary byte-string payload.
+export async function legacy013(pool: Pool) {
+  await legacy(pool);
+  const manifest = {
+    format: "zip" as const,
+    entries: [
+      {
+        name: "旧包",
+        source: { assignment: "work", version: "ver-07" },
+        document: sample as unknown as Doc,
+      },
+    ],
+  };
+  const bytes = await packResults(manifest);
+  await transaction(pool, async (db) => {
+    await install(db, 6, 13);
+    await db.query(
+      `insert into exports(id,actor,manifest,state,payload)
+      values('historic','old',$1,'ready',$2),('pending','old',$1,'queued',null)`,
+      [manifest, bytes],
+    );
+    await db.query(
+      "insert into downloads(job,actor,created) values('historic','old','2026-01-02T03:04:05Z')",
+    );
+  });
+  return bytes;
 }
