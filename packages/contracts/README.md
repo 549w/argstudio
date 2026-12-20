@@ -70,6 +70,16 @@ Mock 可用 demo、group、multi、closed、expired 走查单份、等待、多�
 
 ## 工作台图示随 ZIP 导出
 
+[导出状态实测响应](examples/export-status.json)来自同一轮 Vue 画布、Vite 代理和 Nest 联调。每条记录的 method、path、status 是 HTTP 信息，response 才是接口返回值。ID 只在该次测试有效。创建请求中的图片和下载文件未放入样例。
+
+| 复现路径                                                 | 客户端处理                                                                                                                |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| created → queued → missingGuide → retryable              | 构建返回 503 后查原任务，查询虽为 HTTP 200，但 state 为 failed。停止轮询，按 failureCode 提示检查指南，允许用户稍后重试。 |
+| rebuilt → ready                                          | 指南补齐后再次 POST 原任务的 build。查询确认 ready、progress 为 100、failureCode 已清空后再下载。                         |
+| invalidCreated → invalidBuild → invalidStatus → notReady | 损坏的 PNG 构建返回 400。失败状态 retryable 为 false，下载返回 409。重新渲染后另建任务。                                  |
+
+构建响应丢失也先查询原任务。HTTP 413 可能在解析请求体前产生，按 HTTP 状态处理，不依赖 JSON 中存在业务错误码。
+
 POST `/exports` 选择 zip 时，每项可选传 `diagram: { documentId, versionId, png }`。由工作台导出相应快照图示，png 为 PNG 字节的 Base64 正文，去掉 data URL 前缀。服务按 source 再校验访问权和文书、版本标识，失配返回 409，须刷新文书并重绘。图片由客户端提供，标识一致不能证明像素忠实于文书。JSON 导出不接受图示，旧请求不受影响。
 
 采用 8 位非交错 RGB 或 RGBA，单边最多 8192 像素，每图 Base64 最长 4 MiB，单请求累计最多 1200 万像素，仍受 10 MB 请求上限约束。创建时校验标识和尺寸，构建时解析、重编码，失败返回 400。ZIP 内同目录同名 PNG 仅供查看，导入仍只认文书 JSON。JPG、SVG 保留工作台本地导出。此路径使用真实服务，Mock 不生成 ZIP。

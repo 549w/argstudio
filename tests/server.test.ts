@@ -1,5 +1,6 @@
 import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
-import { legacy, legacy010, verifyHistory } from "./legacy.ts";
+import { legacy, legacy010, legacy013, verifyHistory } from "./legacy.ts";
+import exportLog from "../packages/contracts/examples/export-status.json";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
@@ -8,6 +9,8 @@ import { deadlines, deliver } from "../apps/server/src/notifications.ts";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
 import schema from "../packages/contracts/document.schema.json";
+import { OutsideTransaction } from "../apps/server/src/http.ts";
+import { Failure } from "../apps/server/src/db.ts";
 import { routes } from "../apps/server/src/routes.ts";
 const contract = new Ajv({ strict: false, validateFormats: false })
   .addSchema(schema, "document.schema.json")
@@ -43,7 +46,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
-import { scenarios } from "../scripts/client-scenarios.mts";
+import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff } from "./handoff.ts";
@@ -51,7 +54,7 @@ import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
   providers: Parameters<typeof createApp>[1] = {},
-  upgrade: boolean | "010" = false,
+  upgrade: boolean | "010" | "013" = false,
 ) {
   const schema = "arg_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ options: "-c search_path=" + schema });
@@ -62,7 +65,9 @@ async function setup(
     throw Error("arg_test only");
   await pool.query("create schema " + schema);
   const app = await createApp(pool, providers);
-  if (upgrade === "010") await legacy010(pool);
+  let oldArchive: Buffer | undefined;
+  if (upgrade === "013") oldArchive = await legacy013(pool);
+  else if (upgrade === "010") await legacy010(pool);
   else if (upgrade) await legacy(pool);
   await fixture(pool);
   await app.listen(0, "127.0.0.1");
@@ -96,6 +101,7 @@ async function setup(
     call,
     pool,
     url,
+    oldArchive,
     close: async () => {
       await app.close();
       await pool.query("drop schema " + schema + " cascade");
@@ -439,7 +445,7 @@ pg(
 pg(
   "JSON and ZIP round trips preserve nested links; draft holes and revoked downloads fail",
   async ({ onTestFinished }) => {
-    const { call, close } = await setup();
+    const { call, close, url } = await setup();
     onTestFinished(close);
     const before = process.env.GUIDE_DIR;
     const dir = await mkdtemp(join(tmpdir(), "arg-guide-"));
@@ -506,11 +512,9 @@ pg(
       attachment({ ...diagram, png: brokenPng.toString("base64") }),
     );
     await call("/exports/" + failed.id + "/build", "other", {}, 400);
-    expect(await call("/exports/" + failed.id, "other")).toMatchObject({
-      state: "failed",
-      failureCode: "INVALID_REQUEST",
-      retryable: false,
-    });
+    expect(await call("/exports/" + failed.id, "other")).toEqual(
+      exportLog.invalidStatus.response,
+    );
     await call("/exports/" + failed.id + "/download", "other", {}, 409);
     const illustrated = await call("/exports", "other", attachment(diagram));
     const illustratedPath = "/exports/" + illustrated.id;
@@ -519,18 +523,14 @@ pg(
       JSON.stringify({ ...sample.notation, labels: {} }),
     );
     await call(illustratedPath + "/build", "other", {}, 503);
-    expect(await call(illustratedPath, "other")).toMatchObject({
-      state: "failed",
-      failureCode: "UNAVAILABLE",
-      retryable: true,
-    });
+    expect(await call(illustratedPath, "other")).toEqual(
+      exportLog.retryable.response,
+    );
     await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
     await call(illustratedPath + "/build", "other", {});
-    expect(await call(illustratedPath, "other")).toMatchObject({
-      state: "ready",
-      failureCode: null,
-      retryable: false,
-    });
+    expect(await call(illustratedPath, "other")).toEqual(
+      exportLog.ready.response,
+    );
     const bundle = await call(illustratedPath + "/download", "other", {});
     expect(
       Buffer.from(bundle.base64, "base64").includes(
@@ -547,6 +547,17 @@ pg(
     await call(largePath + "/build", "other", {});
     const { base64: zip } = await call(largePath + "/download", "other", {});
     expect(zip.length).toBeGreaterThan(10 * 1024 * 1024);
+    // The import exception must not increase the JSON parser limit on other routes.
+    const oversized = await fetch(url + "/exports", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        authorization: "Bearer other",
+      },
+      body: JSON.stringify({ zip }),
+    });
+    await oversized.text();
+    expect(oversized.status).toBe(413);
     const [largeDoc] = await call("/imports", "other", { zip });
     expect(largeDoc.relations).toEqual(sample.relations);
     await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
@@ -2451,5 +2462,200 @@ pg(
     await call("/invitations/" + pending.id + "/revoke", "teacher", {});
     await call("/notifications/" + notice.id, login.token, undefined, 403);
     expect(await call("/invitations", login.token)).toEqual([]);
+  },
+);
+
+async function testGuide() {
+  const dir = await mkdtemp(join(tmpdir(), "arg-upgrade-"));
+  vi.stubEnv("GUIDE_DIR", dir);
+  await writeFile(join(dir, "1.2.docx"), "integration guide fixture only");
+  return {
+    install: () =>
+      writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation)),
+    close: async () => {
+      vi.unstubAllEnvs();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+pg(
+  "013 to 014 keeps old ZIP bytes, download history and queued work across migration retries",
+  async ({ onTestFinished }) => {
+    const guide = await testGuide();
+    onTestFinished(guide.close);
+    await guide.install();
+    const { pool, call, close, oldArchive } = await setup({}, "013");
+    onTestFinished(close);
+    const historic = "/exports/historic",
+      pending = "/exports/pending";
+    const check = async () => {
+      expect(await call(historic, "old")).toEqual({
+        state: "ready",
+        progress: 100,
+        failureCode: null,
+        retryable: false,
+        downloads: [{ actor: "old", created: "2026-01-02T03:04:05.000Z" }],
+      });
+      expect(await call(pending, "old")).toEqual({
+        state: "queued",
+        progress: 0,
+        failureCode: null,
+        retryable: false,
+        downloads: [],
+      });
+    };
+    await check();
+    await migrate(pool);
+    await check();
+    expect(
+      (await pool.query("select name from migrations where name='014.sql'"))
+        .rowCount,
+    ).toBe(1);
+    await call(historic + "/download", "other", {}, 403);
+    await call(pending + "/build", "other", {}, 403);
+    await call(pending + "/download", "old", {}, 409);
+    const old = await call(historic + "/download", "old", {});
+    expect(old.base64).toBe(oldArchive!.toString("base64"));
+    expect((await call(historic, "old")).downloads).toHaveLength(2);
+    expect(
+      (await call("/imports", "old", { zip: old.base64 }))[0].relations,
+    ).toEqual(sample.relations);
+    await call(pending + "/build", "old", {});
+    expect(await call(pending, "old")).toMatchObject({
+      state: "ready",
+      failureCode: null,
+      retryable: false,
+    });
+    await call(pending + "/download", "old", {});
+    await call("/items/prior-item/revoke", "old", { actor: "old" });
+    for (const path of [historic, pending])
+      await call(path + "/download", "old", {}, 403);
+  },
+  15000,
+);
+
+pg(
+  "late ZIP failure cannot replace a concurrent ready job",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const guide = await testGuide();
+    onTestFinished(guide.close);
+    await call("/invitations/demo/accept", "demo-student", {});
+    const actor = "demo-student";
+    const task = await call("/exports", actor, {
+      format: "zip",
+      entries: [
+        { name: "竞态", source: { assignment: "a1", version: "ver-07" } },
+      ],
+    });
+    const path = "/exports/" + task.id;
+    const route = routes.find((r) => r.name === "buildExport")!;
+    const run = route.run;
+    // Keep the real HTTP, ZIP and transaction paths. Delay only delivery of
+    // the first build's missing-guide failure, without depending on sleeps.
+    let signal!: () => void, release!: () => void;
+    const failed = new Promise<void>((resolve) => {
+      signal = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi
+      .spyOn(route, "run")
+      .mockImplementationOnce(async (ctx, input) => {
+        const action = await run(ctx, input);
+        if (!(action instanceof OutsideTransaction))
+          throw Error("Expected queued job");
+        return new OutsideTransaction(
+          action.actor,
+          async () => {
+            const result = await action.perform();
+            if (!(result instanceof Failure) || result.code !== "UNAVAILABLE")
+              throw Error("Expected missing guide");
+            signal();
+            await resume;
+            return result;
+          },
+          action.finish,
+        );
+      });
+    const delayed = call(path + "/build", actor, {});
+    try {
+      await Promise.race([
+        failed,
+        delayed.then(() => {
+          throw Error("Late build returned early");
+        }),
+      ]);
+      await guide.install();
+      expect(await call(path + "/build", actor, {})).toEqual({
+        state: "ready",
+        progress: 100,
+      });
+      const before = await call(path + "/download", actor, {});
+      release();
+      expect(await delayed).toEqual({ state: "ready", progress: 100 });
+      expect(await call(path + "/download", actor, {})).toEqual(before);
+      expect(await call(path, actor)).toMatchObject({
+        state: "ready",
+        failureCode: null,
+        retryable: false,
+      });
+      expect(
+        (
+          await pool.query(
+            "select failure_code,state from exports where id=$1",
+            [task.id],
+          )
+        ).rows,
+      ).toEqual([{ state: "ready", failure_code: null }]);
+    } finally {
+      release();
+      spy.mockRestore();
+      await Promise.allSettled([delayed]);
+    }
+  },
+  15000,
+);
+
+pg(
+  "repeatable pending invitations survive list reload and expire independently of accepted work",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    const me = "demo-student";
+    const original = await call("/invitations/demo/accept", me, {});
+    const first = await pendingInvitation(pool, url);
+    const second = await pendingInvitation(pool, url);
+    const restricted = await pendingInvitation(pool, url, true);
+    expect(first.entry.id).not.toEqual(second.entry.id);
+    expect(first.preview).toMatchObject({
+      status: "pending",
+      canAccept: true,
+      assignments: [],
+    });
+    expect(restricted.preview).toMatchObject({
+      status: "pending",
+      restricted: true,
+    });
+    expect(await call("/invitations", me)).toEqual(
+      expect.arrayContaining([first.entry, second.entry, restricted.entry]),
+    );
+    expect(await call("/invitations", "other")).toEqual([]);
+    await call(first.revoke.path, "teacher", {});
+    const path = "/invitations/" + first.entry.id;
+    await call(path, me, undefined, 410);
+    await call(path + "/accept", me, {}, 410);
+    await call("/invitations/" + restricted.entry.id + "/accept", me, {}, 503);
+    const accepted = await call(
+      "/invitations/" + second.entry.id + "/accept",
+      me,
+      {},
+    );
+    expect(accepted.assignments).toHaveLength(1);
+    expect(await call("/invitations", me)).toEqual([restricted.entry]);
+    expect(await call("/invitations/demo", me)).toEqual(original);
   },
 );

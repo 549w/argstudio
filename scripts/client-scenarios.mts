@@ -8,7 +8,7 @@ import { createApp } from "../apps/server/src/app.ts";
 import { transaction } from "../apps/server/src/db.ts";
 import sample from "../packages/contracts/examples/labor.json" with { type: "json" };
 
-export async function scenarios(pool: Pool, url: string) {
+async function addTasks(pool: Pool, url: string) {
   await requireTestDatabase(pool);
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
   await transaction(pool, async (db) => {
@@ -22,6 +22,10 @@ export async function scenarios(pool: Pool, url: string) {
       select x,y,t,'teacher','annotator',now()+interval '1 day',x='restricted' from
        (values ('group',null,'t2'),('multi',null,'t3'),('closed','td4','t4'),('restricted','td1','t1')) links(x,y,t)`);
   });
+}
+
+function record(url: string) {
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
   const trace: Record<
     string,
     {
@@ -56,6 +60,45 @@ export async function scenarios(pool: Pool, url: string) {
     if (key) trace[key] = { actor, path, method, body, status, response };
     return response;
   }
+  return { call, trace, student };
+}
+
+// A fresh task avoids the server's intentional reuse of an existing targeted
+// invitation. Never reset a previous acceptance or downgrade a restricted link.
+export async function pendingInvitation(
+  pool: Pool,
+  url: string,
+  restricted = false,
+) {
+  await requireTestDatabase(pool);
+  const { call, student, trace } = record(url);
+  await call("", student, "/me");
+  const created = await call("", "teacher", "/tasks", {
+    title: restricted ? "首页待接受（受限）" : "首页待接受",
+    materials: [{ from: { document: sample } }],
+    targets: [{ actor: student, duty: "annotator", restricted }],
+  });
+  const id = created.invitations[0].id;
+  const rows = await call("", student, "/invitations");
+  const entry = rows.find((row: { id: string }) => row.id === id);
+  assert.equal(entry?.task, created.id);
+  assert.equal(entry?.restricted, restricted);
+  await call("preview", student, "/invitations/" + id);
+  return {
+    entry,
+    preview: trace.preview!.response,
+    revoke: {
+      actor: "teacher",
+      method: "POST",
+      path: "/invitations/" + id + "/revoke",
+      body: {},
+    },
+  };
+}
+
+export async function scenarios(pool: Pool, url: string) {
+  await addTasks(pool, url);
+  const { call, student, trace } = record(url);
   const accept = (id: string) => "/invitations/" + id + "/accept";
   await call("expiredSession", "expired-session", "/me", undefined, 401);
   await call("me", student, "/me");
@@ -169,15 +212,26 @@ if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
+  const mode = process.argv[2];
+  if (
+    process.argv.length > 3 ||
+    (mode !== undefined && mode !== "--pending" && mode !== "--restricted")
+  )
+    throw Error(
+      "Usage: node scripts/client-scenarios.mts [--pending | --restricted]",
+    );
   const pool = new Pool();
   try {
-    await fixture(pool);
+    if (!mode) await fixture(pool);
+    else await requireTestDatabase(pool);
     const app = await createApp(pool);
     try {
       await app.listen(0, "127.0.0.1");
-      console.log(
-        JSON.stringify(await scenarios(pool, await app.getUrl()), null, 2),
-      );
+      const url = await app.getUrl();
+      const result = mode
+        ? await pendingInvitation(pool, url, mode === "--restricted")
+        : await scenarios(pool, url);
+      console.log(JSON.stringify(result, null, 2));
     } finally {
       await app.close();
     }
