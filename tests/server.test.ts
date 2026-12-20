@@ -42,7 +42,7 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
@@ -2667,5 +2667,137 @@ pg(
     expect(accepted.assignments).toHaveLength(1);
     expect(await call("/invitations", me)).toEqual([restricted.entry]);
     expect(await call("/invitations/demo", me)).toEqual(original);
+  },
+);
+
+pg(
+  "private messages bind the invitation to the receiving WeChat session and verify only once",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("WECHAT_APP_ID", "mini");
+    vi.stubEnv("WECHAT_APP_SECRET", "test-only");
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+    vi.stubEnv("WECHAT_SESSION_WRAP_KEY", randomBytes(32).toString("base64"));
+    const original = globalThis.fetch;
+    const key = randomBytes(16);
+    let count = 0;
+    let duringIssue: (() => Promise<void>) | undefined;
+    vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
+      const url = new URL(input);
+      if (url.hostname === "127.0.0.1") return original(input, options);
+      if (url.origin !== "https://api.weixin.qq.com")
+        throw Error("unexpected host");
+      if (url.pathname === "/sns/jscode2session") {
+        const first = url.searchParams.get("js_code") === "first";
+        return Response.json({
+          openid: "one-person",
+          session_key: (first ? key : randomBytes(16)).toString("base64"),
+        });
+      }
+      if (
+        url.pathname !== "/cgi-bin/message/wxopen/activityid/create" ||
+        url.searchParams.get("access_token") !== "test-only"
+      )
+        throw Error("unknown adapter");
+      const activity_id = "private-" + ++count;
+      if (duringIssue) await duringIssue();
+      return Response.json({
+        errcode: 0,
+        activity_id,
+        expiration_time: Math.floor(Date.now() / 1000) + 3600,
+      });
+    });
+    const first = await call("/sessions/wechat", "", { code: "first" });
+    const second = await call("/sessions/wechat", "", { code: "second" });
+    expect(first.id).toBe(second.id);
+    const sealed = (
+      await pool.query("select wechat_key from sessions where digest=$1", [
+        digest(first.token),
+      ])
+    ).rows[0].wechat_key;
+    expect(Buffer.isBuffer(sealed)).toBe(true);
+    expect(sealed.includes(key)).toBe(false);
+    async function invite(restricted = true) {
+      const [row] = await call("/tasks/t1/invitations", "teacher", {
+        items: ["td1"],
+        targets: [{ duty: "annotator", restricted }],
+      });
+      return "/invitations/" + row.id;
+    }
+    const path = await invite();
+    const issue = path + "/private-activity";
+    const accept = path + "/accept";
+    await call(issue, first.token, {}, 403);
+    await call((await invite(false)) + "/private-activity", "teacher", {}, 400);
+    expect(count).toBe(0);
+    const [a, b] = await Promise.all([
+      call(issue, "teacher", {}),
+      call(issue, "teacher", {}),
+    ]);
+    expect(a).toEqual(b);
+    const calls = count;
+    expect(await call(issue, "teacher", {})).toEqual(a);
+    expect(count).toBe(calls);
+    expect(await call(path, first.token)).not.toHaveProperty("activityId");
+    function proof(activityId: string, appid = "mini") {
+      const iv = randomBytes(16);
+      const cipher = createCipheriv("aes-128-cbc", key, iv);
+      const encryptedData = Buffer.concat([
+        cipher.update(JSON.stringify({ activityId, watermark: { appid } })),
+        cipher.final(),
+      ]).toString("base64");
+      return { privateMessage: { encryptedData, iv: iv.toString("base64") } };
+    }
+    const body = proof(a.activityId);
+    await call(
+      accept,
+      first.token,
+      { valid: true, activityId: a.activityId },
+      400,
+    );
+    await call(accept, first.token, { proof: a.activityId }, 403);
+    await call(accept, first.token, { ...body, proof: "also" }, 400);
+    await call(
+      accept,
+      first.token,
+      { privateMessage: { iv: "?", encryptedData: "bad" } },
+      403,
+    );
+    await call(accept, second.token, body, 403);
+    await call(accept, first.token, proof(a.activityId, "other-app"), 403);
+    const other = await invite();
+    await call(other + "/private-activity", "teacher", {});
+    await call(other + "/accept", first.token, body, 403);
+    await pool.query(
+      "update private_activities set expires=now() where activity_id=$1",
+      [a.activityId],
+    );
+    await call(accept, first.token, body, 403);
+    const replacement = await call(issue, "teacher", {});
+    expect(replacement.activityId).not.toBe(a.activityId);
+    await call(accept, first.token, body, 403);
+    expect((await call(path, first.token)).status).toBe("pending");
+    const accepted = await call(
+      accept,
+      first.token,
+      proof(replacement.activityId),
+    );
+    expect(accepted.assignments).toHaveLength(1);
+    await call("/sessions/logout", first.token, {});
+    expect(await call(accept, second.token, {})).toEqual(accepted);
+    const withdrawn = await invite();
+    duringIssue = async () => {
+      await call(withdrawn + "/revoke", "teacher", {});
+    };
+    await call(withdrawn + "/private-activity", "teacher", {}, 410);
+    expect(
+      (await pool.query("select count(*)::int n from private_activities"))
+        .rows[0].n,
+    ).toBe(2);
   },
 );

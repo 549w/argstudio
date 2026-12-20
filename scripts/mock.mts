@@ -184,6 +184,8 @@ export function createMock() {
         canAccept: true,
         expiresAt: "2099-01-01T00:00:00Z",
       });
+    if (route === "POST /invitations/restricted/private-activity")
+      return error(403, "FORBIDDEN");
     if (route === "POST /invitations/restricted/accept")
       return error(503, "PROVIDER_UNAVAILABLE");
     if (route === "GET /tasks")

@@ -260,6 +260,7 @@ const responses: Record<string, unknown> = {
   }),
   listNotifications: arr(ref("Notification")),
   previewInvitation: ref("Invitation"),
+  privateActivity: shape({ activityId: str, expiresAt: str }),
   acceptInvitation: ref("Invitation"),
   listMyAssignments: arr(ref("Assignment")),
   openAssignment: ref("Workspace"),
