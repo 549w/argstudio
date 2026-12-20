@@ -89,7 +89,7 @@ async function job(db: Db, user: string, key: string) {
     payload: r.payload as Buffer | null,
   };
 }
-async function pack(m: Manifest) {
+export async function packResults(m: Manifest) {
   const files: Record<string, Uint8Array> = {};
   const book = new ExcelJS.Workbook();
   const listing = book.addWorksheet("成果清单");
@@ -238,7 +238,7 @@ export const exchange = [
           try {
             return m.format === "json"
               ? Buffer.from(JSON.stringify(m.entries[0]!.document))
-              : await pack(m);
+              : await packResults(m);
           } catch (error) {
             return error instanceof Failure
               ? error

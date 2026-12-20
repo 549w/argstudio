@@ -1,3 +1,4 @@
+import exportLog from "../packages/contracts/examples/export-status.json";
 import clients from "../packages/contracts/examples/clients.json";
 import workflow from "../packages/contracts/examples/workflow.json";
 import captured from "../packages/contracts/examples/review.json";
@@ -215,7 +216,7 @@ test("review and learning examples keep private rationale out of author feedback
 });
 
 test("both clients can replay the recorded request and response shapes", () => {
-  for (const row of Object.values(clients)) {
+  for (const row of [...Object.values(clients), ...Object.values(exportLog)]) {
     const path = Object.keys(api.paths).find((k) =>
       new RegExp("^" + k.replace(/\{\w+\}/g, "[^/]+") + "$").test(row.path),
     );
@@ -251,4 +252,33 @@ test("both clients can replay the recorded request and response shapes", () => {
       ...multi.response.assignments,
     ]),
   );
+});
+
+test("export response examples distinguish replacement from retrying the same job", () => {
+  const failedPath = "/exports/" + exportLog.invalidCreated.response.id;
+  const retryPath = "/exports/" + exportLog.created.response.id;
+  expect(failedPath).not.toEqual(retryPath);
+  expect(exportLog.invalidStatus.path).toBe(failedPath);
+  expect(exportLog.invalidBuild.path).toBe(failedPath + "/build");
+  expect(exportLog.notReady.path).toBe(failedPath + "/download");
+  expect(exportLog.invalidStatus.response).toMatchObject({
+    state: "failed",
+    failureCode: exportLog.invalidBuild.response.code,
+    retryable: false,
+  });
+  for (const row of [exportLog.queued, exportLog.retryable, exportLog.ready])
+    expect(row.path).toBe(retryPath);
+  for (const row of [exportLog.missingGuide, exportLog.rebuilt])
+    expect(row.path).toBe(retryPath + "/build");
+  expect(exportLog.retryable.response).toMatchObject({
+    state: "failed",
+    failureCode: exportLog.missingGuide.response.code,
+    retryable: true,
+  });
+  expect(exportLog.ready.response).toMatchObject({
+    state: "ready",
+    progress: 100,
+    failureCode: null,
+    retryable: false,
+  });
 });

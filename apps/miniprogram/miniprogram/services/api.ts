@@ -1,0 +1,175 @@
+import type { components, operations } from "@arg/contracts";
+import { ApiError, type Client, callApi } from "./client";
+
+type Model = components["schemas"];
+
+export type Invitation = Model["Invitation"];
+export type Assignment = Model["Assignment"];
+export type Workspace = Model["Workspace"];
+export type Identity = Model["Identity"];
+export type Notification = Model["Notification"];
+export type TaskParticipation =
+  operations["myTasks"]["responses"][200]["content"]["application/json"][number];
+export type LoginSession =
+  operations["wechatLogin"]["responses"][200]["content"]["application/json"];
+export type PendingInvitation =
+  operations["pendingInvitations"]["responses"][200]["content"]["application/json"][number];
+export type Subscription =
+  operations["readSubscription"]["responses"][200]["content"]["application/json"];
+
+const resource = (path: string, id: string) =>
+  path + "/" + encodeURIComponent(id);
+
+export function currentUser(client: Client) {
+  return callApi<Identity>(client, "GET", "/me");
+}
+
+export function wechatLogin(client: Client, code: string) {
+  return callApi<LoginSession>(client, "POST", "/sessions/wechat", { code });
+}
+
+export function logoutSession(client: Client) {
+  return callApi<{ ok: boolean }>(client, "POST", "/sessions/logout");
+}
+
+export function listNotifications(client: Client) {
+  return callApi<Notification[]>(client, "GET", "/notifications");
+}
+
+export function openNotice(client: Client, id: string) {
+  return callApi<Notification>(client, "GET", resource("/notifications", id));
+}
+
+export function markNoticeRead(client: Client, id: string) {
+  return callApi<{ ok: boolean }>(
+    client,
+    "POST",
+    resource("/notifications", id) + "/read",
+  );
+}
+
+export function readSubscription(client: Client) {
+  return callApi<Subscription>(client, "GET", "/subscriptions");
+}
+
+export function updateSubscription(client: Client, allowed: boolean) {
+  return callApi<Subscription>(client, "POST", "/subscriptions", { allowed });
+}
+
+export function listPendingInvitations(client: Client) {
+  return callApi<PendingInvitation[]>(client, "GET", "/invitations");
+}
+
+export function previewInvitation(client: Client, id: string) {
+  return callApi<Invitation>(client, "GET", resource("/invitations", id));
+}
+
+export function acceptInvitation(client: Client, id: string, proof?: string) {
+  return callApi<Invitation>(
+    client,
+    "POST",
+    resource("/invitations", id) + "/accept",
+    proof === undefined ? undefined : { proof },
+  );
+}
+
+export function listAssignments(client: Client) {
+  return callApi<Assignment[]>(client, "GET", "/assignments");
+}
+
+export function listMyTasks(client: Client) {
+  return callApi<TaskParticipation[]>(client, "GET", "/tasks");
+}
+
+export function openAssignment(client: Client, id: string) {
+  return callApi<Workspace>(client, "GET", resource("/assignments", id));
+}
+
+export type AcceptResult =
+  | { kind: "accepted"; invitation: Invitation; recovered: boolean }
+  | { kind: "rejected"; error: ApiError };
+
+function checkIdentity(client: Client, token: string | null) {
+  if (client.getToken() !== token) throw new ApiError("UNAUTHENTICATED");
+}
+
+function parseAccepted(invitation: Invitation): Invitation {
+  if (
+    invitation.status !== "accepted" ||
+    invitation.allocation === "pending" ||
+    (invitation.allocation === "assigned" &&
+      invitation.assignments.length === 0)
+  ) {
+    throw new ApiError("UNKNOWN");
+  }
+  return invitation;
+}
+
+export async function acceptWithRecheck(
+  client: Client,
+  id: string,
+  onRecheck: () => void = () => {},
+  isCurrent: () => boolean = () => true,
+  getProof?: () => Promise<string | undefined>,
+): Promise<AcceptResult> {
+  const token = client.getToken();
+  try {
+    const proof = getProof ? await getProof() : undefined;
+    checkIdentity(client, token);
+    if (!isCurrent())
+      return { kind: "rejected", error: new ApiError("UNKNOWN") };
+    const response = await acceptInvitation(client, id, proof);
+    checkIdentity(client, token);
+    if (!isCurrent())
+      return { kind: "rejected", error: new ApiError("UNKNOWN") };
+    return {
+      kind: "accepted",
+      invitation: parseAccepted(response),
+      recovered: false,
+    };
+  } catch (error) {
+    const first = asApiError(error);
+    if (!isTransient(first)) return { kind: "rejected", error: first };
+    onRecheck();
+    return recheck(client, id, first, token, isCurrent);
+  }
+}
+
+async function recheck(
+  client: Client,
+  id: string,
+  first: ApiError,
+  token: string | null,
+  isCurrent: () => boolean,
+): Promise<AcceptResult> {
+  try {
+    const invitation = await previewInvitation(client, id);
+    checkIdentity(client, token);
+    if (!isCurrent())
+      return { kind: "rejected", error: new ApiError("UNKNOWN") };
+    if (
+      invitation.status !== "accepted" ||
+      invitation.allocation === "pending"
+    ) {
+      return { kind: "rejected", error: first };
+    }
+    return {
+      kind: "accepted",
+      invitation: parseAccepted(invitation),
+      recovered: true,
+    };
+  } catch (error) {
+    return { kind: "rejected", error: asApiError(error) };
+  }
+}
+
+function isTransient(error: ApiError): boolean {
+  return (
+    error.code === "NETWORK" ||
+    (error.status !== undefined && error.status >= 500)
+  );
+}
+
+function asApiError(error: unknown): ApiError {
+  return error instanceof ApiError ? error : new ApiError("UNKNOWN");
+}

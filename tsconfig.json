@@ -10,11 +10,13 @@
     "types": ["node"],
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true
   },
   "include": [
     "tests/**/*.ts",
     "apps/**/*.ts",
+    "apps/**/*.mts",
     "packages/**/*.ts",
     "scripts/**/*.mts"
   ],

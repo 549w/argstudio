@@ -15,6 +15,19 @@ pnpm --filter @arg/server start
 
 开发时可用 `pnpm --filter @arg/server dev`。默认只监听 127.0.0.1 的 4311 端口。Mock 使用 4310。浏览器开发代理转到前者即可切换服务。请求为 JSON，认证头使用 `Authorization: Bearer <token>`。普通请求上限 10 MiB。/imports 允许 24 MiB ZIP 的 Base64 正文及 1 KiB JSON 包装余量，反向代理需同步允许该路径的请求大小。请勿在公开环境启用联调身份。
 
+## 部署交接与请求体限额
+
+契约 0.6.1 要求先备份并执行至迁移 014，再启动服务。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
+
+| 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
+| --------------------------- | --------------- | ---------------------------------: |
+| /api/imports                | /imports        | 33,555,456 字节（32 MiB 加 1 KiB） |
+| /api/exports 及其余普通接口 | /exports 等     |          10,485,760 字节（10 MiB） |
+
+- 只给导入路径放宽限制。按字节配置时包含 JSON 包装，直接设置 32 MiB 会截断上限处的合法请求。ZIP 本身压缩前、压缩后分别不得超过 24 MiB。导入时把下载响应的 base64 原样放入 zip 字段。
+- POST /exports 创建图示包仍走普通限额。客户端按 UTF-8 序列化后的请求体字节数判断是否需要拆批。HTTP 413 可由代理或框架直接返回，优先读 HTTP 状态，不能假定错误体中有 code。不要把传输层拒绝当成已创建的 failed 任务。
+- 检查顺序为直连应用、经过实际代理、核对两边响应。用同一个大包验证导入成功且生成独立文书，再把同样大小的请求发到普通接口确认 413。边界验证与[实测字节数](acceptance.md#开发代理与应用限额)可供部署后复测。
+
 ## 联调与复现
 
 以下命令限定在本机单独创建的空库 `arg_test`。先设置 PGUSER、PGPASSWORD、PGPORT。测试进程会创建随机 schema 并清理自己的 schema。手工种子只需导入一次，写入所在测试库的默认 schema。种子固定会话一小时后失效。使用一次性测试数据库，演示结束后停服，确认库名和连接地址后再由建库者回收这个测试库。
@@ -89,6 +102,19 @@ pnpm --filter @arg/server start
 | reviewer、teacher | 分别按 source 路径取被引用的提交，按 learning 请求筛选 other 的练习。换成 other 调用教师查询返回 403。                                                             |
 
 真实服务从等待开始由教师批派，Mock 的 multi 直接演示选择。微信平台登录仅走 /sessions/wechat，测试身份不通过此接口签发。
+
+### 单独补一条首页待接受邀请
+
+在执行过基础种子或共用场景的隔离 arg_test 库中，沿用同一数据库环境。测试会话有效期一小时。以下命令不重置已有接受记录，可与已启动的本机 Nest 服务共用数据库。每次新建一个单独任务，定向邀请 demo-student，打印 entry、preview 和可选的撤销请求，随后退出。
+
+```powershell
+node scripts/client-scenarios.mts --pending
+node scripts/client-scenarios.mts --restricted
+```
+
+- 普通与受限是两份不同任务。受限邀请未接资格服务时首次接受应返回 503 并保持待接受，不能改发普通链接代替核验。重复执行会留下多条同名邀请，按 entry.id 区分。
+- 在小程序首页以 demo-student 查看 GET /invitations。保持列表页面不刷新，另用 teacher 向输出的 revoke.path 发送 POST，请求体为 `{}`。再点旧入口，预览与接受均应返回 410。刷新列表后只移除该邀请。重新运行 --pending 可继续测试，原 demo 和 a1 不变。
+- 换成 other 后列表里不应显示 demo-student 的邀请。订阅设置重进时重新读 GET /subscriptions，不能沿用上一个身份的偏好。
 
 ## 数据归属和恢复
 
