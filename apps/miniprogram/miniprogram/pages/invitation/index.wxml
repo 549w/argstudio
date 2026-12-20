@@ -1,22 +1,19 @@
 <!--pages/invitation/index.wxml-->
 <view class="page">
-  <t-loading
-    wx:if="{{state === 'loading'}}"
-    theme="circular"
-    size="40rpx"
-    text="正在打开邀请…"
-  />
+  <view class="card loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在打开邀请…" />
+  </view>
 
-  <t-loading
-    wx:if="{{state === 'logging'}}"
-    theme="circular"
-    size="40rpx"
-    text="正在登录…"
-  />
+  <view class="card loading-box" wx:if="{{state === 'logging'}}">
+    <t-loading theme="circular" size="40rpx" text="正在登录…" />
+  </view>
 
   <block wx:if="{{state === 'login'}}">
-    <view class="page-title">请先完成微信登录</view>
-    <view class="section section-value">
+    <view class="head-card">
+      <view class="eyebrow">任务邀请</view>
+      <view class="page-title">请先完成微信登录</view>
+    </view>
+    <view class="note">
       登录状态已失效。邀请入口会保留，登录后再由你确认是否接受。
     </view>
     <view class="actions">
@@ -27,8 +24,11 @@
   </block>
 
   <block wx:if="{{state === 'failed'}}">
-    <view class="page-title">{{failedTitle}}</view>
-    <view class="section error-text">{{errorText}}</view>
+    <view class="head-card">
+      <view class="eyebrow">任务邀请</view>
+      <view class="page-title">{{failedTitle}}</view>
+    </view>
+    <view class="notice-error">{{errorText}}</view>
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">重试</t-button>
     </view>
@@ -37,9 +37,9 @@
   <block
     wx:if="{{state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'accepted'}}"
   >
-    <view class="page-title">{{view.title}}</view>
-    <view class="section">
-      <view class="section-label">状态</view>
+    <view class="head-card">
+      <view class="eyebrow">任务邀请</view>
+      <view class="page-title">{{view.title}}</view>
       <view class="tag-row">
         <t-tag theme="{{view.statusTheme}}" variant="light">
           {{view.statusText}}
@@ -49,32 +49,38 @@
         </t-tag>
       </view>
     </view>
-    <view class="section">
-      <view class="section-label">邀请方</view>
-      <view class="section-value">{{view.inviter}}</view>
+
+    <view class="card">
+      <view class="detail-row">
+        <view class="detail-label">邀请方</view>
+        <view class="detail-value">{{view.inviter}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">创建者</view>
+        <view class="detail-value">{{view.creator}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">职责</view>
+        <view class="detail-value">{{view.role}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">当前阶段</view>
+        <view class="detail-value">{{view.stage}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">截止时间</view>
+        <view class="detail-value">{{view.deadline}}</view>
+      </view>
     </view>
-    <view class="section">
-      <view class="section-label">创建者</view>
-      <view class="section-value">{{view.creator}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">职责</view>
-      <view class="section-value">{{view.role}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">当前阶段</view>
-      <view class="section-value">{{view.stage}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">截止时间</view>
-      <view class="section-value">{{view.deadline}}</view>
-    </view>
-    <view class="section hint" wx:if="{{hint}}">{{hint}}</view>
-    <view class="section error-text" wx:if="{{errorText}}">{{errorText}}</view>
+
+    <view class="note" wx:if="{{hint}}">{{hint}}</view>
+    <view class="notice-error" wx:if="{{errorText}}">{{errorText}}</view>
 
     <view class="actions">
-      <view wx:if="{{state === 'accepted' && choices.length > 1}}" class="section">
-        <view class="section-label">请选择要查看的分派</view>
+      <view wx:if="{{state === 'accepted' && choices.length > 1}}" class="card">
+        <view class="card-head">
+          <view class="card-title">请选择要查看的分派</view>
+        </view>
         <t-cell-group>
           <t-cell
             wx:for="{{choices}}"

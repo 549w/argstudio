@@ -2,43 +2,41 @@
 <view class="page">
   <view class="page-title">站内通知</view>
 
-  <t-loading
-    wx:if="{{state === 'loading'}}"
-    theme="circular"
-    size="40rpx"
-    text="正在加载…"
-  />
+  <view class="card loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在加载…" />
+  </view>
 
   <block wx:if="{{state === 'failed'}}">
-    <view class="section error-text">{{errorText}}</view>
+    <view class="notice-error">{{errorText}}</view>
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">重试</t-button>
     </view>
   </block>
 
-  <t-empty
-    wx:if="{{state === 'ready' && items.length === 0}}"
-    icon="notification"
-    description="暂时没有通知。新任务、阶段交接和临近截止时会出现在这里。"
-  />
+  <view class="card" wx:if="{{state === 'ready' && items.length === 0}}">
+    <t-empty
+      icon="notification"
+      description="暂时没有通知。新任务、阶段交接和临近截止时会出现在这里。"
+    />
+  </view>
 
   <block wx:if="{{state === 'ready' && items.length > 0}}">
-    <view class="section" wx:if="{{openError}}">
-      <view class="section-value error-text">{{openError}}</view>
+    <view class="notice-error" wx:if="{{openError}}">{{openError}}</view>
+    <view class="card">
+      <t-cell-group>
+        <t-cell
+          wx:for="{{items}}"
+          wx:key="id"
+          title="{{item.title}}"
+          description="{{item.description}}"
+          note="{{item.read ? '已读' : '未读'}}"
+          arrow
+          hover
+          data-id="{{item.id}}"
+          bind:click="open"
+        />
+      </t-cell-group>
     </view>
-    <t-cell-group>
-      <t-cell
-        wx:for="{{items}}"
-        wx:key="id"
-        title="{{item.title}}"
-        description="{{item.description}}"
-        note="{{item.read ? '已读' : '未读'}}"
-        arrow
-        hover
-        data-id="{{item.id}}"
-        bind:click="open"
-      />
-    </t-cell-group>
     <view class="hint">
       点击通知会先重新读取这条通知和对应任务的最新权限与状态。若通知已失效或权限已变化，会提示原因并不再跳转。下拉可刷新。
     </view>

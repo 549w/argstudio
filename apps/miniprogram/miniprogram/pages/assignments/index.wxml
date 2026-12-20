@@ -2,29 +2,35 @@
 <view class="page">
   <view class="page-title">我参与的任务</view>
 
-  <t-loading
-    wx:if="{{state === 'loading'}}"
-    theme="circular"
-    size="40rpx"
-    text="正在加载…"
-  />
+  <view class="card loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在加载…" />
+  </view>
 
   <block wx:if="{{state === 'failed'}}">
-    <view class="section error-text">{{errorText}}</view>
+    <view class="notice-error">{{errorText}}</view>
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">重试</t-button>
     </view>
   </block>
 
-  <t-empty
+  <view
+    class="card"
     wx:if="{{state === 'ready' && items.length === 0 && waiting.length === 0}}"
-    icon="assignment"
-    description="还没有参与的任务。打开别人分享的邀请并确认接受后，任务会出现在这里。"
-  />
+  >
+    <t-empty
+      icon="assignment"
+      description="还没有参与的任务。打开别人分享的邀请并确认接受后，任务会出现在这里。"
+    />
+  </view>
 
-  <block wx:if="{{state === 'ready' && (items.length > 0 || waiting.length > 0)}}">
-    <view class="section" wx:if="{{waiting.length > 0}}">
-      <view class="section-label">待分派</view>
+  <block
+    wx:if="{{state === 'ready' && (items.length > 0 || waiting.length > 0)}}"
+  >
+    <view class="card" wx:if="{{waiting.length > 0}}">
+      <view class="card-head">
+        <view class="card-title">待分派</view>
+        <view class="card-meta">{{waiting.length}} 项</view>
+      </view>
       <t-cell-group>
         <t-cell
           wx:for="{{waiting}}"
@@ -35,8 +41,11 @@
         />
       </t-cell-group>
     </view>
-    <view class="section" wx:if="{{items.length > 0}}">
-      <view class="section-label">已分派</view>
+    <view class="card" wx:if="{{items.length > 0}}">
+      <view class="card-head">
+        <view class="card-title">已分派</view>
+        <view class="card-meta">{{items.length}} 项</view>
+      </view>
       <t-cell-group>
         <t-cell
           wx:for="{{items}}"

@@ -1,67 +1,77 @@
 <!--pages/assignment/index.wxml-->
 <view class="page">
-  <t-loading
-    wx:if="{{state === 'loading'}}"
-    theme="circular"
-    size="40rpx"
-    text="正在读取任务进度…"
-  />
+  <view class="card loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在读取任务进度…" />
+  </view>
 
   <block wx:if="{{state === 'failed'}}">
-    <view class="page-title">无法读取任务</view>
-    <view class="section error-text">{{errorText}}</view>
+    <view class="head-card">
+      <view class="eyebrow">任务进度</view>
+      <view class="page-title">无法读取任务</view>
+    </view>
+    <view class="notice-error">{{errorText}}</view>
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">重试</t-button>
-      <t-button variant="text" block bind:tap="openAssignments">返回我参与的任务</t-button>
+      <t-button variant="text" block bind:tap="openAssignments">
+        返回我参与的任务
+      </t-button>
     </view>
   </block>
 
   <block wx:if="{{state === 'ready'}}">
-    <view class="page-title">{{progress.title}}</view>
-    <view class="section">
-      <view class="section-label">任务状态</view>
-      <t-tag
-        theme="{{progress.closed ? 'warning' : 'success'}}"
-        variant="light"
-      >
-        {{progress.closed ? '已结束' : '进行中'}}
-      </t-tag>
+    <view class="head-card">
+      <view class="eyebrow">任务进度</view>
+      <view class="page-title">{{progress.title}}</view>
+      <view class="tag-row">
+        <t-tag
+          theme="{{progress.closed ? 'warning' : 'success'}}"
+          variant="light"
+        >
+          {{progress.closed ? '已结束' : '进行中'}}
+        </t-tag>
+      </view>
     </view>
-    <view class="section">
-      <view class="section-label">职责与邀请方</view>
-      <view class="section-value">{{progress.role}} · {{progress.inviter}}</view>
+
+    <view class="card">
+      <view class="detail-row">
+        <view class="detail-label">职责与邀请方</view>
+        <view class="detail-value">{{progress.role}} · {{progress.inviter}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">创建者</view>
+        <view class="detail-value">{{progress.creator}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">分派</view>
+        <view class="detail-value">{{progress.assignmentId}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">任务文书</view>
+        <view class="detail-value">{{progress.taskDocumentId}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">当前阶段</view>
+        <view class="detail-value">{{progress.stage}}</view>
+      </view>
     </view>
-    <view class="section">
-      <view class="section-label">创建者</view>
-      <view class="section-value">{{progress.creator}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">分派</view>
-      <view class="section-value">{{progress.assignmentId}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">任务文书</view>
-      <view class="section-value">{{progress.taskDocumentId}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">当前阶段</view>
-      <view class="section-value">{{progress.stage}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">交付状态</view>
-      <view class="section-value">{{progress.submission}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">当前保存版本</view>
-      <view class="section-value">{{progress.versionId}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">电脑端可用操作</view>
-      <view class="section-value">{{progress.actions}}</view>
-    </view>
-    <view class="section">
-      <view class="section-label">截止时间</view>
-      <view class="section-value">{{progress.deadline}}</view>
+
+    <view class="card">
+      <view class="detail-row">
+        <view class="detail-label">交付状态</view>
+        <view class="detail-value">{{progress.submission}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">当前保存版本</view>
+        <view class="detail-value">{{progress.versionId}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">电脑端可用操作</view>
+        <view class="detail-value">{{progress.actions}}</view>
+      </view>
+      <view class="detail-row">
+        <view class="detail-label">截止时间</view>
+        <view class="detail-value">{{progress.deadline}}</view>
+      </view>
     </view>
 
     <view class="actions">

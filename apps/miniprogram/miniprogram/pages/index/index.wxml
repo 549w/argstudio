@@ -1,30 +1,54 @@
 <!--index.wxml-->
 <view class="page">
-  <view class="page-title">ARG 论证标注</view>
-  <view class="section">
-    <view class="section-label">当前身份</view>
-    <view class="section-value">{{identity}}</view>
+  <view class="hero">
+    <view class="brand-row">
+      <view class="brand-mark">A</view>
+      <view class="brand-text">
+        <view class="brand-name">ARG</view>
+        <view class="brand-sub">Argument Studio</view>
+      </view>
+    </view>
+    <view class="page-title">ARG 论证标注</view>
+    <view class="hero-copy">
+      接收任务邀请、确认接受，并随时查看参与任务与进度。
+    </view>
   </view>
-  <view class="section">
-    <view class="section-label">服务地址</view>
-    <view class="section-value">{{envLabel}}</view>
+
+  <view class="card">
+    <view class="detail-row">
+      <view class="detail-label">当前身份</view>
+      <view class="detail-value {{identityFailed ? 'error-text' : ''}}">
+        {{identity}}
+      </view>
+    </view>
+    <view class="detail-row">
+      <view class="detail-label">服务地址</view>
+      <view class="detail-value">{{envLabel}}</view>
+    </view>
   </view>
-  <view class="section" wx:if="{{invitationsState !== 'idle'}}">
-    <view class="section-label">待接受的邀请</view>
-    <t-loading
-      wx:if="{{invitationsState === 'loading'}}"
-      theme="circular"
-      size="32rpx"
-      text="正在加载待接受的邀请…"
-    />
-    <block wx:if="{{invitationsState === 'failed'}}">
-      <view class="section-value error-text">{{invitationsError}}</view>
-      <view class="actions">
+
+  <view class="card" wx:if="{{invitationsState !== 'idle'}}">
+    <view class="card-head">
+      <view class="card-title">待接受的邀请</view>
+      <view class="card-meta" wx:if="{{invitationsState === 'ready'}}">
+        {{invitations.length}} 条
+      </view>
+    </view>
+    <view class="loading-box" wx:if="{{invitationsState === 'loading'}}">
+      <t-loading
+        theme="circular"
+        size="32rpx"
+        text="正在加载待接受的邀请…"
+      />
+    </view>
+    <view class="card-pad" wx:if="{{invitationsState === 'failed'}}">
+      <view class="error-text">{{invitationsError}}</view>
+      <view class="card-action">
         <t-button variant="outline" block bind:tap="retryInvitations">
           重新加载邀请
         </t-button>
       </view>
-    </block>
+    </view>
     <block wx:if="{{invitationsState === 'ready' && invitations.length > 0}}">
       <t-cell-group>
         <t-cell
@@ -42,14 +66,14 @@
     </block>
     <view
       wx:if="{{invitationsState === 'ready' && invitations.length === 0}}"
-      class="section-value hint"
+      class="empty-state"
     >
       暂无待接受的邀请。
     </view>
   </view>
-  <view class="section" wx:if="{{noticeHint}}">
-    <view class="section-value error-text">{{noticeHint}}</view>
-  </view>
+
+  <view class="notice-warn" wx:if="{{noticeHint}}">{{noticeHint}}</view>
+
   <view class="actions">
     <t-button
       wx:if="{{needsLogin}}"
@@ -85,6 +109,7 @@
       站内通知{{unread > 0 ? '（' + unread + ' 条未读）' : ''}}
     </t-button>
   </view>
+
   <view class="hint">
     小程序用于接收邀请、确认接受和查看进度。标注、提交与裁定请在电脑端用同一账号继续。
   </view>
