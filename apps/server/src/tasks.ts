@@ -225,7 +225,12 @@ export const tasks = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select i.id,i.item,i.task from invitations i join tasks t on t.id=i.task where not t.archived and i.actor=$1 and not i.revoked and expires>now() and not exists(select from acceptances b where b.invitation=i.id and b.actor=$1)",
+          `select i.id,i.item,i.task,t.title,t.owner_id as "creatorId",p.display inviter,
+            i.duty role,i.restricted,i.expires as "expiresAt"
+           from invitations i join tasks t on t.id=i.task join people p on p.id=i.sender
+           where not t.archived and i.actor=$1 and not i.revoked and i.expires>now()
+             and not exists(select from acceptances b where b.invitation=i.id and b.actor=$1)
+           order by i.expires,i.id`,
           [user],
         )
       ).rows,

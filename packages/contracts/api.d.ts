@@ -475,7 +475,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["readSubscription"];
         put?: never;
         post: operations["subscription"];
         delete?: never;
@@ -1288,6 +1288,18 @@ export interface components {
             version: string | null;
             hasRecording: boolean;
             report: components["schemas"]["GradeReport"] | null;
+        };
+        PendingInvitation: {
+            id: string;
+            item: string | null;
+            task: string;
+            title: string;
+            creatorId: string;
+            inviter: string;
+            /** @enum {string} */
+            role: "student" | "reviewer" | "annotator";
+            restricted: boolean;
+            expiresAt: string;
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -2479,6 +2491,37 @@ export interface operations {
             };
         };
     };
+    readSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        allowed: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     subscription: {
         parameters: {
             query?: never;
@@ -2870,11 +2913,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        id: string;
-                        item: string | null;
-                        task: string;
-                    }[];
+                    "application/json": components["schemas"]["PendingInvitation"][];
                 };
             };
             /** @description 业务错误 */

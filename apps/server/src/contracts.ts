@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.5.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.6.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -83,6 +83,17 @@ Object.assign(api.components.schemas, {
     required: ["name", "number", "status", "issues"],
   },
   WechatSession: shape({ token: str, id: str }),
+  PendingInvitation: shape({
+    id: str,
+    item: nullable,
+    task: str,
+    title: str,
+    creatorId: str,
+    inviter: str,
+    role,
+    restricted: bool,
+    expiresAt: str,
+  }),
   AllowedActions: shape({
     save: bool,
     submit: bool,
@@ -289,6 +300,7 @@ const responses: Record<string, unknown> = {
   receipt: { oneOf: [ref("Workspace"), ref("Submission")] },
   markRead: ok,
   subscription: shape({ allowed: bool }),
+  readSubscription: shape({ allowed: bool }),
   publishTask: shape({ id: str, items: arr(str), invitations: invites }),
   addTaskItem: key,
   allocate: invites,
@@ -322,7 +334,7 @@ const responses: Record<string, unknown> = {
     }),
   ),
 
-  pendingInvitations: arr(shape({ id: str, item: nullable, task: str })),
+  pendingInvitations: arr(ref("PendingInvitation")),
   revokeAccess: ok,
   changeSchedule: epoch,
   assignmentWorkflow: shape({

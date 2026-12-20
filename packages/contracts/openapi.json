@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "paths": {
     "/sessions/wechat": {
@@ -1696,6 +1696,38 @@
       }
     },
     "/subscriptions": {
+      "get": {
+        "operationId": "readSubscription",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["allowed"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "subscription",
         "parameters": [],
@@ -2626,19 +2658,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "item": {
-                        "type": ["string", "null"]
-                      },
-                      "task": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["id", "item", "task"]
+                    "$ref": "#/components/schemas/PendingInvitation"
                   }
                 }
               }
@@ -5927,6 +5947,50 @@
           "version",
           "hasRecording",
           "report"
+        ]
+      },
+      "PendingInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "item": {
+            "type": ["string", "null"]
+          },
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "creatorId": {
+            "type": "string"
+          },
+          "inviter": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["student", "reviewer", "annotator"]
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "task",
+          "title",
+          "creatorId",
+          "inviter",
+          "role",
+          "restricted",
+          "expiresAt"
         ]
       }
     },
