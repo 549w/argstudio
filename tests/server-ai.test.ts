@@ -33,6 +33,12 @@ test("model adapter gates every request and rejects references outside student w
   await expect(critique(d, d)).rejects.toMatchObject({ status: 403 });
   expect(fake).not.toHaveBeenCalled();
   vi.stubEnv("AI_APPROVED_SHA256", digest(d.source.text));
+  const unapproved = {
+    ...d,
+    source: { ...d.source, text: "unapproved answer" },
+  };
+  await expect(critique(d, unapproved)).rejects.toMatchObject({ status: 403 });
+  expect(fake).not.toHaveBeenCalled();
   await expect(critique(d, d)).rejects.toMatchObject({
     code: "PROVIDER_UNAVAILABLE",
   });

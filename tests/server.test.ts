@@ -2033,6 +2033,7 @@ pg(
       vi.stubEnv(k, v);
     const original = globalThis.fetch;
     let during: () => Promise<unknown> = async () => {};
+    let missingTarget = false;
     vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
       if (input !== url) return original(input, options);
       const request = JSON.parse(String(options.body));
@@ -2040,7 +2041,12 @@ pg(
       await during();
       const result = grading
         ? { comments: [] }
-        : { annotations: [], relations: [] };
+        : {
+            annotations: [],
+            relations: missingTarget
+              ? [{ id: "r1", kind: "S", args: ["missing", "also-missing"] }]
+              : [],
+          };
       return Response.json({
         choices: [{ message: { content: JSON.stringify(result) } }],
       });
@@ -2061,6 +2067,11 @@ pg(
       operationId: "s",
     });
     const b = { submission: sub.id };
+    missingTarget = true;
+    expect(await call(path + "/suggestions", "other", {}, 502)).toEqual({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+    missingTarget = false;
     const ref = await call(item + "/answer");
     during = () =>
       call(item + "/answer", "teacher", {
