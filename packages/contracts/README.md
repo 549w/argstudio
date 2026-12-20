@@ -20,11 +20,11 @@
 ```ts
 // res 是本次微信回调。请求发往 POST /invitations/{id}/accept
 const body = {
-  privateMessage: { encryptedData: res.encryptedData, iv: res.iv },
+  proof: JSON.stringify({ encryptedData: res.encryptedData, iv: res.iv }),
 };
 ```
 
-成功 200 仍返回 Invitation，示意片段为 `{"status":"accepted","allocation":"assigned","assignments":[{"id":"a1"}]}`。若响应丢失，先重新 GET 原邀请，已成功时无需再次提交凭据。旧 proof 字符串只保留给已有服务端适配器，不与 privateMessage 同传。
+成功 200 仍返回 Invitation，示意片段为 `{"status":"accepted","allocation":"assigned","assignments":[{"id":"a1"}]}`。若响应丢失，先重新 GET 原邀请，已成功时无需再次提交凭据。主线小程序使用上述 `proof` 字符串。0.7.0 也接受 `privateMessage: { encryptedData, iv }` 对象，两种格式只能选择一种。微信核验路径对两者校验相同字段、登录会话、应用和邀请活动。附加明文判断、伪造活动 ID 或格式错误的 proof 不能通过核验。
 
 | HTTP | 响应示例                          | 客户端处理                                       |
 | ---- | --------------------------------- | ------------------------------------------------ |
@@ -37,7 +37,7 @@ const body = {
 
 ### 订阅与通知
 
-- 登录后 GET `/subscriptions/config`，200 示例为 `{"templateId":"mock","field":"thing1"}`。未配齐时为 `{"templateId":null,"field":null}`。Mock 使用未配置响应。正式模板和字段由部署方与微信后台对齐，不能拿示例值申请真实订阅。
+- 主线小程序当前读取本地 `reminderTemplate`，部署时须与后端的公开模板 ID 一致。客户端也可在登录后 GET `/subscriptions/config`，200 示例为 `{"templateId":"mock","field":"thing1"}`。未配齐时为 `{"templateId":null,"field":null}`。Mock 使用未配置响应。正式模板和字段由部署方与微信后台对齐，不能拿示例值申请真实订阅。
 - 用户主动点击，配置可用时再调 `wx.requestSubscribeMessage({tmplIds:[templateId]})`。按用户选择 POST `/subscriptions`，例如 `{"allowed":true}` 或 `{"allowed":false}`。弹窗异常和模板不可用时不推断授权。GET `/subscriptions` 仅读取服务内的偏好。
 - 后端只尝试投递用户订阅且当前仍可见的待发站内通知，包括邀请、分派、截止提醒和任务进度变化。截止提醒使用“任务即将截止”，其余使用“任务进度已更新”。模板须能接收这一项文本。跳转 `pages/index/index?notice={id}`，登录后按 ID 重查通知和最新授权。拒绝、发送失败或额度耗尽时仍可从通知列表、邀请和任务入口继续。
 
