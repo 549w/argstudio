@@ -72,7 +72,7 @@ async function send({ openid, id, kind }: Message) {
   return resp.ok && (await resp.json()).errcode === 0;
 }
 export async function deliver(pool: Pool, adapter = send) {
-  return transaction(pool, async (db) => {
+  const claimed = await transaction(pool, async (db) => {
     const row = (
       await db.query(`select n.id,n.kind,p.wechat from notices n join people p on p.id=n.actor
  join subscriptions s on s.actor=n.actor and s.allowed
@@ -80,20 +80,28 @@ export async function deliver(pool: Pool, adapter = send) {
  and exists(select from visible_notices v where v.id=n.id)
  order by n.next_try limit 1 for update of n skip locked`)
     ).rows[0];
-    if (!row) return false;
-    const [app, openid] = row.wechat.split(":");
-    const sent =
-      app === process.env.WECHAT_APP_ID &&
-      !!openid &&
-      (await adapter({ id: row.id, kind: row.kind, openid }).catch(
-        () => false,
-      ));
-    await db.query(
-      "update notices set delivery=case when $2 then 'sent' when attempts>=4 then 'failed' else 'pending' end,attempts=attempts+1,next_try=now()+interval '5 minutes' where id=$1",
-      [row.id, sent],
+    if (!row) return null;
+    // Reserve one retry window, then release the connection before sending.
+    // Return the exact PostgreSQL timestamp, including sub-millisecond precision.
+    const { rows } = await db.query(
+      "update notices set next_try=clock_timestamp()+interval '5 minutes' where id=$1 returning next_try::text as lease",
+      [row.id],
     );
-    return true;
+    return { ...row, lease: rows[0].lease };
   });
+  if (!claimed) return false;
+  const { id, kind, wechat, lease } = claimed;
+  const [app, openid] = wechat.split(":");
+  const sent =
+    app === process.env.WECHAT_APP_ID &&
+    !!openid &&
+    (await adapter({ id, kind, openid }).catch(() => false));
+  // If another worker reclaimed the notice, it owns the outcome.
+  await pool.query(
+    "update notices set delivery=case when $2 then 'sent' when attempts>=4 then 'failed' else 'pending' end,attempts=attempts+1,next_try=now()+interval '5 minutes' where id=$1 and delivery='pending' and next_try=$3::timestamptz",
+    [id, sent, lease],
+  );
+  return true;
 }
 export function schedule(pool: Pool) {
   let busy = false;

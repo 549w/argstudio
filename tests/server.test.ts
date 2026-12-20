@@ -47,11 +47,20 @@ import { wechatFixture, phone } from "./wechat-handoff.ts";
 import {
   acceptWithRecheck,
   listAssignments,
+  wechatLogin,
+  readSubscription,
+  updateSubscription,
+  openNotice,
+  markNoticeRead,
+  listNotifications,
 } from "../apps/miniprogram/miniprogram/services/api";
-import { privateProof } from "../apps/miniprogram/miniprogram/services/wechat";
+import {
+  privateProof,
+  requestReminder,
+} from "../apps/miniprogram/miniprogram/services/wechat";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { test, expect, vi } from "vitest";
+import { test, expect, vi, onTestFinished } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
 import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
@@ -2841,5 +2850,120 @@ pg(
         )
       ).rows,
     ).toEqual([{ copy: copies[0]!.id }]);
+  },
+);
+
+pg(
+  "miniprogram subscription decisions control retries without losing the in-app notice",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const [invite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const { templateId } = await call("/subscriptions/config", login.token);
+    expect(templateId).toBe("fixture-id");
+    const choose = async (allowed: boolean) => {
+      state.subscribe = allowed;
+      await updateSubscription(client, await requestReminder(templateId));
+      expect(await readSubscription(client)).toEqual({ allowed });
+    };
+    const send = vi.fn(async () => false);
+    await choose(false);
+    expect(await deliver(pool, send)).toBe(false);
+    const [notice] = await listNotifications(client);
+    expect(notice?.invitationId).toBe(invite.id);
+    await choose(true);
+    expect(await deliver(pool, send)).toBe(true);
+    expect(await deliver(pool, send)).toBe(false);
+    await pool.query("update notices set next_try=now() where id=$1", [
+      notice!.id,
+    ]);
+    await choose(false);
+    expect(await deliver(pool, send)).toBe(false);
+    expect(await openNotice(client, notice!.id)).toEqual(notice);
+    await choose(true);
+    await call("/invitations/" + invite.id + "/revoke", "teacher", {});
+    expect(await deliver(pool, send)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await listNotifications(client)).toEqual([]);
+    await expect(openNotice(client, notice!.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  },
+);
+
+pg.each([true, false])(
+  "slow WeChat delivery allows marking read and ignores stale results when the newer send returns %s",
+  async (newer) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    await updateSubscription(client, true);
+    const [notice] = await listNotifications(client);
+    const id = notice!.id;
+    let finish!: (ok: boolean) => void;
+    const waiting = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    const started = vi.fn(() => waiting);
+    const pending = deliver(pool, started);
+    try {
+      await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1));
+      const retry = vi.fn(async () => newer);
+      expect(await deliver(pool, retry)).toBe(false);
+      // A separate connection should be able to mark the same notice read immediately.
+      await pool.query("select id from notices where id=$1 for update nowait", [
+        id,
+      ]);
+      await markNoticeRead(client, id);
+      expect((await openNotice(client, id)).read).toBe(true);
+      await pool.query("update notices set next_try=now() where id=$1", [id]);
+      expect(await deliver(pool, retry)).toBe(true);
+      expect(retry).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(!newer);
+      await pending;
+    }
+    expect(
+      (
+        await pool.query(
+          "select delivery,seen,attempts from notices where id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([
+      { delivery: newer ? "sent" : "pending", seen: true, attempts: 1 },
+    ]);
+    if (!newer) {
+      const failure = vi.fn(async () => false);
+      for (let i = 2; i <= 6; i++) {
+        await pool.query("update notices set next_try=now() where id=$1", [id]);
+        expect(await deliver(pool, failure)).toBe(i <= 5);
+      }
+      expect(
+        (
+          await pool.query(
+            "select delivery,attempts from notices where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ delivery: "failed", attempts: 5 }]);
+      expect((await openNotice(client, id)).read).toBe(true);
+    }
   },
 );

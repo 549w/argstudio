@@ -65,8 +65,8 @@ export function wechatFixture(onTestFinished: (fn: () => void) => void) {
 
 export function phone(
   baseUrl: string,
-  invitation: string,
-  evidence: { encryptedData: string; iv: string },
+  invitation?: string,
+  evidence?: { encryptedData: string; iv: string },
 ) {
   const state = {
     token: null as string | null,
@@ -88,6 +88,7 @@ export function phone(
       shareTicket,
       success,
     }: WechatMiniprogram.AuthPrivateMessageOption) {
+      if (!evidence) throw Error("missing private card fixture");
       success!({ valid: shareTicket === "fixture", ...evidence, errMsg: "ok" });
     },
     requestSubscribeMessage({
