@@ -53,7 +53,7 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派使用 /tasks/{task}/invitations 或 /allocations。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
 - GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。目标变化后重新比较。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
 - 教学在创建时指定 teaching 并为每题提供 answer。/items/{item}/policy 修改策略，/answer 换答案，/grade 显式重批或写复核意见，/release 手动公开。学生只从本人分派的 /feedback 获取获准结果。规则批改在提交事务内运行，AI 批改在首次获准查询或教师主动批改时调用。/events 采集过程，/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
-- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。图像由工作台渲染，未接收前端图片装配。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
+- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。工作台可按[图示装配约定](../../packages/contracts/README.md#工作台图示随-zip-导出)将渲染好的 PNG 随对应文书装入 ZIP。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
 
 ## 委派和教学核对
 
@@ -67,6 +67,8 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - **仅微信登录**。配置 WECHAT_APP_ID、WECHAT_APP_SECRET 后，POST /sessions/wechat 用临时代码在服务端换取微信身份。核验成功后自动建立或复用内部标识，无独立注册、密码、管理员预绑定或按昵称合并。仅支持一个已核验的微信应用来源，来源冲突时停止创建用户。电脑扫码与跨应用身份核验待平台验证。
 - 只有用户订阅且服务端配置 WECHAT_ACCESS_TOKEN、WECHAT_TEMPLATE_ID、WECHAT_TEMPLATE_FIELD 时才尝试微信投递。短效令牌由部署侧管理。模板字段和落地页待真机核对。通知失败保留站内记录，定时任务按当前截止与 epoch 检查。对话内容、原文及答案不放入推送。
 - AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
+
+受限邀请首次接受必须经过服务端资格核验。未接入资格服务时返回 503，核验失败返回 403，核验期间撤销邀请返回 410，原会话已退出返回 401。不得改发普通邀请或按客户端声明放行。已接受者按原邀请与当前身份恢复。GET /subscriptions 仅读取本地偏好，不核发微信授权。
 
 ## 两端共用场景
 
