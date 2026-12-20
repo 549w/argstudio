@@ -1,5 +1,5 @@
 import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
-import { legacy } from "./legacy.ts";
+import { legacy, legacy010, verifyHistory } from "./legacy.ts";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
@@ -42,7 +42,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
-import { digest } from "../apps/server/src/db.ts";
+import { digest, migrate } from "../apps/server/src/db.ts";
 import { scenarios } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
@@ -51,7 +51,7 @@ import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
   providers: Parameters<typeof createApp>[1] = {},
-  upgrade = false,
+  upgrade: boolean | "010" = false,
 ) {
   const schema = "arg_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ options: "-c search_path=" + schema });
@@ -62,7 +62,8 @@ async function setup(
     throw Error("arg_test only");
   await pool.query("create schema " + schema);
   const app = await createApp(pool, providers);
-  if (upgrade) await legacy(pool);
+  if (upgrade === "010") await legacy010(pool);
+  else if (upgrade) await legacy(pool);
   await fixture(pool);
   await app.listen(0, "127.0.0.1");
   const url = await app.getUrl();
@@ -2224,4 +2225,22 @@ pg(
     expect(JSON.stringify(log.workflow!.response)).not.toContain("内部复核");
   },
   20000,
+);
+
+pg(
+  "upgrade 010 through 013 preserves review evidence and historical grade references",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup({}, "010");
+    onTestFinished(close);
+    await verifyHistory(pool);
+    await migrate(pool);
+    await verifyHistory(pool);
+    expect((await call("/assignments/work/workflow", "old")).feedback).toEqual(
+      [],
+    );
+    expect((await call("/assignments/work/final", "old")).submission).toBe(
+      "sub",
+    );
+    await call("/documents/joint", "old", undefined, 403);
+  },
 );
