@@ -1,4 +1,5 @@
 import { isDeepStrictEqual as same } from "node:util";
+import { cutAgreement } from "@arg/domain";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
 import { type Item, owned, announce } from "./access.ts";
@@ -14,25 +15,13 @@ async function reviewed(db: Db, c: Item) {
     )
   ).rows;
 }
-// Provisional pairwise Dice coefficient; no automatic acceptance threshold.
 function agreement(rows: { actor: string; body: Doc }[]) {
-  const pairs = [];
-  for (const [i, a] of rows.entries()) {
-    const left = new Set(a.body.annotations.map((x) => x.span.join(":")));
-    for (const b of rows.slice(i + 1)) {
-      const right = new Set(b.body.annotations.map((x) => x.span.join(":")));
-      const n = left.size + right.size;
-      const ratio = n
-        ? (2 * [...left].filter((x) => right.has(x)).length) / n
-        : null;
-      pairs.push({
-        actors: [a.actor, b.actor],
-        ratio,
-        warn: ratio === null || ratio <= 0.8,
-      });
-    }
-  }
-  return pairs;
+  return rows.flatMap((a, i) =>
+    rows.slice(i + 1).map((b) => ({
+      actors: [a.actor, b.actor],
+      ...cutAgreement(a.body.annotations, b.body.annotations),
+    })),
+  );
 }
 async function reviewer({ db, user, params: p }: Context) {
   const { item, a } = await owned(db, user, p.id!);
