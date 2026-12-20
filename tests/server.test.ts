@@ -1,5 +1,5 @@
 import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
-import { legacy } from "./legacy.ts";
+import { legacy, legacy010, verifyHistory } from "./legacy.ts";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
@@ -39,10 +39,11 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
-import { digest } from "../apps/server/src/db.ts";
+import { digest, migrate } from "../apps/server/src/db.ts";
+import { scenarios } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff } from "./handoff.ts";
@@ -50,7 +51,7 @@ import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
   providers: Parameters<typeof createApp>[1] = {},
-  upgrade = false,
+  upgrade: boolean | "010" = false,
 ) {
   const schema = "arg_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ options: "-c search_path=" + schema });
@@ -61,7 +62,8 @@ async function setup(
     throw Error("arg_test only");
   await pool.query("create schema " + schema);
   const app = await createApp(pool, providers);
-  if (upgrade) await legacy(pool);
+  if (upgrade === "010") await legacy010(pool);
+  else if (upgrade) await legacy(pool);
   await fixture(pool);
   await app.listen(0, "127.0.0.1");
   const url = await app.getUrl();
@@ -459,6 +461,95 @@ pg(
       assignment: uploaded.assignment.id,
       version: uploaded.document.versionId,
     };
+    const diagram = {
+      documentId: sample.documentId,
+      versionId: source.version,
+      png: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVR4AWP8z/D/P8N/BgYmhv8MYAAAQPUE/ymOX+IAAAAASUVORK5CYII=",
+    };
+    const attachment = (image: typeof diagram, format = "zip") => ({
+      format,
+      entries: [{ name: "劳务", source, diagram: image }],
+    });
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, versionId: "stale" }),
+      409,
+    );
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, documentId: "foreign" }),
+      409,
+    );
+    await call("/exports", "other", attachment(diagram, "json"), 400);
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: "YWJj" }),
+      400,
+    );
+    const huge = Buffer.from(diagram.png, "base64");
+    huge.writeUInt32BE(8000, 16);
+    huge.writeUInt32BE(8000, 20);
+    await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: huge.toString("base64") }),
+      400,
+    );
+    const brokenPng = Buffer.from(diagram.png, "base64");
+    brokenPng[30] = brokenPng[30]! ^ 1;
+    const failed = await call(
+      "/exports",
+      "other",
+      attachment({ ...diagram, png: brokenPng.toString("base64") }),
+    );
+    await call("/exports/" + failed.id + "/build", "other", {}, 400);
+    expect(await call("/exports/" + failed.id, "other")).toMatchObject({
+      state: "failed",
+      failureCode: "INVALID_REQUEST",
+      retryable: false,
+    });
+    await call("/exports/" + failed.id + "/download", "other", {}, 409);
+    const illustrated = await call("/exports", "other", attachment(diagram));
+    const illustratedPath = "/exports/" + illustrated.id;
+    await writeFile(
+      join(dir, "1.2.json"),
+      JSON.stringify({ ...sample.notation, labels: {} }),
+    );
+    await call(illustratedPath + "/build", "other", {}, 503);
+    expect(await call(illustratedPath, "other")).toMatchObject({
+      state: "failed",
+      failureCode: "UNAVAILABLE",
+      retryable: true,
+    });
+    await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
+    await call(illustratedPath + "/build", "other", {});
+    expect(await call(illustratedPath, "other")).toMatchObject({
+      state: "ready",
+      failureCode: null,
+      retryable: false,
+    });
+    const bundle = await call(illustratedPath + "/download", "other", {});
+    expect(
+      Buffer.from(bundle.base64, "base64").includes(
+        Buffer.from("1-劳务/劳务.png"),
+      ),
+    ).toBe(true);
+    const [restored] = await call("/imports", "other", { zip: bundle.base64 });
+    expect(restored.relations).toEqual(sample.relations);
+    expect(restored).not.toHaveProperty("diagram");
+    // A non-compressible guide exercises the same Base64 envelope as a large diagram bundle.
+    await writeFile(join(dir, "1.2.docx"), randomBytes(8 * 1024 * 1024));
+    const large = await call("/exports", "other", attachment(diagram));
+    const largePath = "/exports/" + large.id;
+    await call(largePath + "/build", "other", {});
+    const { base64: zip } = await call(largePath + "/download", "other", {});
+    expect(zip.length).toBeGreaterThan(10 * 1024 * 1024);
+    const [largeDoc] = await call("/imports", "other", { zip });
+    expect(largeDoc.relations).toEqual(sample.relations);
+    await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
     const entries = [{ name: "劳务", source }];
     for (const format of ["json", "zip"]) {
       const job = await call("/exports", "other", { format, entries });
@@ -2031,6 +2122,7 @@ pg(
       vi.stubEnv(k, v);
     const original = globalThis.fetch;
     let during: () => Promise<unknown> = async () => {};
+    let missingTarget = false;
     vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
       if (input !== url) return original(input, options);
       const request = JSON.parse(String(options.body));
@@ -2038,7 +2130,12 @@ pg(
       await during();
       const result = grading
         ? { comments: [] }
-        : { annotations: [], relations: [] };
+        : {
+            annotations: [],
+            relations: missingTarget
+              ? [{ id: "r1", kind: "S", args: ["missing", "also-missing"] }]
+              : [],
+          };
       return Response.json({
         choices: [{ message: { content: JSON.stringify(result) } }],
       });
@@ -2059,6 +2156,11 @@ pg(
       operationId: "s",
     });
     const b = { submission: sub.id };
+    missingTarget = true;
+    expect(await call(path + "/suggestions", "other", {}, 502)).toEqual({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+    missingTarget = false;
     const ref = await call(item + "/answer");
     during = () =>
       call(item + "/answer", "teacher", {
@@ -2179,4 +2281,175 @@ pg(
       });
   },
   45000,
+);
+
+pg(
+  "shared client scenarios expose the same assignment versions and isolate review evidence",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    const log = await scenarios(pool, url);
+    for (const entry of Object.values(log))
+      assertPayload(
+        entry.path,
+        entry.method.toLowerCase(),
+        entry.status,
+        entry.response,
+      );
+    const me = "demo-student";
+    expect(await call("/invitations", me)).toEqual([]);
+    expect(await call("/invitations/restricted", me)).toMatchObject({
+      status: "pending",
+      restricted: true,
+    });
+    expect(await call("/invitations/multi", "other")).toMatchObject({
+      status: "pending",
+      assignments: [],
+    });
+    expect(await call("/invitations/group", me)).toMatchObject({
+      allocation: "waiting",
+      assignments: [],
+    });
+    const tasks = await call("/tasks", me);
+    expect(tasks).toHaveLength(3);
+    expect(new Set(tasks.map((t: { title: string }) => t.title)).size).toBe(1);
+    const assigned = await call("/assignments", me);
+    expect(assigned).toHaveLength(3);
+    for (const item of assigned)
+      expect((await call("/assignments/" + item.id, me)).assignment).toEqual(
+        item,
+      );
+    expect(log.learning!.response).toMatchObject([
+      { submitted: 1, students: [{ actor: "other" }] },
+    ]);
+    expect(JSON.stringify(log.workflow!.response)).not.toContain("内部复核");
+  },
+  20000,
+);
+
+pg(
+  "upgrade 010 through 013 preserves review evidence and historical grade references",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup({}, "010");
+    onTestFinished(close);
+    await verifyHistory(pool);
+    await migrate(pool);
+    await verifyHistory(pool);
+    expect((await call("/assignments/work/workflow", "old")).feedback).toEqual(
+      [],
+    );
+    expect((await call("/assignments/work/final", "old")).submission).toBe(
+      "sub",
+    );
+    await call("/documents/joint", "old", undefined, 403);
+  },
+);
+
+pg(
+  "restricted proof never bypasses revocation, provider failure or logout during verification",
+  async ({ onTestFinished }) => {
+    let during = async () => true;
+    const { call, pool, close } = await setup({
+      eligible: async () => during(),
+    });
+    onTestFinished(close);
+    const create = async () =>
+      (
+        await call("/tasks/t1/invitations", "teacher", {
+          items: ["td1"],
+          targets: [{ duty: "annotator", restricted: true }],
+        })
+      )[0].id;
+    const link = "/invitations/" + (await create());
+    const attempt = (path: string, status: number) =>
+      call(path + "/accept", "other", { proof: "test" }, status);
+    during = async () => {
+      throw Error("platform down");
+    };
+    await attempt(link, 503);
+    during = async () => {
+      await call(link + "/revoke", "teacher", {});
+      return true;
+    };
+    await attempt(link, 410);
+    const second = "/invitations/" + (await create());
+    during = async () => {
+      await call("/sessions/logout", "other", {});
+      return true;
+    };
+    await attempt(second, 401);
+    expect((await pool.query("select id from assignments")).rowCount).toBe(0);
+    expect((await pool.query("select actor from acceptances")).rowCount).toBe(
+      0,
+    );
+  },
+  15000,
+);
+
+pg(
+  "WeChat adapter exchanges a code and sends only an authorized notice link",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+    for (const [name, value] of Object.entries({
+      WECHAT_APP_ID: "mini",
+      WECHAT_APP_SECRET: "local-only",
+      WECHAT_ACCESS_TOKEN: "test-only",
+      WECHAT_TEMPLATE_ID: "mock",
+      WECHAT_TEMPLATE_FIELD: "thing1",
+    }))
+      vi.stubEnv(name, value);
+    const original = globalThis.fetch;
+    const messages: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: string, opts: RequestInit) => {
+      const url = new URL(input);
+      if (url.hostname === "127.0.0.1") return original(input, opts);
+      if (url.origin !== "https://api.weixin.qq.com")
+        throw Error("unexpected external request");
+      if (url.pathname === "/sns/jscode2session") {
+        const code = url.searchParams.get("js_code");
+        if (code === "invalid") return Response.json({ errcode: 40029 });
+        if (code === "down") return Response.json({}, { status: 503 });
+        return Response.json({ openid: "synthetic", session_key: "private" });
+      }
+      if (url.pathname !== "/cgi-bin/message/subscribe/send")
+        throw Error("unknown adapter");
+      messages.push(JSON.parse(String(opts.body)));
+      return Response.json({ errcode: 0 });
+    });
+    await call("/sessions/wechat", "", { code: "invalid" }, 401);
+    await call("/sessions/wechat", "", { code: "down" }, 503);
+    const login = await call("/sessions/wechat", "", { code: "ok" });
+    expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    const person = await call("/me", login.token);
+    expect(person.id).toBe(login.id);
+    await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator", restricted: true }],
+    });
+    const [pending] = await call("/invitations", login.token);
+    expect(pending.restricted).toBe(true);
+    await call("/invitations/" + pending.id + "/accept", login.token, {}, 503);
+    const [notice] = await call("/notifications", login.token);
+    expect(await deliver(pool)).toBe(false);
+    await call("/subscriptions", login.token, { allowed: true });
+    expect(await call("/subscriptions", "other")).toEqual({ allowed: false });
+    expect(await deliver(pool)).toBe(true);
+    expect(await deliver(pool)).toBe(false);
+    expect(messages).toEqual([
+      {
+        touser: "synthetic",
+        template_id: "mock",
+        page: "pages/index/index?notice=" + notice.id,
+        data: { thing1: { value: "任务进度已更新" } },
+      },
+    ]);
+    await call("/invitations/" + pending.id + "/revoke", "teacher", {});
+    await call("/notifications/" + notice.id, login.token, undefined, 403);
+    expect(await call("/invitations", login.token)).toEqual([]);
+  },
 );

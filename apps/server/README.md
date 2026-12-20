@@ -13,7 +13,7 @@ pnpm --filter @arg/server migrate
 pnpm --filter @arg/server start
 ```
 
-开发时可用 `pnpm --filter @arg/server dev`。默认只监听 127.0.0.1 的 4311 端口。Mock 使用 4310。浏览器开发代理转到前者即可切换服务。请求为 JSON，认证头使用 `Authorization: Bearer <token>`。单次请求上限 10 MB，含 Base64 开销。请勿在公开环境启用联调身份。
+开发时可用 `pnpm --filter @arg/server dev`。默认只监听 127.0.0.1 的 4311 端口。Mock 使用 4310。浏览器开发代理转到前者即可切换服务。请求为 JSON，认证头使用 `Authorization: Bearer <token>`。普通请求上限 10 MiB。/imports 允许 24 MiB ZIP 的 Base64 正文及 1 KiB JSON 包装余量，反向代理需同步允许该路径的请求大小。请勿在公开环境启用联调身份。
 
 ## 联调与复现
 
@@ -53,7 +53,7 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派使用 /tasks/{task}/invitations 或 /allocations。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
 - GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。目标变化后重新比较。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
 - 教学在创建时指定 teaching 并为每题提供 answer。/items/{item}/policy 修改策略，/answer 换答案，/grade 显式重批或写复核意见，/release 手动公开。学生只从本人分派的 /feedback 获取获准结果。规则批改在提交事务内运行，AI 批改在首次获准查询或教师主动批改时调用。/events 采集过程，/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
-- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。图像由工作台渲染，未接收前端图片装配。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
+- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。工作台可按[图示装配约定](../../packages/contracts/README.md#工作台图示随-zip-导出)将渲染好的 PNG 随对应文书装入 ZIP。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
 
 ## 委派和教学核对
 
@@ -68,11 +68,33 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - 只有用户订阅且服务端配置 WECHAT_ACCESS_TOKEN、WECHAT_TEMPLATE_ID、WECHAT_TEMPLATE_FIELD 时才尝试微信投递。短效令牌由部署侧管理。模板字段和落地页待真机核对。通知失败保留站内记录，定时任务按当前截止与 epoch 检查。对话内容、原文及答案不放入推送。
 - AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
 
+受限邀请首次接受必须经过服务端资格核验。未接入资格服务时返回 503，核验失败返回 403，核验期间撤销邀请返回 410，原会话已退出返回 401。不得改发普通邀请或按客户端声明放行。已接受者按原邀请与当前身份恢复。GET /subscriptions 仅读取本地偏好，不核发微信授权。
+
+## 两端共用场景
+
+使用上方本机测试库配置与一个全新空库。以下脚本包含基础种子，替代单独的 server-fixture.mts 步骤。只执行一次。它在本机随机端口短暂启动 Nest，经真实 API 完成邀请、批派、提交、裁定意见和教师查询。退出后启动同库的常规服务，使用输出中本次生成的 ID。
+
+```powershell
+node scripts/client-scenarios.mts
+pnpm --filter @arg/server start
+```
+
+开发代理指向 http://127.0.0.1:4311。身份名只用作本地 Bearer 令牌。Mock 端口 4310 独立。[请求与响应记录](../../packages/contracts/examples/clients.json)含教师和裁定者私有视图，仅供本地测试。
+
+| 身份              | 路径与预期                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| demo-student      | GET /invitations/demo 对应 a1，group 已接受但未分派，multi 有两份。重复 POST 原路径加 /accept 不增加分派。GET /tasks 有三个同名任务，按 id 对照 GET /assignments。 |
+| demo-student      | POST /invitations/closed/accept 返回 409，expired 返回 410，restricted 未接资格服务时返回 503。GET /invitations 在脚本结束时为空，pending 记录截取于首次接受之前。 |
+| other             | 同一 multi 邀请仍待本人接受，不能访问 demo-student 的副本。按 workflow 取自己的反馈，不能读取 reviewer 的证据。                                                    |
+| reviewer、teacher | 分别按 source 路径取被引用的提交，按 learning 请求筛选 other 的练习。换成 other 调用教师查询返回 403。                                                             |
+
+真实服务从等待开始由教师批派，Mock 的 multi 直接演示选择。微信平台登录仅走 /sessions/wechat，测试身份不通过此接口签发。
+
 ## 数据归属和恢复
 
 身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
-从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 013，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
+从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 014，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。014 为 exports 增加可空的 failure_code，已有 013 库也须先迁移再启动。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
 
 009 增加按实时权限过滤的通知视图与索引，010 给每条教学答案分配独立的并发引用。教师先 GET /items/{item}/answer，再用返回的 answerRef 作为替换时的 expected。旧批改保留快照，不补造历史引用。
 

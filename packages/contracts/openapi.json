@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.5.0"
+    "version": "0.6.1"
   },
   "paths": {
     "/sessions/wechat": {
@@ -1696,6 +1696,38 @@
       }
     },
     "/subscriptions": {
+      "get": {
+        "operationId": "readSubscription",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "allowed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["allowed"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "subscription",
         "parameters": [],
@@ -2626,19 +2658,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "item": {
-                        "type": ["string", "null"]
-                      },
-                      "task": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["id", "item", "task"]
+                    "$ref": "#/components/schemas/PendingInvitation"
                   }
                 }
               }
@@ -4668,6 +4688,31 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "diagram": {
+                          "type": "object",
+                          "properties": {
+                            "documentId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "versionId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
+                            },
+                            "png": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4194304,
+                              "format": "base64",
+                              "contentEncoding": "base64",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            }
+                          },
+                          "required": ["documentId", "versionId", "png"],
+                          "additionalProperties": false
                         }
                       },
                       "required": ["name", "source"],
@@ -4782,7 +4827,14 @@
                   "type": "object",
                   "properties": {
                     "state": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": ["queued", "ready", "failed"]
+                    },
+                    "failureCode": {
+                      "type": ["string", "null"]
+                    },
+                    "retryable": {
+                      "type": "boolean"
                     },
                     "progress": {
                       "type": "integer"
@@ -4795,7 +4847,13 @@
                       }
                     }
                   },
-                  "required": ["state", "progress", "downloads"]
+                  "required": [
+                    "state",
+                    "failureCode",
+                    "retryable",
+                    "progress",
+                    "downloads"
+                  ]
                 }
               }
             }
@@ -4884,6 +4942,7 @@
                     "properties": {
                       "zip": {
                         "type": "string",
+                        "maxLength": 33554432,
                         "format": "base64",
                         "contentEncoding": "base64",
                         "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
@@ -5927,6 +5986,50 @@
           "version",
           "hasRecording",
           "report"
+        ]
+      },
+      "PendingInvitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "item": {
+            "type": ["string", "null"]
+          },
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "creatorId": {
+            "type": "string"
+          },
+          "inviter": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["student", "reviewer", "annotator"]
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "task",
+          "title",
+          "creatorId",
+          "inviter",
+          "role",
+          "restricted",
+          "expiresAt"
         ]
       }
     },

@@ -1,3 +1,4 @@
+import clients from "../packages/contracts/examples/clients.json";
 import workflow from "../packages/contracts/examples/workflow.json";
 import captured from "../packages/contracts/examples/review.json";
 import examples from "../packages/contracts/examples/handoff.json";
@@ -63,6 +64,9 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
     wechat.unverified,
   );
   expect(await post(wechat.path, wechat.body)).toEqual(wechat.success);
+  expect(
+    await post("/invitations/restricted/accept", { proof: "unverified" }),
+  ).toEqual({ status: 503, body: { code: "PROVIDER_UNAVAILABLE" } });
   const waiting = await post("/invitations/group/accept");
   expect(waiting.body).toMatchObject({
     status: "accepted",
@@ -208,4 +212,43 @@ test("review and learning examples keep private rationale out of author feedback
   expect(workflow.source.body).toEqual(workflow.final.work);
   expect(workflow.final.differences.labels.different).toHaveLength(1);
   expect(JSON.stringify(workflow.workflow)).not.toContain(workflow.note.reason);
+});
+
+test("both clients can replay the recorded request and response shapes", () => {
+  for (const row of Object.values(clients)) {
+    const path = Object.keys(api.paths).find((k) =>
+      new RegExp("^" + k.replace(/\{\w+\}/g, "[^/]+") + "$").test(row.path),
+    );
+    if (!path) throw Error(row.path);
+    const operation =
+      "arg#/paths/" +
+      path.replaceAll("/", "~1") +
+      "/" +
+      row.method.toLowerCase();
+    const check = (key: string, data: unknown) => {
+      const pointer =
+        operation + "/" + key + "/content/application~1json/schema";
+      expect(
+        ajv.validate(pointer, data),
+        row.path + " " + JSON.stringify(ajv.errors),
+      ).toBe(true);
+    };
+    if ("body" in row && Object.keys(row.body).length)
+      check("requestBody", row.body);
+    check(
+      row.status === 200 ? "responses/200" : "responses/default",
+      row.response,
+    );
+  }
+  const { waiting, single, multi, assignments, recover } = clients;
+  expect(waiting.response.assignments).toHaveLength(0);
+  expect(single.response.assignments).toHaveLength(1);
+  expect(multi.response.assignments).toHaveLength(2);
+  expect(recover.response).toEqual(multi.response);
+  expect(assignments.response).toEqual(
+    expect.arrayContaining([
+      ...single.response.assignments,
+      ...multi.response.assignments,
+    ]),
+  );
 });

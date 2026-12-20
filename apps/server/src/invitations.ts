@@ -3,6 +3,7 @@ import type { Role } from "@arg/domain";
 import { type Db, requireThat, uid, valid } from "./db.ts";
 import { type Context, get, post, id, title, empty } from "./http.ts";
 import { appendCopies } from "./documents.ts";
+import { OutsideTransaction } from "./http.ts";
 import { itemAccess, type Item, notify, list, announce } from "./access.ts";
 
 export async function taskOwner(db: Db, task: string, user: string) {
@@ -148,10 +149,12 @@ async function allocate(
   return rows;
 }
 async function preview(
-  { db, user, params, providers }: Context,
+  ctx: Context,
   accept: boolean,
   proof?: string,
-) {
+  verified = false,
+): Promise<unknown> {
+  const { db, user, params, providers } = ctx;
   const i = (
     await db.query(
       `select i.*,t.title,t.owner_id,p.display inviter,o.display creator
@@ -185,14 +188,35 @@ async function preview(
   const canAccept = !prior && (!closed || i.duty === "reviewer");
   if (accept && !prior) {
     requireThat(canAccept, 409, "CLOSED");
-    if (i.restricted) {
-      requireThat(providers.eligible, 503, "PROVIDER_UNAVAILABLE");
-      requireThat(proof);
-      const verified = await providers
-        .eligible({ actor: user, invitation: i.id, proof })
-        .catch(() => null);
-      requireThat(verified !== null, 503, "PROVIDER_UNAVAILABLE");
-      requireThat(verified === true);
+    if (i.restricted && !verified) {
+      const check = providers.eligible;
+      requireThat(check, 503, "PROVIDER_UNAVAILABLE");
+      requireThat(proof?.trim());
+      // Do not hold the invitation or case lock during the platform check.
+      // Re-read this exact link under the original session after verification.
+      return new OutsideTransaction(
+        user,
+        async () => {
+          try {
+            return await check({
+              actor: user,
+              invitation: i.id,
+              proof: proof!,
+            });
+          } catch {
+            return null;
+          }
+        },
+        async (fresh, allowed) => {
+          requireThat(
+            typeof allowed === "boolean",
+            503,
+            "PROVIDER_UNAVAILABLE",
+          );
+          requireThat(allowed === true);
+          return preview({ ...ctx, db: fresh }, true, undefined, true);
+        },
+      );
     }
     requireThat(i.expires > new Date(), 410, "UNAVAILABLE");
     await db.query("insert into acceptances(invitation,actor) values($1,$2)", [

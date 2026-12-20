@@ -4,7 +4,7 @@ import sample from "../packages/contracts/examples/labor.json" with { type: "jso
 import { migrate, transaction, digest } from "../apps/server/src/db.ts";
 import { question } from "../apps/server/src/validation.ts";
 import type { Doc } from "../apps/server/src/db.ts";
-export async function fixture(pool: Pool) {
+export async function requireTestDatabase(pool: Pool) {
   if (
     process.env.NODE_ENV === "production" ||
     process.env.ARG_TEST_PG !== "1" ||
@@ -13,6 +13,10 @@ export async function fixture(pool: Pool) {
     (await pool.query("select current_database() db")).rows[0].db !== "arg_test"
   )
     throw Error("Use only an isolated local arg_test database");
+}
+
+export async function fixture(pool: Pool) {
+  await requireTestDatabase(pool);
   await migrate(pool);
   await transaction(pool, async (db) => {
     for (const actor of [

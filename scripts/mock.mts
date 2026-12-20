@@ -74,6 +74,8 @@ export function createMock() {
     documentId: document.documentId,
     versionId: document.versionId,
   });
+  let read = false;
+  let subscribed = false;
   let accepted = false,
     waiting = false,
     multiple = false,
@@ -134,6 +136,54 @@ export function createMock() {
       active = false;
       return reply(200, { ok: true });
     }
+    if (route === "GET /subscriptions")
+      return reply(200, { allowed: subscribed });
+    if (route === "POST /subscriptions") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      try {
+        const body = JSON.parse(raw);
+        if (
+          typeof body?.allowed !== "boolean" ||
+          Object.keys(body).length !== 1
+        )
+          return error(400, "INVALID_REQUEST");
+        subscribed = body.allowed;
+        return reply(200, { allowed: subscribed });
+      } catch {
+        return error(400, "INVALID_REQUEST");
+      }
+    }
+    if (route === "GET /invitations") {
+      const pending: Model["PendingInvitation"][] = accepted
+        ? []
+        : [
+            {
+              id: "demo",
+              task: task.taskId,
+              item: "td1",
+              title: task.title,
+              creatorId: task.creatorId,
+              inviter: task.inviter,
+              role: task.role,
+              restricted: false,
+              expiresAt: "2099-01-01T00:00:00Z",
+            },
+          ];
+      return reply(200, pending);
+    }
+    if (route === "GET /invitations/restricted")
+      return reply(200, {
+        ...task,
+        status: "pending",
+        allocation: "pending",
+        assignments: [],
+        restricted: true,
+        canAccept: true,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    if (route === "POST /invitations/restricted/accept")
+      return error(503, "PROVIDER_UNAVAILABLE");
     if (route === "GET /tasks")
       return reply(200, [
         ...(accepted ? [participation("t1")] : []),
@@ -187,23 +237,26 @@ export function createMock() {
       });
     if (route === "GET /me")
       return reply(200, { id: "demo-student", displayName: "学生" });
+    if (route === "POST /notifications/n1/read" && accepted) {
+      read = true;
+      return reply(200, { ok: true });
+    }
+    if (route === "GET /notifications/n1" && accepted)
+      return reply(200, notice());
+    if (req.url?.startsWith("/notifications/")) return error(403, "FORBIDDEN");
+    function notice() {
+      return {
+        id: "n1",
+        taskId: "t1",
+        kind: "assigned",
+        assignmentId: "a1",
+        invitationId: null,
+        createdAt: "2026-12-14T00:00:00Z",
+        read,
+      };
+    }
     if (route === "GET /notifications")
-      return reply(
-        200,
-        accepted
-          ? [
-              {
-                id: "n1",
-                taskId: "t1",
-                kind: "assigned",
-                assignmentId: "a1",
-                invitationId: null,
-                createdAt: "2026-12-14T00:00:00Z",
-                read: false,
-              },
-            ]
-          : [],
-      );
+      return reply(200, accepted ? [notice()] : []);
     if (route === "POST /invitations/closed/accept")
       return error(409, "CLOSED");
     if (route === "POST /invitations/demo/accept") accepted = true;

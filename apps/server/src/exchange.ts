@@ -1,12 +1,29 @@
+import { diagram, pixels, encodeDiagram } from "./diagram.ts";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 import { zipSync, unzipSync } from "fflate";
 import ExcelJS from "exceljs";
-import { current, uid, type Db, type Doc, valid, requireThat } from "./db.ts";
+import {
+  current,
+  uid,
+  Failure,
+  type Db,
+  type Doc,
+  valid,
+  requireThat,
+} from "./db.ts";
 import { itemAccess, owned } from "./access.ts";
-import { OutsideTransaction, get, post, id, empty, versionId } from "./http.ts";
+import {
+  OutsideTransaction,
+  zipLimit,
+  get,
+  post,
+  id,
+  empty,
+  versionId,
+} from "./http.ts";
 import { library, revision, put, checkNotation } from "./documents.ts";
 import { publishable, documentInput } from "./validation.ts";
 const target = z.union([
@@ -15,7 +32,12 @@ const target = z.union([
   z.strictObject({ item: id, decision: id.optional() }),
 ]);
 type Target = z.infer<typeof target>;
-type Entry = { name: string; source: Target; document: Doc };
+type Entry = {
+  name: string;
+  source: Target;
+  document: Doc;
+  diagram?: z.infer<typeof diagram>;
+};
 type Manifest = { entries: Entry[]; format: "json" | "zip" };
 async function readTarget(db: Db, user: string, t: Target) {
   if ("library" in t) {
@@ -49,7 +71,7 @@ async function readTarget(db: Db, user: string, t: Target) {
 async function job(db: Db, user: string, key: string) {
   const r = (
     await db.query(
-      "select manifest,state,payload from exports where id=$1 and actor=$2 for update",
+      "select manifest,state,payload,failure_code from exports where id=$1 and actor=$2 for update",
       [key, user],
     )
   ).rows[0];
@@ -60,15 +82,25 @@ async function job(db: Db, user: string, key: string) {
     publishable(e.document);
     await checkNotation(db, e.document.notation);
   }
-  return { m, state: r.state as string, payload: r.payload as Buffer | null };
+  return {
+    m,
+    failureCode: r.failure_code,
+    state: r.state as string,
+    payload: r.payload as Buffer | null,
+  };
 }
 async function pack(m: Manifest) {
   const files: Record<string, Uint8Array> = {};
   const book = new ExcelJS.Workbook();
   const listing = book.addWorksheet("成果清单");
-  listing.addRow(["文件", "文书", "版本", "指南版本", "类型"]);
-  for (const [i, { name, document: d }] of m.entries.entries()) {
+  listing.addRow(["文件", "文书", "版本", "指南版本", "类型", "图示"]);
+  for (const [
+    i,
+    { name, document: d, diagram: image },
+  ] of m.entries.entries()) {
     const prefix = i + 1 + "-" + name + "/";
+    const imagePath = image ? prefix + name + ".png" : "";
+    if (image) files[imagePath] = encodeDiagram(image.png);
     files[prefix + name + ".json"] = Buffer.from(JSON.stringify(d));
     listing.addRow([
       name,
@@ -76,6 +108,7 @@ async function pack(m: Manifest) {
       d.versionId,
       d.notation.version,
       d.metadata.kind,
+      imagePath,
     ]);
     const sheet = new ExcelJS.Workbook();
     const marks = sheet.addWorksheet("标注");
@@ -110,7 +143,14 @@ async function pack(m: Manifest) {
     }
   }
   files["成果清单.xlsx"] = new Uint8Array(await book.xlsx.writeBuffer());
-  return Buffer.from(zipSync(files, { level: 1 }));
+  valid(
+    Object.values(files).reduce((n, file) => n + file.byteLength, 0) <=
+      zipLimit,
+    "ZIP exceeds import limit",
+  );
+  const archive = Buffer.from(zipSync(files, { level: 1 }));
+  valid(archive.length <= zipLimit, "Compressed ZIP exceeds import limit");
+  return archive;
 }
 function unpack(base64: string) {
   const docs: Doc[] = [];
@@ -123,7 +163,7 @@ function unpack(base64: string) {
           ++count <= 250 && !f.name.includes("..") && !/^[\\/]|:/.test(f.name),
         );
         total += f.originalSize;
-        valid(total <= 24 * 1024 * 1024);
+        valid(total <= zipLimit);
         return f.name.endsWith(".json");
       },
     });
@@ -151,6 +191,7 @@ export const exchange = [
           z.strictObject({
             name: z.string().regex(/^[\p{L}\p{N}_-]{1,80}$/u),
             source: target,
+            diagram: diagram.optional(),
           }),
         )
         .min(1)
@@ -159,8 +200,18 @@ export const exchange = [
     async ({ db, user }, b) => {
       valid(b.format === "zip" || b.entries.length === 1);
       const entries: Entry[] = [];
+      let totalPixels = 0;
       for (const entry of b.entries) {
         const document = await readTarget(db, user, entry.source);
+        if (entry.diagram) {
+          valid(b.format === "zip");
+          current(
+            entry.diagram.documentId === document.documentId &&
+              entry.diagram.versionId === document.versionId,
+          );
+          totalPixels += pixels(entry.diagram.png);
+          valid(totalPixels <= 12_000_000, "Diagram pixel budget exceeded");
+        }
         publishable(document);
         await checkNotation(db, document.notation);
         entries.push({ ...entry, document });
@@ -183,28 +234,44 @@ export const exchange = [
       if (payload) return done;
       return new OutsideTransaction(
         user,
-        async () =>
-          m.format === "json"
-            ? Buffer.from(JSON.stringify(m.entries[0]!.document))
-            : pack(m),
+        async () => {
+          try {
+            return m.format === "json"
+              ? Buffer.from(JSON.stringify(m.entries[0]!.document))
+              : await pack(m);
+          } catch (error) {
+            return error instanceof Failure
+              ? error
+              : new Failure(500, "INTERNAL_ERROR");
+          }
+        },
         async (fresh, bytes) => {
           const latest = await job(fresh, user, p.job!);
           current(same(m, latest.m));
-          if (!latest.payload)
+          if (latest.payload) return done;
+          if (bytes instanceof Failure) {
             await fresh.query(
-              "update exports set state='ready',payload=$1 where id=$2",
-              [bytes, p.job],
+              "update exports set state='failed',failure_code=$1 where id=$2",
+              [bytes.code, p.job],
             );
+            return bytes;
+          }
+          await fresh.query(
+            "update exports set state='ready',payload=$1,failure_code=null where id=$2",
+            [bytes, p.job],
+          );
           return done;
         },
       );
     },
   ),
   get("/exports/:job", "exportStatus", async ({ db, user, params: p }) => {
-    const { state, payload } = await job(db, user, p.job!);
+    const { state, payload, failureCode } = await job(db, user, p.job!);
     return {
       state,
       progress: payload ? 100 : 0,
+      failureCode,
+      retryable: state === "failed" && failureCode !== "INVALID_REQUEST",
       downloads: (
         await db.query("select actor,created from downloads where job=$1", [
           p.job,
@@ -234,7 +301,7 @@ export const exchange = [
     "importResults",
     z.union([
       z.strictObject({ document: documentInput }),
-      z.strictObject({ zip: z.base64() }),
+      z.strictObject({ zip: z.base64().max(4 * Math.ceil(zipLimit / 3)) }),
     ]),
     async ({ db, user }, b) => {
       const docs = "zip" in b ? unpack(b.zip) : [b.document];

@@ -1,6 +1,9 @@
 import { checkVersion, versionSchema } from "./validation.ts";
 import { z } from "zod";
 import type { Db } from "./db.ts";
+// Include the Base64 expansion and room for the JSON envelope.
+export const zipLimit = 24 * 1024 * 1024;
+export const importBodyLimit = 4 * Math.ceil(zipLimit / 3) + 1024;
 export const id = z
   .string()
   .trim()

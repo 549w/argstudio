@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { existsSync } from "node:fs";
-import { current, type Db, digest, requireThat, type Doc } from "./db.ts";
+import {
+  current,
+  type Db,
+  digest,
+  requireThat,
+  type Doc,
+  Failure,
+} from "./db.ts";
 import { OutsideTransaction, post, empty } from "./http.ts";
 import { owned } from "./access.ts";
 import { revision, library } from "./documents.ts";
@@ -21,8 +28,15 @@ async function run(work: Doc, answer?: Doc): Promise<unknown> {
     503,
     "AI_PAUSED",
   );
+  // Check every document sent, even for callers outside the normal lesson flow.
+  const approved = new Set(
+    env.AI_APPROVED_SHA256?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
   requireThat(
-    env.AI_APPROVED_SHA256?.split(",").includes(digest(work.source.text)),
+    approved.has(digest(work.source.text)) &&
+      (!answer || approved.has(digest(answer.source.text))),
   );
   const { AI_URL, AI_MODEL, AI_API_KEY } = env;
   requireThat(
@@ -96,7 +110,14 @@ async function candidate(d: Doc) {
   requireThat(out.success, 502, "PROVIDER_UNAVAILABLE");
   const parsed = documentInput.safeParse({ ...d, ...out.data, layout: {} });
   requireThat(parsed.success, 502, "PROVIDER_UNAVAILABLE");
-  validate(parsed.data, d);
+  // Invalid references originate in the provider reply, not the user's request.
+  try {
+    validate(parsed.data, d);
+  } catch (error) {
+    if (error instanceof Failure && error.code === "INVALID_REQUEST")
+      requireThat(false, 502, "PROVIDER_UNAVAILABLE");
+    throw error;
+  }
   requireThat(!diagnostics(parsed.data).length, 502, "PROVIDER_UNAVAILABLE");
   return { ...out.data, baseVersion: d.versionId, model: process.env.AI_MODEL };
 }

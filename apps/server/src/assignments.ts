@@ -191,6 +191,14 @@ export const assignments = [
       return { ok: true };
     },
   ),
+  get("/subscriptions", "readSubscription", async ({ db, user }) => ({
+    allowed:
+      (
+        await db.query("select allowed from subscriptions where actor=$1", [
+          user,
+        ])
+      ).rows[0]?.allowed ?? false,
+  })),
   post(
     "/subscriptions",
     "subscription",

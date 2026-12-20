@@ -1,4 +1,31 @@
-# 后端第二轮开发验收
+# 后端第三轮联调与恢复验收
+
+2026-12-20，基于 main 60dc90c、设计基线 v0.56 和[组长交接](https://github.com/549w/argstudio/pull/2#issuecomment-7880723476)。合并前更新至[契约 0.6.1](../../packages/contracts/README.md)。启动前执行迁移 014，以下 013 恢复记录对应修复前的版本。既有文书格式保持不变。
+
+合并前复测通过。三份 920 × 920 RGB 图示与合成指南打包后，约 11.45 MB 的 Base64 请求原样导入成功。损坏 PNG 构建后可查询 failed，缺少匹配指南时可补齐再构建，成功后清除失败码。
+
+## 两端复现
+
+按 [README](README.md#两端共用场景) 初始化全新本机 arg_test。真实 Nest 和 PostgreSQL 19.0 返回的[请求、响应及错误](../../packages/contracts/examples/clients.json)由脚本采集，身份、案情、图示和历史均为测试数据。复测时以本次输出的 ID 为准。
+
+1. **小程序服务层**。在 Node 中运行 [#1 的 18604cb](https://github.com/549w/argstudio/blob/18604cb/apps/miniprogram/miniprogram/services/api.ts)，注入本地 HTTP 传输。demo-student 依次重试 group、demo、multi，acceptWithRecheck 返回值中的 assignment.id 均为 undefined，实际 assignment.assignments 长度分别为 0、1、2。服务端成功后丢弃一次响应，重查原邀请可恢复 a1。#1 应将成功结果改为 Invitation 并按份数导航，不能按 taskId 取第一项。此验证没有运行微信页面。
+2. **Vue 工作台**。Edge 经 Vite 5186 连接 Nest 4311，在“我参与的任务”看到 t1 的 a1 和 t3 的两份。当前 main 页面只读分派，未显示已参与但无分派的 t2。服务端 GET /tasks 已返回三项。Vue 需按任务 id 合并 participating 和分派列表，保留空组。后端未修改两端源码。
+3. **共同版本**。小程序 openAssignment 和 Vue 打开的 a1 内容中 assignment 完全相同，初始 ver-07。Vue 保存并提交，再保存、刷新，已交 51d7c956 与最新草稿 24802242 分离。服务端完成第二次提交后中断响应，点击“重试原提交”，操作 fb9b1cbf 取得同一回执 372cef10，a1 提交总数从 1 变 2。关闭后提交 409，撤权后刷新 403。这里只列 ID 前缀。
+4. **权限与反馈**。换号后不能访问另一人的 multi 副本。reviewer 能读取原始证据，other 只拿到作者反馈。teacher 查询 other 的练习得到一次当前阶段提交，other 调同一查询返回 403。
+
+## 升级与停库恢复
+
+[旧库构造和核对函数](../../tests/legacy.ts)先写入 005 的个人文书、共享文书、分派、提交与定稿，再升至 010，加入两阶段裁定意见、教学参考答案和批改。运行生产迁移函数至 013，重复运行并执行 verifyHistory。测试入口见 [upgrade 010](../../tests/server.test.ts)。
+
+本机另做离线恢复。使用临时 PostgreSQL 19.0，先在 55439 验证升级，正常停库，复制完整数据目录，从副本在 55440 启动，重新执行迁移、verifyHistory 和 HTTP 查询。两次均读到 013.sql，定稿 final 引用 sub 和 ver-07，旧意见保留原阶段、作者反馈为空，批改 grade 的参考答案与答案引用均一致。个人库 ver-08 可追溯两版，旧共享 joint 仍返回 403。没有对生产库操作，未验证逻辑备份工具。
+
+## 自动化与未验项
+
+- 冻结安装、后端构建、工作台构建通过。工作台仍有分块体积提示。本机全仓 pnpm check 启用 PostgreSQL，12 个文件 75 项通过。
+- 真实数据库配合微信响应替身检验登录、受限邀请核验期间撤销或退出、消息订阅和通知跳转。模型替身检验未批准答案拒绝发送，以及模型返回无效引用时拒绝交付。正式平台凭据、私密消息资格、微信开发者工具与真机、真实模型和获准语料仍待实测。
+- 用合成 PNG 验证文书版本、尺寸、CRC、指南版本不一致时拒绝构建，正确装配后可从 ZIP 再导入原嵌套关系。图示仅供展示。测试指南用占位文件，未验正式原件和完整规范。工作台实际画布接入、JPG 与 SVG 云端装配仍未验证。
+
+# 历史记录 · 后端第二轮开发验收
 
 2026-12-20，在 34dc625 复审修订基础上继续开发。两端共享 **d0e067b** 的[契约 0.5.0](../../packages/contracts/README.md)和[实测样例](../../packages/contracts/examples/workflow.json)。迁移由 010 增至 013，升级步骤见 [README](README.md)。工作台、小程序和桌面端源码均未改动。下方历史记录按各自提交阅读。
 
