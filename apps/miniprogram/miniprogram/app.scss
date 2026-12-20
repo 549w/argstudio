@@ -1,0 +1,313 @@
+/**app.wxss**/
+// 集中维护 ARG 小程序主题：办公风格的白底、细灰线、黑字与克制的蓝色强调
+page {
+  --td-brand-color: #2563eb;
+  --td-brand-color-hover: #1d4ed8;
+  --td-brand-color-active: #1e40af;
+  --td-brand-color-focus: #f5f8ff;
+  --td-brand-color-light: #eff4ff;
+  --td-brand-color-light-active: #dbe7fe;
+  --td-success-color: #15803d;
+  --td-success-color-active: #166534;
+  --td-success-color-focus: #ecfdf3;
+  --td-success-color-light: #ecfdf3;
+  --td-error-color: #b42318;
+  --td-error-color-active: #912018;
+  --td-error-color-focus: #fef3f2;
+  --td-error-color-light: #fef3f2;
+  --td-warning-color: #b45309;
+  --td-warning-color-active: #92400e;
+  --td-warning-color-focus: #fffbeb;
+  --td-warning-color-light: #fffbeb;
+  --td-bg-color-page: #ffffff;
+  --td-bg-color-container: #ffffff;
+  --td-bg-color-secondarycontainer: #f7f8fa;
+  --td-text-color-primary: #1f2329;
+  --td-text-color-secondary: #6b7280;
+  --td-text-color-placeholder: #9ca3af;
+  --td-component-border: #e5e7eb;
+  --td-component-stroke: #f0f1f3;
+  --td-radius-default: 14rpx;
+
+  --arg-heading: #111827;
+  --arg-ink: #1f2329;
+  --arg-muted: #6b7280;
+  --arg-faint: #9ca3af;
+  --arg-line: #e5e7eb;
+  --arg-line-soft: #f0f1f3;
+  --arg-surface: #ffffff;
+  --arg-soft: #f7f8fa;
+  --arg-accent: #2563eb;
+  --arg-note-bg: #f8f9fb;
+  --arg-note-line: #e9ecf0;
+  --arg-note-ink: #4b5563;
+  --arg-error-bg: #fef3f2;
+  --arg-error-line: #fecdca;
+  --arg-error-ink: #b42318;
+  --arg-warn-bg: #fffbeb;
+  --arg-warn-line: #fde68a;
+  --arg-warn-ink: #92400e;
+  --arg-space-page: 32rpx;
+  --arg-space-section: 24rpx;
+  --arg-font-size-base: 28rpx;
+  --arg-font-size-title: 44rpx;
+
+  background: var(--arg-surface);
+  color: var(--arg-ink);
+  font-family:
+    "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  font-size: var(--arg-font-size-base);
+  line-height: 1.5;
+}
+
+.page {
+  padding: var(--arg-space-page);
+  padding-bottom: 64rpx;
+  box-sizing: border-box;
+  min-height: 100vh;
+  background: var(--arg-surface);
+}
+
+.page-title {
+  color: var(--arg-heading);
+  font-size: var(--arg-font-size-title);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.5rpx;
+  margin-bottom: var(--arg-space-section);
+  word-break: break-all;
+}
+
+.eyebrow {
+  color: var(--arg-muted);
+  font-size: 22rpx;
+  font-weight: 500;
+  letter-spacing: 3rpx;
+  margin-bottom: 10rpx;
+}
+
+.hero {
+  padding: 8rpx 0 28rpx;
+  border-bottom: 1rpx solid var(--arg-line-soft);
+  margin-bottom: 28rpx;
+}
+
+.hero .page-title {
+  margin-bottom: 10rpx;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 26rpx;
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48rpx;
+  height: 48rpx;
+  background: var(--arg-heading);
+  color: #ffffff;
+  border-radius: 10rpx;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 32rpx;
+  line-height: 1;
+}
+
+.brand-name {
+  color: var(--arg-heading);
+  font-size: 26rpx;
+  font-weight: 600;
+  letter-spacing: 3rpx;
+  line-height: 1.2;
+}
+
+.brand-sub {
+  color: var(--arg-faint);
+  font-size: 20rpx;
+  letter-spacing: 0.5rpx;
+  margin-top: 2rpx;
+}
+
+.hero-copy {
+  color: var(--arg-muted);
+  font-size: 26rpx;
+  line-height: 1.7;
+}
+
+.card {
+  background: var(--arg-surface);
+  border: 1rpx solid var(--arg-line);
+  border-radius: 14rpx;
+  overflow: hidden;
+  margin-bottom: var(--arg-space-section);
+}
+
+.head-card {
+  background: var(--arg-surface);
+  border: 1rpx solid var(--arg-line);
+  border-radius: 14rpx;
+  padding: 30rpx 32rpx;
+  margin-bottom: var(--arg-space-section);
+}
+
+.head-card .page-title {
+  margin-bottom: 20rpx;
+}
+
+.head-card .page-title:last-child {
+  margin-bottom: 0;
+}
+
+.card-pad {
+  padding: 28rpx 32rpx;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 24rpx 32rpx 18rpx;
+  border-bottom: 1rpx solid var(--arg-line-soft);
+}
+
+.card-title {
+  color: var(--arg-heading);
+  font-size: 25rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+}
+
+.card-meta {
+  color: var(--arg-muted);
+  font-size: 24rpx;
+}
+
+.card-action {
+  margin-top: 20rpx;
+}
+
+.detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24rpx;
+  padding: 22rpx 32rpx;
+  border-bottom: 1rpx solid var(--arg-line-soft);
+}
+
+.detail-row:last-child {
+  border-bottom: none;
+}
+
+.detail-label {
+  flex: 0 0 190rpx;
+  color: var(--arg-muted);
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+
+.detail-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--arg-ink);
+  font-size: 28rpx;
+  font-weight: 500;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.section {
+  margin-bottom: var(--arg-space-section);
+}
+
+.section-label {
+  color: var(--arg-muted);
+  font-size: 24rpx;
+  margin-bottom: 8rpx;
+}
+
+.section-value {
+  word-break: break-all;
+}
+
+.loading-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 72rpx 32rpx;
+}
+
+.empty-state {
+  padding: 48rpx 32rpx;
+  color: var(--arg-muted);
+  font-size: 26rpx;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.note {
+  background: var(--arg-note-bg);
+  border: 1rpx solid var(--arg-note-line);
+  border-radius: 10rpx;
+  padding: 20rpx 24rpx;
+  color: var(--arg-note-ink);
+  font-size: 25rpx;
+  line-height: 1.7;
+  margin-bottom: var(--arg-space-section);
+}
+
+.notice-warn {
+  background: var(--arg-warn-bg);
+  border: 1rpx solid var(--arg-warn-line);
+  border-radius: 10rpx;
+  padding: 20rpx 24rpx;
+  color: var(--arg-warn-ink);
+  font-size: 26rpx;
+  line-height: 1.7;
+  margin-bottom: var(--arg-space-section);
+}
+
+.notice-error {
+  background: var(--arg-error-bg);
+  border: 1rpx solid var(--arg-error-line);
+  border-radius: 10rpx;
+  padding: 20rpx 24rpx;
+  color: var(--arg-error-ink);
+  font-size: 26rpx;
+  line-height: 1.7;
+  margin-bottom: var(--arg-space-section);
+}
+
+.hint {
+  color: var(--arg-muted);
+  font-size: 24rpx;
+  line-height: 1.75;
+  margin-top: var(--arg-space-section);
+  padding-top: 20rpx;
+  border-top: 1rpx solid var(--arg-line-soft);
+}
+
+.error-text {
+  color: var(--arg-error-ink);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  margin-top: 28rpx;
+}
+
+.actions .card {
+  margin-bottom: 0;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}

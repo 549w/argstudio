@@ -1,0 +1,117 @@
+<!--index.wxml-->
+<view class="page">
+  <view class="hero">
+    <view class="brand-row">
+      <view class="brand-mark">A</view>
+      <view class="brand-text">
+        <view class="brand-name">ARG</view>
+        <view class="brand-sub">Argument Studio</view>
+      </view>
+    </view>
+    <view class="page-title">ARG 论证标注</view>
+    <view class="hero-copy">
+      接收任务邀请、确认接受，并随时查看参与任务与进度。
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="detail-row">
+      <view class="detail-label">当前身份</view>
+      <view class="detail-value {{identityFailed ? 'error-text' : ''}}">
+        {{identity}}
+      </view>
+    </view>
+    <view class="detail-row">
+      <view class="detail-label">服务地址</view>
+      <view class="detail-value">{{envLabel}}</view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{invitationsState !== 'idle'}}">
+    <view class="card-head">
+      <view class="card-title">待接受的邀请</view>
+      <view class="card-meta" wx:if="{{invitationsState === 'ready'}}">
+        {{invitations.length}} 条
+      </view>
+    </view>
+    <view class="loading-box" wx:if="{{invitationsState === 'loading'}}">
+      <t-loading
+        theme="circular"
+        size="32rpx"
+        text="正在加载待接受的邀请…"
+      />
+    </view>
+    <view class="card-pad" wx:if="{{invitationsState === 'failed'}}">
+      <view class="error-text">{{invitationsError}}</view>
+      <view class="card-action">
+        <t-button variant="outline" block bind:tap="retryInvitations">
+          重新加载邀请
+        </t-button>
+      </view>
+    </view>
+    <block wx:if="{{invitationsState === 'ready' && invitations.length > 0}}">
+      <t-cell-group>
+        <t-cell
+          wx:for="{{invitations}}"
+          wx:key="id"
+          title="{{item.title}}"
+          description="{{item.description}}"
+          t-class-note="invitation-action"
+          note="查看"
+          arrow
+          hover
+          data-id="{{item.id}}"
+          bind:click="openInvitation"
+        />
+      </t-cell-group>
+    </block>
+    <view
+      wx:if="{{invitationsState === 'ready' && invitations.length === 0}}"
+      class="empty-state"
+    >
+      暂无待接受的邀请。
+    </view>
+  </view>
+
+  <view class="notice-warn" wx:if="{{noticeHint}}">{{noticeHint}}</view>
+
+  <view class="actions">
+    <t-button
+      wx:if="{{needsLogin}}"
+      theme="primary"
+      block
+      loading="{{busy}}"
+      disabled="{{busy}}"
+      bind:tap="login"
+    >
+      微信登录
+    </t-button>
+    <t-button
+      wx:if="{{!needsLogin && !mock && !identityFailed}}"
+      variant="text"
+      block
+      disabled="{{busy}}"
+      bind:tap="logout"
+    >
+      退出登录 / 切换账号
+    </t-button>
+    <t-button
+      wx:if="{{identityFailed && !needsLogin}}"
+      variant="outline"
+      block
+      bind:tap="retryIdentity"
+    >
+      重试读取身份
+    </t-button>
+    <t-button theme="primary" block bind:tap="openAssignments">
+      我参与的任务
+    </t-button>
+    <t-button variant="outline" block bind:tap="openNotifications">
+      站内通知{{unread > 0 ? '（' + unread + ' 条未读）' : ''}}
+    </t-button>
+  </view>
+
+  <view class="hint">
+    小程序用于接收邀请、确认接受和查看进度。标注、提交与裁定请在电脑端用同一账号继续。
+  </view>
+</view>

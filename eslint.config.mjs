@@ -7,6 +7,7 @@ export default defineConfig(
     "**/dist/**",
     "**/coverage/**",
     "**/miniprogram_npm/**",
+    "apps/miniprogram/typings/**",
     "apps/desktop/release/**",
   ]),
   js.configs.recommended,
