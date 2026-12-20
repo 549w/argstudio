@@ -1,3 +1,7 @@
+import workflow from "../packages/contracts/examples/workflow.json";
+import captured from "../packages/contracts/examples/review.json";
+import examples from "../packages/contracts/examples/handoff.json";
+import { handoff } from "./handoff.ts";
 import { once } from "node:events";
 import { expect, test } from "vitest";
 import Ajv from "ajv/dist/2020.js";
@@ -37,91 +41,171 @@ test("mobile invitation and desktop handoff use one assignment; retries preserve
   const addr = app.address();
   if (!addr || typeof addr === "string") throw Error("missing port");
   const port = addr.port;
-  async function call(
-    path: string,
-    method = "GET",
-    body?: unknown,
-    status = 200,
-    token = "demo-student",
-  ) {
-    const r = await fetch("http://127.0.0.1:" + port + path, {
-      method,
-      headers: token
-        ? {
-            authorization: "Bearer " + token,
-            "Content-Type": "application/json",
-          }
-        : {},
+  const url = "http://127.0.0.1:" + port;
+  await handoff(url);
+  const post = async (path: string, body: unknown = {}) => {
+    const r = await fetch(url + path, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer demo-student",
+        "content-type": "application/json",
+      },
       body: JSON.stringify(body),
     });
-    const payload = await r.json();
-    expect(r.status, JSON.stringify(payload)).toBe(status);
-    const route = Object.keys(api.paths).find((k) =>
-      new RegExp("^" + k.replace("{id}", "[^/]+") + "$").test(path),
-    )!;
+    return { status: r.status, body: await r.json() };
+  };
+  const { wechat, closed } = examples;
+  expect(await post(closed.path)).toMatchObject({
+    status: closed.status,
+    body: closed.body,
+  });
+  expect(await post(wechat.path, { code: "unverified" })).toEqual(
+    wechat.unverified,
+  );
+  expect(await post(wechat.path, wechat.body)).toEqual(wechat.success);
+  const waiting = await post("/invitations/group/accept");
+  expect(waiting.body).toMatchObject({
+    status: "accepted",
+    allocation: "waiting",
+    assignments: [],
+  });
+  expect(ajv.validate("arg#/components/schemas/Invitation", waiting.body)).toBe(
+    true,
+  );
+  const read = async (path: string) =>
+    (
+      await fetch(url + path, {
+        headers: { authorization: "Bearer demo-student" },
+      })
+    ).json();
+  expect(await read("/invitations/group")).toEqual(waiting.body);
+  const multi = await post("/invitations/multi/accept");
+  expect(await read("/invitations/multi")).toEqual(multi.body);
+  expect(multi.body.assignments).toHaveLength(2);
+  expect((await read("/assignments/b2")).assignment).toEqual(
+    multi.body.assignments[1],
+  );
+  expect(await read("/tasks")).toMatchObject([
+    { id: "t1", participating: true },
+    { id: "t2", participating: true },
+    { id: "t3", participating: true },
+  ]);
+  expect(await read("/assignments")).toMatchObject([
+    { id: "a1" },
+    { id: "b1" },
+    { id: "b2" },
+  ]);
+  expect((await read("/assignments/a1/versions/ver-07")).versionId).toBe(
+    "ver-07",
+  );
+  await post("/sessions/logout");
+  expect(
+    (
+      await fetch(url + "/me", {
+        headers: { authorization: "Bearer demo-student" },
+      })
+    ).status,
+  ).toBe(401);
+});
+test("consumer contract requires progress, decisions, grades and notification fields", () => {
+  for (const [name, fields] of Object.entries({
+    Participant: ["actor", "actions", "taskDocumentId"],
+    Decision: ["result", "reviewer", "reviewed", "previous"],
+    GradeReport: ["answerVersion", "workVersion", "differences", "reference"],
+    Student: ["actor", "copy", "report", "submission"],
+    Notification: ["taskId", "assignmentId", "invitationId"],
+    Invitation: ["assignments", "canAccept", "inviter", "role", "allocation"],
+  })) {
+    const schema =
+      api.components.schemas[name as keyof typeof api.components.schemas];
+    expect("required" in schema && schema.required).toEqual(
+      expect.arrayContaining(fields),
+    );
+  }
+});
+test("recorded Nest responses cover waiting, direct opening, choice and answer conflicts", () => {
+  const check = (
+    path: string,
+    method: string,
+    data: unknown,
+    status = "200",
+  ) => {
     const ref =
       "arg#/paths/" +
-      route.replaceAll("/", "~1") +
+      path.replaceAll("/", "~1") +
       "/" +
-      method.toLowerCase() +
+      method +
       "/responses/" +
-      (status === 200 ? "200" : "default") +
+      status +
       "/content/application~1json/schema";
-    const check = ajv.compile({ $ref: ref });
-    expect(check(payload), JSON.stringify(check.errors)).toBe(true);
-    return payload;
-  }
-  const invitation = "/invitations/demo",
-    accept = invitation + "/accept",
-    item = "/assignments/a1";
-  await call(invitation, "GET", undefined, 401, "");
-  await call("/invitations/expired/accept", "POST", undefined, 410);
-  await call(accept, "POST", undefined, 403, "other");
-  await call(item, "GET", undefined, 403);
-  expect(await call("/assignments")).toEqual([]);
-  expect(await call(invitation)).toMatchObject({ status: "pending" });
-  const [one, two] = await Promise.all([
-    call(accept, "POST"),
-    call(accept, "POST"),
-  ]);
-  expect(one).toEqual(two);
-  expect(await call("/assignments")).toEqual([one]);
-  const first = await call(item);
-  expect(first.document).toMatchObject({
-    versionId: "ver-07",
-    annotations: [],
-    relations: [],
-    layout: {},
-  });
-  const submit = { operationId: "submit7", versionId: "ver-07" };
-  const receipt = await call(item + "/submissions", "POST", submit);
-  const data = structuredClone(example);
-  const write = { operationId: "save8", document: data };
-  data.relations[0]!.args[0] = "missing";
-  await call(item + "/versions", "POST", write, 400);
-  const draft = {
-    ...data,
-    annotations: data.annotations.map((a) => ({ ...a, label: null })),
-    relations: [{ id: "r201", kind: "J", args: ["p122", null] }],
-    layout: {},
+    expect(ajv.validate(ref, data), JSON.stringify(ajv.errors)).toBe(true);
   };
-  const save = { ...write, document: draft };
-  const second = await call(item + "/versions", "POST", save);
-  expect(second.document.versionId).toBe("ver-08");
-  expect(await call(item + "/versions", "POST", save)).toEqual(second);
-  await call(
-    item + "/versions",
-    "POST",
-    { ...save, operationId: "stale" },
-    409,
+  for (const key of ["waiting", "single"] as const)
+    check("/invitations/{id}/accept", "post", captured[key].body);
+  check("/invitations/{id}", "get", captured.multi.body);
+  for (const row of [captured.tasks, captured.assignments])
+    check(row.path, "get", row.body);
+  const { answer, single, waiting, multi, tasks, assignments } = captured;
+  expect(tasks.body.filter((t) => t.participating)).toHaveLength(2);
+  expect(single.body.assignments).toEqual(assignments.body);
+  expect(
+    assignments.body.filter((a) => a.taskId === waiting.body.taskId),
+  ).toEqual([]);
+  expect(waiting.body.taskId).toBe(multi.body.taskId);
+  expect(multi.body.assignments).toHaveLength(2);
+  const path = "/items/{item}/answer";
+  check(path, "get", answer.current);
+  check(path, "post", answer.success);
+  check(path, "post", answer.stale.body, "default");
+  expect(
+    ajv.validate(
+      "arg#/paths/~1items~1{item}~1answer/post/requestBody/content/application~1json/schema",
+      answer.body,
+    ),
+  ).toBe(true);
+  expect(answer.body.expected).toBe(answer.current.answerRef);
+  expect(answer.success.answerRef).not.toBe(answer.current.answerRef);
+});
+test("review and learning examples keep private rationale out of author feedback", () => {
+  const check = (
+    path: string,
+    method: string,
+    data: unknown,
+    part = "responses/200",
+  ) => {
+    const ref =
+      "arg#/paths/" +
+      path.replaceAll("/", "~1") +
+      "/" +
+      method +
+      "/" +
+      part +
+      "/content/application~1json/schema";
+    expect(
+      ajv.validate(ref, data),
+      ref + " " + JSON.stringify(ajv.errors),
+    ).toBe(true);
+  };
+  const copy = "/assignments/{id}/";
+  for (const request of [workflow.note, workflow.reply])
+    check(copy + "reviews", "post", request, "requestBody");
+  for (const result of [workflow.first, workflow.closed])
+    check(copy + "reviews", "post", result);
+  check(copy + "reviews", "post", workflow.conflict, "responses/default");
+  check(copy + "workflow", "get", workflow.workflow);
+  check(copy + "review-sources/{submission}", "get", workflow.source);
+  check(
+    copy + "review-sources/{submission}",
+    "get",
+    workflow.privateOnly,
+    "responses/default",
   );
-  expect(await call(item + "/submissions", "POST", submit)).toEqual(receipt);
-  expect(receipt.versionId).toBe("ver-07");
-  await call(
-    item + "/submissions",
-    "POST",
-    { ...submit, versionId: "ver-08" },
-    409,
-  );
-  expect(await call(item)).toEqual(second);
+  check(copy + "final", "get", workflow.final);
+  check(copy + "final", "get", workflow.missing, "responses/default");
+  check("/tasks/{task}/learning/query", "post", workflow.query, "requestBody");
+  check("/tasks/{task}/learning/query", "post", workflow.learning);
+  expect(workflow.workflow.feedback[0]?.submission).toBe(workflow.source.id);
+  expect(workflow.source.body).toEqual(workflow.final.work);
+  expect(workflow.final.differences.labels.different).toHaveLength(1);
+  expect(JSON.stringify(workflow.workflow)).not.toContain(workflow.note.reason);
 });

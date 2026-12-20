@@ -1,0 +1,22 @@
+[
+  {
+    "target": "r206",
+    "args": ["p108", "p122"],
+    "issues": ["r206"]
+  },
+  {
+    "target": "r206",
+    "args": ["r201", "p108"],
+    "issues": []
+  },
+  {
+    "target": "r206",
+    "args": [null, "p108"],
+    "issues": ["r206"]
+  },
+  {
+    "target": "p122",
+    "label": null,
+    "issues": []
+  }
+]

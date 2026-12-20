@@ -1,8 +1,8 @@
 # 手机接受邀请，电脑继续标注
 
-**契约迁移提醒。** 以设计基线 DD-015 和最新三端交接为准。旧样例的 `space` 为待移除字段，不能用来展示、授权或定位分派。后端与两端一起更新定义、类型、Mock 和断言。
+**契约 0.5.0**　沿用 0.4.0 的邀请与版本规则，增加裁定证据、工作流提示、定稿回看与学情筛选。用任务、任务文书和分派 ID 定位工作。客户端更新生成类型时，同步补齐测试数据中的裁定记录、阶段及学情字段。
 
-首轮联调草案。后端与消费端直接协商可逆细节，同步修改 OpenAPI、文书 Schema、Mock 和测试。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
+从 0.4.0 起，单份邀请的接受响应、答案替换的并发条件和版本路径的校验有变。按 DD-015、016、026 迁移，删除旧组织字段与路由。运行 `pnpm contracts:generate` 更新类型。使用方以 `workspace:*` 引用 `@arg/contracts`，仅导入类型，例如 `import type { components } from "@arg/contracts"`。
 
 根目录运行 `pnpm mock`。另一终端模拟同一用户在手机接受邀请，电脑查询分派并打开文书。
 
@@ -24,3 +24,43 @@ curl -H "$auth" "$url/assignments/a1"
 [完整请求与断言](../../tests/handoff.test.ts)可用 `pnpm exec vitest run tests/handoff.test.ts` 独立运行。
 
 后端牵头维护公共 API，工作台和小程序两位负责人共同设计、验证。按本次分工连续完成实现、自测和可用的联调。首个场景只用于串通各端，无需逐接口、逐页面或逐阶段等批准。见[接口协作](../../docs/collaboration.md#接口协作)。
+
+## 微信登录
+
+三端只用微信登录。桌面纯本机编辑免登录。小程序把 wx.login 临时代码发给 POST /sessions/wechat，成功后取 token 和内部 id，再用 GET /me 检查身份。首次登录与后续登录共用此入口，用户无需注册、绑定、找管理员或提供姓名学号。POST /sessions/logout 退出。换号时清除上个用户的授权结果、页面和缓存，按新身份重查。
+
+- 会话过期或微信登录码无效返回 401 UNAUTHENTICATED。保留邀请定位，重新取得微信登录码，登录后再次预览，等用户主动确认。
+- 微信暂时无法核验、缺少核验适配或身份来源有冲突返回 503 PROVIDER_UNAVAILABLE。提示稍后重新核验，保留入口，禁止退化为公开接受。错身份或无权返回 403 FORBIDDEN。过期、撤销或不存在的邀请返回 410 UNAVAILABLE。
+- [脱敏请求和响应](examples/handoff.json) 中的固定代码和令牌只用于 Mock。Mock 识别 demo-code 和 unverified，正式服务不接受测试身份。电脑端微信登录方式尚待核验，当前跨设备测试使用同一微信应用身份的核验替身。
+
+## 邀请、分派与恢复
+
+1. POST /tasks/{task}/invitations 的 targets 每项填写 duty，可带 actor 定向邀请，省略 actor 即多人分别接受。指定 items 时按文书各自发邀请，可按 kind 筛选。省略 items 表示先接受任务、后分派文书。restricted 为 true 时，首次接受还需 proof 和服务端资格核验。当前未配置可用的正式核验器，默认拒绝。对同任务、条目、人员、职责及限制相同的有效定向邀请，传 expires 更新原链接的绝对到期时间，省略则保持。相同请求不重复发通知。到期只阻止首次接受。
+2. GET /invitations/{id} 查询本人的 Invitation。按 canAccept 控制确认按钮，向用户展示 inviter、creator、role、stage、deadline。任务级预览的 stage 为 task，具体期限以 assignments 内每篇文书为准。点击确认才 POST /invitations/{id}/accept。**接受与重查统一返回 Invitation**。小程序的 acceptInvitation 和 acceptWithRecheck 共用一个解析函数。先检查身份与邀请仍是发请求时的组合，再读 allocation 和 assignments。单份直达 assignments[0].id，移除旧版直接读取响应顶层 id 的逻辑。首次接受已关闭标注邀请时原样返回 HTTP 409 和 `{"code":"CLOSED"}`，不分派。裁定职责可在关闭后补派。
+3. 冷启动或响应丢失均先 GET 原邀请。allocation 为 pending 时尚未接受，waiting 时显示待分派，assigned 时读取 assignments。多份时展示供选择，按 taskDocumentId 和分派 id 续接。不要用标题、列表顺序或仅凭 taskId 选第一份。已接受后无须再次验证群资格。撤回入口不撤销已接受的工作。撤销分派或参与资格后须重查。
+4. 创建者 GET /tasks/{task}/participants 查看确认者。POST /tasks/{task}/allocations 批量提交 items 和 participants，每项含原任务级 invitation、actor 和可选 kind。邀请的职责沿用至分派。微信端和电脑端均可 GET /tasks 查看已接受但未分派的任务，GET /assignments 读取有效分派列表。按 actions 控制保存、提交、比对和裁定入口。GET /notifications 取 taskId、invitationId、assignmentId，点击时重新请求对应资源，禁止从通知推导权限。
+5. versionId 是当前保存版，submittedVersionId 是本阶段正式提交版，空值表示未交。标识按原串回传，允许 `v:7`，路径段用 encodeURIComponent 编码一次。版本 ID 按 Unicode 码点计 1 到 200，拒绝控制字符、孤立代理项和会被 URL 规范化的独立 `.`、`..`。请求收到明确拒绝时保留原稿。提交结果未知时 GET /operations/{operationId}，未找到可用原操作号、原内容重发。重开后主动重交使用新操作号。关闭请求重试沿用原 epoch，过期事件冲突须刷新进度。
+
+Mock 可用 demo、group、multi、closed、expired 走查单份、等待、多份选择、关闭和失效，GET /operations/submit7 重查回执。多人、批量分派、受限资格和持久化请切换到 [真实服务及种子](../../apps/server/README.md)。同源断言见 [handoff.ts](../../tests/handoff.ts)。
+
+## 两端迁移示例
+
+[真实 HTTP 样例](examples/review.json)取自本地隔离库和合成身份，随机 ID 仅在同一次运行内有效。single、waiting 是 POST 接受的结果。tasks、assignments 是同一时刻的两个 GET 结果。multi 是批派两份后用原身份 GET 原邀请的结果，重复接受返回相同结构。Mock 的 multi 只演示选择和打开，持久化请用 Nest。
+
+- Vue 的“我参与的任务”先筛 GET /tasks 中 participating 为 true 的行。按任务 id 左连接 GET /assignments 的 taskId，两个请求均成功才判断空组。样例中 t1 直达 a1，另一项已参与且当前无分派。恢复某一邀请时仍以 GET 原邀请为准，用 allocation 区分等待和未接受。任务名、原文 documentId 都不能代替分派 id。
+- 授权以每份 actions 和服务端复核为准。区分保存与提交两个版本。GET /tasks/{task}/next 返回下一份可提交且未提交的 assignment 或 null。GET /notifications/{id} 重查可见通知。GET /documents/{copy}/operations/{op} 取个人文书保存回执。
+- 教师用 GET /items/{item}/answer 取得 answer 和 answerRef。替换时按样例 answer.body 将 answerRef 原样传作 expected，answer 可引用文书来源。POST 成功保存返回的新 answerRef。换同号文书或选回历史答案都会生成新引用，过期请求收到 409 VERSION_CONFLICT，重新读取并让教师确认。已有批改不会自动重算。查看 grades[].report.reference 和 answerVersion 可追溯原依据，新记录也含 answerRef。学生读取教师接口返回 403。样例 answer.current、success、stale 分别对应读取、切换和旧请求冲突。
+
+## 裁定、工作流与学情
+
+[请求及真实响应样例](examples/workflow.json)来自本机 Nest 和隔离 PostgreSQL，使用合成身份和文书。下列分派路径以 `/assignments/{id}` 为前缀。Mock 演示初始工作流和未定稿状态，完整争议处理与学情查询需启动真实服务。
+
+- 裁定者从 GET `/comparison` 取得当前提交。POST `/reviews` 的 targets 填提交 ID，anchors 用 submission 和 element 标记具体要素。reason 供裁定者讨论。只在普通任务且仅针对一份提交时可以另填 feedback 发给作者。样例 note 发起争议，reply 用 resolves 指向 first.id 并保持同一组 targets。并发解决时只有一次成功，409 后刷新比对。记录意见不会自动定稿。
+- 切换阶段或目标已有新提交时，旧意见的 current 为 false。裁定者用 GET `/review-sources/{submission}` 查同一任务文书的原始证据。标注者无此权限。
+- 标注者用 GET `/workflow` 读取阶段、版本和本人反馈。EARLY_ANNOTATIONS 提醒切分阶段已提前标注，BOUNDARIES_CHANGED 提醒边界偏离统一起点。两者均不阻止保存。按 feedback 内的 submission 和 version 定位历史反馈，避免套在最新草稿上。
+- 普通任务标注者用 GET `/final` 回看已确认定稿。work 是定稿采用的本人提交版本，未引用本人提交时 submission、work、differences 均为空。无定稿返回 404，教学分派返回 403。
+- 教师用 GET `/tasks/{task}/learning` 取当前学情，或 POST `/tasks/{task}/learning/query` 按示例 query 筛选。actor 与 metadata 均可省略，同时提供时须同时匹配。提交数与批改数仅统计有效学生分派在当前阶段的最新提交，切分阶段的提交不会带入下一阶段。
+
+## 工作台交换
+
+[劳务案诊断样例](examples/diagnostics.json) 的 target 指向要替换的要素，issues 是阻断位置。未分类标记保留 null 并由工作台提示，关系空端点、M 方向颠倒等阻断正式定稿、成果导入和导出，返回 422 INVALID_SYNTAX 和要素 ID。允许暂存和提交问题草稿。相同规范版本必须对应相同定义，冲突返回 400 INVALID_REQUEST。模板、任务、批改和授权信息不得混入交换文书。

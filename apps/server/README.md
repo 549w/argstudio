@@ -1,0 +1,102 @@
+# ARG 后端
+
+NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
+
+## 从空库启动
+
+在仓库根目录运行命令。使用 Node 24.14 以上的 24 系列或 26、pnpm 12.4.2、PostgreSQL 17 及以上。用独立数据库账号和已创建的空数据库，迁移账号需要建表权限。配置项见 [.env.example](.env.example)。通过进程环境或 Node 的 `--env-file` 注入，启动命令不会自动读取文件。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @arg/server build
+pnpm --filter @arg/server migrate
+pnpm --filter @arg/server start
+```
+
+开发时可用 `pnpm --filter @arg/server dev`。默认只监听 127.0.0.1 的 4311 端口。Mock 使用 4310。浏览器开发代理转到前者即可切换服务。请求为 JSON，认证头使用 `Authorization: Bearer <token>`。单次请求上限 10 MB，含 Base64 开销。请勿在公开环境启用联调身份。
+
+## 联调与复现
+
+以下命令限定在本机单独创建的空库 `arg_test`。先设置 PGUSER、PGPASSWORD、PGPORT。测试进程会创建随机 schema 并清理自己的 schema。手工种子只需导入一次，写入所在测试库的默认 schema。种子固定会话一小时后失效。使用一次性测试数据库，演示结束后停服，确认库名和连接地址后再由建库者回收这个测试库。
+
+```powershell
+$env:PGHOST='127.0.0.1'
+$env:PGDATABASE='arg_test'
+$env:ARG_TEST_PG='1'
+pnpm check
+pnpm --filter @arg/server test
+node scripts/server-fixture.mts
+pnpm --filter @arg/server start
+```
+
+另开终端，在同一账号下模拟手机和电脑。测试身份只存在于本机种子库，服务没有测试登录路由。
+
+```powershell
+$base='http://127.0.0.1:4311'
+$headers=@{Authorization='Bearer demo-student'}
+Invoke-RestMethod "$base/invitations/demo" -Headers $headers
+1..2 | ForEach-Object { Invoke-RestMethod "$base/invitations/demo/accept" -Method Post -Headers $headers }
+Invoke-RestMethod "$base/assignments" -Headers $headers
+$work=Invoke-RestMethod "$base/assignments/a1" -Headers $headers
+$receipt=@{operationId='submit7';versionId=$work.document.versionId} | ConvertTo-Json
+Invoke-RestMethod "$base/assignments/a1/submissions" -Headers $headers -Method Post -ContentType 'application/json' -Body $receipt
+$edit=@{operationId='save8';document=$work.document} | ConvertTo-Json -Depth 40
+Invoke-RestMethod "$base/assignments/a1/versions" -Headers $headers -Method Post -ContentType 'application/json; charset=utf-8' -Body $edit
+Invoke-RestMethod "$base/operations/submit7" -Headers $headers
+```
+
+两次接受返回同一分派。保存后产生新的不透明版本 ID，原回执仍指向 ver-07。超时重发必须携带同一 operationId 和原请求体。改内容沿用标识会收到 OPERATION_CONFLICT。VERSION_CONFLICT 表示基础版本变化，保留本地修改并重新读取。文书库可用 preserveBranch=true 另存旧起点的分支，expectedHead 传分叉起点，服务器不推进当前版本。按当前 head 和所选历史内容再次保存即可从旧版继续。
+
+## 主要调用顺序
+
+- 个人文书通过 POST /documents 创建，GET /documents/{copy} 读取当前版和历史。POST /uploads 保存私有 PDF、Word 或文本原件。文书正文提取、人工校正由工作台负责。上传的二进制文件本身不会变成可编辑题面。
+- POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派使用 /tasks/{task}/invitations 或 /allocations。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
+- GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。目标变化后重新比较。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
+- 教学在创建时指定 teaching 并为每题提供 answer。/items/{item}/policy 修改策略，/answer 换答案，/grade 显式重批或写复核意见，/release 手动公开。学生只从本人分派的 /feedback 获取获准结果。规则批改在提交事务内运行，AI 批改在首次获准查询或教师主动批改时调用。/events 采集过程，/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
+- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。图像由工作台渲染，未接收前端图片装配。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
+
+## 委派和教学核对
+
+- POST /delegations 指定 actor 和 createTask、upload、labels。受委派者在 /uploads、/notations 或 /tasks 指定 onBehalfOf。代建限普通任务，需建任务及上传授权，仅可用自己有权读取的素材。代建人可管理被委派的任务，撤销建任务授权后失去管理权，个人分派仍独立。不能更改已开始任务的规范。
+- /items/{item}/revoke 撤某人的该篇分派，/tasks/{task}/participants/{actor}/revoke 撤整项参与。旧链接不能恢复已撤权限。/invitations/{id}/revoke 只撤邀请入口。
+- POST /rosters 保存教师私有名单。entries 每行含 name、number 和可选的人工核对 actor。GET /rosters 复用名单。GET /tasks/{task}/rosters/{roster} 对照。重名、重复学号、身份冲突和未匹配返回 check，教师核对后可另存修订名单。名单本身不产生任何授权。
+- DD-030 候选 POST /learning/comparison 传 actor 与 tasks，逐任务复核教师权限，任一不符则整次拒绝。participating、submission、hasRecording 区分当前参与、已提交和有回放事件。按文书返回明细，不按姓名合并。
+
+## 身份与外部服务
+
+- **仅微信登录**。配置 WECHAT_APP_ID、WECHAT_APP_SECRET 后，POST /sessions/wechat 用临时代码在服务端换取微信身份。核验成功后自动建立或复用内部标识，无独立注册、密码、管理员预绑定或按昵称合并。仅支持一个已核验的微信应用来源，来源冲突时停止创建用户。电脑扫码与跨应用身份核验待平台验证。
+- 只有用户订阅且服务端配置 WECHAT_ACCESS_TOKEN、WECHAT_TEMPLATE_ID、WECHAT_TEMPLATE_FIELD 时才尝试微信投递。短效令牌由部署侧管理。模板字段和落地页待真机核对。通知失败保留站内记录，定时任务按当前截止与 epoch 检查。对话内容、原文及答案不放入推送。
+- AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
+
+## 数据归属和恢复
+
+身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
+
+从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 013，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
+
+009 增加按实时权限过滤的通知视图与索引，010 给每条教学答案分配独立的并发引用。教师先 GET /items/{item}/answer，再用返回的 answerRef 作为替换时的 expected。旧批改保留快照，不补造历史引用。
+
+006 至 008 从 005 升级，保留旧作者和引用。旧共享资料的 legacy_collection 仅用于离线溯源，个人接口不返回。原任务负责人已失权时封存任务，原参与者已失权时停用其分派。核对历史规范冲突、归属和身份来源再决定后续处置，不自动转为个人所有。迁移按文件名排序，事务内串行并校验历史文件摘要。加新迁移，避免改写旧文件。升级前备份，恢复到另一空库核对，原库留存到验证完成。以下为同一 PostgreSQL 实例下使用客户端工具的参考操作，备份文件需置于受控目录。
+
+```sh
+pg_dump -Fc -f arg.dump arg
+createdb arg_restore
+pg_restore --exit-on-error --no-owner -d arg_restore arg.dump
+```
+
+恢复后检查 migrations、revisions、submissions、decisions 的引用，切到隔离端口，核对回执及当前 head，确认旧请求重放不会重复提交。正式切换前按策略作废旧会话并隔离外部通知。演练实际使用停库后的数据目录副本，未执行上面的逻辑备份命令。
+
+## 跨事务操作
+
+模型调用和导出打包用 [OutsideTransaction](src/http.ts) 分开读取、计算和交付。耗时操作期间释放数据库连接。[请求入口](src/app.ts) 在新事务重新核验原会话与身份，[模型](src/ai.ts)、[教学](src/teaching.ts) 和[导出](src/exchange.ts) 各自复核授权及操作所需的版本或策略。权限失效时丢弃结果，冲突时重新读取依据再决定是否重试。已发出的外部请求无法撤回，因此仍须在首次调用前核准数据范围。
+
+## 契约维护
+
+修改路由、Zod 请求定义和 src/contracts.ts 响应映射后，在根目录运行以下命令。全部路由从服务端生成，客户端只依赖公共类型。
+
+```sh
+pnpm --filter @arg/server contracts
+pnpm exec prettier --write packages/contracts/openapi.json
+pnpm contracts:generate
+pnpm check
+```

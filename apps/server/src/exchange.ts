@@ -1,0 +1,249 @@
+import { z } from "zod";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { isDeepStrictEqual as same } from "node:util";
+import { zipSync, unzipSync } from "fflate";
+import ExcelJS from "exceljs";
+import { current, uid, type Db, type Doc, valid, requireThat } from "./db.ts";
+import { itemAccess, owned } from "./access.ts";
+import { OutsideTransaction, get, post, id, empty, versionId } from "./http.ts";
+import { library, revision, put, checkNotation } from "./documents.ts";
+import { publishable, documentInput } from "./validation.ts";
+const target = z.union([
+  z.strictObject({ library: id, version: versionId }),
+  z.strictObject({ assignment: id, version: versionId }),
+  z.strictObject({ item: id, decision: id.optional() }),
+]);
+type Target = z.infer<typeof target>;
+type Entry = { name: string; source: Target; document: Doc };
+type Manifest = { entries: Entry[]; format: "json" | "zip" };
+async function readTarget(db: Db, user: string, t: Target) {
+  if ("library" in t) {
+    await library(db, user, t.library);
+    return revision(db, t.library, t.version);
+  }
+  if ("assignment" in t) {
+    await owned(db, user, t.assignment);
+    return revision(db, t.assignment, t.version);
+  }
+  const c = await itemAccess(db, t.item, user);
+  if (c.owner_id !== user)
+    requireThat(
+      (
+        await db.query(
+          "select id from assignments where item=$1 and actor=$2 and active and duty='reviewer'",
+          [c.id, user],
+        )
+      ).rowCount,
+    );
+  t.decision ??= c.current_final ?? undefined;
+  const row = (
+    await db.query(
+      "select result from decisions where id=$1 and item=$2 and stage<>'cut'",
+      [t.decision, c.id],
+    )
+  ).rows[0];
+  requireThat(row);
+  return row.result as Doc;
+}
+async function job(db: Db, user: string, key: string) {
+  const r = (
+    await db.query(
+      "select manifest,state,payload from exports where id=$1 and actor=$2 for update",
+      [key, user],
+    )
+  ).rows[0];
+  requireThat(r);
+  const m: Manifest = r.manifest;
+  for (const e of m.entries) {
+    requireThat(same(await readTarget(db, user, e.source), e.document));
+    publishable(e.document);
+    await checkNotation(db, e.document.notation);
+  }
+  return { m, state: r.state as string, payload: r.payload as Buffer | null };
+}
+async function pack(m: Manifest) {
+  const files: Record<string, Uint8Array> = {};
+  const book = new ExcelJS.Workbook();
+  const listing = book.addWorksheet("成果清单");
+  listing.addRow(["文件", "文书", "版本", "指南版本", "类型"]);
+  for (const [i, { name, document: d }] of m.entries.entries()) {
+    const prefix = i + 1 + "-" + name + "/";
+    files[prefix + name + ".json"] = Buffer.from(JSON.stringify(d));
+    listing.addRow([
+      name,
+      d.documentId,
+      d.versionId,
+      d.notation.version,
+      d.metadata.kind,
+    ]);
+    const sheet = new ExcelJS.Workbook();
+    const marks = sheet.addWorksheet("标注");
+    marks.addRow(["标识", "起点", "终点", "标签", "原文"]);
+    const text = Array.from(d.source.text);
+    for (const a of d.annotations)
+      marks.addRow([a.id, ...a.span, a.label, text.slice(...a.span).join("")]);
+    const args = sheet.addWorksheet("关系操作数");
+    args.addRow(["关系", "类型", "位置", "引用"]);
+    for (const r of d.relations)
+      r.args.forEach((x, j) => args.addRow([r.id, r.kind, j + 1, x]));
+    const meta = sheet.addWorksheet("文书");
+    for (const [k, v] of Object.entries(d.metadata))
+      meta.addRow([k, Array.isArray(v) ? v.join("\n") : v]);
+    files[prefix + name + ".xlsx"] = new Uint8Array(
+      await sheet.xlsx.writeBuffer(),
+    );
+    const v = d.notation.version;
+    const dir = process.env.GUIDE_DIR;
+    requireThat(
+      dir && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,63}$/.test(v),
+      503,
+      "UNAVAILABLE",
+    );
+    try {
+      // A trusted operator pairs the original with its exact notation. Never select files from a client path.
+      const spec = JSON.parse(await readFile(join(dir, v + ".json"), "utf8"));
+      valid(same(spec, d.notation));
+      files["指南-" + v + ".docx"] = await readFile(join(dir, v + ".docx"));
+    } catch {
+      requireThat(false, 503, "UNAVAILABLE");
+    }
+  }
+  files["成果清单.xlsx"] = new Uint8Array(await book.xlsx.writeBuffer());
+  return Buffer.from(zipSync(files, { level: 1 }));
+}
+function unpack(base64: string) {
+  const docs: Doc[] = [];
+  try {
+    let total = 0,
+      count = 0;
+    const files = unzipSync(Buffer.from(base64, "base64"), {
+      filter: (f) => {
+        valid(
+          ++count <= 250 && !f.name.includes("..") && !/^[\\/]|:/.test(f.name),
+        );
+        total += f.originalSize;
+        valid(total <= 24 * 1024 * 1024);
+        return f.name.endsWith(".json");
+      },
+    });
+    for (const file of Object.values(files)) {
+      const d = documentInput.parse(
+        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file)),
+      );
+      publishable(d);
+      docs.push(d);
+    }
+  } catch {
+    valid(false, "Invalid ZIP or document");
+  }
+  valid(docs.length && docs.length <= 50);
+  return docs;
+}
+export const exchange = [
+  post(
+    "/exports",
+    "requestExport",
+    z.strictObject({
+      format: z.enum(["json", "zip"]),
+      entries: z
+        .array(
+          z.strictObject({
+            name: z.string().regex(/^[\p{L}\p{N}_-]{1,80}$/u),
+            source: target,
+          }),
+        )
+        .min(1)
+        .max(50),
+    }),
+    async ({ db, user }, b) => {
+      valid(b.format === "zip" || b.entries.length === 1);
+      const entries: Entry[] = [];
+      for (const entry of b.entries) {
+        const document = await readTarget(db, user, entry.source);
+        publishable(document);
+        await checkNotation(db, document.notation);
+        entries.push({ ...entry, document });
+      }
+      const key = uid();
+      await db.query(
+        "insert into exports(id,actor,manifest,state) values($1,$2,$3,'queued')",
+        [key, user, { entries, format: b.format }],
+      );
+      return { id: key, state: "queued" };
+    },
+  ),
+  post(
+    "/exports/:job/build",
+    "buildExport",
+    empty,
+    async ({ db, user, params: p }) => {
+      const { m, payload } = await job(db, user, p.job!);
+      const done = { state: "ready", progress: 100 };
+      if (payload) return done;
+      return new OutsideTransaction(
+        user,
+        async () =>
+          m.format === "json"
+            ? Buffer.from(JSON.stringify(m.entries[0]!.document))
+            : pack(m),
+        async (fresh, bytes) => {
+          const latest = await job(fresh, user, p.job!);
+          current(same(m, latest.m));
+          if (!latest.payload)
+            await fresh.query(
+              "update exports set state='ready',payload=$1 where id=$2",
+              [bytes, p.job],
+            );
+          return done;
+        },
+      );
+    },
+  ),
+  get("/exports/:job", "exportStatus", async ({ db, user, params: p }) => {
+    const { state, payload } = await job(db, user, p.job!);
+    return {
+      state,
+      progress: payload ? 100 : 0,
+      downloads: (
+        await db.query("select actor,created from downloads where job=$1", [
+          p.job,
+        ])
+      ).rows,
+    };
+  }),
+  post(
+    "/exports/:job/download",
+    "downloadExport",
+    empty,
+    async ({ db, user, params: p }) => {
+      const { m, payload } = await job(db, user, p.job!);
+      requireThat(payload, 409, "UNAVAILABLE");
+      await db.query("insert into downloads(job,actor) values($1,$2)", [
+        p.job,
+        user,
+      ]);
+      return {
+        filename: m.entries[0]!.name + "." + m.format,
+        base64: payload.toString("base64"),
+      };
+    },
+  ),
+  post(
+    "/imports",
+    "importResults",
+    z.union([
+      z.strictObject({ document: documentInput }),
+      z.strictObject({ zip: z.base64() }),
+    ]),
+    async ({ db, user }, b) => {
+      const docs = "zip" in b ? unpack(b.zip) : [b.document];
+      const results = [];
+      for (const d of docs) {
+        publishable(d);
+        results.push(await put(db, user, d));
+      }
+      return results;
+    },
+  ),
+];

@@ -1,4 +1,5 @@
 {
   "name": "@arg/domain",
-  "private": true
+  "private": true,
+  "types": "./index.ts"
 }
