@@ -176,7 +176,15 @@ try {
   process.env.AI_ENABLED = "false";
   process.env.WECHAT_DEVICE_LOGIN = "isolated";
   if (mode === "--seed") await fixture(pool);
-  else await migrate(pool);
+  else {
+    await migrate(pool);
+    const lab = await pool.query("select 1 from wechat_issuer where app='lab'");
+    assert.equal(
+      lab.rowCount,
+      1,
+      "Start with --seed in a fresh local arg_test database",
+    );
+  }
   const app = await createApp(pool, {
     wechat: async (code) => {
       requireThat(

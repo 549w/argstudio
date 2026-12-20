@@ -25,17 +25,22 @@ export async function identify(
   token: string,
   logout = false,
 ): Promise<string> {
-  const query = logout
-    ? "select actor,channel from sessions where digest=$1 and expires>now() for update"
-    : "select actor,channel from sessions where digest=$1 and expires>now() for share";
-  const s = (await db.query(query, [digest(token)])).rows[0];
+  const production = process.env.NODE_ENV === "production";
+  // Restoring a lab database must never turn simulated phone sessions into production ones.
+  const query = `select s.actor,s.channel from sessions s
+    where s.digest=$1 and s.expires>now()
+    and ($2::text is null or (s.channel='wechat' and exists (
+      select 1 from people p join wechat_issuer w on w.app=split_part(p.wechat,':',1)
+      where p.id=s.actor and w.app=$2 and w.app not in ('','lab')
+    )))`;
+  const s = (
+    await db.query(query + (logout ? " for update of s" : " for share of s"), [
+      digest(token),
+      production ? (process.env.WECHAT_APP_ID ?? "") : null,
+    ])
+  ).rows[0];
   requireThat(
-    token &&
-      s &&
-      (s.channel === "wechat" ||
-        (s.channel === "device"
-          ? deviceLab()
-          : process.env.NODE_ENV !== "production")),
+    token && s && (s.channel !== "device" || deviceLab()),
     401,
     "UNAUTHENTICATED",
   );

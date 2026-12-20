@@ -3040,7 +3040,16 @@ pg(
     vi.stubEnv("NODE_ENV", "production");
     await call(root, "", { client: "web" }, 503);
     await call("/me", "teacher", undefined, 401);
+    vi.stubEnv("WECHAT_APP_ID", "unrelated-app");
+    await call("/me", second.token, undefined, 401);
+    vi.stubEnv("WECHAT_APP_ID", "mini");
     expect((await call("/me", second.token)).id).toBe(second.id);
+    await pool.query("update wechat_issuer set app='lab'");
+    await pool.query("update people set wechat='lab:second' where id=$1", [
+      second.id,
+    ]);
+    vi.stubEnv("WECHAT_APP_ID", "lab");
+    await call("/me", second.token, undefined, 401);
   },
 );
 
