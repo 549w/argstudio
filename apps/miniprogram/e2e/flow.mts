@@ -17,7 +17,9 @@ const mockPath = resolve(root, "scripts/mock.mts");
 const shotsDir = resolve(root, "tmp/miniprogram-e2e");
 const cliPath =
   process.env.WX_DEVTOOLS_CLI ??
-  "C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat";
+  (process.platform === "darwin"
+    ? "/Applications/wechatwebdevtools.app/Contents/MacOS/cli"
+    : "C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat");
 const mockHost = "127.0.0.1";
 const mockPort = 4310;
 const autoPort = 9420;
@@ -100,13 +102,17 @@ async function startMock(): Promise<ChildProcess> {
 }
 
 function runCli(
-  args: string,
+  args: string[],
 ): Promise<{ code: number | null; output: string }> {
   return new Promise((done, reject) => {
     // Node 24 在 Windows 上不能直接 spawn .bat，经 cmd 并把工作目录切到 CLI 目录
     const cli = spawn(
-      process.env.ComSpec ?? "cmd.exe",
-      ["/d", "/s", "/c", `${basename(cliPath)} ${args}`],
+      process.platform === "win32"
+        ? (process.env.ComSpec ?? "cmd.exe")
+        : cliPath,
+      process.platform === "win32"
+        ? ["/d", "/s", "/c", basename(cliPath), ...args]
+        : args,
       {
         cwd: dirname(cliPath),
         stdio: ["ignore", "pipe", "pipe"],
@@ -140,19 +146,15 @@ async function launchAutomation(): Promise<MiniProgram> {
     fail(`找不到开发者工具 CLI：${cliPath}，可用 WX_DEVTOOLS_CLI 指定`);
   }
   if (await portOpen(autoPort)) {
-    // 复用的旧自动化会话会丢失点击或路由调用，先关闭再重新启动
-    await runCli("quit").catch(() => undefined);
-    const deadline = Date.now() + 15000;
-    while ((await portOpen(autoPort)) && Date.now() < deadline) {
-      await sleep(300);
-    }
-    if (await portOpen(autoPort)) {
-      fail(`端口 ${autoPort} 仍被占用，请手动完全退出微信开发者工具后重试`);
-    }
+    fail(`端口 ${autoPort} 已被占用，请先关闭旧的自动化会话`);
   }
-  const { code, output } = await runCli(
-    `auto --project "${projectPath}" --auto-port ${autoPort}`,
-  );
+  const { code, output } = await runCli([
+    "auto",
+    "--project",
+    projectPath,
+    "--auto-port",
+    String(autoPort),
+  ]);
   if (code !== 0) {
     fail(`开发者工具自动化启动失败：${output.trim() || "无输出"}`);
   }

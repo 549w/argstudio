@@ -2,6 +2,11 @@
 <view class="page">
   <view class="page-title">站内通知</view>
 
+  <view wx:if="{{template && state === 'ready'}}">
+    <t-button block variant="outline" disabled="{{reminderBusy}}" bind:tap="changeReminder">{{reminderEnabled ? '关闭微信提醒' : '申请微信提醒'}}</t-button>
+    <view class="hint" wx:if="{{reminderHint}}">{{reminderHint}}</view>
+  </view>
+  <view class="notice-error" wx:if="{{openError}}">{{openError}}</view>
   <view class="card loading-box" wx:if="{{state === 'loading'}}">
     <t-loading theme="circular" size="40rpx" text="正在加载…" />
   </view>
@@ -21,7 +26,7 @@
   </view>
 
   <block wx:if="{{state === 'ready' && items.length > 0}}">
-    <view class="notice-error" wx:if="{{openError}}">{{openError}}</view>
+
     <view class="card">
       <t-cell-group>
         <t-cell

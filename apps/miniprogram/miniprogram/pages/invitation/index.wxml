@@ -113,7 +113,7 @@
         刷新邀请状态
       </t-button>
       <t-button
-        wx:if="{{state === 'ready' || state === 'accepted'}}"
+        wx:if="{{(state === 'ready' || state === 'accepted') && !view.restricted && !view.closed}}"
         variant="text"
         block
         open-type="share"

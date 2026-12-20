@@ -1,9 +1,12 @@
 import {
   listNotifications,
+  readSubscription,
+  updateSubscription,
   markNoticeRead,
   openNotice,
 } from "../../services/api";
-import { client } from "../../services/env";
+import { requestReminder } from "../../services/wechat";
+import { client, env } from "../../services/env";
 import {
   describeError,
   describeNotice,
@@ -17,12 +20,59 @@ let requestSeq = 0;
 Page({
   data: {
     state: "loading" as "loading" | "ready" | "failed",
+    reminderEnabled: false,
+    reminderBusy: false,
+    reminderHint: "",
+    template: env.reminderTemplate ?? "",
     items: [] as NoticeView[],
     openError: "",
     errorText: "",
   },
   onShow() {
     void this.load();
+    if (this.data.template && !this.data.reminderBusy) void this.loadReminder();
+  },
+  async loadReminder() {
+    const token = client.getToken();
+    this.setData({
+      reminderEnabled: false,
+      reminderHint: "",
+      reminderBusy: true,
+    });
+    try {
+      const result = await readSubscription(client);
+      if (token === client.getToken())
+        this.setData({ reminderEnabled: result.allowed });
+    } catch {
+      this.setData({ reminderHint: "无法读取提醒偏好，站内通知仍可使用。" });
+    } finally {
+      this.setData({ reminderBusy: false });
+    }
+  },
+  async changeReminder() {
+    if (this.data.reminderBusy || !this.data.template) return;
+    const token = client.getToken();
+    this.setData({ reminderBusy: true, reminderHint: "" });
+    try {
+      const allowed =
+        !this.data.reminderEnabled &&
+        (await requestReminder(this.data.template));
+      if (token !== client.getToken()) return;
+      const result = await updateSubscription(client, allowed);
+      if (token === client.getToken())
+        this.setData({
+          reminderEnabled: result.allowed,
+          reminderHint: result.allowed
+            ? "已保存提醒偏好，实际送达以微信授权为准。"
+            : "未开启微信提醒，站内通知仍可使用。",
+        });
+    } catch {
+      this.setData({
+        reminderHint: "提醒设置未完成，请稍后重试。站内通知仍可使用。",
+      });
+    } finally {
+      this.setData({ reminderBusy: false });
+    }
   },
   async load() {
     const seq = ++requestSeq;

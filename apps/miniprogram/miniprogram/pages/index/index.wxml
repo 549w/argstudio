@@ -56,7 +56,8 @@
           wx:key="id"
           title="{{item.title}}"
           description="{{item.description}}"
-          note="去接受"
+          t-class-note="invitation-action"
+          note="查看"
           arrow
           hover
           data-id="{{item.id}}"

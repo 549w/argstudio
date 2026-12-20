@@ -502,6 +502,9 @@ test("identity, invitation and progress views use the new contract fields", asyn
   const client = mockClient(url);
   const me = await currentUser(client);
   expect(me).toEqual({ id: "demo-student", displayName: "学生" });
+  expect(identityText({ id: "student", displayName: "student" }, false)).toBe(
+    "student",
+  );
   expect(identityText(me, true)).toBe(
     "学生（demo-student） · 本机模拟身份，不是正式登录",
   );
@@ -974,6 +977,10 @@ test("welcome page clears previous account data on logout and ignores stale resp
   onTestFinished,
 }) => {
   stubWx(onTestFinished);
+  let finishLogout!: () => void;
+  const loggingOut = new Promise<void>((resolve) => {
+    finishLogout = resolve;
+  });
   let releasePreview!: (res: RawResponse) => void;
   const previewPending = new Promise<RawResponse>((resolve) => {
     releasePreview = resolve;
@@ -1000,7 +1007,7 @@ test("welcome page clears previous account data on logout and ignores stale resp
       return previewPending;
     }
     if (req.method === "POST" && path === "/sessions/logout") {
-      return { status: 200, body: { ok: true } };
+      return loggingOut.then(() => ({ status: 200, body: { ok: true } }));
     }
     return { status: 404, body: { code: "NOT_FOUND" } };
   });
@@ -1013,7 +1020,13 @@ test("welcome page clears previous account data on logout and ignores stale resp
     invitationsState: "loading",
   });
 
-  await callPage(page, "logout");
+  const signingOut = callPage(page, "logout");
+  await callPage(page, "onShow");
+  await flush();
+  expect(page.data.invitationsState).toBe("idle");
+  finishLogout();
+  await signingOut;
+  expect(page.data.busy).toBe(false);
   expect(session.getToken()).toBeNull();
   expect(page.data).toMatchObject({
     identity: "未登录，请先用微信登录。",
@@ -1611,4 +1624,96 @@ test("assignments page lists waiting tasks separately from assignments", async (
     currentTarget: { dataset: { id: "a1" } },
   });
   expect(stub.navigations).toEqual(["/pages/assignment/index?id=a1"]);
+});
+
+test("private cards bind encrypted evidence to the current invitation and never reshare it", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const { privateProof } =
+    await import("../apps/miniprogram/miniprogram/services/wechat");
+  let valid = true;
+  Object.assign(wx, {
+    getEnterOptionsSync: () => ({
+      path: "pages/invitation/index",
+      query: { id: "secret" },
+      shareTicket: "ticket",
+    }),
+    authPrivateMessage: ({
+      success,
+      shareTicket,
+    }: WechatMiniprogram.AuthPrivateMessageOption) => {
+      expect(shareTicket).toBe("ticket");
+      success!({
+        valid,
+        encryptedData: "encrypted",
+        iv: "vector",
+        errMsg: "ok",
+      });
+    },
+  });
+  expect(await privateProof("unrelated")).toBeUndefined();
+  const posts: unknown[] = [];
+  usePageClient(onTestFinished, (req) => {
+    if (req.method === "POST") posts.push(req.body);
+    return {
+      status: 200,
+      body: invitationFixture({
+        restricted: true,
+        canAccept: req.method === "GET",
+        status: req.method === "GET" ? "pending" : "accepted",
+        allocation: req.method === "GET" ? "pending" : "waiting",
+      }),
+    };
+  });
+  session.setToken("test");
+  const page = await getPage("invitation");
+  await callPage(page, "onLoad", { id: "secret" });
+  await callPage(page, "load");
+  expect(await callPage(page, "onShareAppMessage")).toMatchObject({
+    path: "/pages/index/index",
+  });
+  await callPage(page, "accept");
+  expect(posts).toEqual([
+    { proof: JSON.stringify({ encryptedData: "encrypted", iv: "vector" }) },
+  ]);
+  valid = false;
+  await expect(privateProof("secret")).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+});
+
+test("reminders require template consent and preserve in-app notifications on rejection", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  let consent = "reject";
+  Object.assign(wx, {
+    requestSubscribeMessage: ({
+      success,
+    }: WechatMiniprogram.RequestSubscribeMessageOption) =>
+      success!({ errMsg: "ok", sample: consent }),
+  });
+  const writes: unknown[] = [];
+  usePageClient(onTestFinished, (req) => {
+    writes.push(req.body);
+    return { status: 200, body: req.body };
+  });
+  session.setToken("signed-in");
+  const page = await getPage("notifications");
+  page.setData({ template: "sample", items: [{ id: "notice" }] });
+  await callPage(page, "changeReminder");
+  expect(page.data).toMatchObject({
+    reminderEnabled: false,
+    items: [{ id: "notice" }],
+  });
+  consent = "accept";
+  await callPage(page, "changeReminder");
+  expect(page.data.reminderEnabled).toBe(true);
+  await callPage(page, "changeReminder");
+  expect(writes).toEqual([
+    { allowed: false },
+    { allowed: true },
+    { allowed: false },
+  ]);
 });

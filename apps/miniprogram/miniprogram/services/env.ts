@@ -7,6 +7,7 @@ export interface Env {
   label: string;
   baseUrl: string;
   mockToken: string | null;
+  reminderTemplate?: string;
 }
 
 export const ENVS: Record<Env["name"], Env> = {

@@ -92,12 +92,12 @@ pnpm --filter @arg/miniprogram test:e2e
 
 前置条件：
 
-- 安装并登录微信开发者工具（本次验证版本 Stable 2.01.2510290，基础库 2.32.3），在“设置 → 安全设置”打开服务端口；可用环境变量 `WX_DEVTOOLS_CLI` 指定 `cli.bat` 路径。
+- 安装并登录微信开发者工具（本次验证版本 Stable 2.01.2510290，基础库 2.32.3），在“设置 → 安全设置”打开服务端口；macOS 默认使用 /Applications/wechatwebdevtools.app/Contents/MacOS/cli，Windows 使用 cli.bat。两端均可用 WX_DEVTOOLS_CLI 指定路径。
 - 已执行过一次“构建 npm”（`miniprogram_npm` 产物不入库）。
 - 本地关闭域名校验（详情 → 本地设置勾选“不校验合法域名”，或保留仅含 `setting.urlCheck=false` 的 `project.private.config.json`，该文件不入库）。不要从旧模板带入其他 private 配置，否则会丢失 `useCompilerPlugins` 导致编译失败。
 - `4310` 端口空闲；被其他程序占用时脚本会直接报错退出（Mock 默认地址固定为 4310）。
 
-脚本会先退出旧的自动化会话，再用 CLI 以 `--auto-port 9420` 启动自动化；结束或失败时关闭自动化连接并停止 Mock。若当前工具的自动化不支持截图，会打印提示并跳过截图；支持时截图写入 `tmp/miniprogram-e2e/`（已忽略，不入库）。断言以页面数据和元素文案为准。
+若 9420 已占用，脚本退出并保留已有会话。端口空闲时用 CLI 以 `--auto-port 9420` 启动自动化；结束或失败时关闭自动化连接并停止 Mock。若当前工具的自动化不支持截图，会打印提示并跳过截图；支持时截图写入 `tmp/miniprogram-e2e/`（已忽略，不入库）。断言以页面数据和元素文案为准。
 
 注意：微信开发者工具的自动化对 `reLaunch` 和点击偶发超时或丢事件，脚本对路由跳转做了重试；其中已压栈页面再次 `navigateTo` 在自动化里可能不生效（模拟器手动操作正常），流程对需要继续跳转的页面改用 `reLaunch` 重新进入。重试仍失败时先完全退出开发者工具再重跑。`project.config.json` 需保持 `"es6": true`，否则懒加载页面中的 TDesign npm 组件（ESM 产物）会加载失败；TDesign 列表项使用 `bind:click`（组件抛出自定义 `click` 事件）而非 `bind:tap`；相邻的 `wx:if/wx:elif/wx:else` 若复用同一 TDesign 自定义组件节点，可能导致事件绑定停留在旧分支，页面中改用独立 `wx:if` 块或统一为一个固定处理函数的按钮。
 
@@ -108,6 +108,12 @@ pnpm --filter @arg/miniprogram test:e2e
 - 待接受邀请：欢迎页用 `GET /invitations` 列出并逐条 `GET /invitations/{id}` 预览；类型已对齐 0.6.1 新增的 `title,creatorId,inviter,role,restricted,expiresAt`，条目展示角色、阶段、邀请方与受限提示，预览失败时用列表字段保留标题并显示该项原因，列表失败时明确显示错误与重试，不再静默显示为空列表；接受资格始终以打开邀请页后的 `canAccept` 为准。
 - 待分派：`group` 邀请接受后 `allocation=waiting` 无分派 ID，邀请页与任务列表明确显示“待分派”且不提供进度跳转；“我参与的任务”通过 `GET /tasks` 与 `GET /assignments` 左连接区分待分派与已分派。
 - 登录：三端只用微信登录，首次与后续共用 `POST /sessions/wechat`，无需预先绑定 ARG 账号；`wx.login` 临时代码换令牌、`GET /me` 检查身份、`POST /sessions/logout` 退出均已实现，测试环境（`env.mockToken` 为空）显示登录/退出按钮；Mock 支持 `demo-code`（成功）与 `unverified`（503 `PROVIDER_UNAVAILABLE`）。尚未真机验证；Mock 模式仍用固定模拟身份，不是正式登录。
-- 站内通知与订阅偏好：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 与 `GET/POST /subscriptions` 已接入服务层；点击通知先重查可见通知，禁止从通知内容推导权限，失权（`FORBIDDEN`/`NOT_FOUND`/`UNAVAILABLE`）时提示原因、不跳转并从本地列表移除该条。`GET /subscriptions` 只表示服务端消息投递偏好，不代表微信平台授权或送达；订阅消息模板 ID 与字段由服务端配置、契约未暴露给客户端，暂无法调用 `wx.requestSubscribeMessage`，模板、触发条件和真机跳转待与后端核对。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
+- 站内通知与订阅偏好：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 与 `GET/POST /subscriptions` 已接入服务层；点击通知先重查可见通知，禁止从通知内容推导权限，失权（`FORBIDDEN`/`NOT_FOUND`/`UNAVAILABLE`）时提示原因、不跳转并从本地列表移除该条。`GET /subscriptions` 只表示服务端消息投递偏好，不代表微信平台授权或送达；在 services/env.ts 的测试环境配置与服务端一致的 reminderTemplate（仅公开模板 ID）后，站内通知页提供微信提醒入口。用户点击后调用 wx.requestSubscribeMessage，接受时启用偏好，拒绝或关闭时禁用。缺少模板时隐藏入口，站内通知仍可用。服务端订阅消息落地页为 `pages/index/index?notice=<id>`，欢迎页已处理。
 - AppID：`project.config.json` 中的 AppID 来自当前模板，正式项目 AppID 由负责人确认。
 - 验证范围：开发者工具自动化与页面级单测已覆盖模拟器内的邀请、待分派、多份选择、列表、进度、通知、登录错误与失效场景；真机预览、两账号转发、订阅消息模板与私密消息、`miniprogram-ci` 上传、正式微信登录尚未验证。
+
+## 本地联调与平台边界
+
+- 按 apps/server/README.md 的临时数据库步骤运行 scripts/client-scenarios.mts，随后使用 --pending 和 --restricted 追加两份邀请，启动 NestJS。仅在模拟器的本地副本把 mock 的 baseUrl 换成本机服务地址、label 换为本机服务说明。demo-student 是临时测试身份，不能用于发布或验证正式登录。
+- 验证首页退出时切回前台、受限卡片的核验和提醒拒绝可运行 pnpm --filter @arg/miniprogram test。自动化使用替身测试平台回调，真机还需两个微信身份、已获准域名和模板。
+- 受限邀请禁用二次转发。入口路径和邀请 ID 与当前微信卡片一致时才使用 shareTicket 调用 wx.authPrivateMessage。proof 仅传递 encryptedData 和 iv 的 JSON 字符串，服务端仍负责解密和匹配邀请活动。不能用客户端 valid 代替服务端授权。当前服务未启用真实资格提供方，未验证平台签发、解密或送达，核验不可用时保留邀请，不转成公开邀请。

@@ -46,6 +46,8 @@ Page({
     void this.refresh();
   },
   async refresh() {
+    // 登录或注销中的前台事件不能重启旧会话的读取。
+    if (this.data.busy) return;
     const gen = ++generation;
     const ready = await this.loadIdentity(gen);
     if (!ready || gen !== generation) return;
@@ -172,7 +174,7 @@ Page({
     void this.refresh();
   },
   retryInvitations() {
-    if (this.data.invitationsState === "loading") return;
+    if (this.data.busy || this.data.invitationsState === "loading") return;
     const gen = ++generation;
     this.setData({
       invitations: [],

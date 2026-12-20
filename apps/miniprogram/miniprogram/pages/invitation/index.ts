@@ -3,6 +3,7 @@ import {
   type Invitation,
   previewInvitation,
 } from "../../services/api";
+import { privateProof } from "../../services/wechat";
 import { loginWithWechat } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
@@ -52,6 +53,7 @@ Page({
       });
       return;
     }
+    wx.hideShareMenu?.({});
     this.setData({ id });
   },
   onShow() {
@@ -162,6 +164,7 @@ Page({
         }
       },
       () => seq === requestSeq && client.getToken() === token,
+      view.restricted ? () => privateProof(id) : undefined,
     );
     if (seq !== requestSeq || client.getToken() !== token) return;
     if (result.kind === "rejected") {
@@ -248,6 +251,18 @@ Page({
     }
   },
   onShareAppMessage() {
+    if (
+      !this.data.view ||
+      this.data.view.restricted ||
+      this.data.view.closed ||
+      !["ready", "accepted"].includes(this.data.state)
+    ) {
+      return {
+        title: "ARG",
+        path: "/pages/index/index",
+        imageUrl: "/assets/share-cover.png",
+      };
+    }
     return {
       title: "ARG 任务邀请",
       path: "/pages/invitation/index?id=" + encodeURIComponent(this.data.id),

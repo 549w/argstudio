@@ -110,10 +110,15 @@ export async function acceptWithRecheck(
   id: string,
   onRecheck: () => void = () => {},
   isCurrent: () => boolean = () => true,
+  getProof?: () => Promise<string | undefined>,
 ): Promise<AcceptResult> {
   const token = client.getToken();
   try {
-    const response = await acceptInvitation(client, id);
+    const proof = getProof ? await getProof() : undefined;
+    checkIdentity(client, token);
+    if (!isCurrent())
+      return { kind: "rejected", error: new ApiError("UNKNOWN") };
+    const response = await acceptInvitation(client, id, proof);
     checkIdentity(client, token);
     if (!isCurrent())
       return { kind: "rejected", error: new ApiError("UNKNOWN") };

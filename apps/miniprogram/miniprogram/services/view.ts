@@ -103,7 +103,10 @@ export function submissionText(
 }
 
 export function identityText(identity: Identity, mock: boolean): string {
-  const base = identity.displayName + "（" + identity.id + "）";
+  const base =
+    identity.displayName === identity.id
+      ? identity.id
+      : identity.displayName + "（" + identity.id + "）";
   return mock ? base + " · 本机模拟身份，不是正式登录" : base;
 }
 
