@@ -1,5 +1,6 @@
 import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
 import { legacy, legacy010, legacy013, verifyHistory } from "./legacy.ts";
+import exportLog from "../packages/contracts/examples/export-status.json";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
@@ -444,7 +445,7 @@ pg(
 pg(
   "JSON and ZIP round trips preserve nested links; draft holes and revoked downloads fail",
   async ({ onTestFinished }) => {
-    const { call, close } = await setup();
+    const { call, close, url } = await setup();
     onTestFinished(close);
     const before = process.env.GUIDE_DIR;
     const dir = await mkdtemp(join(tmpdir(), "arg-guide-"));
@@ -511,11 +512,9 @@ pg(
       attachment({ ...diagram, png: brokenPng.toString("base64") }),
     );
     await call("/exports/" + failed.id + "/build", "other", {}, 400);
-    expect(await call("/exports/" + failed.id, "other")).toMatchObject({
-      state: "failed",
-      failureCode: "INVALID_REQUEST",
-      retryable: false,
-    });
+    expect(await call("/exports/" + failed.id, "other")).toEqual(
+      exportLog.invalidStatus.response,
+    );
     await call("/exports/" + failed.id + "/download", "other", {}, 409);
     const illustrated = await call("/exports", "other", attachment(diagram));
     const illustratedPath = "/exports/" + illustrated.id;
@@ -524,18 +523,14 @@ pg(
       JSON.stringify({ ...sample.notation, labels: {} }),
     );
     await call(illustratedPath + "/build", "other", {}, 503);
-    expect(await call(illustratedPath, "other")).toMatchObject({
-      state: "failed",
-      failureCode: "UNAVAILABLE",
-      retryable: true,
-    });
+    expect(await call(illustratedPath, "other")).toEqual(
+      exportLog.retryable.response,
+    );
     await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
     await call(illustratedPath + "/build", "other", {});
-    expect(await call(illustratedPath, "other")).toMatchObject({
-      state: "ready",
-      failureCode: null,
-      retryable: false,
-    });
+    expect(await call(illustratedPath, "other")).toEqual(
+      exportLog.ready.response,
+    );
     const bundle = await call(illustratedPath + "/download", "other", {});
     expect(
       Buffer.from(bundle.base64, "base64").includes(
@@ -552,6 +547,17 @@ pg(
     await call(largePath + "/build", "other", {});
     const { base64: zip } = await call(largePath + "/download", "other", {});
     expect(zip.length).toBeGreaterThan(10 * 1024 * 1024);
+    // The import exception must not increase the JSON parser limit on other routes.
+    const oversized = await fetch(url + "/exports", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        authorization: "Bearer other",
+      },
+      body: JSON.stringify({ zip }),
+    });
+    await oversized.text();
+    expect(oversized.status).toBe(413);
     const [largeDoc] = await call("/imports", "other", { zip });
     expect(largeDoc.relations).toEqual(sample.relations);
     await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
