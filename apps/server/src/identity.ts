@@ -1,7 +1,14 @@
+import type { Pool } from "pg";
 import { sealSession } from "./private-message.ts";
 import { z } from "zod";
 import { digest, requireThat, uid, type Db } from "./db.ts";
 import { get, post, empty, title } from "./http.ts";
+export async function clearExpiredKeys(pool: Pool) {
+  await pool.query(
+    "update sessions set wechat_key=null where wechat_key is not null and expires<=now()",
+  );
+}
+
 export async function identify(
   db: Db,
   token: string,

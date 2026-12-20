@@ -5,6 +5,7 @@ import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
 import type { Doc } from "../apps/server/src/db.ts";
+import { clearExpiredKeys } from "../apps/server/src/identity.ts";
 import { deadlines, deliver } from "../apps/server/src/notifications.ts";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
@@ -2686,7 +2687,7 @@ pg(
     const original = globalThis.fetch;
     const key = randomBytes(16);
     let count = 0;
-    let duringIssue: (() => Promise<void>) | undefined;
+    const hooks: { duringIssue?: () => Promise<void> } = {};
     vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
       const url = new URL(input);
       if (url.hostname === "127.0.0.1") return original(input, options);
@@ -2705,7 +2706,7 @@ pg(
       )
         throw Error("unknown adapter");
       const activity_id = "private-" + ++count;
-      if (duringIssue) await duringIssue();
+      await hooks.duringIssue?.();
       return Response.json({
         errcode: 0,
         activity_id,
@@ -2734,6 +2735,9 @@ pg(
     const accept = path + "/accept";
     await call(issue, first.token, {}, 403);
     await call((await invite(false)) + "/private-activity", "teacher", {}, 400);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    await call(issue, "teacher", {}, 503);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
     expect(count).toBe(0);
     const [a, b] = await Promise.all([
       call(issue, "teacher", {}),
@@ -2790,8 +2794,20 @@ pg(
     expect(accepted.assignments).toHaveLength(1);
     await call("/sessions/logout", first.token, {});
     expect(await call(accept, second.token, {})).toEqual(accepted);
+    await pool.query("update sessions set expires=now() where digest=$1", [
+      digest(second.token),
+    ]);
+    await clearExpiredKeys(pool);
+    expect(
+      (
+        await pool.query(
+          "select digest from sessions where wechat_key is not null",
+        )
+      ).rowCount,
+    ).toBe(0);
+    await call(accept, second.token, {}, 401);
     const withdrawn = await invite();
-    duringIssue = async () => {
+    hooks.duringIssue = async () => {
       await call(withdrawn + "/revoke", "teacher", {});
     };
     await call(withdrawn + "/private-activity", "teacher", {}, 410);

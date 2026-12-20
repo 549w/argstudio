@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { transaction } from "./db.ts";
+import { clearExpiredKeys } from "./identity.ts";
 import { announce } from "./access.ts";
 // Poll current rows, not timer snapshots. Rescheduling advances epoch under the same lock.
 export async function deadlines(pool: Pool) {
@@ -100,6 +101,7 @@ export function schedule(pool: Pool) {
     if (busy) return;
     busy = true;
     try {
+      await clearExpiredKeys(pool);
       await deadlines(pool);
       if (templateConfig()) {
         for (let i = 0; i < 10; i++) if (!(await deliver(pool))) break;
