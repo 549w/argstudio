@@ -1,0 +1,102 @@
+{
+  "invalidCreated": {
+    "method": "POST",
+    "path": "/exports",
+    "status": 200,
+    "response": {
+      "id": "71784b69-963c-4fd0-ae62-ebbfefcdbb65",
+      "state": "queued"
+    }
+  },
+  "invalidBuild": {
+    "method": "POST",
+    "path": "/exports/71784b69-963c-4fd0-ae62-ebbfefcdbb65/build",
+    "status": 400,
+    "response": {
+      "code": "INVALID_REQUEST",
+      "issues": ["Invalid PNG"]
+    }
+  },
+  "invalidStatus": {
+    "method": "GET",
+    "path": "/exports/71784b69-963c-4fd0-ae62-ebbfefcdbb65",
+    "status": 200,
+    "response": {
+      "state": "failed",
+      "progress": 0,
+      "failureCode": "INVALID_REQUEST",
+      "retryable": false,
+      "downloads": []
+    }
+  },
+  "notReady": {
+    "method": "POST",
+    "path": "/exports/71784b69-963c-4fd0-ae62-ebbfefcdbb65/download",
+    "status": 409,
+    "response": {
+      "code": "UNAVAILABLE"
+    }
+  },
+  "created": {
+    "method": "POST",
+    "path": "/exports",
+    "status": 200,
+    "response": {
+      "id": "3dfd22ec-50e3-45b6-8cdf-60a30fdf6724",
+      "state": "queued"
+    }
+  },
+  "queued": {
+    "method": "GET",
+    "path": "/exports/3dfd22ec-50e3-45b6-8cdf-60a30fdf6724",
+    "status": 200,
+    "response": {
+      "state": "queued",
+      "progress": 0,
+      "failureCode": null,
+      "retryable": false,
+      "downloads": []
+    }
+  },
+  "missingGuide": {
+    "method": "POST",
+    "path": "/exports/3dfd22ec-50e3-45b6-8cdf-60a30fdf6724/build",
+    "status": 503,
+    "response": {
+      "code": "UNAVAILABLE"
+    }
+  },
+  "retryable": {
+    "method": "GET",
+    "path": "/exports/3dfd22ec-50e3-45b6-8cdf-60a30fdf6724",
+    "status": 200,
+    "response": {
+      "state": "failed",
+      "progress": 0,
+      "failureCode": "UNAVAILABLE",
+      "retryable": true,
+      "downloads": []
+    }
+  },
+  "rebuilt": {
+    "method": "POST",
+    "path": "/exports/3dfd22ec-50e3-45b6-8cdf-60a30fdf6724/build",
+    "status": 200,
+    "response": {
+      "state": "ready",
+      "progress": 100
+    }
+  },
+  "ready": {
+    "method": "GET",
+    "path": "/exports/3dfd22ec-50e3-45b6-8cdf-60a30fdf6724",
+    "status": 200,
+    "response": {
+      "state": "ready",
+      "progress": 100,
+      "failureCode": null,
+      "retryable": false,
+      "downloads": []
+    }
+  }
+}
