@@ -72,6 +72,8 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
+从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 013，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
+
 009 增加按实时权限过滤的通知视图与索引，010 给每条教学答案分配独立的并发引用。教师先 GET /items/{item}/answer，再用返回的 answerRef 作为替换时的 expected。旧批改保留快照，不补造历史引用。
 
 006 至 008 从 005 升级，保留旧作者和引用。旧共享资料的 legacy_collection 仅用于离线溯源，个人接口不返回。原任务负责人已失权时封存任务，原参与者已失权时停用其分派。核对历史规范冲突、归属和身份来源再决定后续处置，不自动转为个人所有。迁移按文件名排序，事务内串行并校验历史文件摘要。加新迁移，避免改写旧文件。升级前备份，恢复到另一空库核对，原库留存到验证完成。以下为同一 PostgreSQL 实例下使用客户端工具的参考操作，备份文件需置于受控目录。
@@ -83,6 +85,10 @@ pg_restore --exit-on-error --no-owner -d arg_restore arg.dump
 ```
 
 恢复后检查 migrations、revisions、submissions、decisions 的引用，切到隔离端口，核对回执及当前 head，确认旧请求重放不会重复提交。正式切换前按策略作废旧会话并隔离外部通知。演练实际使用停库后的数据目录副本，未执行上面的逻辑备份命令。
+
+## 跨事务操作
+
+模型调用和导出打包用 [OutsideTransaction](src/http.ts) 分开读取、计算和交付。耗时操作期间释放数据库连接。[请求入口](src/app.ts) 在新事务重新核验原会话与身份，[模型](src/ai.ts)、[教学](src/teaching.ts) 和[导出](src/exchange.ts) 各自复核授权及操作所需的版本或策略。权限失效时丢弃结果，冲突时重新读取依据再决定是否重试。已发出的外部请求无法撤回，因此仍须在首次调用前核准数据范围。
 
 ## 契约维护
 
