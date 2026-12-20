@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { json } from "express";
 import type { Request } from "express";
 import { Pool } from "pg";
 import { ZodError } from "zod";
@@ -18,6 +19,7 @@ import { Failure, transaction, valid, requireThat } from "./db.ts";
 import { identify } from "./identity.ts";
 import { routes } from "./routes.ts";
 import {
+  importBodyLimit,
   OutsideTransaction,
   versionId,
   type Endpoint,
@@ -52,7 +54,7 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
         });
         if (!(action instanceof OutsideTransaction)) return action;
         const result = await action.perform();
-        return await transaction(pool, async (db) => {
+        const completed = await transaction(pool, async (db) => {
           requireThat(
             (await identify(db, token)) === action.actor,
             401,
@@ -60,6 +62,9 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
           );
           return action.finish(db, result);
         });
+        // A failed job must commit its status before the HTTP error is raised.
+        if (completed instanceof Failure) throw completed;
+        return completed;
       } catch (err) {
         if (err instanceof Failure)
           throw new HttpException(
@@ -102,6 +107,7 @@ export async function createApp(pool: Pool, providers: Providers = {}) {
     abortOnError: false,
     bodyParser: false,
   });
+  app.use("/imports", json({ limit: importBodyLimit }));
   app.useBodyParser("json", { limit: "10mb" });
   app.enableShutdownHooks();
   return app;

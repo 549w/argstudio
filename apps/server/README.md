@@ -13,7 +13,7 @@ pnpm --filter @arg/server migrate
 pnpm --filter @arg/server start
 ```
 
-开发时可用 `pnpm --filter @arg/server dev`。默认只监听 127.0.0.1 的 4311 端口。Mock 使用 4310。浏览器开发代理转到前者即可切换服务。请求为 JSON，认证头使用 `Authorization: Bearer <token>`。单次请求上限 10 MB，含 Base64 开销。请勿在公开环境启用联调身份。
+开发时可用 `pnpm --filter @arg/server dev`。默认只监听 127.0.0.1 的 4311 端口。Mock 使用 4310。浏览器开发代理转到前者即可切换服务。请求为 JSON，认证头使用 `Authorization: Bearer <token>`。普通请求上限 10 MiB。/imports 允许 24 MiB ZIP 的 Base64 正文及 1 KiB JSON 包装余量，反向代理需同步允许该路径的请求大小。请勿在公开环境启用联调身份。
 
 ## 联调与复现
 
@@ -94,7 +94,7 @@ pnpm --filter @arg/server start
 
 身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
-从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 013，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
+从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 014，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。014 为 exports 增加可空的 failure_code，已有 013 库也须先迁移再启动。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
 
 009 增加按实时权限过滤的通知视图与索引，010 给每条教学答案分配独立的并发引用。教师先 GET /items/{item}/answer，再用返回的 answerRef 作为替换时的 expected。旧批改保留快照，不补造历史引用。
 

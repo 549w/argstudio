@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.6.0"
+    "version": "0.6.1"
   },
   "paths": {
     "/sessions/wechat": {
@@ -4827,7 +4827,14 @@
                   "type": "object",
                   "properties": {
                     "state": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": ["queued", "ready", "failed"]
+                    },
+                    "failureCode": {
+                      "type": ["string", "null"]
+                    },
+                    "retryable": {
+                      "type": "boolean"
                     },
                     "progress": {
                       "type": "integer"
@@ -4840,7 +4847,13 @@
                       }
                     }
                   },
-                  "required": ["state", "progress", "downloads"]
+                  "required": [
+                    "state",
+                    "failureCode",
+                    "retryable",
+                    "progress",
+                    "downloads"
+                  ]
                 }
               }
             }
@@ -4929,6 +4942,7 @@
                     "properties": {
                       "zip": {
                         "type": "string",
+                        "maxLength": 33554432,
                         "format": "base64",
                         "contentEncoding": "base64",
                         "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"

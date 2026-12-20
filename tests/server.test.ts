@@ -39,7 +39,7 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { test, expect, vi } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
@@ -506,6 +506,11 @@ pg(
       attachment({ ...diagram, png: brokenPng.toString("base64") }),
     );
     await call("/exports/" + failed.id + "/build", "other", {}, 400);
+    expect(await call("/exports/" + failed.id, "other")).toMatchObject({
+      state: "failed",
+      failureCode: "INVALID_REQUEST",
+      retryable: false,
+    });
     await call("/exports/" + failed.id + "/download", "other", {}, 409);
     const illustrated = await call("/exports", "other", attachment(diagram));
     const illustratedPath = "/exports/" + illustrated.id;
@@ -514,8 +519,18 @@ pg(
       JSON.stringify({ ...sample.notation, labels: {} }),
     );
     await call(illustratedPath + "/build", "other", {}, 503);
+    expect(await call(illustratedPath, "other")).toMatchObject({
+      state: "failed",
+      failureCode: "UNAVAILABLE",
+      retryable: true,
+    });
     await writeFile(join(dir, "1.2.json"), JSON.stringify(sample.notation));
     await call(illustratedPath + "/build", "other", {});
+    expect(await call(illustratedPath, "other")).toMatchObject({
+      state: "ready",
+      failureCode: null,
+      retryable: false,
+    });
     const bundle = await call(illustratedPath + "/download", "other", {});
     expect(
       Buffer.from(bundle.base64, "base64").includes(
@@ -525,6 +540,16 @@ pg(
     const [restored] = await call("/imports", "other", { zip: bundle.base64 });
     expect(restored.relations).toEqual(sample.relations);
     expect(restored).not.toHaveProperty("diagram");
+    // A non-compressible guide exercises the same Base64 envelope as a large diagram bundle.
+    await writeFile(join(dir, "1.2.docx"), randomBytes(8 * 1024 * 1024));
+    const large = await call("/exports", "other", attachment(diagram));
+    const largePath = "/exports/" + large.id;
+    await call(largePath + "/build", "other", {});
+    const { base64: zip } = await call(largePath + "/download", "other", {});
+    expect(zip.length).toBeGreaterThan(10 * 1024 * 1024);
+    const [largeDoc] = await call("/imports", "other", { zip });
+    expect(largeDoc.relations).toEqual(sample.relations);
+    await writeFile(join(dir, "1.2.docx"), "test-only guide fixture");
     const entries = [{ name: "劳务", source }];
     for (const format of ["json", "zip"]) {
       const job = await call("/exports", "other", { format, entries });

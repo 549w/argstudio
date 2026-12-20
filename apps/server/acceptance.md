@@ -1,6 +1,8 @@
 # 后端第三轮联调与恢复验收
 
-2026-12-20，基于 main 60dc90c、设计基线 v0.56 和[组长交接](https://github.com/549w/argstudio/pull/2#issuecomment-7880723476)。客户端统一参考 **d799043** 的[契约 0.6.0](../../packages/contracts/README.md)。本次无新数据库迁移。既有文书格式保持不变。
+2026-12-20，基于 main 60dc90c、设计基线 v0.56 和[组长交接](https://github.com/549w/argstudio/pull/2#issuecomment-7880723476)。合并前更新至[契约 0.6.1](../../packages/contracts/README.md)。启动前执行迁移 014，以下 013 恢复记录对应修复前的版本。既有文书格式保持不变。
+
+合并前复测通过。三份 920 × 920 RGB 图示与合成指南打包后，约 11.45 MB 的 Base64 请求原样导入成功。损坏 PNG 构建后可查询 failed，缺少匹配指南时可补齐再构建，成功后清除失败码。
 
 ## 两端复现
 

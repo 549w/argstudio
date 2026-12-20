@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.6.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.6.1" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -402,7 +402,13 @@ const responses: Record<string, unknown> = {
   filterLearning: learning,
   requestExport: shape({ id: str, state: str }),
   buildExport: shape({ state: str, progress: num }),
-  exportStatus: shape({ state: str, progress: num, downloads: arr(obj) }),
+  exportStatus: shape({
+    state: { type: "string", enum: ["queued", "ready", "failed"] },
+    failureCode: nullable,
+    retryable: bool,
+    progress: num,
+    downloads: arr(obj),
+  }),
   downloadExport: shape({ filename: str, base64: str }),
   importResults: arr(doc),
 };

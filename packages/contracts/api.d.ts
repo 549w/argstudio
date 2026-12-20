@@ -4049,7 +4049,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        state: string;
+                        /** @enum {string} */
+                        state: "queued" | "ready" | "failed";
+                        failureCode: string | null;
+                        retryable: boolean;
                         progress: number;
                         downloads: {
                             [key: string]: unknown;

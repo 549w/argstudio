@@ -1,6 +1,6 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.6.0**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
+**契约 0.6.1**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
 
 - GET `/invitations` 只列当前用户未接受且仍有效的定向邀请。保留 id、item、task，新增 title、creatorId、inviter、role、restricted、expiresAt。自建样例须补齐字段。按 id 打开邀请再检查 canAccept，列表不代表接收资格。受限邀请核验失败时保留原邀请，不重发普通邀请。
 - GET `/subscriptions` 返回当前用户的消息投递偏好 `{allowed}`，未设置为 false。POST 传相同结构。该值不代表微信平台授权或送达。按 id 重新 GET `/notifications/{id}` 再标记已读，失权时清除本地详情。
@@ -77,3 +77,9 @@ POST `/exports` 选择 zip 时，每项可选传 `diagram: { documentId, version
 ## 工作台交换
 
 [劳务案诊断样例](examples/diagnostics.json) 的 target 指向要替换的要素，issues 是阻断位置。未分类标记保留 null 并由工作台提示，关系空端点、M 方向颠倒等阻断正式定稿、成果导入和导出，返回 422 INVALID_SYNTAX 和要素 ID。允许暂存和提交问题草稿。相同规范版本必须对应相同定义，冲突返回 400 INVALID_REQUEST。模板、任务、批改和授权信息不得混入交换文书。
+
+### 0.6.1 导出状态与 ZIP 回导
+
+GET /exports/{job} 返回 state、progress、failureCode、retryable 和 downloads。queued 等待构建，ready 可下载，failed 时停止轮询。指南缺失或版本不符时返回 UNAVAILABLE，修正后可重试同一任务的 build。损坏 PNG、超出容量等 INVALID_REQUEST 需修改素材或拆分后另建任务。重试成功后 failureCode 为 null，retryable 为 false。
+
+ZIP 压缩后和解压后各不超过 24 MiB。POST /imports 的 JSON 请求上限为 32 MiB 加 1 KiB 包装余量，其他接口仍为 10 MiB。客户端直接传下载得到的 Base64 正文。
