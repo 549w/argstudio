@@ -3793,9 +3793,16 @@ pg(
       ).toEqual([ids.mine, ids.other].sort());
     };
     vi.stubEnv("WECHAT_TEMPLATE_ID", "");
-    await subscriptionCases(url, ids, false, inspect);
+    const setDelivery = async (state: "sent" | "failed") => {
+      const result = await pool.query(
+        "update notices set delivery=$3 where copy=$1 and due_epoch=$2 and kind='due'",
+        [ids.mine, ids.epoch, state],
+      );
+      expect(result.rowCount).toBe(1);
+    };
+    await subscriptionCases(url, ids, false, setDelivery, inspect);
     vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
-    await subscriptionCases(url, ids, true, inspect);
+    await subscriptionCases(url, ids, true, setDelivery, inspect);
   },
 );
 

@@ -211,6 +211,7 @@ export async function subscriptionCases(
     epoch: number;
   },
   configured: boolean,
+  setDelivery: (state: "sent" | "failed") => Promise<void>,
   grants?: (copies: string[]) => Promise<void>,
 ) {
   const actor = "demo-student";
@@ -306,4 +307,11 @@ export async function subscriptionCases(
   await post({ allowed: true });
   await grants?.([ids.other]);
   expect(await read("other")).toEqual({ allowed: true });
+  await post({ allowed: false });
+  for (const state of ["sent", "failed"] as const) {
+    await setDelivery(state);
+    await post(register, 409);
+    expect(await read()).toEqual({ allowed: false });
+    await grants?.([ids.other]);
+  }
 }

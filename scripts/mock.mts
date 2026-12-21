@@ -42,6 +42,8 @@ function validReferences(d: Model["Document"]) {
 }
 
 type DeadlineCopy = {
+  // Delivery of the due notice for this epoch, if one exists.
+  delivery?: "pending" | "sent" | "failed";
   actor: string;
   epoch: number;
   deadline: string | null;
@@ -229,6 +231,7 @@ export function createMock(
             Date.parse(copy.deadline) <= Date.now() ||
             copy.closed ||
             copy.submitted ||
+            (copy.delivery !== undefined && copy.delivery !== "pending") ||
             templateId !== options.templateId
           )
             return error(409, "VERSION_CONFLICT");

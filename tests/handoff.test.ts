@@ -318,11 +318,16 @@ test("subscription contract on Mock with and without a configured template", asy
       epoch: 0,
       deadline: "2099-12-31T00:00:00.000Z",
     };
+    const current = {
+      ...mine,
+      epoch: ids.epoch,
+      delivery: "pending" as "pending" | "sent" | "failed",
+    };
     const app = createMock({
       templateId: configured ? "fixture-id" : undefined,
       copies: new Map(
         Object.entries({
-          a: { ...mine, epoch: 1 },
+          a: current,
           b: { ...mine, actor: "other", epoch: 1 },
           r: { ...mine, actor: "reviewer", reviewer: true, epoch: 1 },
           c: { ...mine, closed: true, epoch: 1 },
@@ -337,6 +342,13 @@ test("subscription contract on Mock with and without a configured template", asy
     await once(app, "listening");
     const addr = app.address();
     if (!addr || typeof addr === "string") throw Error("missing port");
-    await subscriptionCases("http://127.0.0.1:" + addr.port, ids, configured);
+    await subscriptionCases(
+      "http://127.0.0.1:" + addr.port,
+      ids,
+      configured,
+      async (state) => {
+        current.delivery = state;
+      },
+    );
   }
 });
