@@ -4,6 +4,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    outputs:
+      publish: ${{ steps.scope.outputs.publish }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -44,3 +46,62 @@ jobs:
           PGDATABASE: arg_test
           PGUSER: arg
           PGPASSWORD: local-test
+      - name: Identify production changes
+        id: scope
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BASE: ${{ github.event.before }}
+        run: |
+          if ! git diff --quiet "$BASE" "$GITHUB_SHA" -- apps/server apps/workbench packages ops .github/workflows/check.yml package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ':(exclude)**/*.md'; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build production bundle on main
+        if: steps.scope.outputs.publish == 'true'
+        run: |
+          bash ops/bundle.sh "$RUNNER_TEMP/arg.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.publish == 'true'
+        with:
+          name: arg-production
+          path: ${{ runner.temp }}/arg.tar.gz
+          retention-days: 2
+          overwrite: true
+          if-no-files-found: error
+  deploy:
+    needs: verify
+    if: needs.verify.outputs.publish == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: arg-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arg-production
+      - name: Publish verified main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPLOAD_KEY: ${{ secrets.ARG_UPLOAD_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+            echo "Superseded by newer main"
+            exit 0
+          fi
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPLOAD_KEY" > "$key"
+          echo 'arg.imjhy.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN8L++IuzjhfzSC2NZE76gmm9l6MNTCAolKYBIye33G6' > known_hosts
+          digest=$(sha256sum arg.tar.gz | cut -d' ' -f1)
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arg-$digest" | jq -er .value)
+          echo "::add-mask::$token"
+          { printf '%s %s\n' "$digest" "$token"; cat arg.tar.gz; } |
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+              -i "$key" arg-upload@arg.imjhy.com
