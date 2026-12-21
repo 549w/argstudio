@@ -3569,3 +3569,76 @@ pg(
     );
   },
 );
+
+pg(
+  "E07 E12 E13 a pending reminder cannot survive reopening, withdrawal or expiry",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const login = await call("/sessions/wechat", "", { code: "first" });
+    const due = new Date(Date.now() + 3600000);
+    const send = vi.fn(async () => true);
+    const register = (assignmentId: string, epoch: number, status = 200) =>
+      call(
+        "/subscriptions",
+        login.token,
+        {
+          allowed: true,
+          deadline: { assignmentId, epoch, templateId: "fixture-id" },
+        },
+        status,
+      );
+    const queued = async () => {
+      const copy = await acceptDue(call, login, due);
+      await register(copy, 0);
+      await deadlines(pool);
+      const { assignment } = await call("/assignments/" + copy, login.token);
+      return { copy, path: "/items/" + assignment.taskDocumentId };
+    };
+    const a = await queued();
+    const schedule = a.path + "/schedule";
+    await call(schedule, "teacher", { action: "close", epoch: 0 });
+    await call(schedule, "teacher", {
+      action: "reopen",
+      epoch: 1,
+      deadline: due.toISOString(),
+    });
+    await deadlines(pool);
+    await register(a.copy, 0, 409);
+    expect(await deliver(pool, send)).toBe(false);
+    const { rows } = await pool.query(
+      "select id,due_epoch from notices where kind='due' and copy=$1 order by due_epoch",
+      [a.copy],
+    );
+    expect(rows.map((r) => r.due_epoch)).toEqual([0, 2]);
+    await register(a.copy, 2);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "other-template");
+    expect(await deliver(pool, send)).toBe(false);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    await call(a.path + "/revoke", "teacher", { actor: login.id });
+    await call("/notifications/" + rows[1].id, login.token, undefined, 403);
+    await register(a.copy, 2, 403);
+    expect(await deliver(pool, send)).toBe(false);
+
+    const b = await queued();
+    await pool.query(
+      "update cases set deadline=now()-interval '1 second' where id=(select item from assignments where id=$1)",
+      [b.copy],
+    );
+    // Check the gap before the scheduler marks the case closed, then check again.
+    expect(await deliver(pool, send)).toBe(false);
+    await deadlines(pool);
+    expect(await deliver(pool, send)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(
+      (await pool.query("select 1 from notices where attempts>0")).rowCount,
+    ).toBe(0);
+    await call("/subscriptions", login.token, { allowed: false });
+    expect((await pool.query("select 1 from deadline_grants")).rowCount).toBe(
+      0,
+    );
+  },
+);
