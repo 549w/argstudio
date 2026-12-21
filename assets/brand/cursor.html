@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARG · 光标字标 02</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 5vw 40px;max-width:1440px;font:14px Arial,sans-serif;background:#f5f5f3}
+header,footer,section,article,label{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{height:80px}a,button{color:inherit}a{text-decoration:none}
+main,article{background:white;display:grid;place-items:center;border-radius:10px}
+main{height:clamp(230px,42vh,500px)}main svg{width:min(62%,65vh)}
+section{margin:16px 0 28px}article{height:clamp(130px,24vh,280px);flex:1}
+article:first-child{background:black;color:white;flex:2}article:first-child svg{width:min(55%,37vh)}
+.icon{display:grid;place-items:center;background:black;color:white;width:min(15vh,18vw);aspect-ratio:1;border-radius:24%}
+.icon svg{width:70%}article:last-child .icon{border-radius:50%}
+footer{flex-wrap:wrap}input{accent-color:black;width:92px}button{border:1px solid #aaa;border-radius:6px;padding:7px 12px;cursor:pointer}
+svg{fill:currentColor;display:block}
+@media(max-width:680px){section{flex-wrap:wrap}article:first-child{flex:auto;width:100%}main svg{width:85%}label{width:100%}input{flex:1}}
+</style>
+<header><b>02　光标字标　/　Argument Studio</b><button id="compare">查看上一版</button><a href="index.html">第一轮 ↗</a></header>
+<main></main>
+<section><article></article><article><div class="icon"></div></article><article><div class="icon"></div></article></section>
+<footer>
+<label>左转角度<input type="range" min="12" max="24" value="19"><output></output></label>
+<label>笔画粗细<input type="range" min="12" max="22" value="18"><output></output></label>
+<label>字距<input type="range" min="4" max="24" value="11"><output></output></label>
+<label>圆点直径<input type="range" min="18" max="30" value="24"><output></output></label>
+<button>重置</button>
+</footer>
+<script>
+const inputs=[...document.querySelectorAll('input')]
+let previous=false
+function draw(){
+ const settings=inputs.map(i=>i.nextElementSibling.value=i.valueAsNumber)
+ const [x,l,g,diameter]=settings
+ const angle=x*Math.PI/180
+ const width=100*Math.cos(2*angle)
+ const h=l/2,b=32-h
+ const axis=Math.PI/4-angle
+ const onAxis=y=>width-y*Math.tan(axis)
+ const radius=diameter/2, notch=Math.min(64,100-diameter-10)
+ const scale=Math.cos(angle), shaft=l*Math.SQRT1_2/scale
+ const tail=onAxis(100), half=h/Math.cos(axis)
+ const point=(u,v)=>[width+scale*((u-100)*Math.cos(angle)+v*Math.sin(angle)),scale*(v*Math.cos(angle)-(u-100)*Math.sin(angle))].join(' ')
+ const a=previous
+   ? `<path d="M${width} 0L0 ${100*Math.sin(2*angle)} ${point(36,64-shaft)} ${tail-half} 100H${tail+half}L${point(64-shaft,64)} ${width} 100Z"/>`
+   : `<path d="M${width} 0L0 ${100*Math.sin(2*angle)} ${onAxis(notch)} ${notch} ${width} 100Z"/><circle cx="${onAxis(100-radius)}" cy="${100-radius}" r="${radius}"/>`
+ const bowl=36, leg=34
+ const start=30, offset=h*Math.hypot(1,leg/44)
+ const r=`<g transform="translate(${width+g})"><path stroke="currentColor" fill="none" stroke-width="${l}" d="M0 ${h}H${bowl}a${b} ${b} 0 0 1 0 ${2*b}H0"/><path d="M${start-offset} 56h${2*offset}l${leg} 44H${start+leg-offset}Z"/></g>`
+ const last=width+72+2*g, rad=50-h, k=rad*Math.SQRT1_2
+ const end=`<path transform="translate(${last})" fill="none" stroke="currentColor" stroke-width="${l}" d="M${51+k} ${50-k}A${rad} ${rad} 0 1 0 ${51+k} ${50+k}V${50+h*.5}H50"/>`
+ document.querySelectorAll('main,article:first-child').forEach(e=>e.innerHTML=`<svg aria-label="ARG" viewBox="-2 -8 ${last+102} 116">${a+r+end}</svg>`)
+ document.querySelectorAll('.icon').forEach(e=>e.innerHTML=`<svg aria-label="右上箭头" viewBox="${width/2-69+5*138/(144*0.7)} -19 138 138">${a}</svg>`)
+}
+inputs.forEach(i=>i.oninput=draw)
+document.querySelector('#compare').onclick=e=>{
+ previous=!previous
+ e.target.textContent=previous?'返回新版':'查看上一版'
+ inputs.forEach(i=>i.disabled=previous)
+ document.querySelector('footer').style.visibility=previous?'hidden':'visible'
+ draw()
+}
+document.querySelector('footer button').onclick=()=>{inputs.forEach(i=>i.value=i.defaultValue);draw()}
+draw()
+</script>
+</html>

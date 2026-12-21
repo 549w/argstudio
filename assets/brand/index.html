@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARG · Logo Playground</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1680px;padding:0 4vw 40px;font:14px/1.5 "Helvetica Neue",Arial,"PingFang SC",sans-serif;background:#f6f6f4;color:#111}
+header,.row,nav,.bar,.views,label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{height:78px;border-bottom:1px solid #ccc}
+.brand{font:bold 25px Arial;letter-spacing:-1px}
+.brand span{margin-left:18px;border-left:1px solid #bbb;padding-left:18px;font:14px Arial;letter-spacing:0;vertical-align:middle}
+small,output,.num{font:12px Menlo,monospace;letter-spacing:.04em}
+small{color:#666}
+main{display:grid;grid-template-columns:minmax(0,2.35fr) minmax(310px,1fr);gap:3vw}
+.bar{min-height:88px;flex-wrap:wrap;padding:14px 0}
+h1,h2{font-size:20px;font-weight:600;margin:0;letter-spacing:-.03em}
+button{cursor:pointer;font:inherit;border:none;background:none;color:inherit;padding:6px 11px;border-radius:5px}
+button:hover{background:#dededb}
+nav{gap:1px;background:#e9e9e6;padding:3px;border-radius:8px;font-size:13px}
+nav [aria-pressed=true]{background:white;box-shadow:0 1px 3px #0002}
+#invert{border:1px solid #ccc;font-size:13px}
+#invert[aria-pressed=true]{background:black;color:white}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.card{display:flex;flex-direction:column;text-align:left;background:white;padding:13px;aspect-ratio:.87;border:1px solid transparent;min-width:0}
+.card:hover{background:white;border-color:#aaa}
+.card[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+.card[aria-pressed=true] .num:after{content:'●';float:right;font-size:10px}
+.num{width:100%}
+.reverse .card{background:black;color:white}
+.center{display:flex;align-items:center;justify-content:center}
+.art{flex:1;width:100%;min-height:0}
+svg{display:block;flex:none}
+.mask{border-radius:50%;overflow:hidden}
+.tile{border-radius:23%;overflow:hidden}
+.lock{display:flex;align-items:center;gap:.14em}
+.word{width:2.22em;height:.8em}
+#stage{background:black;color:white;aspect-ratio:1.38;border-radius:6px;position:relative}
+#stage button{position:absolute;bottom:12px;right:12px;border:1px solid #888;font-size:12px}
+#stage button:hover{background:#8885}
+#stage.light{background:white;color:black}
+p{color:#555;min-height:3em;margin:15px 0}
+.controls{border-top:1px solid #ccc;padding-top:12px}
+.controls button{font-size:13px;padding-right:4px}
+label{margin:15px 0;font-size:13px}
+label span{width:66px}
+input{min-width:0;flex:1;accent-color:black}
+output{width:26px;text-align:right}
+.views{margin-top:22px;border-top:1px solid #ccc;padding-top:21px;gap:18px;flex-wrap:wrap;justify-content:flex-start}
+figure{margin:0;text-align:center}
+figure div.center{height:68px}
+figcaption{font:12px/2 Menlo,monospace;color:#666}
+figure:last-child{margin-left:auto}
+footer{border-top:1px solid #ccc;margin-top:32px;padding-top:16px;color:#666;font-size:12px}
+@media(max-width:1100px){#grid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:880px){main{display:block}#grid{grid-template-columns:repeat(4,1fr)}#stage{height:260px;aspect-ratio:auto}}
+@media(max-width:620px){#grid{grid-template-columns:repeat(2,1fr)}.card{aspect-ratio:1}.bar{min-height:64px}header small{display:none}nav{width:100%;order:3}nav button{flex:1;padding:6px 2px}.views{gap:12px}figure:last-child{margin:auto}}
+</style>
+<header><div class="brand">ARG<span>Argument Studio</span></div><a href="cursor.html" style="color:inherit">02　光标字标 →</a></header>
+<main>
+<section>
+<div class="bar"><h1>标志探索</h1><nav id="modes" aria-label="预览方式"></nav><button id="invert">◐　反色</button></div>
+<div id="grid"></div>
+<div class="views" id="samples"></div>
+</section>
+<aside>
+<div class="bar"><h2 id="name"></h2><div><button id="prev" aria-label="上一款">←</button><button id="next" aria-label="下一款">→</button></div></div>
+<div id="stage" class="center"><div id="focusArt" class="center"></div><button id="guide" aria-pressed="false">辅助线</button></div>
+<p id="idea"></p>
+<div class="controls"><div class="row"><b>几何调整</b><button id="reset">↺　重置本款</button></div><div id="params"></div></div>
+</aside>
+</main>
+<footer class="row"><span>点击候选或用 ← → 切换 · 参数仅在当前页面保留</span><small>LOGO PLAYGROUND</small></footer>
+<script>
+const $=id=>document.getElementById(id)
+const path=d=>'<path fill-rule="evenodd" d="'+d+'"/>'
+const line=(d,w)=>'<path fill="none" stroke="currentColor" stroke-width="'+w+'" d="'+d+'"/>'
+const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>'
+const designs=[
+['切峰','用一道斜切口打开 A 的内腔。右腿悬出短横，让视线沿切口回到顶点。',['腿宽',15,23,19],['横切高度',60,72,65],
+(w,h)=>{
+ let k=(44-w)/52
+ return path(`M6 84 46 10H54L94 84H${94-w}L${50+(h-32)*k} ${h}H${50-(h-32)*k+9}l12 -11H${50+(h-43)*k}L50 32 ${6+w} 84Z`)
+}],
+['共根','两条弧线在中轴汇合，形成从两项前提通向同一结论的分叉。',['枝宽',12,22,17],['汇合位置',52,72,63],
+(w,h)=>line(`M14 17Q14 ${h} 50 ${h}V89M86 17Q86 ${h} 50 ${h}`,w)+dot(50,25,w*.66)],
+['旁注','一对错位的直角引文框围住方形锚点，保留两处开放的阅读入口。',['框厚',10,20,15],['锚点大小',12,28,20],
+(w,s)=>line('M62 17H17V62M38 83H83V38',w)+path(`M${50-s/2} ${50-s/2}h${s}v${s}h-${s}Z`)],
+['回证','沿圆环向内折返，构成 G 的横笔。开口控制圆形轮廓的方向感。',['环宽',11,21,16],['开口角度',25,60,40],
+(w,a)=>{let t=a*Math.PI/180,r=43-w;return path(`M${50+43*Math.cos(t)} ${50-43*Math.sin(t)} A43 43 0 1 0 93 50V45H49V${45+w}H${50+Math.sqrt(r*r-(w-5)**2)} A${r} ${r} 0 1 1 ${50+r*Math.cos(t)} ${50-r*Math.sin(t)}Z`)}],
+['叠论','三层平行切面共用一条斜轴。上层收短，底层延伸，形成逐层展开的论证。',['层厚',10,19,15],['错位',5,14,11],
+(w,s)=>[0,1,2].map(i=>path(`M${22+(2-i)*s} ${25+i*25-w/2}H${94-i*s}l-15 ${w}H${7+(2-i)*s}Z`)).join('')],
+['拱门','连续的拱顶连接两根立柱，悬空的圆点标出内腔中心，暗示小写 a。',['柱宽',12,23,18],['圆点半径',6,13,10],
+(w,r)=>path(`M11 86V49A39 39 0 0 1 89 49V86H${89-w}V49A${39-w} ${39-w} 0 0 0 ${11+w} 49V86Z`)+dot(50,63,r)],
+['对读','两个相向的尖角沿对角线错开，中间留下一条贯穿的折线。',['折带宽度',10,17,14],['偏移',5,13,10],
+(w,s)=>line(`M56 ${20-s}l-37 30 37 30M44 ${80+s}l37 -30 -37 -30`,w)],
+['合页','两页文书向中缝收拢。上缘用曲线翻起，下缘用直线收束。',['中缝',4,16,8],['页深',20,39,30],
+(g,h)=>{let d=path(`M9 16Q34 16 ${50-g/2} ${13+h}V89L9 ${89-h*.65}Z`);return d+'<g transform="translate(100) scale(-1 1)">'+d+'</g>'}]
+]
+const word='<svg class="word" viewBox="0 0 148 52" fill="currentColor">'+path('M0 50 20 2H29L49 50H39L34 38H15L10 50ZM18 30H31L24.5 13ZM56 50V2H76C98 2 100 26 86 32L98 50H87L76 34H65V50ZM65 10V26H76C87 26 87 10 76 10Z M146 10L140 16C130 5 111 9 111 26S128 46 138 40V31H126V23H147V45C130 58 101 52 101 26C101 2 129 -8 146 10Z')+'</svg>'
+let index=0,mode=0,reverse=false,guides=false
+const defaults=d=>d.slice(2,4).map(p=>p[3])
+const values=designs.map(defaults)
+const num=i=>String(i+1).padStart(2,'0')
+function mark(i,size,grid=false){
+ let overlay=grid?'<g stroke="currentColor" stroke-width=".35" opacity=".45" fill="none"><circle cx="50" cy="50" r="49"/><path d="M50 0V100M0 50H100M10 10H90V90H10Z"/></g>':''
+ return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">${designs[i][4](...values[i])}${overlay}</svg>`
+}
+function preview(i,m,size,white){
+ if(m===1||m===2)return `<div class="center ${m===1?'mask':'tile'}" style="width:${size}px;height:${size}px;background:${white?'white;color:black':'black;color:white'}">${mark(i,size*(m===1?.86:.76))}</div>`
+ if(m===3)return `<div class="lock" style="font-size:${size/3.4}px">${mark(i,size/3.4)}${word}</div>`
+ return mark(i,m===4?16:size)
+}
+function render(){
+ $('grid').classList.toggle('reverse',reverse)
+ $('invert').setAttribute('aria-pressed',reverse)
+ ;[...$('modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',mode===i))
+ ;[...$('grid').children].forEach((b,i)=>{
+ b.setAttribute('aria-pressed',i===index)
+ let width=b.clientWidth-26
+ b.children[1].innerHTML=preview(i,mode,Math.floor(width*[.65,.66,.64,.94,1][mode]),reverse)
+ })
+ $('stage').classList.toggle('light',reverse)
+ $('focusArt').innerHTML=mark(index,Math.floor($('stage').clientHeight*.72),guides)
+ $('samples').innerHTML=[16,24,32,48,64,'头像','桌面','字标'].map((s,i)=>`<figure><div class="center">${preview(index,Math.max(0,i-4),i<5?s:i===7?148:64,false)}</div><figcaption>${s}</figcaption></figure>`).join('')
+}
+function select(i){
+ index=(i+designs.length)%designs.length
+ let d=designs[index]
+ $('name').textContent=num(index)+'　'+d[0]
+ $('idea').textContent=d[1]
+ $('params').innerHTML=d.slice(2,4).map(([label,min,max],j)=>`<label><span>${label}</span><input type="range" min="${min}" max="${max}" value="${values[index][j]}"><output>${values[index][j]}</output></label>`).join('')
+ $('params').querySelectorAll('input').forEach((el,j)=>el.oninput=()=>{values[index][j]=el.valueAsNumber;el.nextElementSibling.value=el.value;render()})
+ render()
+}
+designs.forEach((d,i)=>{
+ let b=document.createElement('button')
+ b.className='card'
+ b.innerHTML=`<span class="num">${num(i)}</span><span class="art center"></span><span>${d[0]}</span>`
+ b.onclick=()=>select(i)
+ $('grid').append(b)
+})
+;['原形','头像','桌面','字标','16 px'].forEach((s,i)=>{
+ let b=document.createElement('button')
+ b.textContent=s;b.onclick=()=>{mode=i;render()};$('modes').append(b)
+})
+$('prev').onclick=()=>select(index-1)
+$('next').onclick=()=>select(index+1)
+$('guide').onclick=()=>{$('guide').setAttribute('aria-pressed',guides=!guides);render()}
+$('invert').onclick=()=>{reverse=!reverse;render()}
+$('reset').onclick=()=>{values[index]=defaults(designs[index]);select(index)}
+onkeydown=e=>{if(e.target.tagName!=='INPUT'&&['ArrowLeft','ArrowRight'].includes(e.key))select(index+(e.key==='ArrowLeft'?-1:1))}
+onresize=render
+select(0)
+</script>
+</html>
