@@ -3712,14 +3712,12 @@ pg(
           )
         ).rows,
       ).toEqual(
-        [...expected]
-          .sort()
-          .map((copy) => ({
-            copy,
-            actor: copy === ids.mine ? "demo-student" : "other",
-            epoch: 1,
-            template: "fixture-id",
-          })),
+        [...expected].sort().map((copy) => ({
+          copy,
+          actor: copy === ids.mine ? "demo-student" : "other",
+          epoch: 1,
+          template: "fixture-id",
+        })),
       );
       expect(
         (
@@ -3735,4 +3733,172 @@ pg(
     vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
     await subscriptionCases(url, ids, true, inspect);
   },
+);
+
+const teachingMatrix = ["live", "submitted", "manual"].flatMap((feedback) =>
+  ["rules", "ai"].flatMap((grading) =>
+    [false, true].map((studentAI) => ({ feedback, grading, studentAI })),
+  ),
+);
+pg.each(teachingMatrix)(
+  "V08 feedback=$feedback grading=$grading studentAI=$studentAI",
+  async ({ feedback, grading, studentAI }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const dir = await mkdtemp(join(tmpdir(), "arg-v08-"));
+    const flag = join(dir, "pause");
+    onTestFinished(async () => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const url = "https://example.invalid/v08";
+    for (const [k, v] of Object.entries({
+      AI_ENABLED: "true",
+      AI_MODEL: "fixture",
+      AI_API_KEY: "fixture",
+      AI_URL: url,
+      AI_PAUSE_FILE: flag,
+      AI_APPROVED_SHA256: digest(sample.source.text),
+    }))
+      vi.stubEnv(k, v);
+    const calls = { grade: 0, suggest: 0 };
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
+      if (input !== url) return original(input, options);
+      const payload = JSON.parse(
+        JSON.parse(String(options.body)).messages[1].content,
+      );
+      const key = payload.answer ? "grade" : "suggest";
+      calls[key]++;
+      const content = JSON.stringify(
+        payload.answer ? { comments: [] } : { annotations: [], relations: [] },
+      );
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const who = "demo-student";
+    const { paths, item } = await publish(
+      call,
+      { teaching: { mode: "practice", grading, feedback, studentAI } },
+      [who, "other"],
+    );
+    const path = paths[0]!,
+      peer = paths[1]!;
+    const checkCounts = async () =>
+      (
+        await pool.query(
+          "select (select count(*)::int from grades) grades,(select count(*)::int from submissions) submissions,(select count(*)::int from revisions) revisions",
+        )
+      ).rows[0];
+    const initial = await checkCounts();
+    const preview = path + "/feedback";
+    const suggestions = path + "/suggestions";
+    const ai = Number(grading === "ai");
+    const liveCalls = feedback === "live" ? ai : 0;
+    await call(suggestions, "other", {}, 403);
+    await call(preview, "other", {}, 403);
+    expect(calls).toEqual({ grade: 0, suggest: 0 });
+    if (feedback === "live") {
+      const shown = await call(preview, who, {});
+      expect(shown.answer).toEqual(sample);
+      expect(shown.report).toMatchObject({
+        workVersion: sample.versionId,
+        method: grading,
+        differences: expect.any(Object),
+      });
+    } else await call(preview, who, {}, 403);
+    expect(calls).toEqual({ grade: liveCalls, suggest: 0 });
+    expect(await checkCounts()).toEqual(initial);
+    const question = (await call(path, who)).document;
+    const saved = await call(path + "/versions", who, {
+      operationId: "v08-save",
+      document: question,
+    });
+    const v8 = saved.document.versionId;
+    await writeFile(flag, "pause");
+    const paused = await call(suggestions, who, {}, studentAI ? 503 : 403);
+    expect(paused.code).toBe(studentAI ? "AI_PAUSED" : "FORBIDDEN");
+    const receipt = await call(path + "/submissions", who, {
+      operationId: "v08-submit",
+      versionId: v8,
+    });
+    const request = { submission: receipt.id };
+    const v9 = await call(path + "/versions", who, {
+      operationId: "v09-save",
+      document: saved.document,
+    });
+    expect(v9.document.versionId).not.toBe(v8);
+    const before = await checkCounts();
+    expect(before).toMatchObject({ grades: 1 - ai, submissions: 1 });
+    await call(peer + "/feedback", "other", request, 403);
+    await call(preview, "other", request, 403);
+    await call(item + "/grade", who, request, 403);
+    await call(item + "/grades/" + receipt.id, "other", undefined, 403);
+    if (grading === "ai") {
+      expect((await call(item + "/grade", "teacher", request, 503)).code).toBe(
+        "AI_PAUSED",
+      );
+    }
+    expect(await checkCounts()).toEqual(before);
+    expect(calls).toEqual({ grade: liveCalls, suggest: 0 });
+    await rm(flag);
+    await call(suggestions, who, {}, studentAI ? 200 : 403);
+    expect(await checkCounts()).toEqual(before);
+    if (feedback === "manual") await call(preview, who, request, 403);
+    if (grading === "ai") await call(item + "/grade", "teacher", request);
+    expect(calls).toEqual({
+      grade: liveCalls + ai,
+      suggest: Number(studentAI),
+    });
+    const planned = { ...calls };
+    if (feedback !== "manual") {
+      const released = await call(preview, who, request);
+      expect(released.report.workVersion).toBe(v8);
+    }
+    await writeFile(flag, "pause");
+    await call(item + "/grade", "teacher", {
+      ...request,
+      review: "人工复核通过",
+    });
+    await call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+    if (feedback === "manual") {
+      await call(preview, who, request, 403);
+      await call(preview, who, {}, 403);
+      await call(item + "/answer", who, undefined, 403);
+      const job = await call("/exports", who, {
+        format: "json",
+        entries: [
+          {
+            name: "本人作答",
+            source: { assignment: receipt.assignmentId, version: v8 },
+          },
+        ],
+      });
+      await call("/exports/" + job.id + "/build", who, {});
+      const file = await call("/exports/" + job.id + "/download", who, {});
+      for (const obj of [
+        await call(path, who),
+        await call(path + "/history", who),
+        await call(path + "/versions/" + v8, who),
+        await call(path + "/save-as", who, { version: v8 }),
+        JSON.parse(Buffer.from(file.base64, "base64").toString()),
+      ]) {
+        expect(JSON.stringify(obj)).not.toMatch(
+          /r201|人工复核通过|"answer"|"report"/,
+        );
+      }
+      await call(item + "/release", "teacher", {});
+    }
+    const result = await call(preview, who, request);
+    expect(result.answer).toEqual(sample);
+    expect(result.report).toMatchObject({
+      review: "人工复核通过",
+      workVersion: v8,
+      method: grading,
+    });
+    await call(peer + "/feedback", "other", request, 403);
+    expect(await checkCounts()).toMatchObject({ submissions: 1, grades: 2 });
+    expect(calls).toEqual(planned);
+  },
+  20000,
 );
