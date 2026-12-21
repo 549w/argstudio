@@ -3,8 +3,10 @@ import { client } from "../../services/env";
 import {
   describeAssignmentItem,
   describeError,
+  describeManagedTasks,
   describeWaitingTasks,
   type AssignmentItemView,
+  type ManagedTaskView,
   type WaitingTaskView,
 } from "../../services/view";
 
@@ -15,6 +17,7 @@ Page({
     state: "loading" as "loading" | "ready" | "failed",
     items: [] as AssignmentItemView[],
     waiting: [] as WaitingTaskView[],
+    managed: [] as ManagedTaskView[],
     errorText: "",
   },
   onShow() {
@@ -23,7 +26,13 @@ Page({
   async load() {
     const seq = ++requestSeq;
     const token = client.getToken();
-    this.setData({ state: "loading", errorText: "", items: [], waiting: [] });
+    this.setData({
+      state: "loading",
+      errorText: "",
+      items: [],
+      waiting: [],
+      managed: [],
+    });
     try {
       const [tasks, assignments] = await Promise.all([
         listMyTasks(client),
@@ -33,11 +42,18 @@ Page({
       this.setData({
         items: assignments.map(describeAssignmentItem),
         waiting: describeWaitingTasks(tasks, assignments),
+        managed: describeManagedTasks(tasks),
         state: "ready",
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      this.setData({ state: "failed", errorText: describeError(error) });
+      this.setData({
+        state: "failed",
+        errorText: describeError(error),
+        items: [],
+        waiting: [],
+        managed: [],
+      });
     }
   },
   async onPullDownRefresh() {
@@ -49,6 +65,14 @@ Page({
     if (typeof id === "string") {
       wx.navigateTo({
         url: "/pages/assignment/index?id=" + encodeURIComponent(id),
+      });
+    }
+  },
+  openShare(event: WechatMiniprogram.BaseEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (typeof id === "string") {
+      wx.navigateTo({
+        url: "/pages/share/index?task=" + encodeURIComponent(id),
       });
     }
   },

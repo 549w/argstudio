@@ -1,12 +1,12 @@
 import {
   listNotifications,
-  readSubscription,
-  updateSubscription,
   markNoticeRead,
   openNotice,
+  readSubscription,
+  readSubscriptionConfig,
+  updateSubscription,
 } from "../../services/api";
-import { requestReminder } from "../../services/wechat";
-import { client, env } from "../../services/env";
+import { client } from "../../services/env";
 import {
   describeError,
   describeNotice,
@@ -16,62 +16,82 @@ import {
 } from "../../services/view";
 
 let requestSeq = 0;
+let reminderSeq = 0;
 
 Page({
   data: {
     state: "loading" as "loading" | "ready" | "failed",
     reminderEnabled: false,
+    reminderAvailable: false,
     reminderBusy: false,
     reminderHint: "",
-    template: env.reminderTemplate ?? "",
     items: [] as NoticeView[],
     openError: "",
     errorText: "",
   },
   onShow() {
     void this.load();
-    if (this.data.template && !this.data.reminderBusy) void this.loadReminder();
+    if (!this.data.reminderBusy) void this.loadReminder();
   },
   async loadReminder() {
+    const seq = ++reminderSeq;
     const token = client.getToken();
     this.setData({
       reminderEnabled: false,
+      reminderAvailable: false,
       reminderHint: "",
       reminderBusy: true,
     });
+    let available = false;
+    let hint = "";
+    try {
+      const config = await readSubscriptionConfig(client);
+      if (seq !== reminderSeq || client.getToken() !== token) return;
+      available = Boolean(config.templateId && config.field);
+      if (!available)
+        hint =
+          "服务端尚未配置订阅消息模板，截止提醒暂不可用；站内通知仍可使用。";
+    } catch {
+      if (seq !== reminderSeq || client.getToken() !== token) return;
+      hint = "无法读取订阅配置，截止提醒暂不可用；站内通知仍可使用。";
+    }
     try {
       const result = await readSubscription(client);
-      if (token === client.getToken())
-        this.setData({ reminderEnabled: result.allowed });
+      if (seq !== reminderSeq || client.getToken() !== token) return;
+      this.setData({
+        reminderAvailable: available,
+        reminderEnabled: result.allowed,
+        reminderHint: hint,
+      });
     } catch {
-      this.setData({ reminderHint: "无法读取提醒偏好，站内通知仍可使用。" });
+      if (seq !== reminderSeq || client.getToken() !== token) return;
+      this.setData({
+        reminderAvailable: available,
+        reminderHint: hint || "无法读取提醒偏好，站内通知仍可使用。",
+      });
     } finally {
-      this.setData({ reminderBusy: false });
+      if (seq === reminderSeq && client.getToken() === token)
+        this.setData({ reminderBusy: false });
     }
   },
-  async changeReminder() {
-    if (this.data.reminderBusy || !this.data.template) return;
+  async disableAll() {
+    if (this.data.reminderBusy || !this.data.reminderEnabled) return;
     const token = client.getToken();
     this.setData({ reminderBusy: true, reminderHint: "" });
     try {
-      const allowed =
-        !this.data.reminderEnabled &&
-        (await requestReminder(this.data.template));
-      if (token !== client.getToken()) return;
-      const result = await updateSubscription(client, allowed);
-      if (token === client.getToken())
-        this.setData({
-          reminderEnabled: result.allowed,
-          reminderHint: result.allowed
-            ? "已保存提醒偏好，实际送达以微信授权为准。"
-            : "未开启微信提醒，站内通知仍可使用。",
-        });
-    } catch {
+      const result = await updateSubscription(client, false);
+      if (client.getToken() !== token) return;
       this.setData({
-        reminderHint: "提醒设置未完成，请稍后重试。站内通知仍可使用。",
+        reminderEnabled: result.allowed,
+        reminderHint: "已关闭全部提醒，站内通知仍可使用。",
+      });
+    } catch {
+      if (client.getToken() !== token) return;
+      this.setData({
+        reminderHint: "关闭提醒未完成，请稍后重试；站内通知仍可使用。",
       });
     } finally {
-      this.setData({ reminderBusy: false });
+      if (client.getToken() === token) this.setData({ reminderBusy: false });
     }
   },
   async load() {
@@ -89,6 +109,7 @@ Page({
   },
   async onPullDownRefresh() {
     await this.load();
+    if (!this.data.reminderBusy) await this.loadReminder();
     wx.stopPullDownRefresh();
   },
   async open(event: WechatMiniprogram.BaseEvent) {

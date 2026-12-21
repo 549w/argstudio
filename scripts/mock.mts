@@ -41,8 +41,16 @@ function validReferences(d: Model["Document"]) {
   );
 }
 
+export interface MockOptions {
+  // 默认保持契约最小夹具；本机联调或 e2e 按需开启
+  subscriptionTemplate?: string | null;
+  subscriptionField?: string | null;
+  manageableTask?: boolean;
+  dueInvitation?: boolean;
+}
+
 // Development fixture only. Start with the question, never the annotated answer.
-export function createMock() {
+export function createMock(options: MockOptions = {}) {
   const initial: unknown = {
     ...sample,
     annotations: [],
@@ -79,7 +87,93 @@ export function createMock() {
   let accepted = false,
     waiting = false,
     multiple = false,
+    dueAccepted = false,
     active = true;
+  const templateId =
+    options.subscriptionTemplate && options.subscriptionField
+      ? options.subscriptionTemplate
+      : null;
+  const templateField =
+    options.subscriptionTemplate && options.subscriptionField
+      ? options.subscriptionField
+      : null;
+  const dueTask = {
+    taskId: "t4",
+    title: "截止提醒练习",
+    creator: "teacher",
+    creatorId: "teacher",
+    role: "annotator" as const,
+    inviter: "teacher",
+    stage: "annotation",
+    closed: false,
+    deadline: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+  };
+  const dueAssignment = () => ({
+    ...dueTask,
+    id: "d1",
+    taskDocumentId: "td4",
+    epoch: 2,
+    actions: { save: true, submit: true, compare: false, decide: false },
+    submittedVersionId: null,
+    documentId: document.documentId,
+    versionId: document.versionId,
+  });
+  const dueItem = () => ({
+    id: "due",
+    task: dueTask.taskId,
+    item: "td4",
+    title: dueTask.title,
+    creatorId: dueTask.creatorId,
+    inviter: dueTask.inviter,
+    role: dueTask.role,
+    stage: dueTask.stage,
+    closed: dueTask.closed,
+    deadline: dueTask.deadline,
+    status: dueAccepted ? "accepted" : "pending",
+    allocation: dueAccepted ? "assigned" : "pending",
+    assignments: dueAccepted ? [dueAssignment()] : [],
+    canAccept: !dueAccepted,
+    restricted: false,
+    expiresAt: "2099-01-01T00:00:00Z",
+  });
+  const shareable = () => [
+    {
+      id: "task-open",
+      task: "t9",
+      item: null,
+      actor: null,
+      role: "annotator" as const,
+      restricted: false,
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+    {
+      id: "task-doc",
+      task: "t9",
+      item: "td9",
+      actor: "student-b",
+      role: "annotator" as const,
+      restricted: false,
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+    {
+      id: "restricted-ok",
+      task: "t9",
+      item: "td9",
+      actor: null,
+      role: "annotator" as const,
+      restricted: true,
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+    {
+      id: "restricted-fail",
+      task: "t9",
+      item: "td9",
+      actor: "student-b",
+      role: "annotator" as const,
+      restricted: true,
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+  ];
   const versions = new Map([[document.versionId, document]]);
   const choices = () =>
     ["b1", "b2"].map((id, index) => ({
@@ -172,7 +266,7 @@ export function createMock() {
       return reply(200, { ok: true });
     }
     if (route === "GET /subscriptions/config")
-      return reply(200, { templateId: null, field: null });
+      return reply(200, { templateId, field: templateField });
     if (route === "GET /subscriptions")
       return reply(200, { allowed: subscribed });
     if (route === "POST /subscriptions") {
@@ -180,17 +274,69 @@ export function createMock() {
       for await (const chunk of req) raw += chunk;
       try {
         const body = JSON.parse(raw);
+        if (typeof body?.allowed !== "boolean") {
+          return error(400, "INVALID_REQUEST");
+        }
+        const keys = Object.keys(body);
+        if (keys.length === 1) {
+          if (keys[0] !== "allowed") return error(400, "INVALID_REQUEST");
+          subscribed = body.allowed;
+          return reply(200, { allowed: subscribed });
+        }
         if (
-          typeof body?.allowed !== "boolean" ||
-          Object.keys(body).length !== 1
+          keys.length !== 2 ||
+          !keys.includes("allowed") ||
+          !keys.includes("deadline")
         )
           return error(400, "INVALID_REQUEST");
-        subscribed = body.allowed;
+        if (!body.allowed) return error(400, "INVALID_REQUEST");
+        const deadline = body.deadline;
+        if (
+          !deadline ||
+          typeof deadline !== "object" ||
+          Object.keys(deadline).length !== 3 ||
+          typeof deadline.assignmentId !== "string" ||
+          typeof deadline.templateId !== "string" ||
+          !Number.isInteger(deadline.epoch) ||
+          deadline.epoch < 0
+        )
+          return error(400, "INVALID_REQUEST");
+        if (!templateId || deadline.templateId !== templateId)
+          return error(400, "INVALID_REQUEST");
+        const owned = [
+          ...(accepted ? [assignment()] : []),
+          ...(dueAccepted ? [dueAssignment()] : []),
+        ];
+        const match = owned.find((a) => a.id === deadline.assignmentId);
+        if (!match || match.epoch !== deadline.epoch)
+          return error(409, "VERSION_CONFLICT");
+        subscribed = true;
         return reply(200, { allowed: subscribed });
       } catch {
         return error(400, "INVALID_REQUEST");
       }
     }
+    if (options.manageableTask && route === "GET /tasks/t9/invitations")
+      return reply(200, shareable());
+    if (
+      options.manageableTask &&
+      route === "POST /invitations/restricted-ok/private-activity"
+    )
+      return reply(200, {
+        activityId: "private-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    if (
+      options.manageableTask &&
+      route === "POST /invitations/restricted-fail/private-activity"
+    )
+      return error(503, "PROVIDER_UNAVAILABLE");
+    if (
+      options.manageableTask &&
+      (route === "POST /invitations/task-open/private-activity" ||
+        route === "POST /invitations/task-doc/private-activity")
+    )
+      return error(400, "INVALID_REQUEST");
     if (route === "GET /invitations") {
       const pending: Model["PendingInvitation"][] = accepted
         ? []
@@ -228,6 +374,31 @@ export function createMock() {
         ...(accepted ? [participation("t1")] : []),
         ...(waiting ? [participation("t2")] : []),
         ...(multiple ? [participation("t3")] : []),
+        ...(dueAccepted
+          ? [
+              {
+                ...participation("t4"),
+                title: dueTask.title,
+                creator: dueTask.creator,
+                creatorId: dueTask.creatorId,
+              },
+            ]
+          : []),
+        ...(options.manageableTask
+          ? [
+              {
+                id: "t9",
+                title: "邀请分享练习",
+                creator: "teacher",
+                creatorId: "teacher",
+                created: false,
+                canManage: true,
+                teaching: false,
+                workflow: false,
+                participating: false,
+              },
+            ]
+          : []),
       ]);
     if (
       route === "GET /invitations/multi" ||
@@ -274,6 +445,14 @@ export function createMock() {
         restricted: false,
         expiresAt: "2099-01-01T00:00:00Z",
       });
+    if (
+      options.dueInvitation &&
+      (route === "GET /invitations/due" ||
+        route === "POST /invitations/due/accept")
+    ) {
+      if (req.method === "POST") dueAccepted = true;
+      return reply(200, dueItem());
+    }
     if (route === "GET /me")
       return reply(200, { id: "demo-student", displayName: "学生" });
     if (route === "POST /notifications/n1/read" && accepted) {
@@ -317,6 +496,7 @@ export function createMock() {
       return reply(200, [
         ...(accepted ? [assignment()] : []),
         ...(multiple ? choices() : []),
+        ...(dueAccepted ? [dueAssignment()] : []),
       ]);
     if (multiple) {
       const selected = choices().find(
@@ -325,6 +505,8 @@ export function createMock() {
       if (selected)
         return reply(200, { assignment: selected, document: initial });
     }
+    if (dueAccepted && route === "GET /assignments/d1")
+      return reply(200, { assignment: dueAssignment(), document: initial });
     if (!accepted) return error(403, "FORBIDDEN");
     if (route === "GET /assignments/a1/workflow")
       return reply(200, {
@@ -454,7 +636,12 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  createMock().listen(4310, "127.0.0.1", () =>
+  createMock({
+    subscriptionTemplate: process.env.MOCK_TEMPLATE_ID ?? null,
+    subscriptionField: process.env.MOCK_TEMPLATE_FIELD ?? null,
+    manageableTask: process.env.MOCK_MANAGER === "1",
+    dueInvitation: process.env.MOCK_DUE === "1",
+  }).listen(4310, "127.0.0.1", () =>
     process.stdout.write("ARG Mock http://127.0.0.1:4310\n"),
   );
 }

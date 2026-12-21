@@ -16,6 +16,20 @@ export type PendingInvitation =
   operations["pendingInvitations"]["responses"][200]["content"]["application/json"][number];
 export type Subscription =
   operations["readSubscription"]["responses"][200]["content"]["application/json"];
+export type SubscriptionConfig =
+  operations["subscriptionConfig"]["responses"][200]["content"]["application/json"];
+export type DeadlineSubscription = {
+  assignmentId: string;
+  epoch: number;
+  templateId: string;
+};
+export type DeviceLoginRequest =
+  operations["inspectDeviceLogin"]["responses"][200]["content"]["application/json"];
+export type DeviceDecision = "approve" | "reject";
+export type ShareableInvitation =
+  operations["shareableInvitations"]["responses"][200]["content"]["application/json"][number];
+export type PrivateActivity =
+  operations["privateActivity"]["responses"][200]["content"]["application/json"];
 
 const resource = (path: string, id: string) =>
   path + "/" + encodeURIComponent(id);
@@ -52,8 +66,59 @@ export function readSubscription(client: Client) {
   return callApi<Subscription>(client, "GET", "/subscriptions");
 }
 
-export function updateSubscription(client: Client, allowed: boolean) {
-  return callApi<Subscription>(client, "POST", "/subscriptions", { allowed });
+export function readSubscriptionConfig(client: Client) {
+  return callApi<SubscriptionConfig>(client, "GET", "/subscriptions/config");
+}
+
+export function updateSubscription(
+  client: Client,
+  allowed: boolean,
+  deadline?: DeadlineSubscription,
+) {
+  return callApi<Subscription>(
+    client,
+    "POST",
+    "/subscriptions",
+    deadline ? { allowed, deadline } : { allowed },
+  );
+}
+
+export function inspectDeviceLogin(client: Client, id: string) {
+  return callApi<DeviceLoginRequest>(
+    client,
+    "GET",
+    resource("/sessions/device", id),
+  );
+}
+
+export function decideDeviceLogin(
+  client: Client,
+  id: string,
+  decision: DeviceDecision,
+) {
+  return callApi<{ ok: boolean }>(
+    client,
+    "POST",
+    resource("/sessions/device", id) + "/decision",
+    { decision },
+  );
+}
+
+export function listShareableInvitations(client: Client, task: string) {
+  return callApi<ShareableInvitation[]>(
+    client,
+    "GET",
+    resource("/tasks", task) + "/invitations",
+  );
+}
+
+export function createPrivateActivity(client: Client, id: string) {
+  return callApi<PrivateActivity>(
+    client,
+    "POST",
+    resource("/invitations", id) + "/private-activity",
+    {},
+  );
 }
 
 export function listPendingInvitations(client: Client) {

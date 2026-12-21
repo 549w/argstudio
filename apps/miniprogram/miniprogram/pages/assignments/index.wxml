@@ -15,7 +15,7 @@
 
   <view
     class="card"
-    wx:if="{{state === 'ready' && items.length === 0 && waiting.length === 0}}"
+    wx:if="{{state === 'ready' && items.length === 0 && waiting.length === 0 && managed.length === 0}}"
   >
     <t-empty
       icon="assignment"
@@ -24,8 +24,27 @@
   </view>
 
   <block
-    wx:if="{{state === 'ready' && (items.length > 0 || waiting.length > 0)}}"
+    wx:if="{{state === 'ready' && (items.length > 0 || waiting.length > 0 || managed.length > 0)}}"
   >
+    <view class="card" wx:if="{{managed.length > 0}}">
+      <view class="card-head">
+        <view class="card-title">我管理的任务</view>
+        <view class="card-meta">{{managed.length}} 项</view>
+      </view>
+      <t-cell-group>
+        <t-cell
+          wx:for="{{managed}}"
+          wx:key="id"
+          title="{{item.title}}"
+          description="{{item.description}}"
+          note="分享邀请"
+          arrow
+          hover
+          data-id="{{item.id}}"
+          bind:click="openShare"
+        />
+      </t-cell-group>
+    </view>
     <view class="card" wx:if="{{waiting.length > 0}}">
       <view class="card-head">
         <view class="card-title">待分派</view>
@@ -61,7 +80,7 @@
       </t-cell-group>
     </view>
     <view class="hint">
-      待分派表示已接受任务、尚未分到文书；分派后会自动出现在“已分派”中。下拉可刷新，进度以服务端当前状态为准。
+      待分派表示已接受任务、尚未分到文书；分派后会自动出现在“已分派”中。我管理的任务可查看并分享当前有效的邀请，受限邀请需先准备私密分享。下拉可刷新，进度以服务端当前状态为准。
     </view>
   </block>
 </view>

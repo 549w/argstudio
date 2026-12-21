@@ -4,7 +4,9 @@
     "pages/assignments/index",
     "pages/assignment/index",
     "pages/invitation/index",
-    "pages/notifications/index"
+    "pages/notifications/index",
+    "pages/device-login/index",
+    "pages/share/index"
   ],
   "window": {
     "navigationBarTitleText": "ARG",
