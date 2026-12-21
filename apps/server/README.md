@@ -64,11 +64,11 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 ## 主要调用顺序
 
-- 个人文书通过 POST /documents 创建，GET /documents/{copy} 读取当前版和历史。POST /uploads 保存私有 PDF、Word 或文本原件。文书正文提取、人工校正由工作台负责。上传的二进制文件本身不会变成可编辑题面。
+- 个人文书通过 POST /documents 创建，GET /documents/{copy} 读取当前版和历史。POST /uploads 保存私有 PDF、Word 或文本原件。文书正文提取、人工校正由工作台负责。上传的二进制文件本身不会变成可编辑题面。材料归任务所有者所有；仍持有该所有者 upload 委派的代传人也可以读回自己代传的材料。
 - POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派使用 /tasks/{task}/invitations 或 /allocations。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
-- GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。目标变化后重新比较。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
+- GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。`targets` 必须与 `/comparison` 返回的全部当前 `rows` 一致；阶段、version、current 或提交集合变化时返回 409，刷新后重新确认。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
 - 教学在创建时指定 teaching 并为每题提供 answer。/items/{item}/policy 修改策略，/answer 换答案，/grade 显式重批或写复核意见，/release 手动公开。学生只从本人分派的 /feedback 获取获准结果。规则批改在提交事务内运行，AI 批改在首次获准查询或教师主动批改时调用。/events 采集过程，/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
-- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。工作台可按[图示装配约定](../../packages/contracts/README.md#工作台图示随-zip-导出)将渲染好的 PNG 随对应文书装入 ZIP。POST /imports 接受 document 或 zip 的 Base64，创建独立文书。
+- POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。工作台可按[图示装配约定](../../packages/contracts/README.md#工作台图示随-zip-导出)将渲染好的 PNG 随对应文书装入 ZIP。POST /imports 接受 document 或 zip 的 Base64，创建独立文书；ZIP 根目录的 `manifest.json` 作为本地导出元数据忽略，其余 `.json` 都必须能解析为有效文书，否则整包拒绝。
 
 ## 委派和教学核对
 

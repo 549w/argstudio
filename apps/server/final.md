@@ -126,19 +126,19 @@ $restored
 
 PASS 只表示表内后端范围。源代码均在 [src](src)，未说明的测试名均在 [server.test.ts](../../tests/server.test.ts)。旧版测试证据见 [phase-two](phase-two.md)。客户端与外部结果另列。
 
-| 范围  | 主要入口与复跑线索                                                                                      | 结果与边界                                                                          |
-| ----- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| BE-01 | contracts.ts、routes.ts、scripts/mock.mts；subscription contract、handoff.test.ts                       | PASS。OpenAPI 0.9.0、生成类型、既有样例与共用请求一致，未新增协议                   |
-| BE-02 | identity.ts、device-login.ts；device login、E01 E02                                                     | PARTIAL。独立会话、拒绝、撤销、过期、一次消费及生产隔离通过。正式微信路径待验       |
-| BE-03 | documents.ts、assignments.ts；V19、V02 V07                                                              | PASS。并发冲突分叉和历史回执保留，真实大文书编辑由工作台验证                        |
-| BE-04 | tasks.ts、invitations.ts、access.ts；V03 V15、V24 delegate                                              | PASS。三来源、补派、兼任、撤权、授权范围与旧入口受测。双群外部验证见 BE-09          |
-| BE-05 | review.ts、assignments.ts；E07 E14、V23 graph、two reviewers、--verify-final                            | PASS。竞争、争议、证据和修订可追溯，不代替页面确认版本复验                          |
-| BE-06 | validation.ts、共享 cutAgreement；segmentation.test.ts、reversed M、V03 research                        | PASS。80% 可人工确认，错误草稿可存可交，定稿和导出阻断。正式指南待验                |
-| BE-07 | teaching.ts、matching.ts；V08 feedback、manual release protects、V08 V15、V22 V08                       | PASS。12 组权限、事件停采、学情分母、固定答案与显式重批通过，AI 为替身              |
-| BE-08 | ai.ts；server-ai.test.ts、slow model work、V08 feedback                                                 | PARTIAL。无效引用、暂停、撤权和过期结果受测。真实模型效果、费用待验                 |
-| BE-09 | notifications.ts、wechat-token.ts、private-message.ts；wechat-token.test.ts、E12 late、restricted proof | PARTIAL。续期替身、资格、两份提醒、迟到结果、失败重试通过。双群和真机送达待验       |
-| BE-10 | exchange.ts、diagram.ts；JSON and ZIP、V22 V08、--verify-final                                          | PARTIAL。历史下载授权、回导、两版 JSON 与跨库恢复通过。正式指南和工作台恢复读回待验 |
-| BE-11 | db.ts、migrations；016 to 017、postgres.test.ts、server-boundaries.test.ts、class of 60                 | PASS。校验和、防重、事务、边界及 180 份批派通过，未做生产压测                       |
+| 范围  | 主要入口与复跑线索                                                                                        | 结果与边界                                                                                                                           |
+| ----- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| BE-01 | contracts.ts、routes.ts、scripts/mock.mts；subscription contract、handoff.test.ts                         | PASS。OpenAPI 0.9.0、生成类型、既有样例与共用请求一致，未新增协议                                                                    |
+| BE-02 | identity.ts、device-login.ts；device login、E01 E02                                                       | PARTIAL。独立会话、拒绝、撤销、过期、一次消费及生产隔离通过。正式微信路径待验                                                        |
+| BE-03 | documents.ts、assignments.ts；V19、V02 V07                                                                | PASS。并发冲突分叉和历史回执保留，真实大文书编辑由工作台验证                                                                         |
+| BE-04 | tasks.ts、invitations.ts、access.ts；V03 V15、V24 delegate                                                | PASS。三来源、补派、兼任、撤权、授权范围与旧入口受测。双群外部验证见 BE-09                                                           |
+| BE-05 | review.ts、assignments.ts；E07 E14、V23 graph、two reviewers、--verify-final                              | PASS。竞争、争议、证据和修订可追溯，不代替页面确认版本复验                                                                           |
+| BE-06 | validation.ts、共享 cutAgreement；segmentation.test.ts、reversed M、V03 research                          | PASS。80% 可人工确认，错误草稿可存可交，定稿和导出阻断。正式指南待验                                                                 |
+| BE-07 | teaching.ts、matching.ts；V08 feedback、manual release protects、V08 V15、V22 V08、tests/matching.test.ts | PARTIAL。12 组权限、事件停采、固定答案与显式重批通过；规则匹配已补嵌套、方向、歧义与标签回归，尚未实现分项匹配率/学情分母，AI 为替身 |
+| BE-08 | ai.ts；server-ai.test.ts、slow model work、V08 feedback                                                   | PARTIAL。无效引用、暂停、撤权和过期结果受测。真实模型效果、费用待验                                                                  |
+| BE-09 | notifications.ts、wechat-token.ts、private-message.ts；wechat-token.test.ts、E12 late、restricted proof   | PARTIAL。续期替身、资格、两份提醒、迟到结果、失败重试通过。双群和真机送达待验                                                        |
+| BE-10 | exchange.ts、diagram.ts；JSON and ZIP、V22 V08、--verify-final                                            | PARTIAL。历史下载授权、回导、两版 JSON 与跨库恢复通过。正式指南和工作台恢复读回待验                                                  |
+| BE-11 | db.ts、migrations；016 to 017、postgres.test.ts、server-boundaries.test.ts、class of 60                   | PASS。校验和、防重、事务、边界及 180 份批派通过，未做生产压测                                                                        |
 
 ### 六项牵头场景
 

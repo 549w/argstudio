@@ -159,12 +159,11 @@ function unpack(base64: string) {
       count = 0;
     const files = unzipSync(Buffer.from(base64, "base64"), {
       filter: (f) => {
-        valid(
-          ++count <= 250 && !f.name.includes("..") && !/^[\\/]|:/.test(f.name),
-        );
+        const name = f.name.replace(/^\.\//, "");
+        valid(++count <= 250 && !name.includes("..") && !/^[\\/]|:/.test(name));
         total += f.originalSize;
         valid(total <= zipLimit);
-        return f.name.endsWith(".json");
+        return name.endsWith(".json") && name !== "manifest.json";
       },
     });
     for (const file of Object.values(files)) {

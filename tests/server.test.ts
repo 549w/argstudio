@@ -74,6 +74,10 @@ import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
 import { handoff, subscriptionCases } from "./handoff.ts";
 import sample from "../packages/contracts/examples/labor.json";
+import {
+  zipSync,
+  strToU8,
+} from "../apps/server/node_modules/fflate/esm/index.mjs";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
   providers: Parameters<typeof createApp>[1] = {},
@@ -636,6 +640,52 @@ pg(
 );
 
 pg(
+  "ZIP import ignores workbench manifest metadata but still rejects invalid document JSON",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const archive = (files: Record<string, unknown>) => {
+      const entries: Record<string, Uint8Array> = {};
+      for (const [name, value] of Object.entries(files))
+        entries[name] = strToU8(
+          typeof value === "string" ? value : JSON.stringify(value),
+        );
+      return Buffer.from(zipSync(entries)).toString("base64");
+    };
+    const manifest = {
+      documents: [{ title: "劳务", path: "documents/1-劳务/劳务.json" }],
+      notations: [sample.notation],
+      guide: "本地导出元数据",
+    };
+    const [restored] = await call("/imports", "teacher", {
+      zip: archive({
+        "manifest.json": manifest,
+        "documents/1-劳务/劳务.json": sample,
+      }),
+    });
+    expect(restored.relations).toEqual(sample.relations);
+    expect(restored.documentId).not.toBe(sample.documentId);
+    await call(
+      "/imports",
+      "teacher",
+      { zip: archive({ "manifest.json": manifest }) },
+      400,
+    );
+    await call(
+      "/imports",
+      "teacher",
+      {
+        zip: archive({
+          "manifest.json": manifest,
+          "documents/bad.json": { notDocument: true },
+        }),
+      },
+      400,
+    );
+  },
+);
+
+pg(
   "private uploads never grant library access; deadline polling and delivery are idempotent",
   async ({ onTestFinished }) => {
     const { pool, call, close } = await setup();
@@ -970,6 +1020,61 @@ pg(
     const a = (await call("/invitations/demo/accept", "demo-student", {}))
       .assignments[0];
     expect(a.actions.submit).toBe(true);
+  },
+);
+pg(
+  "deadline auto-close records last_close so a same-epoch close retry stays idempotent",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const closedNotices = async (task: string) =>
+      (
+        await pool.query(
+          "select count(*)::int n from notices where kind='closed' and task=$1",
+          [task],
+        )
+      ).rows[0].n;
+    const retry = { action: "close", epoch: 0 };
+
+    const lazy = await publish(call, {}, ["demo-student"]);
+    await pool.query(
+      "update cases set deadline=now()-interval '1 minute' where id=$1",
+      [lazy.result.items[0]],
+    );
+    expect(await call(lazy.item + "/schedule", "teacher", retry)).toEqual({
+      epoch: 1,
+    });
+    expect(await call(lazy.item + "/schedule", "teacher", retry)).toEqual({
+      epoch: 1,
+    });
+    expect(
+      (
+        await pool.query(
+          "select closed,epoch,last_close from cases where id=$1",
+          [lazy.result.items[0]],
+        )
+      ).rows[0],
+    ).toEqual({ closed: true, epoch: 1, last_close: 0 });
+    expect(await closedNotices(lazy.result.id)).toBe(1);
+
+    const scheduled = await publish(call, {}, ["demo-student"]);
+    await pool.query(
+      "update cases set deadline=now()-interval '1 minute' where id=$1",
+      [scheduled.result.items[0]],
+    );
+    await deadlines(pool);
+    expect(
+      (
+        await pool.query(
+          "select closed,epoch,last_close from cases where id=$1",
+          [scheduled.result.items[0]],
+        )
+      ).rows[0],
+    ).toEqual({ closed: true, epoch: 1, last_close: 0 });
+    expect(await call(scheduled.item + "/schedule", "teacher", retry)).toEqual({
+      epoch: 1,
+    });
+    expect(await closedNotices(scheduled.result.id)).toBe(1);
   },
 );
 pg(
@@ -1365,6 +1470,31 @@ pg(
         compare: copy.role === "reviewer",
       });
     }
+  },
+);
+pg(
+  "delegated uploader can read material only while upload delegation remains",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const files = [
+      {
+        name: "代传材料.txt",
+        base64: Buffer.from("代传材料").toString("base64"),
+      },
+    ];
+    const rights = { actor: "other", createTask: false, labels: false };
+    await call("/delegations", "teacher", { ...rights, upload: true });
+    const [upload] = await call("/uploads", "other", {
+      onBehalfOf: "teacher",
+      files,
+    });
+    expect(await call("/uploads/" + upload.id, "other")).toEqual(files[0]);
+    expect(await call("/uploads/" + upload.id, "teacher")).toEqual(files[0]);
+    await call("/uploads/" + upload.id, "reviewer", undefined, 403);
+    await call("/delegations", "teacher", { ...rights, upload: false });
+    await call("/uploads/" + upload.id, "other", undefined, 403);
+    expect(await call("/uploads/" + upload.id, "teacher")).toEqual(files[0]);
   },
 );
 pg(

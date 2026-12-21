@@ -52,10 +52,12 @@ export async function itemAccess(
     result.deadline &&
     result.deadline.getTime() <= Date.now()
   ) {
-    await db.query("update cases set closed=true,epoch=epoch+1 where id=$1", [
-      item,
-    ]);
+    await db.query(
+      "update cases set closed=true,epoch=epoch+1,last_close=epoch where id=$1",
+      [item],
+    );
     result.closed = true;
+    result.last_close = result.epoch;
     result.epoch++;
     await announce(db, result, "closed");
   }
