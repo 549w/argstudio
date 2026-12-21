@@ -2,7 +2,7 @@
 
 NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
 
-[第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.8.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
+[第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.9.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
 
 ## 从空库启动
 
@@ -19,7 +19,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.8.0 要求先备份并执行至迁移 016，再启动服务。生产设置 NODE_ENV=production，只接受与 WECHAT_APP_ID 一致的微信会话，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
+契约 0.9.0 要求先备份并执行至迁移 017，再启动服务。生产设置 NODE_ENV=production，只接受与 WECHAT_APP_ID 一致的微信会话，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
@@ -81,7 +81,7 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 - **仅微信登录**。配置 WECHAT_APP_ID、WECHAT_APP_SECRET 后，POST /sessions/wechat 用临时代码在服务端换取微信身份。核验成功后自动建立或复用内部标识，无独立注册、密码、管理员预绑定或按昵称合并。仅支持一个已核验的微信应用来源，来源冲突时停止创建用户。电脑扫码与跨应用身份核验待平台验证。
 - 服务端设置 WECHAT_TOKEN_AUTO=on 后，私密分享与订阅消息共用进程内令牌。使用 WECHAT_APP_ID 和 WECHAT_APP_SECRET 调用 stable_token 普通模式，忽略手工令牌。启动时获取，每 30 秒检查，在过期前约 4 分钟续期，短有效期取半程。失败时保留仍有效的旧值，30 秒后重试。日志只记结果和有效秒数。关闭自动模式后仍可使用 WECHAT_ACCESS_TOKEN。修改配置需重启，正常续期无需重启。
-- 只有用户订阅且服务端配置微信令牌、WECHAT_TEMPLATE_ID、WECHAT_TEMPLATE_FIELD 时才尝试微信投递。模板字段和落地页待真机核对。通知失败保留站内记录，定时任务按当前截止与 epoch 检查。对话内容、原文及答案不放入推送。
+- 配置微信令牌、WECHAT_TEMPLATE_ID 和 WECHAT_TEMPLATE_FIELD=thing1。仅向主动登记当前副本和 epoch 的用户发送模板 28327 截止提醒。按公共契约核验四字段和落地页，邀请和进度等仍走站内。不要写入原文、答案或对话。
 - AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
 
 受限邀请首次接受必须经过服务端资格核验。未接入资格服务时返回 503，核验失败返回 403，核验期间撤销邀请返回 410，原会话已退出返回 401。不得改发普通邀请或按客户端声明放行。已接受者按原邀请与当前身份恢复。GET /subscriptions 仅读取本地偏好，不核发微信授权。

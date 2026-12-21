@@ -1,6 +1,6 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.8.0**　[请求和响应示例](examples/phase-two.json)为独立分支示意，标识和凭据均为占位值。[同库启动及验收记录](../../apps/server/phase-two.md)使用合成数据和真实 Nest。先备份、升级服务端至 016，再接新端点。生产旧会话需重新微信登录。文书 Schema 未改。
+**契约 0.9.0**　[请求和响应示例](examples/phase-two.json)为独立分支示意，标识和凭据均为占位值。[同库启动及验收记录](../../apps/server/phase-two.md)使用合成数据和真实 Nest。先备份、升级服务端至 017，再接新端点。生产旧会话需重新微信登录。文书 Schema 未改。
 
 ## 0.8.0 电脑确认候选流程与分享入口
 
@@ -50,9 +50,10 @@ const body = {
 
 ### 订阅与通知
 
-- 主线小程序当前读取本地 `reminderTemplate`，部署时须与后端的公开模板 ID 一致。客户端也可在登录后 GET `/subscriptions/config`，200 示例为 `{"templateId":"mock","field":"thing1"}`。未配齐时为 `{"templateId":null,"field":null}`。Mock 使用未配置响应。正式模板和字段由部署方与微信后台对齐，不能拿示例值申请真实订阅。
-- 用户主动点击，配置可用时再调 `wx.requestSubscribeMessage({tmplIds:[templateId]})`。按用户选择 POST `/subscriptions`，例如 `{"allowed":true}` 或 `{"allowed":false}`。弹窗异常和模板不可用时不推断授权。GET `/subscriptions` 仅读取服务内的偏好。
-- 后端只尝试投递用户订阅且当前仍可见的待发站内通知，包括邀请、分派、截止提醒和任务进度变化。截止提醒使用“任务即将截止”，其余使用“任务进度已更新”。模板须能接收这一项文本。跳转 `pages/index/index?notice={id}`，登录后按 ID 重查通知和最新授权。拒绝、发送失败或额度耗尽时仍可从通知列表、邀请和任务入口继续。
+- 登录后预取 GET `/subscriptions/config`。未配置返回两个 null，仅展示站内通知。模板 28327 的 field 为 thing1，服务端填充任务名称 thing1、北京时间 time8、待提交 phrase12 和温馨提示 thing5。
+- 从 GET `/assignments` 取本人副本 id 和 epoch。仅当前可提交、有截止时间、尚未提交的副本显示「订阅本次截止提醒」。用户点击后调用 `wx.requestSubscribeMessage({tmplIds:[templateId]})`，仅该模板返回 accept 时 POST `/subscriptions`，例如 `{"allowed":true,"deadline":{"assignmentId":"copy1","epoch":0,"templateId":"mock"}}`。返回 `{"allowed":true}` 表示已登记。403 清除失权详情，409 刷新任务和配置，不自动重订。
+- 拒绝、失败或取消弹窗不新增授权。单传 allowed=true 只更新偏好。allowed=false 为用户主动关闭全部提醒，会清除全部登记。GET `/subscriptions` 仅返回总偏好，不能据此显示某份任务已订阅。
+- 仅匹配本人副本、当前 epoch 和模板的 due 在截止前 24 小时内尝试推送。改期或重开需重新订阅。已提交、失权、已截止停止投递。其他通知仅站内可查。打开 `pages/index/index?notice={id}` 后重新登录或恢复会话，按通知 ID 重查权限及最新状态。
 
 ## 历史变更与基础联调
 

@@ -209,13 +209,59 @@ export const assignments = [
   post(
     "/subscriptions",
     "subscription",
-    z.strictObject({ allowed: z.boolean() }),
+    z.strictObject({
+      allowed: z.boolean(),
+      deadline: z
+        .strictObject({
+          assignmentId: id,
+          epoch: z.int().min(0),
+          templateId: id,
+        })
+        .optional(),
+    }),
     async ({ db, user }, b) => {
       await db.query(
         "insert into subscriptions values($1,$2) on conflict(actor) do update set allowed=excluded.allowed",
         [user, b.allowed],
       );
-      return b;
+      if (!b.allowed) {
+        valid(!b.deadline);
+        await db.query("delete from deadline_grants where actor=$1", [user]);
+      } else if (b.deadline) {
+        const { assignmentId, epoch, templateId } = b.deadline;
+        const { a, item } = await owned(db, user, assignmentId);
+        requireThat(a.duty !== "reviewer");
+        current(
+          item.epoch === epoch &&
+            !item.closed &&
+            !!item.deadline &&
+            templateId === subscriptionConfig().templateId,
+        );
+        const state = await summary(db, item, a);
+        current(!state.submittedVersionId);
+        // A late acceptance may have missed the case-wide deadline poll.
+        // owned() holds the case lock, so the poll cannot race this insert.
+        await db.query(
+          `insert into notices(id,actor,task,kind,copy,due_epoch)
+          select gen_random_uuid()::text,$1,task,'due',$2,epoch from cases
+          where id=$3 and reminded_epoch=epoch and deadline<=now()+interval '24 hours'
+          on conflict do nothing`,
+          [user, assignmentId, item.id],
+        );
+        current(
+          !(
+            await db.query(
+              "select 1 from notices where copy=$1 and due_epoch=$2 and kind='due' and delivery<>'pending'",
+              [assignmentId, epoch],
+            )
+          ).rowCount,
+        );
+        await db.query(
+          "insert into deadline_grants(copy,actor,epoch,template) values($1,$2,$3,$4) on conflict(copy) do update set epoch=excluded.epoch,template=excluded.template,actor=excluded.actor",
+          [assignmentId, user, epoch, templateId],
+        );
+      }
+      return { allowed: b.allowed };
     },
   ),
 ];

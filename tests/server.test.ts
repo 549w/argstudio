@@ -660,7 +660,27 @@ pg(
     await pool.query("update people set wechat='mock:person' where id='other'");
     expect(await deliver(pool, async () => true)).toBe(false);
     await call("/subscriptions", "other", { allowed: true });
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const deadline = {
+      assignmentId: paths[0]!.split("/").pop(),
+      epoch: 1,
+      templateId: "fixture-id",
+    };
+    await call("/subscriptions", "teacher", { allowed: true, deadline }, 403);
+    await call(
+      "/subscriptions",
+      "other",
+      { allowed: true, deadline: { ...deadline, epoch: 0 } },
+      409,
+    );
     const adapter = async () => false;
+    expect(await deliver(pool, adapter)).toBe(false);
+    await call("/subscriptions", "other", { allowed: true, deadline });
     expect(await deliver(pool, adapter)).toBe(true);
     expect(
       (await pool.query("select id from notices where attempts=1")).rowCount,
@@ -2414,6 +2434,75 @@ pg(
   15000,
 );
 
+async function acceptDue(
+  call: Call,
+  login: { id: string; token: string },
+  due: Date,
+) {
+  const result = await call("/tasks", "teacher", {
+    title: "劳务案",
+    materials: [{ from: { document: sample }, deadline: due.toISOString() }],
+    targets: [{ actor: login.id, duty: "annotator" }],
+  });
+  return (
+    await call(
+      "/invitations/" + result.invitations[0].id + "/accept",
+      login.token,
+      {},
+    )
+  ).assignments[0].id as string;
+}
+pg(
+  "rescheduling invalidates consent and submission suppresses an already queued reminder",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    await pool.query("update people set wechat='mini:person' where id='other'");
+    const { paths, item } = await publish(call, {}, ["other"]);
+    const path = paths[0]!;
+    const subscribe = (epoch: number) =>
+      call("/subscriptions", "other", {
+        allowed: true,
+        deadline: {
+          assignmentId: path.split("/").pop(),
+          epoch,
+          templateId: "fixture-id",
+        },
+      });
+    const schedule = async (epoch: number) => {
+      await call(item + "/schedule", "teacher", {
+        action: "reschedule",
+        epoch,
+        deadline: new Date(Date.now() + 3600000 + epoch * 60000).toISOString(),
+      });
+      await deadlines(pool);
+    };
+    await schedule(0);
+    await subscribe(1);
+    await schedule(1);
+    const send = vi.fn(async () => true);
+    expect(await deliver(pool, send)).toBe(false);
+    await subscribe(2);
+    const save = await call(path + "/versions", "other", {
+      operationId: "save",
+      document: sample,
+    });
+    await call(path + "/submissions", "other", {
+      operationId: "done",
+      versionId: save.document.versionId,
+    });
+    expect(await deliver(pool, send)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(
+      (await call("/notifications", "other")).filter(
+        (n: { kind: string }) => n.kind === "due",
+      ),
+    ).toHaveLength(2);
+  },
+);
 pg(
   "WeChat adapter exchanges a code and sends only an authorized notice link",
   async ({ onTestFinished }) => {
@@ -2476,14 +2565,45 @@ pg(
     expect(await deliver(pool)).toBe(false);
     await call("/subscriptions", login.token, { allowed: true });
     expect(await call("/subscriptions", "other")).toEqual({ allowed: false });
+    expect(await deliver(pool)).toBe(false);
+    expect(messages).toEqual([]);
+    const due = new Date(Date.now() + 3600000);
+    const assignmentId = await acceptDue(call, login, due);
+    await acceptDue(call, login, due);
+    await deadlines(pool);
+    const deadline = {
+      assignmentId,
+      epoch: 0,
+      templateId: "mock",
+    };
+    await call("/subscriptions", login.token, { allowed: true, deadline });
+    await call("/subscriptions", login.token, { allowed: false });
+    await call("/subscriptions", login.token, { allowed: true });
+    expect(await deliver(pool)).toBe(false);
+    await call("/subscriptions", login.token, { allowed: true, deadline });
     expect(await deliver(pool)).toBe(true);
     expect(await deliver(pool)).toBe(false);
+    const dueId = (
+      await pool.query("select id from notices where kind='due' and copy=$1", [
+        assignmentId,
+      ])
+    ).rows[0].id;
     expect(messages).toEqual([
       {
         touser: "synthetic",
         template_id: "mock",
-        page: "pages/index/index?notice=" + notice.id,
-        data: { thing1: { value: "任务进度已更新" } },
+        page: "pages/index/index?notice=" + dueId,
+        data: {
+          thing1: { value: "劳务案" },
+          time8: {
+            value: new Date(+due + 28800000)
+              .toISOString()
+              .slice(0, 16)
+              .replace("T", " "),
+          },
+          phrase12: { value: "待提交" },
+          thing5: { value: "请及时前往电脑端完成标注" },
+        },
       },
     ]);
     await call("/invitations/" + pending.id + "/revoke", "teacher", {});
@@ -2882,7 +3002,7 @@ pg(
     const [notice] = await listNotifications(client);
     expect(notice?.invitationId).toBe(invite.id);
     await choose(true);
-    expect(await deliver(pool, send)).toBe(true);
+    expect(await deliver(pool, send)).toBe(false);
     expect(await deliver(pool, send)).toBe(false);
     await pool.query("update notices set next_try=now() where id=$1", [
       notice!.id,
@@ -2893,7 +3013,7 @@ pg(
     await choose(true);
     await call("/invitations/" + invite.id + "/revoke", "teacher", {});
     expect(await deliver(pool, send)).toBe(false);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
     expect(await listNotifications(client)).toEqual([]);
     await expect(openNotice(client, notice!.id)).rejects.toMatchObject({
       code: "FORBIDDEN",
@@ -2910,13 +3030,21 @@ pg.each([true, false])(
     const { client, state } = phone(url);
     const login = await wechatLogin(client, "first");
     state.token = login.token;
-    await call("/tasks/t1/invitations", "teacher", {
-      items: ["td1"],
-      targets: [{ actor: login.id, duty: "annotator" }],
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const assignmentId = await acceptDue(
+      call,
+      login,
+      new Date(Date.now() + 3600000),
+    );
+    await call("/subscriptions", login.token, {
+      allowed: true,
+      deadline: { assignmentId, epoch: 0, templateId: "fixture-id" },
     });
-    await updateSubscription(client, true);
-    const [notice] = await listNotifications(client);
-    const id = notice!.id;
+    await deadlines(pool);
+    const id = (await listNotifications(client)).find(
+      (n) => n.kind === "due",
+    )!.id;
     let finish!: (ok: boolean) => void;
     const waiting = new Promise<boolean>((resolve) => {
       finish = resolve;

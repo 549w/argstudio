@@ -3011,6 +3011,11 @@ export interface operations {
             content: {
                 "application/json": {
                     allowed: boolean;
+                    deadline?: {
+                        assignmentId: string;
+                        epoch: number;
+                        templateId: string;
+                    };
                 };
             };
         };

@@ -14,7 +14,7 @@ const write: Record<string, string> = {
   invitations:
     "invitations acceptances allocations assignments private_activities",
   assignments:
-    "assignments submissions operations notices subscriptions revisions",
+    "assignments submissions operations notices subscriptions deadline_grants revisions",
   review: "decisions cases reviews revisions assignments",
   teaching: "grades lessons events",
   exchange: "downloads exports",
@@ -36,7 +36,8 @@ const read: Record<string, string> = {
   teaching:
     "assignments submissions revisions cases tasks invitations acceptances student_progress",
   exchange: "assignments decisions notations",
-  notifications: "people tasks assignments cases invitations visible_notices",
+  notifications:
+    "people tasks assignments cases invitations visible_notices deadline_grants submissions",
 };
 function check(name: string, sql: string) {
   const allowed = (write[name] ?? "").split(" ");

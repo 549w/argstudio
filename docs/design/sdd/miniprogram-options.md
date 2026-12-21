@@ -27,7 +27,7 @@
 | 发邀请 | 有权发起者预先取得服务端邀请标识。通过 [onShareAppMessage](https://developers.weixin.qq.com/miniprogram/dev/reference/api/Page.html) 指定标题、路径和中性封面。页面转发按钮和菜单遵守同一规则 | 默认截图可能携带内容。卡片不展示案情、成绩或名单。受邀人和转发者都不能因拿到路径而自动获得权限 |
 | 接受 | 服务端重新核对邀请有效期、受邀对象、任务状态、允许的接受方式。用户确认后按同一邀请与账号去重。服务端返回任务、待分派状态或具体分派 | 区分定向邀请和允许多人参加的入口，不能把群邀请默认设成首人使用后即失效。超时重查，已接受返回已有入口 |
 | 查看进度 | 全部端读取同一任务文书的服务端状态。Web 或桌面端按 ARG 账号打开“我参与的任务” | 微信内无需唤起电脑应用。QQ 卡片、跨应用深链均不作为首轮验收前提 |
-| 提醒 | 首先保证站内通知和任务列表可查。按[订阅消息指南](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/subscribe-message.html)核对模板，用户主动点击提醒入口后再调[订阅 API](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/subscribe-message/wx.requestSubscribeMessage.html) | 用户拒绝、模板不可用或消息投递失败时仍可接受和完成任务。收到旧提醒时重新授权并刷新当前状态 |
+| 提醒 | 首先保证站内通知和任务列表可查。按[订阅消息指南](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/subscribe-message.html)核对模板，仅在本人未提交且有截止时间的标注副本上，用户主动点击截止提醒入口后再调[订阅 API](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/subscribe-message/wx.requestSubscribeMessage.html) | 仅在对应模板返回 accept 时按[订阅契约](../../../packages/contracts/README.md#订阅与通知)登记副本和 epoch。用户拒绝、模板不可用或消息投递失败时仍可接受和完成任务。收到旧提醒时重新授权并刷新当前状态 |
 
 ### 私密邀请验证（待真机核验）
 
