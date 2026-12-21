@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { exportName } from "./cloudRules";
 import { nextTick, ref, watch } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import ArgumentCanvas from "./ArgumentCanvas.vue";
@@ -100,6 +101,7 @@ function loadHistory() {
       const title = value.document.metadata.title;
       name.value = typeof title === "string" ? title : "个人文书";
     }
+    name.value = exportName(name.value);
   });
 }
 
@@ -111,6 +113,11 @@ function addSelection() {
     png: includePng.value,
   };
   if (!selection.id || !selection.version || !selection.name) return;
+  if (exportName(selection.name) !== selection.name) {
+    message.value = "成果名称限 80 个字，仅支持文字、数字、下划线和短横线";
+    return;
+  }
+  message.value = "";
   batch.value.push(selection);
 }
 
@@ -306,7 +313,7 @@ function reimport(event: Event) {
         <p v-else-if="status?.state === 'failed'">
           {{
             status.retryable
-              ? "指南暂不可用，服务恢复后可重试原任务。"
+              ? "构建服务暂不可用，服务恢复后可重试原任务。"
               : "构建失败，请重新渲染图示或拆批后另建任务。"
           }}
           {{ status.failureCode }}

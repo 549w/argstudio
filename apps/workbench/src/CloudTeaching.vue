@@ -34,6 +34,7 @@ const answerSource = ref("");
 const exerciseTitle = ref("");
 const materialSource = ref("");
 const exerciseAnswer = ref("");
+const students = ref<string[]>([]);
 const learner = ref("");
 const creating = ref(false);
 const pending = ref(false);
@@ -66,6 +67,7 @@ async function run(action: () => Promise<void>) {
 }
 
 function resetTask() {
+  students.value = [];
   learning.value = answer.value = reconciliation.value = undefined;
   item.value = "";
 }
@@ -91,6 +93,7 @@ function query() {
     const value = metadataValue.value.trim();
     if (Boolean(key) !== Boolean(value))
       throw new Error("请同时填写元数据字段和值");
+    students.value = [];
     learning.value = undefined;
     answer.value = undefined;
     item.value = "";
@@ -143,6 +146,11 @@ function startPractice(actor = "") {
 
 function publish() {
   return run(async () => {
+    const actors = [
+      ...new Set(learner.value.split(/[,，\s]+/u).filter(Boolean)),
+    ];
+    if (learner.value.trim() && !actors.length)
+      throw new Error("请填写有效学生 ID");
     await api.publishTask({
       title: exerciseTitle.value.trim(),
       teaching: { mode: "practice", feedback: "submitted", grading: "rules" },
@@ -152,8 +160,13 @@ function publish() {
           answer: material(exerciseAnswer.value),
         },
       ],
-      ...(learner.value.trim()
-        ? { targets: [{ actor: learner.value.trim(), duty: "student" }] }
+      ...(actors.length
+        ? {
+            targets: actors.map((actor) => ({
+              actor,
+              duty: "student" as const,
+            })),
+          }
         : {}),
     });
     creating.value = false;
@@ -186,7 +199,7 @@ onMounted(() =>
     </ul>
     <form v-if="creating" class="inset stack" @submit.prevent="publish">
       <label>任务名称 <input v-model="exerciseTitle" required /></label>
-      <label>定向学生 ID <input v-model="learner" /></label>
+      <label>定向学生 ID（多人用逗号分隔） <input v-model="learner" /></label>
       <label
         >练习题面
         <select v-model="materialSource" aria-label="练习题面" required>
@@ -284,6 +297,7 @@ onMounted(() =>
             run(async () => {
               item = row.item;
               answerSource = '';
+              answer = undefined;
               answer = await api.answer(item);
             })
           "
@@ -292,13 +306,27 @@ onMounted(() =>
         </button>
         <ul>
           <li v-for="student in row.students" :key="student.copy">
-            {{ student.actor }} · {{ student.submission ? "已提交" : "待提交" }}
+            <label
+              ><input
+                type="checkbox"
+                v-model="students"
+                :value="student.actor"
+              />{{ student.actor }}</label
+            >
+            · {{ student.submission ? "已提交" : "待提交" }}
             <button :disabled="pending" @click="startPractice(student.actor)">
               布置练习
             </button>
           </li>
         </ul>
       </section>
+      <button
+        v-if="students.length"
+        :disabled="pending"
+        @click="startPractice(students.join(', '))"
+      >
+        为选中的 {{ students.length }} 人布置练习
+      </button>
       <form v-if="answer" class="inset stack" @submit.prevent="changeAnswer">
         <p>
           当前答案版本 {{ answer.answer.versionId }} · 引用

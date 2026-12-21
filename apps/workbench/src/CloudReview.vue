@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { pendingDisputes, agreementText } from "./cloudRules";
+import { onMounted, ref, watch } from "vue";
 import { displayNames, expression, textAt } from "@arg/annotation-engine";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import type { Assignment } from "./taskParticipation";
@@ -27,6 +28,13 @@ const resolves = ref("");
 const reason = ref("");
 const feedback = ref("");
 
+watch([selected, resolves, outcome], () => {
+  feedback.value = reason.value = selectedElement.value = "";
+});
+function resetEvidence() {
+  source.value = undefined;
+  selected.value = resolves.value = "";
+}
 async function run(action: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -38,6 +46,7 @@ async function run(action: () => Promise<void>) {
       emit("unauthorized", error);
     else {
       if (error instanceof ApiError && error.status === 403) {
+        resetEvidence();
         results.value =
           workflow.value =
           source.value =
@@ -55,6 +64,7 @@ async function run(action: () => Promise<void>) {
 
 function refresh() {
   return run(async () => {
+    resetEvidence();
     if (props.assignment.actions?.compare)
       results.value = await api.comparison(id);
     else workflow.value = await api.workflow(id);
@@ -64,7 +74,9 @@ function refresh() {
 function viewSource(submission: string) {
   return run(async () => {
     source.value = await api.reviewSource(id, submission);
-    selected.value = submission;
+    selected.value = results.value?.rows.some((row) => row.id === submission)
+      ? submission
+      : "";
     selectedElement.value = "";
   });
 }
@@ -106,7 +118,7 @@ function record() {
       ];
     try {
       await api.review(id, body);
-      reason.value = feedback.value = "";
+      reason.value = feedback.value = resolves.value = "";
       results.value = await api.comparison(id);
       message.value = "已记录裁定意见";
     } catch (error) {
@@ -211,6 +223,9 @@ onMounted(refresh);
       </template>
       <template v-if="results">
         <p>阶段 {{ results.stage }} · {{ results.rows.length }} 份当前提交</p>
+        <p v-for="pair in results.agreement" :key="pair.actors.join()">
+          {{ pair.actors.join(" / ") }} · 切割一致率 {{ agreementText(pair) }}
+        </p>
         <button
           v-for="row in results.rows"
           :key="row.id"
@@ -274,9 +289,7 @@ onMounted(refresh);
             <select v-model="resolves" required>
               <option value="">选择一条争议</option>
               <option
-                v-for="note in results.notes.filter(
-                  (item) => item.current && item.outcome === 'disputed',
-                )"
+                v-for="note in pendingDisputes(results.notes)"
                 :key="note.id"
                 :value="note.id"
               >
