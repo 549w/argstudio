@@ -1,3 +1,4 @@
+import { scheduleWechatToken } from "./wechat-token.ts";
 import { schedule } from "./notifications.ts";
 import { Pool } from "pg";
 import { createApp } from "./app.ts";
@@ -9,3 +10,4 @@ await app.listen(
   process.env.HOST ?? "127.0.0.1",
 );
 schedule(pool);
+scheduleWechatToken();

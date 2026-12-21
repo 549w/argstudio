@@ -1,3 +1,8 @@
+import {
+  wechatToken,
+  checkTokenResult,
+  tokenConfigured,
+} from "./wechat-token.ts";
 import type { Pool } from "pg";
 import { transaction } from "./db.ts";
 import { clearExpiredKeys } from "./identity.ts";
@@ -27,19 +32,16 @@ export async function deadlines(pool: Pool) {
 }
 type Message = { openid: string; id: string; kind: string };
 function templateConfig() {
-  const {
-    WECHAT_ACCESS_TOKEN: token,
-    WECHAT_TEMPLATE_ID: template,
-    WECHAT_TEMPLATE_FIELD: field,
-  } = process.env;
+  const { WECHAT_TEMPLATE_ID: template, WECHAT_TEMPLATE_FIELD: field } =
+    process.env;
   if (
     !process.env.WECHAT_APP_ID?.trim() ||
-    !token?.trim() ||
+    !tokenConfigured() ||
     !template?.trim() ||
     !field?.trim()
   )
     return null;
-  return { token, template, field };
+  return { template, field };
 }
 export function subscriptionConfig() {
   const config = templateConfig();
@@ -48,7 +50,9 @@ export function subscriptionConfig() {
 async function send({ openid, id, kind }: Message) {
   const config = templateConfig();
   if (!config) return false;
-  const { token, template, field } = config;
+  const { template, field } = config;
+  const token = await wechatToken();
+  if (!token) return false;
   const resp = await fetch(
     "https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=" +
       encodeURIComponent(token),
@@ -69,7 +73,10 @@ async function send({ openid, id, kind }: Message) {
       }),
     },
   );
-  return resp.ok && (await resp.json()).errcode === 0;
+  if (!resp.ok) return false;
+  const result = await resp.json();
+  checkTokenResult(token, result?.errcode);
+  return result?.errcode === 0;
 }
 export async function deliver(pool: Pool, adapter = send) {
   const claimed = await transaction(pool, async (db) => {

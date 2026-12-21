@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { wechatToken, checkTokenResult } from "./wechat-token.ts";
 import { z } from "zod";
 import { digest, requireThat, type Db } from "./db.ts";
 
@@ -42,7 +43,7 @@ export function privateIssuer() {
 
 export type Activity = { activityId: string; expiresAt: string };
 export async function createActivity(): Promise<Activity | null> {
-  const token = process.env.WECHAT_ACCESS_TOKEN;
+  const token = await wechatToken();
   if (!token) return null;
   try {
     const response = await fetch(
@@ -51,13 +52,15 @@ export async function createActivity(): Promise<Activity | null> {
       { redirect: "error", signal: AbortSignal.timeout(6000) },
     );
     if (!response.ok) return null;
+    const raw = await response.json();
+    checkTokenResult(token, raw?.errcode);
     const result = z
       .object({
         errcode: z.literal(0).optional(),
         activity_id: z.string().min(1).max(512).regex(/^\S+$/),
         expiration_time: z.number().int().positive(),
       })
-      .parse(await response.json());
+      .parse(raw);
     return {
       activityId: result.activity_id,
       expiresAt: new Date(result.expiration_time * 1000).toISOString(),
