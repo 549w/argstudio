@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <title>ARG</title>
+  <rect width="144" height="144" fill="#000"/>
+  <g fill="#fff" transform="translate(0.45 0.4)">
+    <path d="M95.779523 35.478261 L38.220477 80.448316 L72.979085 82.226087 L95.779523 108.521739 Z"/>
+    <circle cx="64.428921" cy="99.756522" r="8.765217"/>
+  </g>
+</svg>
