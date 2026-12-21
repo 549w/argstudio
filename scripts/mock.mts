@@ -95,6 +95,10 @@ export function createMock(
   });
   let read = false;
   const preferences = new Map<string, boolean>();
+  // Only explicit fixtures extend the default single-user subscription API.
+  const subscribers = new Set(["demo-student"]);
+  for (const copy of options.copies?.values() ?? [])
+    subscribers.add(copy.actor);
   let accepted = false,
     waiting = false,
     multiple = false,
@@ -182,10 +186,12 @@ export function createMock(
       active
     )
       return error(403, "FORBIDDEN");
-    const actor = req.headers.authorization?.match(
-      /^Bearer (demo-student|other|reviewer|teacher)$/,
-    )?.[1];
-    if (actor && (actor !== "demo-student" || active)) {
+    const actor = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+    if (
+      actor &&
+      subscribers.has(actor) &&
+      (actor !== "demo-student" || active)
+    ) {
       if (route === "GET /subscriptions/config")
         return reply(
           200,
