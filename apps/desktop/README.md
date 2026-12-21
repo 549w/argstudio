@@ -13,6 +13,7 @@ pnpm --filter @arg/desktop start
 ## 离线与联调
 
 - 用空白用户目录启动后，无需登录即可导入、编辑和保存本机文书。退出后重新启动，从“最近打开”恢复。工作台在界面上显示本机保存状态，文件按账号隔离存入 Electron 用户数据目录下的 `libraries`。
-- 本地联调时运行 `pnpm --filter @arg/workbench build --mode arg-demo`，启动桌面前设置 `ARG_DESKTOP_API_BASE=http://127.0.0.1:4310`，另开终端运行 `pnpm mock`。宿主转发同源 `/api`。正式包使用默认构建，电脑端微信登录待服务端接入。
+- Mock 联调渲染器用 `pnpm --filter @arg/workbench build --mode arg-demo`，宿主使用 `ARG_DESKTOP_API_BASE=http://127.0.0.1:4310`。真实隔离 Nest 联调可使用默认构建，并在宿主进程设置 `ARG_DESKTOP_API_BASE=http://127.0.0.1:4311`。在工作台发起 Electron 设备确认并核对六位码。正式环境仍由后端控制是否开通。
+- 离线分叉联调使用两个独立的 Electron 用户目录和同一测试身份。两边先打开同一版本再断网各自修改并保存。A 上线先同步，B 上线保留冲突草稿，重启后仍可从本机文书打开。
 - 登录联调账号后，选择个人设备可在联网时自动上传已经关联分派的修改。公用设备可用“云端保存”逐份同步。独立本机文书的账号绑定和上传等待对应接口。
 - [main.cjs](main.cjs) 负责窗口、资源加载和按账号的原子文件保存。[preload.cjs](preload.cjs) 仅向工作台暴露本机文书库读写能力。

@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { pendingDisputes, agreementText } from "./cloudRules";
 import { onMounted, ref, watch } from "vue";
-import { displayNames, expression, textAt } from "@arg/annotation-engine";
+import {
+  displayNames,
+  expression,
+  textAt,
+  type ArgumentDocument,
+} from "@arg/annotation-engine";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import type { Assignment } from "./taskParticipation";
 
@@ -9,8 +14,14 @@ const props = defineProps<{
   token: string;
   assignment: Assignment;
   teaching?: boolean;
+  dirty: boolean;
 }>();
-const emit = defineEmits<{ close: []; unauthorized: [failure: ApiError] }>();
+const emit = defineEmits<{
+  close: [];
+  confirmed: [];
+  adoptCut: [document: ArgumentDocument];
+  unauthorized: [failure: ApiError];
+}>();
 const api = workbenchApi(props.token);
 const id = props.assignment.id;
 const busy = ref(false);
@@ -27,6 +38,9 @@ const outcome = ref<NonNullable<ApiBody<"recordReview">["outcome"]>>("comment");
 const resolves = ref("");
 const reason = ref("");
 const feedback = ref("");
+const decisionVersion = ref("");
+const decisionTargets = ref<string[]>([]);
+const decisionReason = ref("");
 
 watch([selected, resolves, outcome], () => {
   feedback.value = reason.value = selectedElement.value = "";
@@ -34,6 +48,8 @@ watch([selected, resolves, outcome], () => {
 function resetEvidence() {
   source.value = undefined;
   selected.value = resolves.value = "";
+  decisionVersion.value = "";
+  decisionTargets.value = [];
 }
 async function run(action: () => Promise<void>) {
   if (busy.value) return;
@@ -65,9 +81,55 @@ async function run(action: () => Promise<void>) {
 function refresh() {
   return run(async () => {
     resetEvidence();
-    if (props.assignment.actions?.compare)
-      results.value = await api.comparison(id);
+    if (props.assignment.actions?.compare) await readComparison();
     else workflow.value = await api.workflow(id);
+  });
+}
+
+async function readComparison() {
+  const [comparison, workspace] = await Promise.all([
+    api.comparison(id),
+    api.open(id),
+  ]);
+  results.value = comparison;
+  decisionVersion.value = workspace.assignment.actions?.decide
+    ? workspace.document.versionId
+    : "";
+  decisionTargets.value = [];
+}
+
+function confirmDecision() {
+  return run(async () => {
+    const current = results.value;
+    const [first, ...rest] = decisionTargets.value;
+    if (
+      props.dirty ||
+      !current?.closed ||
+      !decisionVersion.value ||
+      !first ||
+      !decisionReason.value.trim()
+    )
+      return;
+    try {
+      const decision = await api.decide(id, {
+        epoch: current.epoch,
+        expectedFinal: current.current,
+        version: decisionVersion.value,
+        targets: [first, ...rest],
+        reason: decisionReason.value.trim(),
+      });
+      decisionReason.value = "";
+      await readComparison();
+      emit("confirmed");
+      message.value = `已记录裁定 ${decision.id}`;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        resetEvidence();
+        await readComparison();
+        message.value =
+          "裁定依据已更新，请核对新的阶段、提交和草稿版本后重新确认。";
+      } else throw error;
+    }
   });
 }
 
@@ -119,11 +181,11 @@ function record() {
     try {
       await api.review(id, body);
       reason.value = feedback.value = resolves.value = "";
-      results.value = await api.comparison(id);
+      await readComparison();
       message.value = "已记录裁定意见";
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        results.value = await api.comparison(id);
+        await readComparison();
         source.value = undefined;
         resolves.value = selected.value = selectedElement.value = "";
         message.value = "其他窗口已更新裁定，请核对刷新后的证据再提交。";
@@ -223,6 +285,12 @@ onMounted(refresh);
       </template>
       <template v-if="results">
         <p>阶段 {{ results.stage }} · {{ results.rows.length }} 份当前提交</p>
+        <p v-if="results.current">当前定稿 {{ results.current }}</p>
+        <ul v-if="results.decisions.length">
+          <li v-for="decision in results.decisions" :key="decision.id">
+            裁定记录 {{ decision.id }}
+          </li>
+        </ul>
         <p v-for="pair in results.agreement" :key="pair.actors.join()">
           {{ pair.actors.join(" / ") }} · 切割一致率 {{ agreementText(pair) }}
         </p>
@@ -237,6 +305,13 @@ onMounted(refresh);
         <div v-if="source" class="inset">
           <strong>证据 {{ source.version }}</strong>
           <p>{{ source.body.source.text }}</p>
+          <button
+            v-if="results.stage === 'cut'"
+            :disabled="busy || !selected"
+            @click="emit('adoptCut', source.body)"
+          >
+            采用这份切割作为裁定草稿
+          </button>
           <label
             >定位要素
             <select v-model="selectedElement">
@@ -306,6 +381,34 @@ onMounted(refresh);
             :disabled="busy || (outcome === 'resolved' ? !resolves : !selected)"
           >
             保存裁定意见
+          </button>
+        </form>
+        <form
+          v-if="decisionVersion && results.closed"
+          class="inset stack"
+          @submit.prevent="confirmDecision"
+        >
+          <h3>{{ results.stage === "cut" ? "确认统一切割" : "确认定稿" }}</h3>
+          <p>采用已保存的裁定草稿 {{ decisionVersion }}。</p>
+          <p v-if="dirty">请先保存当前裁定草稿。</p>
+          <p v-if="results.agreement.some((pair) => pair.warn)">
+            存在切割一致率提醒。核对依据后仍可确认。
+          </p>
+          <label v-for="row in results.rows" :key="row.id">
+            <input
+              v-model="decisionTargets"
+              type="checkbox"
+              :value="row.id"
+              :disabled="busy"
+            />
+            引用 {{ row.actor }} 的提交 {{ row.version }}
+          </label>
+          <label>确认理由 <textarea v-model="decisionReason" required /></label>
+          <button
+            class="primary"
+            :disabled="busy || dirty || !decisionTargets.length"
+          >
+            {{ results.stage === "cut" ? "提交统一切割" : "提交定稿" }}
           </button>
         </form>
       </template>

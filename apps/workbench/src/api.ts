@@ -63,7 +63,7 @@ export function workbenchApi(token: string) {
     const response = await fetch(base + path, {
       method,
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       cache: "no-store",
@@ -107,6 +107,37 @@ export function workbenchApi(token: string) {
       request<Schema["Submission"]>(`${route(id)}/submissions`, body),
     tasks: () => request<ApiResult<"myTasks">>("/tasks"),
     myIdentity: () => request<ApiResult<"currentUser">>("/me"),
+    logout: () => request<ApiResult<"logout">>("/sessions/logout", {}),
+    startDeviceLogin: (client: ApiBody<"startDeviceLogin">["client"]) =>
+      request<ApiResult<"startDeviceLogin">>("/sessions/device", { client }),
+    pollDeviceLogin: (body: ApiBody<"pollDeviceLogin">) =>
+      request<ApiResult<"pollDeviceLogin">>("/sessions/device/poll", body),
+    cancelDeviceLogin: (body: ApiBody<"cancelDeviceLogin">) =>
+      request<ApiResult<"cancelDeviceLogin">>("/sessions/device/cancel", body),
+    shareableInvitations: (task: string) =>
+      request<ApiResult<"shareableInvitations">>(
+        `/tasks/${segment(task)}/invitations`,
+      ),
+    progress: (task: string) =>
+      request<ApiResult<"taskProgress">>(`/tasks/${segment(task)}/progress`),
+    schedule: (item: string, body: ApiBody<"changeSchedule">) =>
+      request<ApiResult<"changeSchedule">>(
+        `/items/${segment(item)}/schedule`,
+        body,
+      ),
+    decide: (id: string, body: ApiBody<"decideCase">) =>
+      request<ApiResult<"decideCase">>(route(id) + "/decisions", body),
+    receipt: (id: string) =>
+      request<ApiResult<"receipt">>(`/operations/${segment(id)}`),
+    grade: (item: string, body: ApiBody<"gradeSubmission">) =>
+      request<ApiResult<"gradeSubmission">>(
+        `/items/${segment(item)}/grade`,
+        body,
+      ),
+    gradeHistory: (item: string, submission: string) =>
+      request<ApiResult<"gradeHistory">>(
+        `/items/${segment(item)}/grades/${segment(submission)}`,
+      ),
     notifications: () =>
       request<ApiResult<"listNotifications">>("/notifications"),
     notification: (id: string) =>

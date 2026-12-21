@@ -29,6 +29,11 @@ const metadataValue = ref("");
 const learning = ref<ApiResult<"filterLearning">>();
 const item = ref("");
 const answer = ref<ApiResult<"currentAnswer">>();
+const evaluation = ref<{
+  item: string;
+  submission: string;
+  history: ApiResult<"gradeHistory">;
+}>();
 const library = ref<ApiResult<"listDocuments">>([]);
 const answerSource = ref("");
 const exerciseTitle = ref("");
@@ -57,6 +62,7 @@ async function run(action: () => Promise<void>) {
       emit("unauthorized", failure);
     else if (failure instanceof ApiError && failure.status === 403) {
       learning.value = answer.value = reconciliation.value = undefined;
+      evaluation.value = undefined;
       message.value = failure.message;
     } else
       message.value =
@@ -70,6 +76,43 @@ function resetTask() {
   students.value = [];
   learning.value = answer.value = reconciliation.value = undefined;
   item.value = "";
+  evaluation.value = undefined;
+}
+
+function openGradeHistory(item: string, submission: string) {
+  evaluation.value = undefined;
+  return run(async () => {
+    evaluation.value = {
+      item,
+      submission,
+      history: await api.gradeHistory(item, submission),
+    };
+  });
+}
+
+function regrade() {
+  const selected = evaluation.value;
+  if (!selected) return;
+  return run(async () => {
+    try {
+      const result = await api.grade(selected.item, {
+        submission: selected.submission,
+      });
+      evaluation.value = {
+        ...selected,
+        history: await api.gradeHistory(selected.item, selected.submission),
+      };
+      message.value = `已重批 ${result.id}，作答版本 ${result.report.workVersion}`;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        evaluation.value = {
+          ...selected,
+          history: await api.gradeHistory(selected.item, selected.submission),
+        };
+        message.value = "答案或阶段已变更，请核对最新记录后再次确认。";
+      } else throw error;
+    }
+  });
 }
 
 function saveRoster() {
@@ -97,6 +140,7 @@ function query() {
     learning.value = undefined;
     answer.value = undefined;
     item.value = "";
+    evaluation.value = undefined;
     learning.value = await api.learning(task.value, {
       ...(actor.value.trim() ? { actor: actor.value.trim() } : {}),
       ...(key && value ? { metadata: { [key]: value } } : {}),
@@ -314,6 +358,13 @@ onMounted(() =>
               />{{ student.actor }}</label
             >
             · {{ student.submission ? "已提交" : "待提交" }}
+            <button
+              v-if="student.submission"
+              :disabled="pending"
+              @click="openGradeHistory(row.item, student.submission)"
+            >
+              评价历史与重批
+            </button>
             <button :disabled="pending" @click="startPractice(student.actor)">
               布置练习
             </button>
@@ -351,6 +402,25 @@ onMounted(() =>
         <button :disabled="pending || !answerSource">确认切换答案</button>
       </form>
     </template>
+    <section v-if="evaluation" class="inset stack">
+      <h3>评价历史</h3>
+      <p>
+        固定提交 {{ evaluation.submission }} · 作答版本
+        {{ evaluation.history.work.versionId }}
+      </p>
+      <p v-if="!evaluation.history.grades.length">暂无评价记录。</p>
+      <ul v-else>
+        <li v-for="grade in evaluation.history.grades" :key="grade.id">
+          {{ new Date(grade.created).toLocaleString() }} ·
+          {{ grade.report.method === "ai" ? "AI" : "规则" }} · 答案版本
+          {{ grade.report.answerVersion }} · 答案引用
+          {{ grade.report.answerRef ?? "历史记录未提供" }}
+        </li>
+      </ul>
+      <button :disabled="pending" @click="regrade">
+        使用当前答案重批此提交
+      </button>
+    </section>
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>
