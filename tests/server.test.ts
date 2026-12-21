@@ -3498,3 +3498,74 @@ pg(
   },
   20000,
 );
+
+pg(
+  "E12 late acceptance keeps both in-app deadlines when only A is subscribed",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const due = new Date(Date.now() + 3600000).toISOString();
+    const create = async (title: string) =>
+      (
+        await call("/tasks", "teacher", {
+          title,
+          materials: [{ from: { document: sample }, deadline: due }],
+          targets: [{ actor: login.id, duty: "annotator" }],
+        })
+      ).invitations[0].id as string;
+    const first = await create("劳务案 A");
+    const second = await create("劳务案 B");
+    // The scheduler may have scanned both cases before the phone opens either invitation.
+    await deadlines(pool);
+    async function accept(id: string) {
+      const result = await acceptWithRecheck(client, id);
+      if (result.kind !== "accepted") throw result.error;
+      return result.invitation.assignments[0]!.id;
+    }
+    const a = await accept(first);
+    const b = await accept(second);
+    expect(await accept(second)).toBe(b);
+    const { templateId } = await call("/subscriptions/config", login.token);
+    const body = {
+      allowed: true,
+      deadline: { assignmentId: a, epoch: 0, templateId },
+    };
+    await call("/subscriptions", "other", body, 403);
+    await call("/subscriptions", login.token, body);
+    await deadlines(pool);
+    const notices = (await listNotifications(client)).filter(
+      (n) => n.kind === "due",
+    );
+    expect(notices.map((n) => n.assignmentId).sort()).toEqual([a, b].sort());
+    const id = notices.find((n) => n.assignmentId === a)!.id;
+    const attempt = vi.fn(async () => false);
+    expect(await deliver(pool, attempt)).toBe(true);
+    expect(await deliver(pool, attempt)).toBe(false);
+    await markNoticeRead(client, id);
+    expect((await openNotice(client, id)).read).toBe(true);
+    await pool.query("update notices set next_try=now() where kind='due'");
+    attempt.mockResolvedValue(true);
+    expect(await deliver(pool, attempt)).toBe(true);
+    expect(await deliver(pool, attempt)).toBe(false);
+    expect(attempt.mock.calls).toEqual([
+      [expect.objectContaining({ id })],
+      [expect.objectContaining({ id })],
+    ]);
+    const rows = await pool.query(
+      "select copy,seen,attempts,delivery from notices where kind='due' order by attempts desc",
+    );
+    expect(rows.rows).toEqual([
+      { copy: a, seen: true, attempts: 2, delivery: "sent" },
+      { copy: b, seen: false, attempts: 0, delivery: "pending" },
+    ]);
+    expect((await pool.query("select copy from deadline_grants")).rows).toEqual(
+      [{ copy: a }],
+    );
+  },
+);

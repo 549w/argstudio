@@ -17,6 +17,7 @@ export type Item = {
   closed: boolean;
   epoch: number;
   last_close: number | null;
+  reminded_epoch: number | null;
   current_final: string | null;
 };
 export type Copy = {
