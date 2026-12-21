@@ -1118,8 +1118,10 @@ async function main() {
           if (
             option.withShareTicket === false &&
             option.isPrivateMessage === false
-          )
+          ) {
+            success?.({ errMsg: "updateShareMenu:ok" });
             return;
+          }
           if (
             option.withShareTicket === true &&
             option.isPrivateMessage === true &&

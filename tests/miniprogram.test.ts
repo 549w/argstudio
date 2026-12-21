@@ -54,6 +54,7 @@ import {
   describeManagedTasks,
   describeNotice,
   describeNoticeError,
+  describePrivateShareCleanupError,
   describePrivateShareError,
   describeProgress,
   describeShareListError,
@@ -2739,6 +2740,607 @@ test("expired prepared private share is cleared instead of downgraded to public"
     isPrivateMessage: false,
   });
   expect(page.data.items).toHaveLength(1);
+});
+
+test("share page clears the list and blocks sharing when prepare returns 403", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  Object.assign(wx, {
+    updateShareMenu: (options: WechatMiniprogram.UpdateShareMenuOption) => {
+      options.success?.({ errMsg: "ok" });
+    },
+  });
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/tasks/t9/invitations") {
+      return {
+        status: 200,
+        body: [
+          {
+            id: "task-open",
+            task: "t9",
+            item: null,
+            actor: null,
+            role: "annotator",
+            restricted: false,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-ok",
+            task: "t9",
+            item: "td9",
+            actor: null,
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
+      };
+    }
+    if (
+      req.method === "POST" &&
+      path === "/invitations/restricted-ok/private-activity"
+    )
+      return { status: 403, body: { code: "FORBIDDEN" } };
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-share-prepare-403");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { task: "t9" });
+  await callPage(page, "load");
+  expect(page.data.state).toBe("ready");
+  expect(page.data.items).toHaveLength(2);
+
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-ok" } },
+  });
+  expect(page.data).toMatchObject({
+    state: "failed",
+    failedTitle: "无法管理该任务的邀请",
+    task: "t9",
+    items: [],
+    preparedId: "",
+    preparedExpiresAt: "",
+    preparedExpiresText: "",
+    prepareBusyId: "",
+    itemErrorId: "",
+    shareError: "",
+  });
+  expect(page.data.errorText).toContain("旧列表已清除");
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toEqual({
+    title: "ARG",
+    path: "/pages/index/index",
+    imageUrl: "/assets/share-cover.png",
+  });
+});
+
+test("share page clears prepared state and returns to login when prepare returns 401", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const shareMenuCalls: Array<Record<string, unknown>> = [];
+  Object.assign(wx, {
+    updateShareMenu: (options: WechatMiniprogram.UpdateShareMenuOption) => {
+      shareMenuCalls.push(options as unknown as Record<string, unknown>);
+      options.success?.({ errMsg: "ok" });
+    },
+  });
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/tasks/t9/invitations") {
+      return {
+        status: 200,
+        body: [
+          {
+            id: "task-open",
+            task: "t9",
+            item: null,
+            actor: null,
+            role: "annotator",
+            restricted: false,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-ok",
+            task: "t9",
+            item: "td9",
+            actor: null,
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-2",
+            task: "t9",
+            item: "td9",
+            actor: "student-b",
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
+      };
+    }
+    if (
+      req.method === "POST" &&
+      path === "/invitations/restricted-ok/private-activity"
+    )
+      return {
+        status: 200,
+        body: { activityId: "act-1", expiresAt: "2099-01-02T00:00:00Z" },
+      };
+    if (
+      req.method === "POST" &&
+      path === "/invitations/restricted-2/private-activity"
+    )
+      return { status: 401, body: { code: "UNAUTHENTICATED" } };
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-share-prepare-401");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { task: "t9" });
+  await callPage(page, "load");
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-ok" } },
+  });
+  expect(page.data).toMatchObject({
+    state: "ready",
+    preparedId: "restricted-ok",
+    shareMenuState: "private",
+  });
+
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-2" } },
+  });
+  expect(page.data).toMatchObject({
+    state: "login",
+    task: "t9",
+    items: [],
+    preparedId: "",
+    preparedExpiresAt: "",
+    preparedExpiresText: "",
+    prepareBusyId: "",
+    itemErrorId: "",
+    shareError: "",
+  });
+  expect(page.data.errorText).toBe("");
+  expect(shareMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: false,
+    isPrivateMessage: false,
+  });
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toEqual({
+    title: "ARG",
+    path: "/pages/index/index",
+    imageUrl: "/assets/share-cover.png",
+  });
+  expect(await callPage(page, "onShareAppMessage")).toMatchObject({
+    path: "/pages/index/index",
+  });
+});
+
+test("share page cleans the private menu before sharing a normal invitation", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const shareMenuCalls: Array<Record<string, unknown>> = [];
+  Object.assign(wx, {
+    updateShareMenu: (options: WechatMiniprogram.UpdateShareMenuOption) => {
+      shareMenuCalls.push(options as unknown as Record<string, unknown>);
+      options.success?.({ errMsg: "ok" });
+    },
+  });
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/tasks/t9/invitations") {
+      return {
+        status: 200,
+        body: [
+          {
+            id: "task-open",
+            task: "t9",
+            item: null,
+            actor: null,
+            role: "annotator",
+            restricted: false,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-ok",
+            task: "t9",
+            item: "td9",
+            actor: null,
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
+      };
+    }
+    if (
+      req.method === "POST" &&
+      path === "/invitations/restricted-ok/private-activity"
+    )
+      return {
+        status: 200,
+        body: { activityId: "act-1", expiresAt: "2099-01-02T00:00:00Z" },
+      };
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-share-switch-normal");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { task: "t9" });
+  await callPage(page, "load");
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-ok" } },
+  });
+  expect(page.data).toMatchObject({
+    preparedId: "restricted-ok",
+    shareMenuState: "private",
+  });
+  expect(shareMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: true,
+    isPrivateMessage: true,
+    activityId: "act-1",
+  });
+
+  const blocked = await callPage(page, "onShareAppMessage", {
+    target: { dataset: { id: "task-open" } },
+  });
+  expect(blocked).toEqual({
+    title: "ARG",
+    path: "/pages/index/index",
+    imageUrl: "/assets/share-cover.png",
+  });
+  await flush();
+  expect(page.data).toMatchObject({
+    state: "ready",
+    preparedId: "",
+    preparedExpiresAt: "",
+    preparedExpiresText: "",
+    shareMenuState: "clean",
+    itemErrorId: "",
+    shareError: "",
+  });
+  expect(page.data.items).toHaveLength(2);
+  expect(shareMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: false,
+    isPrivateMessage: false,
+  });
+
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toEqual({
+    title: "ARG 任务邀请",
+    path: "/pages/invitation/index?id=task-open",
+    imageUrl: "/assets/share-cover.png",
+  });
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "restricted-ok" } },
+    }),
+  ).toMatchObject({ path: "/pages/index/index" });
+  expect(shareMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: false,
+    isPrivateMessage: false,
+  });
+});
+
+test("share page cleans the previous private menu before preparing another restricted invitation", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const shareMenuCalls: Array<Record<string, unknown>> = [];
+  Object.assign(wx, {
+    updateShareMenu: (options: WechatMiniprogram.UpdateShareMenuOption) => {
+      shareMenuCalls.push(options as unknown as Record<string, unknown>);
+      options.success?.({ errMsg: "ok" });
+    },
+  });
+  const posts: string[] = [];
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/tasks/t9/invitations") {
+      return {
+        status: 200,
+        body: [
+          {
+            id: "restricted-ok",
+            task: "t9",
+            item: "td9",
+            actor: null,
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-2",
+            task: "t9",
+            item: "td9",
+            actor: "student-b",
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
+      };
+    }
+    if (req.method === "POST" && path.endsWith("/private-activity")) {
+      posts.push(path);
+      if (path === "/invitations/restricted-ok/private-activity")
+        return {
+          status: 200,
+          body: { activityId: "act-1", expiresAt: "2099-01-02T00:00:00Z" },
+        };
+      if (path === "/invitations/restricted-2/private-activity")
+        return {
+          status: 200,
+          body: { activityId: "act-2", expiresAt: "2099-01-03T00:00:00Z" },
+        };
+    }
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-share-switch-private");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { task: "t9" });
+  await callPage(page, "load");
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-ok" } },
+  });
+  expect(page.data).toMatchObject({
+    preparedId: "restricted-ok",
+    shareMenuState: "private",
+  });
+  expect(shareMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: true,
+    isPrivateMessage: true,
+    activityId: "act-1",
+  });
+
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-2" } },
+  });
+  expect(posts).toEqual([
+    "/invitations/restricted-ok/private-activity",
+    "/invitations/restricted-2/private-activity",
+  ]);
+  expect(page.data).toMatchObject({
+    preparedId: "restricted-2",
+    shareMenuState: "private",
+    prepareBusyId: "",
+    itemErrorId: "",
+    shareError: "",
+  });
+  expect(
+    shareMenuCalls.map((call) => ({
+      withShareTicket: call.withShareTicket,
+      isPrivateMessage: call.isPrivateMessage,
+      activityId: call.activityId ?? null,
+    })),
+  ).toEqual([
+    { withShareTicket: true, isPrivateMessage: true, activityId: "act-1" },
+    { withShareTicket: false, isPrivateMessage: false, activityId: null },
+    { withShareTicket: true, isPrivateMessage: true, activityId: "act-2" },
+  ]);
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "restricted-2" } },
+    }),
+  ).toEqual({
+    title: "ARG 任务邀请（需身份核验）",
+    path: "/pages/invitation/index?id=restricted-2",
+    imageUrl: "/assets/share-cover.png",
+  });
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "restricted-ok" } },
+    }),
+  ).toMatchObject({ path: "/pages/index/index" });
+});
+
+test("share page blocks sharing when private menu cleanup fails and recovers on retry", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const shareMenuCalls: Array<Record<string, unknown>> = [];
+  let cleanupFails = false;
+  Object.assign(wx, {
+    updateShareMenu: (options: WechatMiniprogram.UpdateShareMenuOption) => {
+      shareMenuCalls.push(options as unknown as Record<string, unknown>);
+      if (
+        options.withShareTicket === false &&
+        options.isPrivateMessage === false &&
+        cleanupFails
+      ) {
+        options.fail?.({ errMsg: "updateShareMenu:fail" });
+        return;
+      }
+      options.success?.({ errMsg: "ok" });
+    },
+  });
+  const posts: string[] = [];
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/tasks/t9/invitations") {
+      return {
+        status: 200,
+        body: [
+          {
+            id: "task-open",
+            task: "t9",
+            item: null,
+            actor: null,
+            role: "annotator",
+            restricted: false,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-ok",
+            task: "t9",
+            item: "td9",
+            actor: null,
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+          {
+            id: "restricted-2",
+            task: "t9",
+            item: "td9",
+            actor: "student-b",
+            role: "annotator",
+            restricted: true,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        ],
+      };
+    }
+    if (req.method === "POST" && path.endsWith("/private-activity")) {
+      posts.push(path);
+      if (path === "/invitations/restricted-ok/private-activity")
+        return {
+          status: 200,
+          body: { activityId: "act-1", expiresAt: "2099-01-02T00:00:00Z" },
+        };
+      if (path === "/invitations/restricted-2/private-activity")
+        return {
+          status: 200,
+          body: { activityId: "act-2", expiresAt: "2099-01-03T00:00:00Z" },
+        };
+    }
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+  session.setToken("token-share-cleanup-fail");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { task: "t9" });
+  await callPage(page, "load");
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-ok" } },
+  });
+  expect(page.data).toMatchObject({
+    preparedId: "restricted-ok",
+    shareMenuState: "private",
+  });
+
+  cleanupFails = true;
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toEqual({
+    title: "ARG",
+    path: "/pages/index/index",
+    imageUrl: "/assets/share-cover.png",
+  });
+  await flush();
+  expect(page.data).toMatchObject({
+    state: "ready",
+    preparedId: "",
+    shareMenuState: "unclean",
+    itemErrorId: "task-open",
+  });
+  expect(page.data.shareError).toBe(describePrivateShareCleanupError());
+  expect(page.data.items).toHaveLength(3);
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toMatchObject({ path: "/pages/index/index" });
+  await flush();
+  expect(page.data.shareMenuState).toBe("unclean");
+
+  cleanupFails = false;
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toMatchObject({ path: "/pages/index/index" });
+  await flush();
+  expect(page.data).toMatchObject({
+    shareMenuState: "clean",
+    itemErrorId: "",
+    shareError: "",
+  });
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toEqual({
+    title: "ARG 任务邀请",
+    path: "/pages/invitation/index?id=task-open",
+    imageUrl: "/assets/share-cover.png",
+  });
+
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-ok" } },
+  });
+  expect(page.data).toMatchObject({
+    preparedId: "restricted-ok",
+    shareMenuState: "private",
+  });
+  cleanupFails = true;
+  const beforePosts = posts.length;
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-2" } },
+  });
+  expect(posts).toHaveLength(beforePosts);
+  expect(page.data).toMatchObject({
+    state: "ready",
+    preparedId: "",
+    prepareBusyId: "",
+    shareMenuState: "unclean",
+    itemErrorId: "restricted-2",
+  });
+  expect(page.data.shareError).toBe(describePrivateShareCleanupError());
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "restricted-2" } },
+    }),
+  ).toMatchObject({ path: "/pages/index/index" });
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "task-open" } },
+    }),
+  ).toMatchObject({ path: "/pages/index/index" });
+  await flush();
+  expect(page.data.shareMenuState).toBe("unclean");
+
+  cleanupFails = false;
+  await callPage(page, "prepare", {
+    currentTarget: { dataset: { id: "restricted-2" } },
+  });
+  expect(posts.at(-1)).toBe("/invitations/restricted-2/private-activity");
+  expect(page.data).toMatchObject({
+    preparedId: "restricted-2",
+    prepareBusyId: "",
+    shareMenuState: "private",
+    itemErrorId: "",
+    shareError: "",
+  });
+  expect(shareMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: true,
+    isPrivateMessage: true,
+    activityId: "act-2",
+  });
+  expect(
+    await callPage(page, "onShareAppMessage", {
+      target: { dataset: { id: "restricted-2" } },
+    }),
+  ).toEqual({
+    title: "ARG 任务邀请（需身份核验）",
+    path: "/pages/invitation/index?id=restricted-2",
+    imageUrl: "/assets/share-cover.png",
+  });
 });
 
 test("share page keeps the task after wechat login without showing a stale list", async ({

@@ -8,6 +8,7 @@ import { client, env } from "../../services/env";
 import { clearPrivateShare, preparePrivateShare } from "../../services/wechat";
 import {
   describeLoginError,
+  describePrivateShareCleanupError,
   describePrivateShareError,
   describeShareListError,
   describeShareableInvitation,
@@ -17,8 +18,12 @@ import {
 } from "../../services/view";
 
 type ShareState = "loading" | "ready" | "login" | "failed";
+type ShareMenuState = "clean" | "private" | "clearing" | "unclean";
 
 let requestSeq = 0;
+
+const CLEANUP_PENDING_TEXT =
+  "正在清理私密分享配置，请稍后再次点击转发；清理完成前不会按普通模式分享。";
 
 const neutralShare = () => ({
   title: "ARG",
@@ -31,6 +36,7 @@ Page({
     task: "",
     state: "loading" as ShareState,
     items: [] as ShareableInvitationView[],
+    shareMenuState: "clean" as ShareMenuState,
     preparedId: "",
     preparedExpiresAt: "",
     preparedExpiresText: "",
@@ -40,6 +46,7 @@ Page({
     failedTitle: "无法列出可分享的邀请",
     errorText: "",
   },
+  shareMenuCleanup: null as Promise<boolean> | null,
   onLoad(query: Record<string, string | undefined>) {
     const task = query.task;
     if (!task) {
@@ -58,23 +65,96 @@ Page({
   },
   onUnload() {
     requestSeq += 1;
-    clearPrivateShare();
+    void clearPrivateShare().catch(() => undefined);
   },
-  releasePrepared() {
-    clearPrivateShare();
-    if (this.data.preparedId || this.data.preparedExpiresAt)
+  forceClearShareMenu(): Promise<boolean> {
+    if (this.shareMenuCleanup) return this.shareMenuCleanup;
+    this.setData({ shareMenuState: "clearing" });
+    const run = (async () => {
+      try {
+        await clearPrivateShare();
+        this.setData({ shareMenuState: "clean" });
+        return true;
+      } catch {
+        this.setData({ shareMenuState: "unclean" });
+        return false;
+      }
+    })();
+    this.shareMenuCleanup = run;
+    void run.finally(() => {
+      if (this.shareMenuCleanup === run) this.shareMenuCleanup = null;
+    });
+    return run;
+  },
+  clearShareMenu(): Promise<boolean> {
+    if (this.data.shareMenuState === "clean" && !this.shareMenuCleanup)
+      return Promise.resolve(true);
+    return this.forceClearShareMenu();
+  },
+  releasePrepared(): Promise<boolean> {
+    if (
+      this.data.preparedId ||
+      this.data.preparedExpiresAt ||
+      this.data.preparedExpiresText
+    )
       this.setData({
         preparedId: "",
         preparedExpiresAt: "",
         preparedExpiresText: "",
       });
+    return this.clearShareMenu();
+  },
+  blockShareUntilMenuClean(id: string) {
+    if (
+      this.data.preparedId ||
+      this.data.preparedExpiresAt ||
+      this.data.preparedExpiresText
+    )
+      this.setData({
+        preparedId: "",
+        preparedExpiresAt: "",
+        preparedExpiresText: "",
+      });
+    this.setData({ itemErrorId: id, shareError: CLEANUP_PENDING_TEXT });
+    void this.clearShareMenu().then((cleaned: boolean) => {
+      if (cleaned) {
+        if (this.data.itemErrorId === id)
+          this.setData({ itemErrorId: "", shareError: "" });
+        return;
+      }
+      this.setData({
+        itemErrorId: id,
+        shareError: describePrivateShareCleanupError(),
+      });
+    });
+  },
+  async handlePrepareAuthError(error: ApiError) {
+    const login = error.code === "UNAUTHENTICATED" && env.mockToken === null;
+    this.setData({
+      state: login ? "login" : "failed",
+      items: [],
+      preparedId: "",
+      preparedExpiresAt: "",
+      preparedExpiresText: "",
+      prepareBusyId: "",
+      itemErrorId: "",
+      shareError: "",
+      failedTitle:
+        error.code === "FORBIDDEN"
+          ? "无法管理该任务的邀请"
+          : error.code === "UNAUTHENTICATED"
+            ? "登录状态已失效"
+            : "无法列出可分享的邀请",
+      errorText: login ? "" : describeShareListError(error),
+    });
+    await this.clearShareMenu();
   },
   async load() {
     const task = this.data.task;
     if (!task) return;
     const seq = ++requestSeq;
     const token = client.getToken();
-    this.releasePrepared();
+    void this.releasePrepared();
     this.setData({
       state: "loading",
       items: [],
@@ -150,11 +230,11 @@ Page({
     if (!item || !item.restricted) return;
     if (
       this.data.preparedId === id &&
+      this.data.shareMenuState === "private" &&
       !isExpiredAt(this.data.preparedExpiresAt) &&
       !isExpiredAt(item.expiresAt)
     )
       return;
-    if (this.data.preparedId !== id) this.releasePrepared();
     const seq = ++requestSeq;
     const token = client.getToken();
     this.setData({
@@ -165,12 +245,30 @@ Page({
       itemErrorId: "",
       shareError: "",
     });
+    if (this.data.shareMenuState !== "clean" || this.shareMenuCleanup) {
+      const cleaned = await this.clearShareMenu();
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (!cleaned) {
+        this.setData({
+          prepareBusyId: "",
+          itemErrorId: id,
+          shareError: describePrivateShareCleanupError(),
+        });
+        return;
+      }
+    }
+    let privateMenuRequested = false;
     try {
       const activity = await createPrivateActivity(client, id);
       if (seq !== requestSeq || client.getToken() !== token) return;
+      privateMenuRequested = true;
       await preparePrivateShare(activity.activityId);
-      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (seq !== requestSeq || client.getToken() !== token) {
+        void this.forceClearShareMenu();
+        return;
+      }
       this.setData({
+        shareMenuState: "private",
         preparedId: id,
         preparedExpiresAt: activity.expiresAt,
         preparedExpiresText: formatTime(activity.expiresAt),
@@ -178,7 +276,16 @@ Page({
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      clearPrivateShare();
+      if (
+        error instanceof ApiError &&
+        (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")
+      ) {
+        await this.handlePrepareAuthError(error);
+        return;
+      }
+      if (privateMenuRequested) await this.forceClearShareMenu();
+      else await this.clearShareMenu();
+      if (seq !== requestSeq || client.getToken() !== token) return;
       this.setData({
         preparedId: "",
         preparedExpiresAt: "",
@@ -190,7 +297,8 @@ Page({
     }
   },
   onShareAppMessage(event?: { target?: { dataset?: { id?: unknown } } }) {
-    if (this.data.state !== "ready") return neutralShare();
+    if (this.data.state !== "ready" || this.data.prepareBusyId)
+      return neutralShare();
     const datasetId = event?.target?.dataset?.id;
     const id =
       typeof datasetId === "string" && datasetId
@@ -204,13 +312,18 @@ Page({
     if (item.restricted) {
       const expired =
         isExpiredAt(this.data.preparedExpiresAt) || isExpiredAt(item.expiresAt);
-      if (this.data.preparedId !== id || expired) {
+      if (
+        this.data.preparedId !== id ||
+        this.data.shareMenuState !== "private" ||
+        expired
+      ) {
         if (this.data.preparedId === id) {
-          this.releasePrepared();
+          void this.releasePrepared();
           this.setData({
             itemErrorId: id,
-            shareError:
-              "私密分享已过期或尚未准备，请重新准备后再转发；不会改为公开分享。",
+            shareError: expired
+              ? "私密分享已过期或尚未准备，请重新准备后再转发；不会改为公开分享。"
+              : "私密分享配置不可用，请重新准备后再转发；不会改为公开分享。",
           });
         }
         return neutralShare();
@@ -220,6 +333,10 @@ Page({
         path: "/pages/invitation/index?id=" + encodeURIComponent(id),
         imageUrl: "/assets/share-cover.png",
       };
+    }
+    if (this.data.shareMenuState !== "clean") {
+      this.blockShareUntilMenuClean(id);
+      return neutralShare();
     }
     return {
       title: "ARG 任务邀请",

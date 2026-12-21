@@ -38,15 +38,21 @@ export function preparePrivateShare(activityId: string): Promise<void> {
   });
 }
 
-export function clearPrivateShare(): void {
-  try {
-    wx.updateShareMenu?.({
-      withShareTicket: false,
-      isPrivateMessage: false,
-    });
-  } catch {
-    // 清理失败不影响邀请列表，下一次准备会重新覆盖分享菜单
-  }
+export function clearPrivateShare(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!wx.updateShareMenu)
+      return reject(new ApiError("PROVIDER_UNAVAILABLE"));
+    try {
+      wx.updateShareMenu({
+        withShareTicket: false,
+        isPrivateMessage: false,
+        success: () => resolve(),
+        fail: () => reject(new ApiError("PROVIDER_UNAVAILABLE")),
+      });
+    } catch {
+      reject(new ApiError("PROVIDER_UNAVAILABLE"));
+    }
+  });
 }
 
 export function requestReminder(template: string): Promise<boolean> {

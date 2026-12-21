@@ -490,6 +490,10 @@ export function describeShareListError(error: unknown): string {
   return describeError(error);
 }
 
+export function describePrivateShareCleanupError(): string {
+  return "私密分享配置清理失败，暂时无法转发邀请，请稍后重试；不会改为公开分享。";
+}
+
 export function describePrivateShareError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "FORBIDDEN") {
