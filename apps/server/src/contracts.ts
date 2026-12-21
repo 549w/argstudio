@@ -1,13 +1,13 @@
 import { versionSchema } from "./validation.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
-import { routes } from "./routes.ts";
+import { routes, isPublic } from "./routes.ts";
 const url = new URL(
   "../../../packages/contracts/openapi.json",
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.7.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.8.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -273,6 +273,29 @@ const responses: Record<string, unknown> = {
   uploadMaterials: arr(shape({ id: str, name: str })),
   readMaterial: shape({ name: str, base64: str }),
   wechatLogin: ref("WechatSession"),
+  startDeviceLogin: shape({
+    requestId: str,
+    pollToken: str,
+    client: { type: "string", enum: ["web", "electron"] },
+    code: str,
+    expiresAt: str,
+  }),
+  inspectDeviceLogin: shape({
+    client: { type: "string", enum: ["web", "electron"] },
+    code: str,
+    expiresAt: str,
+  }),
+  decideDeviceLogin: ok,
+  cancelDeviceLogin: ok,
+  pollDeviceLogin: {
+    oneOf: [
+      shape({ status: { type: "string", enum: ["pending"] } }),
+      shape({
+        status: { type: "string", enum: ["approved"] },
+        session: ref("WechatSession"),
+      }),
+    ],
+  },
   logout: ok,
   listDocuments: arr(
     shape({
@@ -293,7 +316,13 @@ const responses: Record<string, unknown> = {
   assignmentHistory: shape({
     versions: history,
     submissions: arr(
-      shape({ id: str, version: str, stage: str, created: str }),
+      shape({
+        id: str,
+        version: str,
+        stage: str,
+        created: str,
+        operationId: nullable,
+      }),
     ),
   }),
   assignmentVersion: doc,
@@ -306,6 +335,17 @@ const responses: Record<string, unknown> = {
   publishTask: shape({ id: str, items: arr(str), invitations: invites }),
   addTaskItem: key,
   allocate: invites,
+  shareableInvitations: arr(
+    shape({
+      id: str,
+      task: str,
+      item: nullable,
+      actor: nullable,
+      role,
+      restricted: bool,
+      expiresAt: str,
+    }),
+  ),
   myTasks: arr(
     shape({
       id: str,
@@ -445,7 +485,7 @@ for (const r of routes) {
       : {};
   verbs[r.method] = {
     operationId: r.name,
-    ...(r.name === "wechatLogin" ? { security: [] } : {}),
+    ...(isPublic(r.name) ? { security: [] } : {}),
     parameters: [...path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({
       name,
       in: "path",

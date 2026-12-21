@@ -127,8 +127,11 @@ export const assignments = [
         versions: await history(db, a.id),
         submissions: (
           await db.query(
-            "select id,version,stage,created from submissions where copy=$1 order by seq",
-            [a.id],
+            `select s.id,s.version,s.stage,s.created,o.id as "operationId"
+             from submissions s left join operations o
+               on o.actor=$2 and o.copy=s.copy and o.result->>'id'=s.id
+             where s.copy=$1 order by s.seq`,
+            [a.id, user],
           )
         ).rows,
       };

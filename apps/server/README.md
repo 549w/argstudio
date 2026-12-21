@@ -2,6 +2,8 @@
 
 NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
 
+[第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.8.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
+
 ## 从空库启动
 
 在仓库根目录运行命令。使用 Node 24.14 以上的 24 系列或 26、pnpm 12.4.2、PostgreSQL 17 及以上。用独立数据库账号和已创建的空数据库，迁移账号需要建表权限。配置项见 [.env.example](.env.example)。通过进程环境或 Node 的 `--env-file` 注入，启动命令不会自动读取文件。
@@ -17,7 +19,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.7.0 要求先备份并执行至迁移 015，再启动服务。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
+契约 0.8.0 要求先备份并执行至迁移 016，再启动服务。生产设置 NODE_ENV=production，只接受与 WECHAT_APP_ID 一致的微信会话，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
@@ -129,7 +131,7 @@ node scripts/client-scenarios.mts --restricted
 
 ## 数据归属和恢复
 
-身份维护 people、sessions、wechat_issuer。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、private_activities、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
+身份维护 people、sessions、wechat_issuer、device_logins。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、private_activities、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
 从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 014，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。014 为 exports 增加可空的 failure_code，已有 013 库也须先迁移再启动。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
 
@@ -143,7 +145,7 @@ createdb arg_restore
 pg_restore --exit-on-error --no-owner -d arg_restore arg.dump
 ```
 
-恢复后检查 migrations、revisions、submissions、decisions 的引用，切到隔离端口，核对回执及当前 head，确认旧请求重放不会重复提交。正式切换前按策略作废旧会话并隔离外部通知。演练实际使用停库后的数据目录副本，未执行上面的逻辑备份命令。
+恢复后检查 migrations、revisions、submissions、decisions 的引用，切到隔离端口，核对回执及当前 head，确认旧请求重放不会重复提交。正式切换前按策略作废旧会话并隔离外部通知。前期演练使用停库后的数据目录副本。第二阶段另用 pg_dump 和 pg_restore 完成了隔离实例逻辑恢复，见[复验记录](phase-two.md#数据库复验)。
 
 ## 跨事务操作
 

@@ -17,7 +17,7 @@ import { Pool } from "pg";
 import { ZodError } from "zod";
 import { Failure, transaction, valid, requireThat } from "./db.ts";
 import { identify } from "./identity.ts";
-import { routes } from "./routes.ts";
+import { routes, isPublic } from "./routes.ts";
 import {
   importBodyLimit,
   OutsideTransaction,
@@ -43,10 +43,9 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
           ),
         );
         const action = await transaction(pool, async (db) => {
-          const user =
-            route.name === "wechatLogin"
-              ? ""
-              : await identify(db, token, route.name === "logout");
+          const user = isPublic(route.name)
+            ? ""
+            : await identify(db, token, route.name === "logout");
           return route.run(
             { db, user, token, params, providers },
             req.body ?? {},

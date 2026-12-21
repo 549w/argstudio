@@ -332,6 +332,29 @@ async function preview(
   };
 }
 export const invitations = [
+  get(
+    "/tasks/:task/invitations",
+    "shareableInvitations",
+    async ({ db, user, params }) => {
+      await taskOwner(db, params.task!, user);
+      // A group link stays shareable after one person accepts. A named link
+      // has only one possible recipient. Never expose the activity credential.
+      return (
+        await db.query(
+          `select i.id,i.task,i.item,i.actor,i.duty role,i.restricted,i.expires as "expiresAt"
+       from invitations i
+       where i.task=$1 and not i.revoked and i.expires>clock_timestamp()
+         and (i.actor is null or not exists (
+           select 1 from acceptances a where a.invitation=i.id and a.actor=i.actor))
+         and (i.duty='reviewer' or exists (
+           select 1 from cases c where c.task=i.task and (i.item is null or i.item=c.id)
+             and not c.closed and (c.deadline is null or c.deadline>clock_timestamp())))
+       order by i.expires,i.id`,
+          [params.task],
+        )
+      ).rows;
+    },
+  ),
   post("/invitations/:id/private-activity", "privateActivity", empty, (ctx) =>
     shareActivity(ctx),
   ),
