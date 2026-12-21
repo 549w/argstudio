@@ -25,6 +25,8 @@ export async function fixture(pool: Pool) {
       "teacher",
       "reviewer",
       "reviewer2",
+      "delegate",
+      "unrelated",
     ]) {
       await db.query("insert into people(id,display) values($1,$1)", [actor]);
       await db.query(

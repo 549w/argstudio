@@ -23,13 +23,13 @@ export async function handoff(url: string) {
             authorization: "Bearer " + token,
             "Content-Type": "application/json",
           }
-        : {},
+        : { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
     const payload = await r.json();
     expect(r.status, JSON.stringify(payload)).toBe(status);
     const route = Object.keys(api.paths).find((k) =>
-      new RegExp("^" + k.replace("{id}", "[^/]+") + "$").test(path),
+      new RegExp("^" + k.replace(/\{\w+\}/g, "[^/]+") + "$").test(path),
     )!;
     const ref =
       "arg#/paths/" +
@@ -44,6 +44,19 @@ export async function handoff(url: string) {
     return payload;
   }
   expect(await call("/me")).toMatchObject({ id: "demo-student" });
+  await call("/sessions/device", "POST", { client: "web" }, 503, "");
+  await call("/tasks/t1/invitations", "GET", undefined, 403);
+  expect(
+    await call("/tasks/t1/invitations", "GET", undefined, 200, "teacher"),
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "demo",
+        actor: "demo-student",
+        restricted: false,
+      }),
+    ]),
+  );
   await call("/invitations", "GET", undefined, 401, "");
   expect(await call("/invitations")).toMatchObject([
     {
@@ -55,6 +68,10 @@ export async function handoff(url: string) {
       restricted: false,
     },
   ]);
+  expect(await call("/subscriptions/config")).toEqual({
+    templateId: null,
+    field: null,
+  });
   expect(await call("/subscriptions")).toEqual({ allowed: false });
   for (const allowed of [true, false]) {
     await call("/subscriptions", "POST", { allowed });
@@ -136,6 +153,9 @@ export async function handoff(url: string) {
   const submit = { operationId: "submit7", versionId: "ver-07" };
   const receipt = await call(item + "/submissions", "POST", submit);
   expect(await call("/operations/submit7")).toEqual(receipt);
+  expect((await call(item + "/history")).submissions).toMatchObject([
+    { id: receipt.id, version: "ver-07", operationId: "submit7" },
+  ]);
   const data = structuredClone(example);
   const write = { operationId: "save8", document: data };
   data.relations[0]!.args[0] = "missing";

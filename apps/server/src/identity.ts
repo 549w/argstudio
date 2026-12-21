@@ -1,17 +1,69 @@
+import type { Pool } from "pg";
+import { sealSession } from "./private-message.ts";
 import { z } from "zod";
 import { digest, requireThat, uid, type Db } from "./db.ts";
 import { get, post, empty, title } from "./http.ts";
+export async function clearExpiredKeys(pool: Pool) {
+  await pool.query(
+    "update sessions set wechat_key=null where wechat_key is not null and expires<=now()",
+  );
+}
+
+export function deviceLab() {
+  const env = process.env;
+  return (
+    env.WECHAT_DEVICE_LOGIN === "isolated" &&
+    env.NODE_ENV !== "production" &&
+    env.ARG_TEST_PG === "1" &&
+    env.PGDATABASE === "arg_test" &&
+    ["127.0.0.1", "localhost"].includes(env.PGHOST ?? "") &&
+    ["127.0.0.1", "localhost"].includes(env.HOST ?? "127.0.0.1")
+  );
+}
 export async function identify(
   db: Db,
   token: string,
   logout = false,
 ): Promise<string> {
-  const query = logout
-    ? "select actor from sessions where digest=$1 and expires>now() for update"
-    : "select actor from sessions where digest=$1 and expires>now() for share";
-  const s = (await db.query(query, [digest(token)])).rows[0];
-  requireThat(token && s, 401, "UNAUTHENTICATED");
+  const production = process.env.NODE_ENV === "production";
+  // Restoring a lab database must never turn simulated phone sessions into production ones.
+  const query = `select s.actor,s.channel from sessions s
+    where s.digest=$1 and s.expires>now()
+    and ($2::text is null or (s.channel='wechat' and exists (
+      select 1 from people p join wechat_issuer w on w.app=split_part(p.wechat,':',1)
+      where p.id=s.actor and w.app=$2 and w.app not in ('','lab')
+    )))`;
+  const s = (
+    await db.query(query + (logout ? " for update of s" : " for share of s"), [
+      digest(token),
+      production ? (process.env.WECHAT_APP_ID ?? "") : null,
+    ])
+  ).rows[0];
+  requireThat(
+    token && s && (s.channel !== "device" || deviceLab()),
+    401,
+    "UNAUTHENTICATED",
+  );
   return s.actor;
+}
+
+export async function issueSession(
+  db: Db,
+  id: string,
+  wechat?: { app: string; key: unknown },
+) {
+  const token = uid() + uid();
+  const session = digest(token);
+  await db.query(
+    "insert into sessions(digest,actor,expires,wechat_key,channel) values($1,$2,now()+interval '12 hours',$3,$4)",
+    [
+      session,
+      id,
+      wechat ? sealSession(wechat.key, session, wechat.app) : null,
+      wechat ? "wechat" : "device",
+    ],
+  );
+  return { token, id };
 }
 
 // The mini program is the only verified issuer today. A client cannot supply a user id.
@@ -33,7 +85,7 @@ async function platform(code: string) {
   if (result?.errcode === 40029 || result?.errcode === 40163)
     requireThat(false, 401, "UNAUTHENTICATED");
   requireThat(result && !result.errcode, 503, "PROVIDER_UNAVAILABLE");
-  return { app, openid: result.openid };
+  return { app, openid: result.openid, sessionKey: result.session_key };
 }
 export const identity = [
   post(
@@ -44,6 +96,7 @@ export const identity = [
       const identity = await (providers.wechat ?? platform)(code);
       const verified = z
         .object({
+          sessionKey: z.unknown().optional(),
           app: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
           openid: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
         })
@@ -69,12 +122,10 @@ export const identity = [
       const person = (
         await db.query("select id from people where wechat=$1", [handle])
       ).rows[0];
-      const token = uid() + uid();
-      await db.query(
-        "insert into sessions values($1,$2,now()+interval '12 hours')",
-        [digest(token), person.id],
-      );
-      return { token, id: person.id };
+      return issueSession(db, person.id, {
+        app,
+        key: verified.data.sessionKey,
+      });
     },
   ),
   post("/sessions/logout", "logout", empty, async ({ db, token }) => {

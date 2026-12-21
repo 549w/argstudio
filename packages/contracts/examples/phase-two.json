@@ -1,0 +1,121 @@
+[
+  {
+    "path": "/sessions/device",
+    "method": "post",
+    "body": { "client": "electron" },
+    "status": 200,
+    "response": {
+      "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pollToken": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "client": "electron",
+      "code": "042857",
+      "expiresAt": "2026-12-20T12:02:00.000Z"
+    }
+  },
+  {
+    "path": "/sessions/device/{id}",
+    "method": "get",
+    "body": null,
+    "status": 200,
+    "response": {
+      "client": "electron",
+      "code": "042857",
+      "expiresAt": "2026-12-20T12:02:00.000Z"
+    }
+  },
+  {
+    "path": "/sessions/device/poll",
+    "method": "post",
+    "body": {
+      "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pollToken": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "status": 200,
+    "response": { "status": "pending" }
+  },
+  {
+    "path": "/sessions/device/{id}/decision",
+    "method": "post",
+    "body": { "decision": "approve" },
+    "status": 200,
+    "response": { "ok": true }
+  },
+  {
+    "path": "/sessions/device/poll",
+    "method": "post",
+    "body": {
+      "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pollToken": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "status": 200,
+    "response": {
+      "status": "approved",
+      "session": { "id": "demo-student", "token": "example-only" }
+    }
+  },
+  {
+    "path": "/sessions/device/poll",
+    "method": "post",
+    "body": {
+      "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pollToken": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "status": 410,
+    "response": { "code": "UNAVAILABLE" }
+  },
+  {
+    "path": "/sessions/device/{id}/decision",
+    "method": "post",
+    "body": { "decision": "reject" },
+    "status": 200,
+    "response": { "ok": true }
+  },
+  {
+    "path": "/sessions/device/cancel",
+    "method": "post",
+    "body": {
+      "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pollToken": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "status": 200,
+    "response": { "ok": true }
+  },
+  {
+    "path": "/sessions/device",
+    "method": "post",
+    "body": { "client": "web" },
+    "status": 503,
+    "response": { "code": "PROVIDER_UNAVAILABLE" }
+  },
+  {
+    "path": "/sessions/device/{id}",
+    "method": "get",
+    "body": null,
+    "status": 401,
+    "response": { "code": "UNAUTHENTICATED" }
+  },
+  {
+    "path": "/tasks/{task}/invitations",
+    "method": "get",
+    "body": null,
+    "status": 200,
+    "response": [
+      {
+        "id": "demo",
+        "task": "t1",
+        "item": "td1",
+        "actor": "demo-student",
+        "role": "annotator",
+        "restricted": false,
+        "expiresAt": "2026-12-20T12:02:00.000Z"
+      }
+    ]
+  },
+  {
+    "path": "/tasks/{task}/invitations",
+    "method": "get",
+    "body": null,
+    "status": 403,
+    "response": { "code": "FORBIDDEN" }
+  }
+]

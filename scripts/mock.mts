@@ -128,6 +128,41 @@ export function createMock() {
       }
       return error(401, "UNAUTHENTICATED");
     }
+    if (
+      route.startsWith("POST /sessions/device") ||
+      route.startsWith("GET /sessions/device/")
+    )
+      return error(503, "PROVIDER_UNAVAILABLE");
+    if (
+      req.headers.authorization === "Bearer teacher" &&
+      route === "GET /tasks/t1/invitations"
+    ) {
+      const common = {
+        task: "t1",
+        item: "td1",
+        role: "annotator",
+        expiresAt: "2099-01-01T00:00:00Z",
+      };
+      return reply(200, [
+        ...(accepted
+          ? []
+          : [
+              {
+                ...common,
+                id: "demo",
+                actor: "demo-student",
+                restricted: false,
+              },
+            ]),
+        { ...common, id: "restricted", actor: null, restricted: true },
+      ]);
+    }
+    if (
+      route === "GET /tasks/t1/invitations" &&
+      req.headers.authorization === "Bearer demo-student" &&
+      active
+    )
+      return error(403, "FORBIDDEN");
     if (!active || !req.headers.authorization)
       return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
@@ -136,6 +171,8 @@ export function createMock() {
       active = false;
       return reply(200, { ok: true });
     }
+    if (route === "GET /subscriptions/config")
+      return reply(200, { templateId: null, field: null });
     if (route === "GET /subscriptions")
       return reply(200, { allowed: subscribed });
     if (route === "POST /subscriptions") {
@@ -182,6 +219,8 @@ export function createMock() {
         canAccept: true,
         expiresAt: "2099-01-01T00:00:00Z",
       });
+    if (route === "POST /invitations/restricted/private-activity")
+      return error(403, "FORBIDDEN");
     if (route === "POST /invitations/restricted/accept")
       return error(503, "PROVIDER_UNAVAILABLE");
     if (route === "GET /tasks")
@@ -303,6 +342,33 @@ export function createMock() {
       route === "POST /tasks/t1/learning/query"
     )
       return error(403, "FORBIDDEN");
+    if (route === "GET /assignments/a1/history") {
+      const ids = [...versions.keys()];
+      const created = "2026-01-01T00:00:00.000Z";
+      return reply(200, {
+        versions: ids.map((id, i) => ({
+          id,
+          parent: ids[i - 1] ?? null,
+          author: "demo-student",
+          created,
+        })),
+        submissions: [...receipts].flatMap(([operationId, receipt]) => {
+          const result = receipt.result as
+            Model["Workspace"] | Model["Submission"];
+          return "assignmentId" in result
+            ? [
+                {
+                  operationId,
+                  id: result.id,
+                  version: result.versionId,
+                  stage: task.stage,
+                  created,
+                },
+              ]
+            : [];
+        }),
+      });
+    }
     const prefix = "GET /assignments/a1/versions/";
     if (route.startsWith(prefix)) {
       let key: string;

@@ -5,6 +5,7 @@ import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
 import { diagnostics } from "../apps/server/src/validation.ts";
 import type { Doc } from "../apps/server/src/db.ts";
+import { clearExpiredKeys } from "../apps/server/src/identity.ts";
 import { deadlines, deliver } from "../apps/server/src/notifications.ts";
 import Ajv from "ajv/dist/2020.js";
 import api from "../packages/contracts/openapi.json";
@@ -42,9 +43,25 @@ function assertPayload(
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { assignmentApi } from "../apps/workbench/src/api.ts";
+import { wechatFixture, phone } from "./wechat-handoff.ts";
+import {
+  acceptWithRecheck,
+  listAssignments,
+  wechatLogin,
+  readSubscription,
+  updateSubscription,
+  openNotice,
+  markNoticeRead,
+  listNotifications,
+} from "../apps/miniprogram/miniprogram/services/api";
+import {
+  privateProof,
+  requestReminder,
+} from "../apps/miniprogram/miniprogram/services/wechat";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { test, expect, vi } from "vitest";
+import { test, expect, vi, onTestFinished } from "vitest";
 import { digest, migrate } from "../apps/server/src/db.ts";
 import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
@@ -2436,6 +2453,16 @@ pg(
     await call("/sessions/wechat", "", { code: "down" }, 503);
     const login = await call("/sessions/wechat", "", { code: "ok" });
     expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    expect(await call("/subscriptions/config", login.token)).toEqual({
+      templateId: "mock",
+      field: "thing1",
+    });
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    expect(await call("/subscriptions/config", login.token)).toEqual({
+      templateId: null,
+      field: null,
+    });
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
     const person = await call("/me", login.token);
     expect(person.id).toBe(login.id);
     await call("/tasks/t1/invitations", "teacher", {
@@ -2658,4 +2685,688 @@ pg(
     expect(await call("/invitations", me)).toEqual([restricted.entry]);
     expect(await call("/invitations/demo", me)).toEqual(original);
   },
+);
+
+pg(
+  "private messages bind the invitation to the receiving WeChat session and verify only once",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const platform = wechatFixture(onTestFinished);
+    const { hooks, proof } = platform;
+    const first = await call("/sessions/wechat", "", { code: "first" });
+    const second = await call("/sessions/wechat", "", { code: "second" });
+    expect(first.id).toBe(second.id);
+    const sealed = (
+      await pool.query("select wechat_key from sessions where digest=$1", [
+        digest(first.token),
+      ])
+    ).rows[0].wechat_key;
+    expect(Buffer.isBuffer(sealed)).toBe(true);
+    expect(sealed.includes(platform.key)).toBe(false);
+    async function invite(restricted = true) {
+      const [row] = await call("/tasks/t1/invitations", "teacher", {
+        items: ["td1"],
+        targets: [{ duty: "annotator", restricted }],
+      });
+      return "/invitations/" + row.id;
+    }
+    const path = await invite();
+    const issue = path + "/private-activity";
+    const accept = path + "/accept";
+    await call(issue, first.token, {}, 403);
+    await call((await invite(false)) + "/private-activity", "teacher", {}, 400);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    await call(issue, "teacher", {}, 503);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+    expect(platform.count).toBe(0);
+    const [a, b] = await Promise.all([
+      call(issue, "teacher", {}),
+      call(issue, "teacher", {}),
+    ]);
+    expect(a).toEqual(b);
+    const calls = platform.count;
+    expect(await call(issue, "teacher", {})).toEqual(a);
+    expect(platform.count).toBe(calls);
+    expect(await call(path, first.token)).not.toHaveProperty("activityId");
+    const body = proof(a.activityId);
+    await call(
+      accept,
+      first.token,
+      { valid: true, activityId: a.activityId },
+      400,
+    );
+    await call(accept, first.token, { proof: a.activityId }, 403);
+    await call(accept, first.token, { ...body, proof: "also" }, 400);
+    await call(
+      accept,
+      first.token,
+      { privateMessage: { iv: "?", encryptedData: "bad" } },
+      403,
+    );
+    const serialized = { proof: JSON.stringify(body.privateMessage) };
+    for (const value of [
+      "{",
+      "null",
+      JSON.stringify({ valid: true, activityId: a.activityId }),
+      JSON.stringify({ ...body.privateMessage, valid: true }),
+    ]) {
+      await call(accept, first.token, { proof: value }, 403);
+    }
+    await call(accept, second.token, serialized, 403);
+    await call(accept, second.token, body, 403);
+    await call(accept, first.token, proof(a.activityId, "other-app"), 403);
+    const other = await invite();
+    await call(other + "/private-activity", "teacher", {});
+    await call(other + "/accept", first.token, serialized, 403);
+    await call(other + "/accept", first.token, body, 403);
+    await pool.query(
+      "update private_activities set expires=now() where activity_id=$1",
+      [a.activityId],
+    );
+    await call(accept, first.token, body, 403);
+    await call(accept, first.token, serialized, 403);
+    const replacement = await call(issue, "teacher", {});
+    expect(replacement.activityId).not.toBe(a.activityId);
+    await call(accept, first.token, body, 403);
+    expect((await call(path, first.token)).status).toBe("pending");
+    const accepted = await call(
+      accept,
+      first.token,
+      proof(replacement.activityId),
+    );
+    expect(accepted.assignments).toHaveLength(1);
+    await call("/sessions/logout", first.token, {});
+    expect(await call(accept, second.token, {})).toEqual(accepted);
+    await pool.query("update sessions set expires=now() where digest=$1", [
+      digest(second.token),
+    ]);
+    await clearExpiredKeys(pool);
+    expect(
+      (
+        await pool.query(
+          "select digest from sessions where wechat_key is not null",
+        )
+      ).rowCount,
+    ).toBe(0);
+    await call(accept, second.token, {}, 401);
+    const withdrawn = await invite();
+    hooks.duringIssue = async () => {
+      await call(withdrawn + "/revoke", "teacher", {});
+    };
+    await call(withdrawn + "/private-activity", "teacher", {}, 410);
+    expect(
+      (await pool.query("select count(*)::int n from private_activities"))
+        .rows[0].n,
+    ).toBe(2);
+  },
+);
+
+pg(
+  "miniprogram private card reaches Nest and recovers exactly one assignment after response loss",
+  async ({ onTestFinished }) => {
+    const { pool, call, url, close } = await setup();
+    onTestFinished(close);
+    const { proof } = wechatFixture(onTestFinished);
+    const login = await call("/sessions/wechat", "", { code: "first" });
+    const [invite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator", restricted: true }],
+    });
+    const path = "/invitations/" + invite.id;
+    const { activityId } = await call(
+      path + "/private-activity",
+      "teacher",
+      {},
+    );
+    const evidence = proof(activityId).privateMessage;
+    const { client, state } = phone(url, invite.id, evidence);
+    state.token = login.token;
+    const accept = () =>
+      acceptWithRecheck(client, invite.id, undefined, undefined, () =>
+        privateProof(invite.id),
+      );
+    state.loseNextAcceptance = true;
+    const result = await accept();
+    expect(result).toMatchObject({
+      kind: "accepted",
+      recovered: true,
+      invitation: {
+        status: "accepted",
+        restricted: true,
+        allocation: "assigned",
+      },
+    });
+    if (result.kind !== "accepted") throw result.error;
+    const retry = await acceptWithRecheck(client, invite.id);
+    expect(retry).toEqual({ ...result, recovered: false });
+    const copies = await listAssignments(client);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.id).toBe(result.invitation.assignments[0]!.id);
+    expect(
+      (
+        await pool.query(
+          "select copy from allocations where invitation=$1 and actor=$2",
+          [invite.id, login.id],
+        )
+      ).rows,
+    ).toEqual([{ copy: copies[0]!.id }]);
+  },
+);
+
+pg(
+  "miniprogram subscription decisions control retries without losing the in-app notice",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const [invite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const { templateId } = await call("/subscriptions/config", login.token);
+    expect(templateId).toBe("fixture-id");
+    const choose = async (allowed: boolean) => {
+      state.subscribe = allowed;
+      await updateSubscription(client, await requestReminder(templateId));
+      expect(await readSubscription(client)).toEqual({ allowed });
+    };
+    const send = vi.fn(async () => false);
+    await choose(false);
+    expect(await deliver(pool, send)).toBe(false);
+    const [notice] = await listNotifications(client);
+    expect(notice?.invitationId).toBe(invite.id);
+    await choose(true);
+    expect(await deliver(pool, send)).toBe(true);
+    expect(await deliver(pool, send)).toBe(false);
+    await pool.query("update notices set next_try=now() where id=$1", [
+      notice!.id,
+    ]);
+    await choose(false);
+    expect(await deliver(pool, send)).toBe(false);
+    expect(await openNotice(client, notice!.id)).toEqual(notice);
+    await choose(true);
+    await call("/invitations/" + invite.id + "/revoke", "teacher", {});
+    expect(await deliver(pool, send)).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await listNotifications(client)).toEqual([]);
+    await expect(openNotice(client, notice!.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  },
+);
+
+pg.each([true, false])(
+  "slow WeChat delivery allows marking read and ignores stale results when the newer send returns %s",
+  async (newer) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    await updateSubscription(client, true);
+    const [notice] = await listNotifications(client);
+    const id = notice!.id;
+    let finish!: (ok: boolean) => void;
+    const waiting = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    const started = vi.fn(() => waiting);
+    const pending = deliver(pool, started);
+    try {
+      await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1));
+      const retry = vi.fn(async () => newer);
+      expect(await deliver(pool, retry)).toBe(false);
+      // A separate connection should be able to mark the same notice read immediately.
+      await pool.query("select id from notices where id=$1 for update nowait", [
+        id,
+      ]);
+      await markNoticeRead(client, id);
+      expect((await openNotice(client, id)).read).toBe(true);
+      await pool.query("update notices set next_try=now() where id=$1", [id]);
+      expect(await deliver(pool, retry)).toBe(true);
+      expect(retry).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(!newer);
+      await pending;
+    }
+    expect(
+      (
+        await pool.query(
+          "select delivery,seen,attempts from notices where id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([
+      { delivery: newer ? "sent" : "pending", seen: true, attempts: 1 },
+    ]);
+    if (!newer) {
+      const failure = vi.fn(async () => false);
+      for (let i = 2; i <= 6; i++) {
+        await pool.query("update notices set next_try=now() where id=$1", [id]);
+        expect(await deliver(pool, failure)).toBe(i <= 5);
+      }
+      expect(
+        (
+          await pool.query(
+            "select delivery,attempts from notices where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ delivery: "failed", attempts: 5 }]);
+      expect((await openNotice(client, id)).read).toBe(true);
+    }
+  },
+);
+
+pg(
+  "device login requires live WeChat consent and consumes once under concurrent polling",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup({
+      wechat: async (code) => ({ app: "mini", openid: code }),
+    });
+    onTestFinished(close);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    const first = await call("/sessions/wechat", "", { code: "first" });
+    const second = await call("/sessions/wechat", "", { code: "second" });
+    const root = "/sessions/device";
+    const start = () => call(root, "", { client: "electron" });
+    const { requestId, pollToken, client, code, expiresAt } = await start();
+    const secret = { requestId, pollToken };
+    const path = root + "/" + requestId;
+    const decision = path + "/decision";
+    const approve = { decision: "approve" };
+    const poll = root + "/poll";
+    await call(path, "", undefined, 401);
+    await call(path, "teacher", undefined, 403);
+    expect(await call(path, first.token)).toEqual({ client, code, expiresAt });
+    expect(await call(poll, "", secret)).toEqual({ status: "pending" });
+    await call(poll, "", { requestId, pollToken: "0".repeat(64) }, 410);
+    await call(decision, first.token, { ...approve, actor: second.id }, 400);
+    await call(decision, first.token, approve);
+    await call(decision, second.token, approve, 410);
+    expect(
+      (
+        await Promise.all([
+          call(poll, "", secret, [200, 410]),
+          call(poll, "", secret, [200, 410]),
+        ])
+      ).sort(),
+    ).toEqual([200, 410]);
+    expect(
+      (
+        await pool.query(
+          "select actor,wechat_key from sessions where channel='device'",
+        )
+      ).rows,
+    ).toEqual([{ actor: first.id, wechat_key: null }]);
+    await call(poll, "", secret, 410);
+    const expired = await start();
+    await pool.query("update device_logins set expires=now() where id=$1", [
+      expired.requestId,
+    ]);
+    await call(
+      root + "/" + expired.requestId + "/decision",
+      first.token,
+      approve,
+      410,
+    );
+    for (const action of ["cancel", "reject", "logout"]) {
+      const { requestId, pollToken } = await start();
+      const body = { requestId, pollToken };
+      const url = root + "/" + requestId + "/decision";
+      if (action === "cancel") await call(root + "/cancel", "", body);
+      else if (action === "reject")
+        await call(url, first.token, { decision: "reject" });
+      else {
+        await call(url, first.token, approve);
+        await call("/sessions/logout", first.token, {});
+      }
+      await call(poll, "", body, 410);
+    }
+    vi.stubEnv("NODE_ENV", "production");
+    await call(root, "", { client: "web" }, 503);
+    await call("/me", "teacher", undefined, 401);
+    vi.stubEnv("WECHAT_APP_ID", "unrelated-app");
+    await call("/me", second.token, undefined, 401);
+    vi.stubEnv("WECHAT_APP_ID", "mini");
+    expect((await call("/me", second.token)).id).toBe(second.id);
+    await pool.query("update wechat_issuer set app='lab'");
+    await pool.query("update people set wechat='lab:second' where id=$1", [
+      second.id,
+    ]);
+    vi.stubEnv("WECHAT_APP_ID", "lab");
+    await call("/me", second.token, undefined, 401);
+  },
+);
+
+pg(
+  "management invitation list follows delegation, scope, acceptance, deadlines and withdrawal",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const grant = (createTask: boolean) =>
+      call("/delegations", "teacher", {
+        actor: "delegate",
+        createTask,
+        upload: true,
+        labels: false,
+      });
+    await grant(true);
+    const t = await call("/tasks", "delegate", {
+      onBehalfOf: "teacher",
+      title: "同名",
+      materials: [{ from: { document: sample } }],
+      targets: [
+        { duty: "annotator", actor: "other" },
+        { duty: "annotator", restricted: true },
+        { duty: "reviewer" },
+      ],
+    });
+    const path = "/tasks/" + t.id + "/invitations";
+    const rows = await call(path, "delegate");
+    expect(rows).toEqual(await call(path));
+    expect(rows).toHaveLength(3);
+    expect(
+      rows.find((x: { restricted: boolean }) => x.restricted),
+    ).toMatchObject({
+      id: t.invitations[1].id,
+      task: t.id,
+      item: t.items[0],
+      actor: null,
+    });
+    expect(JSON.stringify(rows)).not.toContain("activityId");
+    await call(path, "other", undefined, 403);
+    await call("/invitations/" + t.invitations[0].id + "/accept", "other", {});
+    expect(await call(path)).toHaveLength(2);
+    const [group] = await call(path, "delegate", {
+      targets: [{ duty: "annotator" }],
+    });
+    await call("/invitations/" + group.id + "/accept", "other", {});
+    expect(await call(path)).toHaveLength(3);
+    await call("/invitations/" + group.id + "/revoke", "delegate", {});
+    await grant(false);
+    await call(path, "delegate", undefined, 403);
+    await pool.query("update cases set deadline=now() where task=$1", [t.id]);
+    expect(await call(path)).toMatchObject([{ role: "reviewer" }]);
+    await pool.query("update invitations set expires=now() where task=$1", [
+      t.id,
+    ]);
+    expect(await call(path)).toEqual([]);
+  },
+);
+
+pg(
+  "E01 E02 E06 E07 same WeChat actor accepts on phone, submits V8 on desktop and sees V9 unsubmitted on phone",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    vi.stubEnv("VITE_ARG_API_BASE_URL", url);
+    const { client, state } = phone(url);
+    const mobile = await wechatLogin(client, "first");
+    state.token = mobile.token;
+    const root = "/sessions/device";
+    const { requestId, pollToken, code } = await call(root, "", {
+      client: "web",
+    });
+    const path = root + "/" + requestId;
+    expect(await call(path, mobile.token)).toMatchObject({
+      client: "web",
+      code,
+    });
+    await call(path + "/decision", mobile.token, { decision: "approve" });
+    const { session } = await call(root + "/poll", "", {
+      requestId,
+      pollToken,
+    });
+    expect(session.id).toBe(mobile.id);
+    expect(session.token).not.toBe(mobile.token);
+    expect(await call("/me", session.token)).toEqual(
+      await call("/me", mobile.token),
+    );
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "off");
+    await call("/me", session.token, undefined, 401);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    const next = await call(root, "", { client: "web" });
+    await call(
+      root + "/" + next.requestId + "/decision",
+      session.token,
+      { decision: "approve" },
+      403,
+    );
+    const task = await call("/tasks", "teacher", {
+      title: "劳务案",
+      materials: [{ from: { document: sample } }],
+      targets: [{ duty: "annotator" }],
+    });
+    const [share] = await call("/tasks/" + task.id + "/invitations");
+    const accepted = await acceptWithRecheck(client, share.id);
+    if (accepted.kind !== "accepted") throw accepted.error;
+    const id = accepted.invitation.assignments[0]!.id;
+    const desktop = assignmentApi(session.token);
+    const start = await desktop.open(id);
+    expect(start.document.versionId).toBe(sample.versionId);
+    const eight = await desktop.save(id, {
+      operationId: "save-v8",
+      document: sample as unknown as Doc,
+    });
+    const body = {
+      operationId: "submit-v8",
+      versionId: eight.document.versionId,
+    };
+    const receipt = await desktop.submit(id, body);
+    const nine = await desktop.save(id, {
+      operationId: "save-v9",
+      document: eight.document,
+    });
+    expect(await listAssignments(client)).toMatchObject([
+      {
+        id,
+        versionId: nine.document.versionId,
+        submittedVersionId: eight.document.versionId,
+      },
+    ]);
+    const schedule = "/items/" + task.items[0] + "/schedule";
+    await call(schedule, "teacher", { action: "close", epoch: 0 });
+    expect(await desktop.submit(id, body)).toEqual(receipt);
+    expect(await call("/operations/submit-v8", session.token)).toEqual(receipt);
+    await expect(
+      desktop.submit(id, {
+        operationId: "submit-new",
+        versionId: nine.document.versionId,
+      }),
+    ).rejects.toMatchObject({ code: "CLOSED" });
+    await call(schedule, "teacher", { action: "reopen", epoch: 1 });
+    expect(
+      (await pool.query("select version from submissions where copy=$1", [id]))
+        .rows,
+    ).toEqual([{ version: body.versionId }]);
+    await call("/sessions/logout", session.token, {});
+    await call("/me", session.token, undefined, 401);
+    expect((await call("/me", mobile.token)).id).toBe(mobile.id);
+  },
+);
+
+pg(
+  "E10 E13 private answers stay out of history, retained documents, downloads and stale receipts",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    const { paths, item } = await publish(call, { teaching }, [
+      "demo-student",
+      "other",
+    ]);
+    const actor = "demo-student";
+    const path = paths[0]!;
+    const version = sample.versionId;
+    const receipt = await call(path + "/submissions", actor, {
+      operationId: "private-work",
+      versionId: version,
+    });
+    const own = await call(path, actor);
+    const copy = own.assignment.id;
+    const self = { assignment: copy, version };
+    const job = await call("/exports", actor, {
+      format: "json",
+      entries: [{ name: "own", source: self }],
+    });
+    const url = "/exports/" + job.id;
+    await call(url + "/build", actor, {});
+    const file = await call(url + "/download", actor, {});
+    const personal = await call(path + "/save-as", actor, { version });
+    for (const d of [
+      JSON.parse(Buffer.from(file.base64, "base64").toString()),
+      personal,
+      await call(path + "/versions/" + version, actor),
+    ]) {
+      expect(d.annotations).toEqual([]);
+      expect(d.relations).toEqual([]);
+      expect(d).not.toHaveProperty("answer");
+    }
+    await call(
+      "/exports",
+      "other",
+      { format: "json", entries: [{ name: "foreign", source: self }] },
+      403,
+    );
+    await call(
+      paths[1] + "/feedback",
+      "other",
+      { submission: receipt.id },
+      403,
+    );
+    await call(item + "/answer", actor, undefined, 403);
+    await call(item + "/release", "teacher", {});
+    await call(
+      paths[1] + "/feedback",
+      "other",
+      { submission: receipt.id },
+      403,
+    );
+    expect(
+      (await call(path + "/feedback", actor, { submission: receipt.id }))
+        .answer,
+    ).toEqual(sample);
+    await call(item + "/revoke", "teacher", { actor });
+    for (const endpoint of [
+      path,
+      path + "/history",
+      "/operations/private-work",
+    ])
+      await call(endpoint, actor, undefined, 403);
+    await call(url + "/download", actor, {}, 403);
+    await call(
+      path + "/submissions",
+      actor,
+      { operationId: "after-removal", versionId: version },
+      403,
+    );
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from submissions where copy=$1",
+          [copy],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (await pool.query("select 1 from operations where id='after-removal'"))
+        .rowCount,
+    ).toBe(0);
+    expect(
+      (await call("/documents/" + personal.documentId, actor)).document,
+    ).toEqual(personal);
+  },
+);
+
+pg(
+  "E07 E14 admission before a competing close retains one receipt, the reverse order admits no write",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    const actor = "demo-student";
+    for (const closeFirst of [false, true]) {
+      const { paths, item, result } = await publish(call, {}, [actor]);
+      const submit = {
+        operationId: "compete-" + closeFirst,
+        versionId: sample.versionId,
+      };
+      const endpoint = paths[0] + "/submissions";
+      const deliver = () =>
+        call(endpoint, actor, submit, closeFirst ? 409 : 200);
+      const stop = () =>
+        call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+      const blocker = await pool.connect();
+      const running: Promise<unknown>[] = [];
+      try {
+        await blocker.query("begin");
+        await blocker.query("select id from cases where id=$1 for update", [
+          result.items[0],
+        ]);
+        const wait = async (n: number) => {
+          await vi.waitFor(
+            async () => {
+              await blocker.query("select pg_stat_clear_snapshot()");
+              const r = await blocker.query(
+                "select count(*)::int n from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%from cases c join tasks t%' and pid<>pg_backend_pid()",
+              );
+              expect(r.rows[0].n).toBeGreaterThanOrEqual(n);
+            },
+            { timeout: 3000 },
+          );
+        };
+        running.push(closeFirst ? stop() : deliver());
+        await wait(1);
+        running.push(closeFirst ? deliver() : stop());
+        await wait(2);
+      } finally {
+        await blocker.query("rollback");
+        blocker.release();
+        await Promise.all(running);
+      }
+      const count = closeFirst ? 0 : 1;
+      const state = await call(paths[0]!, actor);
+      expect(state.assignment).toMatchObject({
+        epoch: 1,
+        closed: true,
+        submittedVersionId: closeFirst ? null : sample.versionId,
+      });
+      if (!closeFirst)
+        expect(await deliver()).toEqual(
+          await call("/operations/" + submit.operationId, actor),
+        );
+      expect(
+        (
+          await pool.query(
+            "select 1 from operations where actor=$1 and id=$2",
+            [actor, submit.operationId],
+          )
+        ).rowCount,
+      ).toBe(count);
+      expect(
+        (
+          await pool.query("select 1 from submissions where copy=$1", [
+            state.assignment.id,
+          ])
+        ).rowCount,
+      ).toBe(count);
+    }
+  },
+  20000,
 );

@@ -1,3 +1,4 @@
+import phaseTwo from "../packages/contracts/examples/phase-two.json";
 import exportLog from "../packages/contracts/examples/export-status.json";
 import clients from "../packages/contracts/examples/clients.json";
 import workflow from "../packages/contracts/examples/workflow.json";
@@ -281,4 +282,20 @@ test("export response examples distinguish replacement from retrying the same jo
     failureCode: null,
     retryable: false,
   });
+});
+
+test("phase two examples match the published request and response schemas", () => {
+  for (const { path, method, body, response, status } of phaseTwo) {
+    const base = "arg#/paths/" + path.replaceAll("/", "~1") + "/" + method;
+    const json = "/content/application~1json/schema";
+    if (body !== null) {
+      expect(
+        ajv.compile({ $ref: base + "/requestBody" + json })(body),
+        path,
+      ).toBe(true);
+    }
+    const schema =
+      base + "/responses/" + (status === 200 ? "200" : "default") + json;
+    expect(ajv.compile({ $ref: schema })(response), path).toBe(true);
+  }
 });

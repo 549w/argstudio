@@ -1,11 +1,60 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.6.1**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
+**契约 0.8.0**　[请求和响应示例](examples/phase-two.json)为独立分支示意，标识和凭据均为占位值。[同库启动及验收记录](../../apps/server/phase-two.md)使用合成数据和真实 Nest。先备份、升级服务端至 016，再接新端点。生产旧会话需重新微信登录。文书 Schema 未改。
+
+## 0.8.0 电脑确认候选流程与分享入口
+
+DD-026 尚待平台验证。仅在隔离库试用本人确认，正式环境和普通 Mock 对发起请求返回 503。路径中的 `{id}` 替换为当次 requestId。以下 1、3、4 的电脑请求均不带手机令牌。
+
+1. 电脑 POST `/sessions/device`，传 `{"client":"web"}` 或 `{"client":"electron"}`。展示用途、六位 code（保留前导零）和两分钟期限。二维码仅传 requestId。pollToken 仅留电脑内存，禁止进入链接、日志或二维码。
+2. 小程序先用微信换码得到本端会话，GET `/sessions/device/{id}`。请用户核对设备类型及两边数字，明确操作后 POST `/sessions/device/{id}/decision`，传 `{"decision":"approve"}` 或 `{"decision":"reject"}`。不传用户 ID。未登录 401，非微信会话 403。
+3. 电脑 POST `/sessions/device/poll`，传 `{requestId,pollToken}`。pending 时短暂等待，approved 时取得独立的 session。用两端各自的 GET `/me` 比较 id。单端退出 POST `/sessions/logout`，另一端已签发的会话继续有效。
+4. 用户取消时用相同请求体 POST `/sessions/device/cancel`。拒绝、取消、到期、消费过的请求、消费前手机退出及不匹配的轮询凭据统一按 410 结束。成功回包丢失需重新发起。关停时显示暂不可用，不切换到演示账号。
+5. 管理端按 GET `/tasks` 的 canManage 进入 GET `/tasks/{task}/invitations`，返回完整有效列表，按到期时间、id 排序，无分页。item 为空表示任务级，actor 为空表示群邀请。定向已接收的不再显示，群邀请可复用。标注需仍有开放文书，裁定可在关闭后进行。撤权 403 就清除旧列表。受限项仍经下节 private-activity、proof 流程，不降级。接收方继续 GET `/invitations`。
+6. GET `/assignments/{id}/history` 的 submissions 增加可空 operationId。用本人的非空值 GET `/operations/{id}` 找回原回执，历史空值不推测。手机按 submittedVersionId 显示提交，当前草稿 versionId 可不同。旧端可忽略新增字段，严格校验器需更新类型。
+
+**契约 0.7.0**　[两端联调请求与真实响应](examples/clients.json)包含合成身份、路径、方法、请求体、状态码和响应。复现见[后端联调步骤](../../apps/server/README.md#两端共用场景)。本次无需变更文书 Schema。
 
 - GET `/invitations` 只列当前用户未接受且仍有效的定向邀请。保留 id、item、task，新增 title、creatorId、inviter、role、restricted、expiresAt。自建样例须补齐字段。按 id 打开邀请再检查 canAccept，列表不代表接收资格。受限邀请核验失败时保留原邀请，不重发普通邀请。
 - GET `/subscriptions` 返回当前用户的消息投递偏好 `{allowed}`，未设置为 false。POST 传相同结构。该值不代表微信平台授权或送达。按 id 重新 GET `/notifications/{id}` 再标记已读，失权时清除本地详情。
 - 接受、重试和预览都读 Invitation。按当前用户和原邀请恢复，先看 status，已接受时看 assignments 数量。0 份显示待分派，1 份直达，多份选择。手机和工作台对照 assignment.id、versionId、submittedVersionId。
 - 先升级服务端再采用新字段。仅消费原字段的客户端可继续使用。
+
+## 0.7.0 小程序私密邀请与订阅
+
+在 0.6.1 上增量增加两个接口和一个可选字段。先升级服务端至迁移 015。文书 Schema、普通邀请、已接受后的恢复和订阅偏好不变。以下 ID 和时间均为示意，自动化对照见 [private messages 和 WeChat adapter](../../tests/server.test.ts)，平台响应由测试替身提供。
+
+### 分享人和接收人
+
+1. 任务所有者或当前代理人用受限邀请 ID 请求 `POST /invitations/{id}/private-activity`，请求体 `{}`。成功 200 示例为 `{"activityId":"private-1","expiresAt":"2026-12-20T12:00:00.000Z"}`。有效期取活动和邀请中较早者。同一有效活动可重取。普通邀请返回 400，非管理者返回 403。创建失败应保留邀请并提示稍后重试。
+2. 分享端按[小程序选型 §3](../../docs/design/sdd/miniprogram-options.md) 调用 `wx.updateShareMenu({withShareTicket:true,isPrivateMessage:true,activityId})` 后再分享。路径只带邀请 ID。预览和待接受列表均不返回活动 ID。
+3. 接收人登录后先预览。已接受时直接恢复。首次接受受限邀请时，用分享入口的 shareTicket 调用 `wx.authPrivateMessage`。仅在成功且 valid 为真时提取 encryptedData 和 iv，使用同一登录会话发给后端。不要上传 shareTicket、valid 或明文 activityId。
+
+```ts
+// res 是本次微信回调。请求发往 POST /invitations/{id}/accept
+const body = {
+  proof: JSON.stringify({ encryptedData: res.encryptedData, iv: res.iv }),
+};
+```
+
+成功 200 仍返回 Invitation，示意片段为 `{"status":"accepted","allocation":"assigned","assignments":[{"id":"a1"}]}`。若响应丢失，先重新 GET 原邀请，已成功时无需再次提交凭据。主线小程序使用上述 `proof` 字符串。0.7.0 也接受 `privateMessage: { encryptedData, iv }` 对象，两种格式只能选择一种。微信核验路径对两者校验相同字段、登录会话、应用和邀请活动。附加明文判断、伪造活动 ID 或格式错误的 proof 不能通过核验。
+
+| HTTP | 响应示例                          | 客户端处理                                       |
+| ---- | --------------------------------- | ------------------------------------------------ |
+| 400  | `{"code":"INVALID_REQUEST"}`      | 检查字段层级及是否同时提交两套凭据               |
+| 401  | `{"code":"UNAUTHENTICATED"}`      | 重新微信登录并从原分享入口取新凭据               |
+| 403  | `{"code":"FORBIDDEN"}`            | 核对当前账号、活动和微信会话，无法核实时停止接受 |
+| 409  | `{"code":"CLOSED"}`               | 刷新任务，停止新的标注分派                       |
+| 410  | `{"code":"UNAVAILABLE"}`          | 提示邀请已失效                                   |
+| 503  | `{"code":"PROVIDER_UNAVAILABLE"}` | 保留原邀请，稍后重试，不降级为公开邀请           |
+
+### 订阅与通知
+
+- 主线小程序当前读取本地 `reminderTemplate`，部署时须与后端的公开模板 ID 一致。客户端也可在登录后 GET `/subscriptions/config`，200 示例为 `{"templateId":"mock","field":"thing1"}`。未配齐时为 `{"templateId":null,"field":null}`。Mock 使用未配置响应。正式模板和字段由部署方与微信后台对齐，不能拿示例值申请真实订阅。
+- 用户主动点击，配置可用时再调 `wx.requestSubscribeMessage({tmplIds:[templateId]})`。按用户选择 POST `/subscriptions`，例如 `{"allowed":true}` 或 `{"allowed":false}`。弹窗异常和模板不可用时不推断授权。GET `/subscriptions` 仅读取服务内的偏好。
+- 后端只尝试投递用户订阅且当前仍可见的待发站内通知，包括邀请、分派、截止提醒和任务进度变化。截止提醒使用“任务即将截止”，其余使用“任务进度已更新”。模板须能接收这一项文本。跳转 `pages/index/index?notice={id}`，登录后按 ID 重查通知和最新授权。拒绝、发送失败或额度耗尽时仍可从通知列表、邀请和任务入口继续。
+
+## 历史变更与基础联调
 
 **契约 0.5.0**　沿用 0.4.0 的邀请与版本规则，增加裁定证据、工作流提示、定稿回看与学情筛选。用任务、任务文书和分派 ID 定位工作。客户端更新生成类型时，同步补齐测试数据中的裁定记录、阶段及学情字段。
 
@@ -42,7 +91,7 @@ curl -H "$auth" "$url/assignments/a1"
 
 ## 邀请、分派与恢复
 
-1. POST /tasks/{task}/invitations 的 targets 每项填写 duty，可带 actor 定向邀请，省略 actor 即多人分别接受。指定 items 时按文书各自发邀请，可按 kind 筛选。省略 items 表示先接受任务、后分派文书。restricted 为 true 时，首次接受还需 proof 和服务端资格核验。当前未配置可用的正式核验器，默认拒绝。对同任务、条目、人员、职责及限制相同的有效定向邀请，传 expires 更新原链接的绝对到期时间，省略则保持。相同请求不重复发通知。到期只阻止首次接受。
+1. POST /tasks/{task}/invitations 的 targets 每项填写 duty，可带 actor 定向邀请，省略 actor 即多人分别接受。指定 items 时按文书各自发邀请，可按 kind 筛选。省略 items 表示先接受任务、后分派文书。restricted 为 true 时，首次接受还需私密消息凭据和服务端资格核验。未配置时默认拒绝。对同任务、条目、人员、职责及限制相同的有效定向邀请，传 expires 更新原链接的绝对到期时间，省略则保持。相同请求不重复发通知。到期只阻止首次接受。
 2. GET /invitations/{id} 查询本人的 Invitation。按 canAccept 控制确认按钮，向用户展示 inviter、creator、role、stage、deadline。任务级预览的 stage 为 task，具体期限以 assignments 内每篇文书为准。点击确认才 POST /invitations/{id}/accept。**接受与重查统一返回 Invitation**。小程序的 acceptInvitation 和 acceptWithRecheck 共用一个解析函数。先检查身份与邀请仍是发请求时的组合，再读 allocation 和 assignments。单份直达 assignments[0].id，移除旧版直接读取响应顶层 id 的逻辑。首次接受已关闭标注邀请时原样返回 HTTP 409 和 `{"code":"CLOSED"}`，不分派。裁定职责可在关闭后补派。
 3. 冷启动或响应丢失均先 GET 原邀请。allocation 为 pending 时尚未接受，waiting 时显示待分派，assigned 时读取 assignments。多份时展示供选择，按 taskDocumentId 和分派 id 续接。不要用标题、列表顺序或仅凭 taskId 选第一份。已接受后无须再次验证群资格。撤回入口不撤销已接受的工作。撤销分派或参与资格后须重查。
 4. 创建者 GET /tasks/{task}/participants 查看确认者。POST /tasks/{task}/allocations 批量提交 items 和 participants，每项含原任务级 invitation、actor 和可选 kind。邀请的职责沿用至分派。微信端和电脑端均可 GET /tasks 查看已接受但未分派的任务，GET /assignments 读取有效分派列表。按 actions 控制保存、提交、比对和裁定入口。GET /notifications 取 taskId、invitationId、assignmentId，点击时重新请求对应资源，禁止从通知推导权限。
