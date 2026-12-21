@@ -158,6 +158,7 @@ function confirm() {
             {{ row.closed ? "重开提交" : "关闭提交" }}
           </button>
           <button
+            v-if="!row.closed"
             :disabled="busy"
             @click="
               schedule = {
