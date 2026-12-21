@@ -2,6 +2,16 @@ import type { components, operations } from "@arg/contracts";
 import { readAssignment } from "./taskParticipation";
 
 type Schema = components["schemas"];
+export type ApiResult<K extends keyof operations> = operations[K] extends {
+  responses: { 200: { content: { "application/json": infer T } } };
+}
+  ? T
+  : never;
+export type ApiBody<K extends keyof operations> = operations[K] extends {
+  requestBody: { content: { "application/json": infer T } };
+}
+  ? T
+  : never;
 type Save =
   operations["saveVersion"]["requestBody"]["content"]["application/json"];
 type Submit =
@@ -23,6 +33,9 @@ export class ApiError extends Error {
         VERSION_CONFLICT: "云端已经有较新的版本，本机草稿已保留",
         OPERATION_CONFLICT: "此操作编号已用于不同内容",
         INVALID_REQUEST: "服务无法接受这份数据，请检查诊断",
+        INVALID_SYNTAX: "文书结构有误，请修复后再导出或定稿",
+        PROVIDER_UNAVAILABLE: "服务暂时不可用，请稍后重试",
+        LIMIT_EXCEEDED: "请求超出容量，请拆批后重试",
       }[code] ?? "服务请求失败，请稍后重试",
       options,
     );
@@ -39,18 +52,24 @@ export function isDefiniteSubmissionRejection(failure: unknown) {
   );
 }
 
-export function assignmentApi(token: string) {
+export function workbenchApi(token: string) {
   const rawBase = import.meta.env.VITE_ARG_API_BASE_URL || "/api";
   const base = rawBase.replace(/\/$/, "");
-  async function request<T>(path: string, body?: Save | Submit): Promise<T> {
+  async function request<T>(
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+  ): Promise<T> {
     const response = await fetch(base + path, {
-      method: body ? "POST" : "GET",
+      method,
       headers: {
         Authorization: `Bearer ${token}`,
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(
+        path.startsWith("/exports") || path === "/imports" ? 45_000 : 15_000,
+      ),
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
@@ -58,13 +77,18 @@ export function assignmentApi(token: string) {
         Schema["Error"]
       >;
       throw new ApiError(
-        response.status === 401 ? "UNAUTHENTICATED" : (error.code ?? "UNKNOWN"),
+        response.status === 401
+          ? "UNAUTHENTICATED"
+          : response.status === 413
+            ? "LIMIT_EXCEEDED"
+            : (error.code ?? "UNKNOWN"),
         response.status,
       );
     }
     return response.json() as Promise<T>;
   }
-  const route = (id: string) => `/assignments/${encodeURIComponent(id)}`;
+  const segment = encodeURIComponent;
+  const route = (id: string) => `/assignments/${segment(id)}`;
   async function workspace(path: string, body?: Save) {
     const result = await request<Schema["Workspace"]>(path, body);
     return {
@@ -81,8 +105,80 @@ export function assignmentApi(token: string) {
     save: (id: string, body: Save) => workspace(`${route(id)}/versions`, body),
     submit: (id: string, body: Submit) =>
       request<Schema["Submission"]>(`${route(id)}/submissions`, body),
+    tasks: () => request<ApiResult<"myTasks">>("/tasks"),
+    myIdentity: () => request<ApiResult<"currentUser">>("/me"),
+    notifications: () =>
+      request<ApiResult<"listNotifications">>("/notifications"),
+    notification: (id: string) =>
+      request<Schema["Notification"]>(`/notifications/${segment(id)}`),
+    workflow: (id: string) =>
+      request<ApiResult<"assignmentWorkflow">>(route(id) + "/workflow"),
+    final: (id: string) =>
+      request<ApiResult<"readFinal">>(route(id) + "/final"),
+    comparison: (id: string) =>
+      request<ApiResult<"compareSubmissions">>(route(id) + "/comparison"),
+    reviewSource: (id: string, submission: string) =>
+      request<ApiResult<"reviewSource">>(
+        route(id) + "/review-sources/" + segment(submission),
+      ),
+    review: (id: string, body: ApiBody<"recordReview">) =>
+      request<ApiResult<"recordReview">>(route(id) + "/reviews", body),
+    documents: () => request<ApiResult<"listDocuments">>("/documents"),
+    document: (id: string) =>
+      request<ApiResult<"readDocument">>(`/documents/${segment(id)}`),
+    revision: (id: string, version: string) =>
+      request<ApiResult<"readRevision">>(
+        `/documents/${segment(id)}/versions/${segment(version)}`,
+      ),
+    assignmentHistory: (id: string) =>
+      request<ApiResult<"assignmentHistory">>(route(id) + "/history"),
+    assignmentVersion: (id: string, version: string) =>
+      request<ApiResult<"assignmentVersion">>(
+        route(id) + "/versions/" + segment(version),
+      ),
+    createExport: (body: ApiBody<"requestExport">) =>
+      request<ApiResult<"requestExport">>("/exports", body),
+    buildExport: (id: string) =>
+      request<ApiResult<"buildExport">>(
+        `/exports/${segment(id)}/build`,
+        undefined,
+        "POST",
+      ),
+    exportStatus: (id: string) =>
+      request<ApiResult<"exportStatus">>(`/exports/${segment(id)}`),
+    downloadExport: (id: string) =>
+      request<ApiResult<"downloadExport">>(
+        `/exports/${segment(id)}/download`,
+        undefined,
+        "POST",
+      ),
+    importResults: (body: ApiBody<"importResults">) =>
+      request<ApiResult<"importResults">>("/imports", body),
+    rosters: () => request<ApiResult<"listRosters">>("/rosters"),
+    saveRoster: (body: ApiBody<"saveRoster">) =>
+      request<ApiResult<"saveRoster">>("/rosters", body),
+    checkRoster: (task: string, roster: string) =>
+      request<ApiResult<"checkRoster">>(
+        `/tasks/${segment(task)}/rosters/${segment(roster)}`,
+      ),
+    learning: (task: string, filter: ApiBody<"filterLearning">) =>
+      request<ApiResult<"filterLearning">>(
+        `/tasks/${segment(task)}/learning/query`,
+        filter,
+      ),
+    answer: (item: string) =>
+      request<ApiResult<"currentAnswer">>(`/items/${segment(item)}/answer`),
+    replaceAnswer: (item: string, body: ApiBody<"replaceAnswer">) =>
+      request<ApiResult<"replaceAnswer">>(
+        `/items/${segment(item)}/answer`,
+        body,
+      ),
+    publishTask: (body: ApiBody<"publishTask">) =>
+      request<ApiResult<"publishTask">>("/tasks", body),
   };
 }
+
+export const assignmentApi = workbenchApi;
 
 export const demoEnabled =
   import.meta.env.DEV || import.meta.env.MODE === "arg-demo";

@@ -4,7 +4,19 @@ type ContractAssignment = components["schemas"]["Assignment"];
 export type Assignment = Pick<
   ContractAssignment,
   "id" | "taskId" | "title" | "documentId" | "versionId"
-> & { closed?: boolean; stage?: string };
+> &
+  Partial<
+    Pick<
+      ContractAssignment,
+      | "closed"
+      | "stage"
+      | "actions"
+      | "role"
+      | "taskDocumentId"
+      | "submittedVersionId"
+      | "inviter"
+    >
+  >;
 
 export function readAssignment({
   id,
@@ -14,6 +26,11 @@ export function readAssignment({
   versionId,
   closed,
   stage,
+  actions,
+  role,
+  taskDocumentId,
+  submittedVersionId,
+  inviter,
 }: Assignment): Assignment {
   return {
     id,
@@ -23,6 +40,11 @@ export function readAssignment({
     versionId,
     ...(typeof closed === "boolean" ? { closed } : {}),
     ...(typeof stage === "string" ? { stage } : {}),
+    actions,
+    role,
+    taskDocumentId,
+    submittedVersionId,
+    inviter,
   };
 }
 
@@ -50,9 +72,3 @@ export function groupParticipatingTasks(
   }
   return [...groups.values()];
 }
-
-// Optional workbench-only input for the state the current API cannot return.
-export const waitingTaskFixture: AcceptedTask = {
-  id: "local-demo-waiting",
-  title: "待分派验收样例",
-};

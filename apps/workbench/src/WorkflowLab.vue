@@ -2,6 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
 import type { LocalEntry } from "./library";
+import { cutAgreement } from "@arg/domain";
+import { agreementText } from "./cloudRules";
 import { compareVersions } from "./review";
 import { readFile } from "./files";
 import { localCopy } from "./library";
@@ -114,7 +116,10 @@ const comparison = computed(() => {
   const b = task.value.attempts[Number(second.value)];
   if (!a || !b || a === b) return null;
   try {
-    return compareVersions(a.document, b.document);
+    return {
+      ...compareVersions(a.document, b.document),
+      cut: cutAgreement(a.document.annotations, b.document.annotations),
+    };
   } catch {
     return null;
   }
@@ -290,8 +295,8 @@ function decide(kind: string) {
     reason: current.reason,
   });
   message.value =
-    kind === "统一切割" && (comparison.value?.agreement ?? 0) <= 80
-      ? "已记录统一切割；本机演练的一致率未超过 80%"
+    kind === "统一切割" && comparison.value?.cut.warn
+      ? "已记录统一切割；请复核本机切割结果"
       : `已记录${kind}`;
 }
 </script>
@@ -538,11 +543,7 @@ function decide(kind: string) {
           </div>
           <template v-if="comparison">
             <p v-if="task.stages">
-              本机选区一致率 {{ comparison.agreement.toFixed(1) }}%<span
-                v-if="comparison.agreement <= 80"
-              >
-                · 低于或等于 80%，仍可确认</span
-              >
+              本机切割一致率 {{ agreementText(comparison.cut) }}
             </p>
             <details open>
               <summary>边界差异 · {{ comparison.boundaries.length }}</summary>
