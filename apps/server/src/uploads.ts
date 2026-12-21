@@ -53,7 +53,13 @@ export const uploads = [
   get("/uploads/:id", "readMaterial", async ({ db, user, params: p }) => {
     const row = (
       await db.query(
-        "select name,content from uploads where actor=$1 and id=$2",
+        `select u.name,u.content from uploads u
+         where u.id=$2 and (u.actor=$1 or (
+           u.uploaded_by=$1 and exists (
+             select 1 from delegations d
+             where d.owner_id=u.actor and d.actor=$1 and d.upload
+           )
+         ))`,
         [user, p.id],
       )
     ).rows[0];

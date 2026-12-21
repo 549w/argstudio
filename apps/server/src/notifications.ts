@@ -16,7 +16,7 @@ export async function deadlines(pool: Pool) {
     for (const c of cases.rows) {
       if (c.deadline.getTime() <= Date.now()) {
         await db.query(
-          "update cases set closed=true,epoch=epoch+1 where id=$1",
+          "update cases set closed=true,epoch=epoch+1,last_close=epoch where id=$1",
           [c.id],
         );
         await announce(db, c, "closed");
