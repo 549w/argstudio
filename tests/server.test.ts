@@ -1,5 +1,11 @@
 import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
-import { legacy, legacy010, legacy013, verifyHistory } from "./legacy.ts";
+import {
+  legacy,
+  legacy010,
+  legacy013,
+  legacy016,
+  verifyHistory,
+} from "./legacy.ts";
 import exportLog from "../packages/contracts/examples/export-status.json";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
@@ -66,12 +72,12 @@ import { digest, migrate } from "../apps/server/src/db.ts";
 import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
-import { handoff } from "./handoff.ts";
+import { handoff, subscriptionCases } from "./handoff.ts";
 import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
   providers: Parameters<typeof createApp>[1] = {},
-  upgrade: boolean | "010" | "013" = false,
+  upgrade: boolean | "010" | "013" | "016" = false,
 ) {
   const schema = "arg_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ options: "-c search_path=" + schema });
@@ -83,7 +89,8 @@ async function setup(
   await pool.query("create schema " + schema);
   const app = await createApp(pool, providers);
   let oldArchive: Buffer | undefined;
-  if (upgrade === "013") oldArchive = await legacy013(pool);
+  if (upgrade === "016") await legacy016(pool);
+  else if (upgrade === "013") oldArchive = await legacy013(pool);
   else if (upgrade === "010") await legacy010(pool);
   else if (upgrade) await legacy(pool);
   await fixture(pool);
@@ -1323,7 +1330,41 @@ pg(
     );
     await call("/delegations", "teacher", { ...rights, createTask: false });
     await call(path + "/progress", "other", undefined, 403);
-    expect(await call("/assignments", "other")).toHaveLength(2);
+    await call(
+      path + "/invitations",
+      "other",
+      { items: [t.items[0]], targets },
+      403,
+    );
+    await call("/tasks", "other", task, 403);
+    expect(
+      (
+        await pool.query("select owner_id,delegate from tasks where title=$1", [
+          task.title,
+        ])
+      ).rows,
+    ).toEqual([{ owner_id: "teacher", delegate: null }]);
+    expect(
+      (await pool.query("select 1 from invitations where task=$1", [t.id]))
+        .rowCount,
+    ).toBe(3);
+    expect(
+      (
+        await pool.query(
+          "select actor,create_task,upload,labels from delegations where owner_id='teacher'",
+        )
+      ).rows,
+    ).toEqual([
+      { actor: "other", create_task: false, upload: true, labels: true },
+    ]);
+    expect(await call("/assignments", "other")).toEqual(mine);
+    for (const copy of mine) {
+      const { assignment } = await call("/assignments/" + copy.id, "other");
+      expect(assignment.actions).toMatchObject({
+        submit: copy.role === "annotator",
+        compare: copy.role === "reviewer",
+      });
+    }
   },
 );
 pg(
@@ -3391,10 +3432,32 @@ pg(
       (await call(path + "/feedback", actor, { submission: receipt.id }))
         .answer,
     ).toEqual(sample);
+    const notice = (await call("/notifications", actor)).find(
+      (n: { assignmentId: string }) => n.assignmentId === copy,
+    );
+    expect(notice).toBeDefined();
+    const counts = async () =>
+      (
+        await pool.query(
+          `select
+     (select count(*)::int from revisions where copy=$1) versions,
+     (select count(*)::int from operations where copy=$1) operations,
+     (select count(*)::int from downloads where job=$2) downloads`,
+          [copy, job.id],
+        )
+      ).rows[0];
+    const prior = await counts();
     await call(item + "/revoke", "teacher", { actor });
+    await call(
+      path + "/versions",
+      actor,
+      { operationId: "revoked-save", document: own.document },
+      403,
+    );
     for (const endpoint of [
       path,
       path + "/history",
+      "/notifications/" + notice.id,
       "/operations/private-work",
     ])
       await call(endpoint, actor, undefined, 403);
@@ -3417,6 +3480,7 @@ pg(
       (await pool.query("select 1 from operations where id='after-removal'"))
         .rowCount,
     ).toBe(0);
+    expect(await counts()).toEqual(prior);
     expect(
       (await call("/documents/" + personal.documentId, actor)).document,
     ).toEqual(personal);
@@ -3640,5 +3704,326 @@ pg(
     expect((await pool.query("select 1 from deadline_grants")).rowCount).toBe(
       0,
     );
+  },
+);
+
+pg(
+  "subscription contract on Nest with late batch allocations and isolated grants",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const due = new Date(Date.now() + 3600000).toISOString();
+    const task = await call("/tasks", "teacher", {
+      title: "共享截止",
+      materials: [{ from: { document: sample } }],
+    });
+    const base = "/tasks/" + task.id;
+    const [link] = await call(base + "/invitations", "teacher", {
+      targets: [{ duty: "annotator" }],
+    });
+    const participants = ["demo-student", "other"].map((actor) => ({
+      actor,
+      invitation: link.id,
+    }));
+    for (const { actor } of participants)
+      await call("/invitations/" + link.id + "/accept", actor, {});
+    await call("/items/" + task.items[0] + "/schedule", "teacher", {
+      action: "reschedule",
+      deadline: due,
+      epoch: 0,
+    });
+    await deadlines(pool);
+    const batch = () =>
+      call(base + "/allocations", "teacher", {
+        items: task.items,
+        participants,
+      });
+    const copies = await batch();
+    expect(await batch()).toEqual(copies);
+    const id = (actor: string) =>
+      copies.find((c: { actor: string }) => c.actor === actor).id;
+    const timed = {
+      materials: [{ from: { document: sample }, deadline: due }],
+    };
+    const closed = await publish(call, timed, ["demo-student"]);
+    await call(closed.item + "/schedule", "teacher", {
+      action: "close",
+      epoch: 0,
+    });
+    const submitted = await publish(call, timed, ["demo-student", "reviewer"]);
+    await call(submitted.paths[0] + "/submissions", "demo-student", {
+      operationId: "registered",
+      versionId: sample.versionId,
+    });
+    await call("/invitations/demo/accept", "demo-student", {});
+    const ids = {
+      mine: id("demo-student"),
+      other: id("other"),
+      epoch: 1,
+      reviewer: submitted.paths[1]!.split("/").pop()!,
+      submitted: submitted.paths[0]!.split("/").pop()!,
+      closed: closed.paths[0]!.split("/").pop()!,
+      undated: "a1",
+    };
+    const inspect = async (expected: string[]) => {
+      expect(
+        (
+          await pool.query(
+            "select copy,actor,epoch,template from deadline_grants order by copy",
+          )
+        ).rows,
+      ).toEqual(
+        [...expected].sort().map((copy) => ({
+          copy,
+          actor: copy === ids.mine ? "demo-student" : "other",
+          epoch: 1,
+          template: "fixture-id",
+        })),
+      );
+      expect(
+        (
+          await pool.query(
+            "select copy from notices where task=$1 and kind='due' order by copy",
+            [task.id],
+          )
+        ).rows.map((r) => r.copy),
+      ).toEqual([ids.mine, ids.other].sort());
+    };
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "");
+    const setDelivery = async (state: "sent" | "failed") => {
+      const result = await pool.query(
+        "update notices set delivery=$3 where copy=$1 and due_epoch=$2 and kind='due'",
+        [ids.mine, ids.epoch, state],
+      );
+      expect(result.rowCount).toBe(1);
+    };
+    await subscriptionCases(url, ids, false, setDelivery, inspect);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    await subscriptionCases(url, ids, true, setDelivery, inspect);
+  },
+);
+
+const teachingMatrix = ["live", "submitted", "manual"].flatMap((feedback) =>
+  ["rules", "ai"].flatMap((grading) =>
+    [false, true].map((studentAI) => ({ feedback, grading, studentAI })),
+  ),
+);
+pg.each(teachingMatrix)(
+  "V08 feedback=$feedback grading=$grading studentAI=$studentAI",
+  async ({ feedback, grading, studentAI }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const dir = await mkdtemp(join(tmpdir(), "arg-v08-"));
+    const flag = join(dir, "pause");
+    onTestFinished(async () => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const url = "https://example.invalid/v08";
+    for (const [k, v] of Object.entries({
+      AI_ENABLED: "true",
+      AI_MODEL: "fixture",
+      AI_API_KEY: "fixture",
+      AI_URL: url,
+      AI_PAUSE_FILE: flag,
+      AI_APPROVED_SHA256: digest(sample.source.text),
+    }))
+      vi.stubEnv(k, v);
+    const calls = { grade: 0, suggest: 0 };
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
+      if (input !== url) return original(input, options);
+      const payload = JSON.parse(
+        JSON.parse(String(options.body)).messages[1].content,
+      );
+      const key = payload.answer ? "grade" : "suggest";
+      calls[key]++;
+      const content = JSON.stringify(
+        payload.answer ? { comments: [] } : { annotations: [], relations: [] },
+      );
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const who = "demo-student";
+    const { paths, item } = await publish(
+      call,
+      { teaching: { mode: "practice", grading, feedback, studentAI } },
+      [who, "other"],
+    );
+    const path = paths[0]!,
+      peer = paths[1]!;
+    const checkCounts = async () =>
+      (
+        await pool.query(
+          "select (select count(*)::int from grades) grades,(select count(*)::int from submissions) submissions,(select count(*)::int from revisions) revisions",
+        )
+      ).rows[0];
+    const initial = await checkCounts();
+    const preview = path + "/feedback";
+    const suggestions = path + "/suggestions";
+    const ai = Number(grading === "ai");
+    const liveCalls = feedback === "live" ? ai : 0;
+    await call(suggestions, "other", {}, 403);
+    await call(preview, "other", {}, 403);
+    expect(calls).toEqual({ grade: 0, suggest: 0 });
+    if (feedback === "live") {
+      const shown = await call(preview, who, {});
+      expect(shown.answer).toEqual(sample);
+      expect(shown.report).toMatchObject({
+        workVersion: sample.versionId,
+        method: grading,
+        differences: expect.any(Object),
+      });
+    } else await call(preview, who, {}, 403);
+    expect(calls).toEqual({ grade: liveCalls, suggest: 0 });
+    expect(await checkCounts()).toEqual(initial);
+    const question = (await call(path, who)).document;
+    const saved = await call(path + "/versions", who, {
+      operationId: "v08-save",
+      document: question,
+    });
+    const v8 = saved.document.versionId;
+    await writeFile(flag, "pause");
+    const paused = await call(suggestions, who, {}, studentAI ? 503 : 403);
+    expect(paused.code).toBe(studentAI ? "AI_PAUSED" : "FORBIDDEN");
+    const receipt = await call(path + "/submissions", who, {
+      operationId: "v08-submit",
+      versionId: v8,
+    });
+    const request = { submission: receipt.id };
+    const v9 = await call(path + "/versions", who, {
+      operationId: "v09-save",
+      document: saved.document,
+    });
+    expect(v9.document.versionId).not.toBe(v8);
+    const before = await checkCounts();
+    expect(before).toMatchObject({ grades: 1 - ai, submissions: 1 });
+    await call(peer + "/feedback", "other", request, 403);
+    await call(preview, "other", request, 403);
+    await call(item + "/grade", who, request, 403);
+    await call(item + "/grades/" + receipt.id, "other", undefined, 403);
+    if (grading === "ai") {
+      expect((await call(item + "/grade", "teacher", request, 503)).code).toBe(
+        "AI_PAUSED",
+      );
+    }
+    expect(await checkCounts()).toEqual(before);
+    expect(calls).toEqual({ grade: liveCalls, suggest: 0 });
+    await rm(flag);
+    await call(suggestions, who, {}, studentAI ? 200 : 403);
+    expect(await checkCounts()).toEqual(before);
+    if (feedback === "manual") await call(preview, who, request, 403);
+    if (grading === "ai") await call(item + "/grade", "teacher", request);
+    expect(calls).toEqual({
+      grade: liveCalls + ai,
+      suggest: Number(studentAI),
+    });
+    const planned = { ...calls };
+    if (feedback !== "manual") {
+      const released = await call(preview, who, request);
+      expect(released.report.workVersion).toBe(v8);
+    }
+    await writeFile(flag, "pause");
+    await call(item + "/grade", "teacher", {
+      ...request,
+      review: "人工复核通过",
+    });
+    await call(item + "/schedule", "teacher", { action: "close", epoch: 0 });
+    if (feedback === "manual") {
+      await call(preview, who, request, 403);
+      await call(preview, who, {}, 403);
+      await call(item + "/answer", who, undefined, 403);
+      const job = await call("/exports", who, {
+        format: "json",
+        entries: [
+          {
+            name: "本人作答",
+            source: { assignment: receipt.assignmentId, version: v8 },
+          },
+        ],
+      });
+      await call("/exports/" + job.id + "/build", who, {});
+      const file = await call("/exports/" + job.id + "/download", who, {});
+      for (const obj of [
+        await call(path, who),
+        await call(path + "/history", who),
+        await call(path + "/versions/" + v8, who),
+        await call(path + "/save-as", who, { version: v8 }),
+        JSON.parse(Buffer.from(file.base64, "base64").toString()),
+      ]) {
+        expect(JSON.stringify(obj)).not.toMatch(
+          /r201|人工复核通过|"answer"|"report"/,
+        );
+      }
+      await call(item + "/release", "teacher", {});
+    }
+    const result = await call(preview, who, request);
+    expect(result.answer).toEqual(sample);
+    expect(result.report).toMatchObject({
+      review: "人工复核通过",
+      workVersion: v8,
+      method: grading,
+    });
+    await call(peer + "/feedback", "other", request, 403);
+    expect(await checkCounts()).toMatchObject({ submissions: 1, grades: 2 });
+    expect(calls).toEqual(planned);
+  },
+  20000,
+);
+
+pg(
+  "016 to 017 preserves records without converting preferences or old due notices into grants",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup({}, "016");
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const migrations = async () =>
+      (await pool.query("select name,checksum from migrations order by name"))
+        .rows;
+    const first = await migrations();
+    await migrate(pool);
+    expect(await migrations()).toEqual(first);
+    expect(first).toHaveLength(17);
+    expect(first.at(-1)?.name).toBe("017.sql");
+    await verifyHistory(pool);
+    expect(await call("/subscriptions", "old")).toEqual({ allowed: true });
+    expect(
+      (await call("/assignments/old-copy", "old")).assignment,
+    ).toMatchObject({ epoch: 0, submittedVersionId: null, closed: false });
+    const sent = vi.fn(async () => true);
+    await deadlines(pool);
+    expect(
+      (await pool.query("select copy from deadline_grants")).rowCount,
+    ).toBe(0);
+    expect(await deliver(pool, sent)).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    const register = {
+      allowed: true,
+      deadline: {
+        assignmentId: "old-copy",
+        epoch: 0,
+        templateId: "fixture-id",
+      },
+    };
+    await call("/subscriptions", "old", register);
+    await call("/subscriptions", "old", register);
+    expect(await deliver(pool, sent)).toBe(true);
+    expect(await deliver(pool, sent)).toBe(false);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await pool.query(
+          "select id,due_epoch,attempts from notices where copy='old-copy' order by due_epoch nulls first",
+        )
+      ).rows,
+    ).toEqual([
+      { id: "old-due", due_epoch: null, attempts: 0 },
+      { id: expect.not.stringMatching(/^old-due$/), due_epoch: 0, attempts: 1 },
+    ]);
   },
 );

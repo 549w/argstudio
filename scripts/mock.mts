@@ -41,8 +41,29 @@ function validReferences(d: Model["Document"]) {
   );
 }
 
+type DeadlineCopy = {
+  // Delivery of the due notice for this epoch, if one exists.
+  delivery?: "pending" | "sent" | "failed";
+  actor: string;
+  epoch: number;
+  deadline: string | null;
+  reviewer?: boolean;
+  closed?: boolean;
+  submitted?: boolean;
+};
+type Subscription =
+  operations["subscription"]["requestBody"]["content"]["application/json"];
+const validSubscription = ajv.compile<Subscription>({
+  $ref: "arg#/paths/~1subscriptions/post/requestBody/content/application~1json/schema",
+});
+
 // Development fixture only. Start with the question, never the annotated answer.
-export function createMock() {
+export function createMock(
+  options: {
+    templateId?: string;
+    copies?: ReadonlyMap<string, DeadlineCopy>;
+  } = {},
+) {
   const initial: unknown = {
     ...sample,
     annotations: [],
@@ -75,7 +96,11 @@ export function createMock() {
     versionId: document.versionId,
   });
   let read = false;
-  let subscribed = false;
+  const preferences = new Map<string, boolean>();
+  // Only explicit fixtures extend the default single-user subscription API.
+  const subscribers = new Set(["demo-student"]);
+  for (const copy of options.copies?.values() ?? [])
+    subscribers.add(copy.actor);
   let accepted = false,
     waiting = false,
     multiple = false,
@@ -163,6 +188,58 @@ export function createMock() {
       active
     )
       return error(403, "FORBIDDEN");
+    const actor = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+    if (
+      actor &&
+      subscribers.has(actor) &&
+      (actor !== "demo-student" || active)
+    ) {
+      if (route === "GET /subscriptions/config")
+        return reply(
+          200,
+          options.templateId
+            ? { templateId: options.templateId, field: "thing1" }
+            : { templateId: null, field: null },
+        );
+      if (route === "GET /subscriptions")
+        return reply(200, { allowed: preferences.get(actor) ?? false });
+      if (route === "POST /subscriptions") {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        let body: unknown;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          return error(400, "INVALID_REQUEST");
+        }
+        if (!validSubscription(body) || (!body.allowed && body.deadline))
+          return error(400, "INVALID_REQUEST");
+        if (body.deadline) {
+          const { assignmentId, epoch, templateId } = body.deadline;
+          const copy: DeadlineCopy | undefined =
+            options.copies?.get(assignmentId) ??
+            (actor === "demo-student" &&
+            ((assignmentId === "a1" && accepted) ||
+              (multiple && choices().some((x) => x.id === assignmentId)))
+              ? { actor, deadline: null, epoch: 0 }
+              : undefined);
+          if (!copy || copy.actor !== actor || copy.reviewer)
+            return error(403, "FORBIDDEN");
+          if (
+            copy.epoch !== epoch ||
+            !copy.deadline ||
+            Date.parse(copy.deadline) <= Date.now() ||
+            copy.closed ||
+            copy.submitted ||
+            (copy.delivery !== undefined && copy.delivery !== "pending") ||
+            templateId !== options.templateId
+          )
+            return error(409, "VERSION_CONFLICT");
+        }
+        preferences.set(actor, body.allowed);
+        return reply(200, { allowed: body.allowed });
+      }
+    }
     if (!active || !req.headers.authorization)
       return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
@@ -170,26 +247,6 @@ export function createMock() {
     if (route === "POST /sessions/logout") {
       active = false;
       return reply(200, { ok: true });
-    }
-    if (route === "GET /subscriptions/config")
-      return reply(200, { templateId: null, field: null });
-    if (route === "GET /subscriptions")
-      return reply(200, { allowed: subscribed });
-    if (route === "POST /subscriptions") {
-      let raw = "";
-      for await (const chunk of req) raw += chunk;
-      try {
-        const body = JSON.parse(raw);
-        if (
-          typeof body?.allowed !== "boolean" ||
-          Object.keys(body).length !== 1
-        )
-          return error(400, "INVALID_REQUEST");
-        subscribed = body.allowed;
-        return reply(200, { allowed: subscribed });
-      } catch {
-        return error(400, "INVALID_REQUEST");
-      }
     }
     if (route === "GET /invitations") {
       const pending: Model["PendingInvitation"][] = accepted

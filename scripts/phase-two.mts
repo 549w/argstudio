@@ -7,7 +7,9 @@ import { fixture, requireTestDatabase } from "./server-fixture.mts";
 import { scenarios } from "./client-scenarios.mts";
 import sample from "../packages/contracts/examples/labor.json" with { type: "json" };
 
-function localApi(url: string) {
+import { recovery } from "./recovery.mts";
+
+export function localApi(url: string) {
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
   return async (actor: string, path: string, body?: unknown, status = 200) => {
     const response = await fetch(url + path, {
@@ -160,9 +162,12 @@ async function verify(pool: Pool, url: string) {
 }
 
 const mode = process.argv[2];
+const seedMode = mode === "--seed" || mode === "--seed-final";
 assert.ok(
-  ["--seed", "--verify", "--serve"].includes(mode ?? ""),
-  "Use --seed, --verify or --serve",
+  ["--seed", "--verify", "--serve", "--seed-final", "--verify-final"].includes(
+    mode ?? "",
+  ),
+  "Use --seed, --verify, --serve, --seed-final or --verify-final",
 );
 const pool = new Pool();
 try {
@@ -175,7 +180,7 @@ try {
   );
   process.env.AI_ENABLED = "false";
   process.env.WECHAT_DEVICE_LOGIN = "isolated";
-  if (mode === "--seed") await fixture(pool);
+  if (seedMode) await fixture(pool);
   else {
     await migrate(pool);
     const lab = await pool.query("select 1 from wechat_issuer where app='lab'");
@@ -207,7 +212,9 @@ try {
         process.once("SIGINT", () => resolve()),
       );
     } else {
-      if (mode === "--seed") await seed(pool, url);
+      if (seedMode) await seed(pool, url);
+      if (mode === "--seed-final" || mode === "--verify-final")
+        await recovery(pool, localApi(url), mode === "--seed-final");
       await verify(pool, url);
     }
   } finally {

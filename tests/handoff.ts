@@ -8,41 +8,49 @@ const ajv = new Ajv({ strict: false })
   .addSchema(schema, "document.schema.json")
   .addSchema(api, "arg");
 
+async function request(
+  url: string,
+  path: string,
+  method = "GET",
+  body?: unknown,
+  status = 200,
+  token = "demo-student",
+) {
+  const r = await fetch(url + path, {
+    method,
+    headers: token
+      ? {
+          authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        }
+      : { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await r.json();
+  expect(r.status, JSON.stringify(payload)).toBe(status);
+  const route = Object.keys(api.paths).find((k) =>
+    new RegExp("^" + k.replace(/\{\w+\}/g, "[^/]+") + "$").test(path),
+  )!;
+  const ref =
+    "arg#/paths/" +
+    route.replaceAll("/", "~1") +
+    "/" +
+    method.toLowerCase() +
+    "/responses/" +
+    (status === 200 ? "200" : "default") +
+    "/content/application~1json/schema";
+  const check = ajv.compile({ $ref: ref });
+  expect(check(payload), JSON.stringify(check.errors)).toBe(true);
+  return payload;
+}
 export async function handoff(url: string) {
-  async function call(
+  const call = (
     path: string,
-    method = "GET",
+    method?: string,
     body?: unknown,
-    status = 200,
-    token = "demo-student",
-  ) {
-    const r = await fetch(url + path, {
-      method,
-      headers: token
-        ? {
-            authorization: "Bearer " + token,
-            "Content-Type": "application/json",
-          }
-        : { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const payload = await r.json();
-    expect(r.status, JSON.stringify(payload)).toBe(status);
-    const route = Object.keys(api.paths).find((k) =>
-      new RegExp("^" + k.replace(/\{\w+\}/g, "[^/]+") + "$").test(path),
-    )!;
-    const ref =
-      "arg#/paths/" +
-      route.replaceAll("/", "~1") +
-      "/" +
-      method.toLowerCase() +
-      "/responses/" +
-      (status === 200 ? "200" : "default") +
-      "/content/application~1json/schema";
-    const check = ajv.compile({ $ref: ref });
-    expect(check(payload), JSON.stringify(check.errors)).toBe(true);
-    return payload;
-  }
+    status?: number,
+    token?: string,
+  ) => request(url, path, method, body, status, token);
   expect(await call("/me")).toMatchObject({ id: "demo-student" });
   await call("/sessions/device", "POST", { client: "web" }, 503, "");
   await call("/tasks/t1/invitations", "GET", undefined, 403);
@@ -189,4 +197,121 @@ export async function handoff(url: string) {
     409,
   );
   expect(await call(item)).toEqual(second);
+}
+
+export async function subscriptionCases(
+  url: string,
+  ids: {
+    mine: string;
+    other: string;
+    reviewer: string;
+    closed: string;
+    submitted: string;
+    undated: string;
+    epoch: number;
+  },
+  configured: boolean,
+  setDelivery: (state: "sent" | "failed") => Promise<void>,
+  grants?: (copies: string[]) => Promise<void>,
+) {
+  const actor = "demo-student";
+  const read = (who = actor) =>
+    request(url, "/subscriptions", "GET", undefined, 200, who);
+  const post = async (body: unknown, status = 200, who = actor) => {
+    const result = await request(
+      url,
+      "/subscriptions",
+      "POST",
+      body,
+      status,
+      who,
+    );
+    if (status !== 200)
+      expect(result.code).toBe(
+        status === 400
+          ? "INVALID_REQUEST"
+          : status === 403
+            ? "FORBIDDEN"
+            : "VERSION_CONFLICT",
+      );
+    else
+      expect(result).toEqual({
+        allowed: (body as { allowed: boolean }).allowed,
+      });
+  };
+  expect(await request(url, "/subscriptions/config", "GET")).toEqual(
+    configured
+      ? { templateId: "fixture-id", field: "thing1" }
+      : { templateId: null, field: null },
+  );
+  const deadline = {
+    assignmentId: ids.mine,
+    epoch: ids.epoch,
+    templateId: "fixture-id",
+  };
+  const register = { allowed: true, deadline };
+  if (!configured) {
+    await post(register, 409);
+    expect(await read()).toEqual({ allowed: false });
+    await grants?.([]);
+    return;
+  }
+  await post(register);
+  await post(register);
+  await grants?.([ids.mine]);
+  expect(await read("other")).toEqual({ allowed: false });
+  await post(register, 403, "other");
+  expect(await read("other")).toEqual({ allowed: false });
+  await post(
+    { allowed: true, deadline: { ...deadline, assignmentId: ids.other } },
+    200,
+    "other",
+  );
+  const both = [ids.mine, ids.other];
+  await grants?.(both);
+  for (const bad of [
+    { allowed: "yes" },
+    { ...register, extra: 1 },
+    { ...register, allowed: false },
+    { allowed: true, deadline: { ...deadline, epoch: "1" } },
+    { allowed: true, deadline: { ...deadline, extra: 1 } },
+  ]) {
+    await post(bad, 400);
+    await grants?.(both);
+  }
+  await post(
+    { allowed: true, deadline: { ...deadline, assignmentId: ids.reviewer } },
+    403,
+    "reviewer",
+  );
+  expect(await read("reviewer")).toEqual({ allowed: false });
+  for (const change of [
+    { epoch: ids.epoch - 1 },
+    { templateId: "stale" },
+    ...[ids.closed, ids.submitted, ids.undated].map((assignmentId) => ({
+      assignmentId,
+      epoch: assignmentId === ids.closed ? 1 : 0,
+    })),
+  ]) {
+    await post({ allowed: true, deadline: { ...deadline, ...change } }, 409);
+    await grants?.(both);
+  }
+  expect(await read()).toEqual({ allowed: true });
+  await post({ allowed: false });
+  await grants?.([ids.other]);
+  await post(
+    { allowed: true, deadline: { ...deadline, templateId: "stale" } },
+    409,
+  );
+  expect(await read()).toEqual({ allowed: false });
+  await post({ allowed: true });
+  await grants?.([ids.other]);
+  expect(await read("other")).toEqual({ allowed: true });
+  await post({ allowed: false });
+  for (const state of ["sent", "failed"] as const) {
+    await setDelivery(state);
+    await post(register, 409);
+    expect(await read()).toEqual({ allowed: false });
+    await grants?.([ids.other]);
+  }
 }

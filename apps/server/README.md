@@ -2,7 +2,7 @@
 
 NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
 
-[第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.9.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
+[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.9.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
 
 ## 从空库启动
 
