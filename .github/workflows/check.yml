@@ -63,7 +63,10 @@ jobs:
         if: steps.scope.outputs.publish == 'true'
         with:
           name: arg-production
-          path: ${{ runner.temp }}/arg.tar.gz
+          path: |
+            ${{ runner.temp }}/arg.tar.gz
+            ${{ runner.temp }}/slim.tar.gz
+            ${{ runner.temp }}/deps.id
           retention-days: 2
           overwrite: true
           if-no-files-found: error
@@ -71,7 +74,7 @@ jobs:
     needs: verify
     if: needs.verify.outputs.publish == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     concurrency:
       group: arg-production
       cancel-in-progress: false
@@ -97,11 +100,15 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$UPLOAD_KEY" > "$key"
           echo 'arg.imjhy.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN8L++IuzjhfzSC2NZE76gmm9l6MNTCAolKYBIye33G6' > known_hosts
-          digest=$(sha256sum arg.tar.gz | cut -d' ' -f1)
+          remote=(ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile=known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=15
+            -i "$key" arg-upload@arg.imjhy.com)
+          cached=$(echo cache | "${remote[@]}")
+          bundle=arg.tar.gz
+          if [[ "$cached" == "$(cat deps.id)" ]]; then bundle=slim.tar.gz; fi
+          ls -l "$bundle"
+          digest=$(sha256sum "$bundle" | cut -d' ' -f1)
           token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arg-$digest" | jq -er .value)
           echo "::add-mask::$token"
-          { printf '%s %s\n' "$digest" "$token"; cat arg.tar.gz; } |
-            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile=known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=15 \
-              -i "$key" arg-upload@arg.imjhy.com
+          { printf '%s %s\n' "$digest" "$token"; cat "$bundle"; } | "${remote[@]}"

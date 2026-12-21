@@ -131,14 +131,22 @@ def unpack(archive, target):
 
 
 def receive():
-    signal.alarm(180)
+    signal.alarm(1200)
     stream = sys.stdin.buffer
-    digest, token = stream.readline(24000).decode().strip().split()
+    header = stream.readline(24000).decode().strip()
+    marker = LIVE / "apps/server/deps.id"
+    if header == "cache":
+        print(marker.read_text().strip() if marker.exists() else "empty")
+        return
+    digest, token = header.split()
     require(re.fullmatch("[0-9a-f]{64}", digest), "Bad digest")
     sha, number = authenticate(token, digest)
     counter = ROOT / "last-run"
     require(not counter.exists() or number >= int(counter.read_text()), "Stale run")
     require(shutil.disk_usage(ROOT).free > 1200 * 1024**2, "Insufficient disk")
+    def interrupted(*_):
+        raise TimeoutError()
+    signal.signal(signal.SIGALRM, interrupted)
     with tempfile.TemporaryDirectory(dir=ROOT) as workspace:
         temp = Path(workspace)
         temp.chmod(0o755)
@@ -157,6 +165,13 @@ def receive():
             __file__, "unpack", str(archive), str(folder))
         run("chown", "-hR", "root:root", str(folder))
         run("chmod", "-R", "a+rX,go-w", str(folder))
+        if not (folder / "node_modules").exists():
+            require(marker.exists() and marker.read_bytes() == (folder / "apps/server/deps.id").read_bytes(),
+                    "Dependency fingerprint changed")
+            for modules in [LIVE / "node_modules", LIVE / "apps/server/node_modules",
+                            *(LIVE / "packages").glob("*/node_modules")]:
+                shutil.copytree(modules, folder / modules.relative_to(LIVE),
+                                symlinks=True, copy_function=os.link)
         (folder / "node").symlink_to(ROOT / "ad0f7da/node")
         before, after = migrations(LIVE), migrations(folder)
         require(before and before.items() <= after.items(), "Migration history changed")
