@@ -1,5 +1,11 @@
 import { defaultNotation } from "../packages/annotation-engine/src/index.ts";
-import { legacy, legacy010, legacy013, verifyHistory } from "./legacy.ts";
+import {
+  legacy,
+  legacy010,
+  legacy013,
+  legacy016,
+  verifyHistory,
+} from "./legacy.ts";
 import exportLog from "../packages/contracts/examples/export-status.json";
 import examples from "../packages/contracts/examples/handoff.json";
 import cases from "../packages/contracts/examples/diagnostics.json";
@@ -71,7 +77,7 @@ import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
   providers: Parameters<typeof createApp>[1] = {},
-  upgrade: boolean | "010" | "013" = false,
+  upgrade: boolean | "010" | "013" | "016" = false,
 ) {
   const schema = "arg_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ options: "-c search_path=" + schema });
@@ -83,7 +89,8 @@ async function setup(
   await pool.query("create schema " + schema);
   const app = await createApp(pool, providers);
   let oldArchive: Buffer | undefined;
-  if (upgrade === "013") oldArchive = await legacy013(pool);
+  if (upgrade === "016") await legacy016(pool);
+  else if (upgrade === "013") oldArchive = await legacy013(pool);
   else if (upgrade === "010") await legacy010(pool);
   else if (upgrade) await legacy(pool);
   await fixture(pool);
@@ -3901,4 +3908,58 @@ pg.each(teachingMatrix)(
     expect(calls).toEqual(planned);
   },
   20000,
+);
+
+pg(
+  "016 to 017 preserves records without converting preferences or old due notices into grants",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup({}, "016");
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const migrations = async () =>
+      (await pool.query("select name,checksum from migrations order by name"))
+        .rows;
+    const first = await migrations();
+    await migrate(pool);
+    expect(await migrations()).toEqual(first);
+    expect(first).toHaveLength(17);
+    expect(first.at(-1)?.name).toBe("017.sql");
+    await verifyHistory(pool);
+    expect(await call("/subscriptions", "old")).toEqual({ allowed: true });
+    expect(
+      (await call("/assignments/old-copy", "old")).assignment,
+    ).toMatchObject({ epoch: 0, submittedVersionId: null, closed: false });
+    const sent = vi.fn(async () => true);
+    await deadlines(pool);
+    expect(
+      (await pool.query("select copy from deadline_grants")).rowCount,
+    ).toBe(0);
+    expect(await deliver(pool, sent)).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    const register = {
+      allowed: true,
+      deadline: {
+        assignmentId: "old-copy",
+        epoch: 0,
+        templateId: "fixture-id",
+      },
+    };
+    await call("/subscriptions", "old", register);
+    await call("/subscriptions", "old", register);
+    expect(await deliver(pool, sent)).toBe(true);
+    expect(await deliver(pool, sent)).toBe(false);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        await pool.query(
+          "select id,due_epoch,attempts from notices where copy='old-copy' order by due_epoch nulls first",
+        )
+      ).rows,
+    ).toEqual([
+      { id: "old-due", due_epoch: null, attempts: 0 },
+      { id: expect.not.stringMatching(/^old-due$/), due_epoch: 0, attempts: 1 },
+    ]);
+  },
 );

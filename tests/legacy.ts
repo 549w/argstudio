@@ -165,3 +165,22 @@ export async function legacy013(pool: Pool) {
   });
   return bytes;
 }
+
+// A live, unsubmitted copy alongside the historic completed cases. Its old
+// due notice must not acquire either an epoch or consent during migration.
+export async function legacy016(pool: Pool) {
+  await legacy010(pool);
+  await transaction(pool, async (db) => {
+    await install(db, 11, 16);
+    await db.query(`
+   insert into cases(id,task,question,stage,deadline,reminded_epoch)
+   select 'old-open','prior',question,'annotation',now()+interval '6 hours',0 from cases where id='prior-item';
+   insert into revisions(copy,id,author,body,phase)
+   select 'old-copy',id,author,body,phase from revisions where copy='work';
+   insert into assignments(id,item,actor,duty,head,sender)
+   values('old-copy','old-open','old','annotator','ver-07','old');
+   insert into subscriptions(actor,allowed) values('old',true);
+   insert into notices(id,actor,task,copy,kind) values('old-due','old','prior','old-copy','due');
+  `);
+  });
+}
