@@ -1330,7 +1330,41 @@ pg(
     );
     await call("/delegations", "teacher", { ...rights, createTask: false });
     await call(path + "/progress", "other", undefined, 403);
-    expect(await call("/assignments", "other")).toHaveLength(2);
+    await call(
+      path + "/invitations",
+      "other",
+      { items: [t.items[0]], targets },
+      403,
+    );
+    await call("/tasks", "other", task, 403);
+    expect(
+      (
+        await pool.query("select owner_id,delegate from tasks where title=$1", [
+          task.title,
+        ])
+      ).rows,
+    ).toEqual([{ owner_id: "teacher", delegate: null }]);
+    expect(
+      (await pool.query("select 1 from invitations where task=$1", [t.id]))
+        .rowCount,
+    ).toBe(3);
+    expect(
+      (
+        await pool.query(
+          "select actor,create_task,upload,labels from delegations where owner_id='teacher'",
+        )
+      ).rows,
+    ).toEqual([
+      { actor: "other", create_task: false, upload: true, labels: true },
+    ]);
+    expect(await call("/assignments", "other")).toEqual(mine);
+    for (const copy of mine) {
+      const { assignment } = await call("/assignments/" + copy.id, "other");
+      expect(assignment.actions).toMatchObject({
+        submit: copy.role === "annotator",
+        compare: copy.role === "reviewer",
+      });
+    }
   },
 );
 pg(
@@ -3398,10 +3432,32 @@ pg(
       (await call(path + "/feedback", actor, { submission: receipt.id }))
         .answer,
     ).toEqual(sample);
+    const notice = (await call("/notifications", actor)).find(
+      (n: { assignmentId: string }) => n.assignmentId === copy,
+    );
+    expect(notice).toBeDefined();
+    const counts = async () =>
+      (
+        await pool.query(
+          `select
+     (select count(*)::int from revisions where copy=$1) versions,
+     (select count(*)::int from operations where copy=$1) operations,
+     (select count(*)::int from downloads where job=$2) downloads`,
+          [copy, job.id],
+        )
+      ).rows[0];
+    const prior = await counts();
     await call(item + "/revoke", "teacher", { actor });
+    await call(
+      path + "/versions",
+      actor,
+      { operationId: "revoked-save", document: own.document },
+      403,
+    );
     for (const endpoint of [
       path,
       path + "/history",
+      "/notifications/" + notice.id,
       "/operations/private-work",
     ])
       await call(endpoint, actor, undefined, 403);
@@ -3424,6 +3480,7 @@ pg(
       (await pool.query("select 1 from operations where id='after-removal'"))
         .rowCount,
     ).toBe(0);
+    expect(await counts()).toEqual(prior);
     expect(
       (await call("/documents/" + personal.documentId, actor)).document,
     ).toEqual(personal);
