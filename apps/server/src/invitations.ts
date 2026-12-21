@@ -144,6 +144,10 @@ async function allocate(
       ],
     );
     await announce(db, c, "assigned", { copies });
+    // Allocation and the deadline scan hold the same case lock. If the scan
+    // ran first, only these new copies missed their in-app notice.
+    if (!c.closed && c.deadline && c.reminded_epoch === c.epoch)
+      await announce(db, c, "due", { copies });
   }
   await db.query(
     `insert into allocations(invitation,actor,copy)

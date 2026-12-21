@@ -3498,3 +3498,147 @@ pg(
   },
   20000,
 );
+
+pg(
+  "E12 late acceptance keeps both in-app deadlines when only A is subscribed",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const due = new Date(Date.now() + 3600000).toISOString();
+    const create = async (title: string) =>
+      (
+        await call("/tasks", "teacher", {
+          title,
+          materials: [{ from: { document: sample }, deadline: due }],
+          targets: [{ actor: login.id, duty: "annotator" }],
+        })
+      ).invitations[0].id as string;
+    const first = await create("劳务案 A");
+    const second = await create("劳务案 B");
+    // The scheduler may have scanned both cases before the phone opens either invitation.
+    await deadlines(pool);
+    async function accept(id: string) {
+      const result = await acceptWithRecheck(client, id);
+      if (result.kind !== "accepted") throw result.error;
+      return result.invitation.assignments[0]!.id;
+    }
+    const a = await accept(first);
+    const b = await accept(second);
+    expect(await accept(second)).toBe(b);
+    const { templateId } = await call("/subscriptions/config", login.token);
+    const body = {
+      allowed: true,
+      deadline: { assignmentId: a, epoch: 0, templateId },
+    };
+    await call("/subscriptions", "other", body, 403);
+    await call("/subscriptions", login.token, body);
+    await deadlines(pool);
+    const notices = (await listNotifications(client)).filter(
+      (n) => n.kind === "due",
+    );
+    expect(notices.map((n) => n.assignmentId).sort()).toEqual([a, b].sort());
+    const id = notices.find((n) => n.assignmentId === a)!.id;
+    const attempt = vi.fn(async () => false);
+    expect(await deliver(pool, attempt)).toBe(true);
+    expect(await deliver(pool, attempt)).toBe(false);
+    await markNoticeRead(client, id);
+    expect((await openNotice(client, id)).read).toBe(true);
+    await pool.query("update notices set next_try=now() where kind='due'");
+    attempt.mockResolvedValue(true);
+    expect(await deliver(pool, attempt)).toBe(true);
+    expect(await deliver(pool, attempt)).toBe(false);
+    expect(attempt.mock.calls).toEqual([
+      [expect.objectContaining({ id })],
+      [expect.objectContaining({ id })],
+    ]);
+    const rows = await pool.query(
+      "select copy,seen,attempts,delivery from notices where kind='due' order by attempts desc",
+    );
+    expect(rows.rows).toEqual([
+      { copy: a, seen: true, attempts: 2, delivery: "sent" },
+      { copy: b, seen: false, attempts: 0, delivery: "pending" },
+    ]);
+    expect((await pool.query("select copy from deadline_grants")).rows).toEqual(
+      [{ copy: a }],
+    );
+  },
+);
+
+pg(
+  "E07 E12 E13 a pending reminder cannot survive reopening, withdrawal or expiry",
+  async ({ onTestFinished }) => {
+    const { pool, call, close } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const login = await call("/sessions/wechat", "", { code: "first" });
+    const due = new Date(Date.now() + 3600000);
+    const send = vi.fn(async () => true);
+    const register = (assignmentId: string, epoch: number, status = 200) =>
+      call(
+        "/subscriptions",
+        login.token,
+        {
+          allowed: true,
+          deadline: { assignmentId, epoch, templateId: "fixture-id" },
+        },
+        status,
+      );
+    const queued = async () => {
+      const copy = await acceptDue(call, login, due);
+      await register(copy, 0);
+      await deadlines(pool);
+      const { assignment } = await call("/assignments/" + copy, login.token);
+      return { copy, path: "/items/" + assignment.taskDocumentId };
+    };
+    const a = await queued();
+    const schedule = a.path + "/schedule";
+    await call(schedule, "teacher", { action: "close", epoch: 0 });
+    await call(schedule, "teacher", {
+      action: "reopen",
+      epoch: 1,
+      deadline: due.toISOString(),
+    });
+    await deadlines(pool);
+    await register(a.copy, 0, 409);
+    expect(await deliver(pool, send)).toBe(false);
+    const { rows } = await pool.query(
+      "select id,due_epoch from notices where kind='due' and copy=$1 order by due_epoch",
+      [a.copy],
+    );
+    expect(rows.map((r) => r.due_epoch)).toEqual([0, 2]);
+    await register(a.copy, 2);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "other-template");
+    expect(await deliver(pool, send)).toBe(false);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    await call(a.path + "/revoke", "teacher", { actor: login.id });
+    await call("/notifications/" + rows[1].id, login.token, undefined, 403);
+    await register(a.copy, 2, 403);
+    expect(await deliver(pool, send)).toBe(false);
+
+    const b = await queued();
+    await pool.query(
+      "update cases set deadline=now()-interval '1 second' where id=(select item from assignments where id=$1)",
+      [b.copy],
+    );
+    // Check the gap before the scheduler marks the case closed, then check again.
+    expect(await deliver(pool, send)).toBe(false);
+    await deadlines(pool);
+    expect(await deliver(pool, send)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(
+      (await pool.query("select 1 from notices where attempts>0")).rowCount,
+    ).toBe(0);
+    await call("/subscriptions", login.token, { allowed: false });
+    expect((await pool.query("select 1 from deadline_grants")).rowCount).toBe(
+      0,
+    );
+  },
+);
