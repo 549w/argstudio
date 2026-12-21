@@ -66,7 +66,7 @@ import { digest, migrate } from "../apps/server/src/db.ts";
 import { scenarios, pendingInvitation } from "../scripts/client-scenarios.mts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { createApp } from "../apps/server/src/app.ts";
-import { handoff } from "./handoff.ts";
+import { handoff, subscriptionCases } from "./handoff.ts";
 import sample from "../packages/contracts/examples/labor.json";
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 async function setup(
@@ -3640,5 +3640,99 @@ pg(
     expect((await pool.query("select 1 from deadline_grants")).rowCount).toBe(
       0,
     );
+  },
+);
+
+pg(
+  "subscription contract on Nest with late batch allocations and isolated grants",
+  async ({ onTestFinished }) => {
+    const { pool, url, call, close } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    vi.stubEnv("WECHAT_TEMPLATE_FIELD", "thing1");
+    const due = new Date(Date.now() + 3600000).toISOString();
+    const task = await call("/tasks", "teacher", {
+      title: "共享截止",
+      materials: [{ from: { document: sample } }],
+    });
+    const base = "/tasks/" + task.id;
+    const [link] = await call(base + "/invitations", "teacher", {
+      targets: [{ duty: "annotator" }],
+    });
+    const participants = ["demo-student", "other"].map((actor) => ({
+      actor,
+      invitation: link.id,
+    }));
+    for (const { actor } of participants)
+      await call("/invitations/" + link.id + "/accept", actor, {});
+    await call("/items/" + task.items[0] + "/schedule", "teacher", {
+      action: "reschedule",
+      deadline: due,
+      epoch: 0,
+    });
+    await deadlines(pool);
+    const batch = () =>
+      call(base + "/allocations", "teacher", {
+        items: task.items,
+        participants,
+      });
+    const copies = await batch();
+    expect(await batch()).toEqual(copies);
+    const id = (actor: string) =>
+      copies.find((c: { actor: string }) => c.actor === actor).id;
+    const timed = {
+      materials: [{ from: { document: sample }, deadline: due }],
+    };
+    const closed = await publish(call, timed, ["demo-student"]);
+    await call(closed.item + "/schedule", "teacher", {
+      action: "close",
+      epoch: 0,
+    });
+    const submitted = await publish(call, timed, ["demo-student", "reviewer"]);
+    await call(submitted.paths[0] + "/submissions", "demo-student", {
+      operationId: "registered",
+      versionId: sample.versionId,
+    });
+    await call("/invitations/demo/accept", "demo-student", {});
+    const ids = {
+      mine: id("demo-student"),
+      other: id("other"),
+      epoch: 1,
+      reviewer: submitted.paths[1]!.split("/").pop()!,
+      submitted: submitted.paths[0]!.split("/").pop()!,
+      closed: closed.paths[0]!.split("/").pop()!,
+      undated: "a1",
+    };
+    const inspect = async (expected: string[]) => {
+      expect(
+        (
+          await pool.query(
+            "select copy,actor,epoch,template from deadline_grants order by copy",
+          )
+        ).rows,
+      ).toEqual(
+        [...expected]
+          .sort()
+          .map((copy) => ({
+            copy,
+            actor: copy === ids.mine ? "demo-student" : "other",
+            epoch: 1,
+            template: "fixture-id",
+          })),
+      );
+      expect(
+        (
+          await pool.query(
+            "select copy from notices where task=$1 and kind='due' order by copy",
+            [task.id],
+          )
+        ).rows.map((r) => r.copy),
+      ).toEqual([ids.mine, ids.other].sort());
+    };
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "");
+    await subscriptionCases(url, ids, false, inspect);
+    vi.stubEnv("WECHAT_TEMPLATE_ID", "fixture-id");
+    await subscriptionCases(url, ids, true, inspect);
   },
 );
