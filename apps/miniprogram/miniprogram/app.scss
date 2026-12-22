@@ -104,17 +104,13 @@ page {
 }
 
 .brand-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  flex: 0 0 48rpx;
   width: 48rpx;
   height: 48rpx;
-  background: var(--arg-heading);
-  color: #ffffff;
   border-radius: 10rpx;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 32rpx;
-  line-height: 1;
+  overflow: hidden;
+  background: var(--arg-heading);
 }
 
 .brand-name {

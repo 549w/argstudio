@@ -8,6 +8,7 @@
 apps/miniprogram
 ├── miniprogram/
 │   ├── app.ts / app.json / app.scss   入口与集中主题变量
+│   ├── assets/arg-wechat.svg         欢迎页品牌图标
 │   ├── assets/share-cover.png        转发卡片的中性封面
 │   ├── pages/index                   欢迎、身份状态、待接受邀请、站内通知入口与提醒落地
 │   ├── pages/invitation              邀请详情、接受、分派选择与重新定位
