@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
+import { useCloudWrite } from "./cloudWrite";
 import type { LocalEntry } from "./library";
 import { parseRosterCsv } from "./roster";
 
@@ -12,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   unauthorized: [failure: ApiError];
   published: [];
+  graded: [id: string];
 }>();
 const api = workbenchApi(props.token);
 const manageable = computed(() =>
@@ -29,6 +31,11 @@ const metadataValue = ref("");
 const learning = ref<ApiResult<"filterLearning">>();
 const item = ref("");
 const answer = ref<ApiResult<"currentAnswer">>();
+const evaluation = ref<{
+  item: string;
+  submission: string;
+  history?: ApiResult<"gradeHistory">;
+}>();
 const library = ref<ApiResult<"listDocuments">>([]);
 const answerSource = ref("");
 const exerciseTitle = ref("");
@@ -39,6 +46,12 @@ const learner = ref("");
 const creating = ref(false);
 const pending = ref(false);
 const message = ref("");
+const grading = useCloudWrite();
+const {
+  status: gradeStatus,
+  needsRead: gradeNeedsRead,
+  uncertain: gradeUncertain,
+} = grading;
 const rosterLabels = {
   notAccepted: "未接受",
   accepted: "已接受未提交",
@@ -55,8 +68,12 @@ async function run(action: () => Promise<void>) {
   } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401)
       emit("unauthorized", failure);
-    else if (failure instanceof ApiError && failure.status === 403) {
+    else if (
+      failure instanceof ApiError &&
+      [403, 404].includes(failure.status)
+    ) {
       learning.value = answer.value = reconciliation.value = undefined;
+      evaluation.value = undefined;
       message.value = failure.message;
     } else
       message.value =
@@ -70,6 +87,48 @@ function resetTask() {
   students.value = [];
   learning.value = answer.value = reconciliation.value = undefined;
   item.value = "";
+  evaluation.value = undefined;
+  grading.reset();
+}
+
+function openGradeHistory(item: string, submission: string) {
+  return run(async () => {
+    if (
+      evaluation.value?.item !== item ||
+      evaluation.value.submission !== submission
+    )
+      grading.reset();
+    evaluation.value = { item, submission };
+    await grading.read(loadGradeHistory);
+  });
+}
+
+async function loadGradeHistory() {
+  const selected = evaluation.value;
+  if (!selected) return;
+  const { item, submission } = selected;
+  evaluation.value = { item, submission };
+  const history = await api.gradeHistory(item, submission);
+  evaluation.value = { item, submission, history };
+}
+
+function regrade() {
+  const selected = evaluation.value;
+  if (!selected?.history || gradeNeedsRead.value || gradeUncertain.value)
+    return;
+  return run(async () => {
+    const accepted = await grading.send(
+      () =>
+        api.grade(selected.item, {
+          submission: selected.submission,
+        }),
+      (result) => `已重批 ${result.id} · 作答版本 ${result.report.workVersion}`,
+      "重批",
+      "答案或阶段已变更，请核对最新记录后再次确认",
+    );
+    if (accepted) emit("graded", accepted.id);
+    await grading.read(loadGradeHistory);
+  });
 }
 
 function saveRoster() {
@@ -97,6 +156,8 @@ function query() {
     learning.value = undefined;
     answer.value = undefined;
     item.value = "";
+    evaluation.value = undefined;
+    grading.reset();
     learning.value = await api.learning(task.value, {
       ...(actor.value.trim() ? { actor: actor.value.trim() } : {}),
       ...(key && value ? { metadata: { [key]: value } } : {}),
@@ -314,6 +375,13 @@ onMounted(() =>
               />{{ student.actor }}</label
             >
             · {{ student.submission ? "已提交" : "待提交" }}
+            <button
+              v-if="student.submission"
+              :disabled="pending"
+              @click="openGradeHistory(row.item, student.submission)"
+            >
+              评价历史与重批
+            </button>
             <button :disabled="pending" @click="startPractice(student.actor)">
               布置练习
             </button>
@@ -351,6 +419,48 @@ onMounted(() =>
         <button :disabled="pending || !answerSource">确认切换答案</button>
       </form>
     </template>
+    <section v-if="evaluation" class="inset stack">
+      <h3>评价历史</h3>
+      <p>
+        固定提交 {{ evaluation.submission }}
+        <span v-if="evaluation.history">
+          · 作答版本 {{ evaluation.history.work.versionId }}</span
+        >
+      </p>
+      <p v-if="evaluation.history && !evaluation.history.grades.length">
+        暂无评价记录。
+      </p>
+      <ul v-else-if="evaluation.history">
+        <li v-for="grade in evaluation.history.grades" :key="grade.id">
+          {{ grade.id }} · {{ new Date(grade.created).toLocaleString() }} ·
+          {{ grade.report.method === "ai" ? "AI" : "规则" }} · 答案版本
+          {{ grade.report.answerVersion }} · 答案引用
+          {{ grade.report.answerRef ?? "历史记录未提供" }}
+        </li>
+      </ul>
+      <button
+        :disabled="pending"
+        @click="run(() => grading.read(loadGradeHistory))"
+      >
+        刷新评价历史
+      </button>
+      <button
+        :disabled="
+          pending || !evaluation.history || gradeNeedsRead || gradeUncertain
+        "
+        @click="regrade"
+      >
+        使用当前答案重批此提交
+      </button>
+      <button
+        v-if="gradeUncertain && !gradeNeedsRead && evaluation.history"
+        :disabled="pending"
+        @click="grading.reset()"
+      >
+        已核对评价记录，开始新的确认
+      </button>
+    </section>
+    <p v-if="gradeStatus" role="status">{{ gradeStatus }}</p>
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>

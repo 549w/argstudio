@@ -333,21 +333,33 @@ export function useWorkbench() {
     );
   }
 
-  function signInDemo(credential = "demo-student") {
-    if (!demoEnabled) return;
+  let deviceSession = false;
+  function connect(credential: string, expectedId?: string) {
     return run(async () => {
       const api = assignmentApi(credential);
       const [identity, remote] = await Promise.all([
         api.myIdentity(),
         readCloudTasks(credential),
       ]);
+      if (expectedId !== undefined && identity.id !== expectedId)
+        throw new Error("设备会话身份不一致，请重新发起微信确认");
       await load(identity.id);
       applyCloudTasks(remote);
+      deviceSession = expectedId !== undefined;
       token.value = credential;
     });
   }
 
+  function signInDemo(credential = "demo-student") {
+    if (demoEnabled) return connect(credential);
+  }
+
+  function signInDevice(session: ApiResult<"wechatLogin">) {
+    return connect(session.token, session.id);
+  }
+
   async function leaveSession() {
+    deviceSession = false;
     token.value = "";
     assignments.value = [];
     cloudTasks.value = [];
@@ -360,7 +372,21 @@ export function useWorkbench() {
   }
 
   function signOut() {
-    return run(leaveSession);
+    return run(async () => {
+      const remote = deviceSession ? assignmentApi(token.value) : undefined;
+      try {
+        await leaveSession();
+      } finally {
+        if (remote) {
+          try {
+            await remote.logout();
+          } catch (failure) {
+            if (!(failure instanceof ApiError && failure.status === 401))
+              notice.value = "已退出本机，服务端会话注销未确认。";
+          }
+        }
+      }
+    });
   }
 
   function refresh() {
@@ -405,7 +431,7 @@ export function useWorkbench() {
           ...stored,
           assignment: workspace.assignment,
         };
-        if (!stored?.dirty && !stored?.pendingSave)
+        if (!stored?.dirty && !stored?.pendingSave && !stored?.conflict)
           return {
             ...next,
             document: workspace.document,
@@ -661,6 +687,7 @@ export function useWorkbench() {
     edit,
     travel,
     signInDemo,
+    signInDevice,
     signOut,
     refresh,
     openAssignment,

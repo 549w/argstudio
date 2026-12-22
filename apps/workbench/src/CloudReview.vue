@@ -1,18 +1,35 @@
 <script setup lang="ts">
 import { pendingDisputes, agreementText } from "./cloudRules";
-import { onMounted, ref, watch } from "vue";
-import { displayNames, expression, textAt } from "@arg/annotation-engine";
+import { computed, onMounted, ref, watch } from "vue";
+import {
+  displayNames,
+  expression,
+  textAt,
+  type ArgumentDocument,
+} from "@arg/annotation-engine";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
+import { useCloudWrite } from "./cloudWrite";
 import type { Assignment } from "./taskParticipation";
 
 const props = defineProps<{
   token: string;
   assignment: Assignment;
   teaching?: boolean;
+  dirty: boolean;
+  displayedVersion?: string;
+  editorBusy?: boolean;
 }>();
-const emit = defineEmits<{ close: []; unauthorized: [failure: ApiError] }>();
+const emit = defineEmits<{
+  close: [];
+  confirmed: [assignmentId: string];
+  reloadDraft: [];
+  syncView: [assignmentId: string];
+  adoptCut: [document: ArgumentDocument];
+  unauthorized: [failure: ApiError];
+}>();
 const api = workbenchApi(props.token);
 const id = props.assignment.id;
+const openedVersion = props.displayedVersion;
 const busy = ref(false);
 const message = ref("");
 const workflow = ref<ApiResult<"assignmentWorkflow">>();
@@ -27,6 +44,34 @@ const outcome = ref<NonNullable<ApiBody<"recordReview">["outcome"]>>("comment");
 const resolves = ref("");
 const reason = ref("");
 const feedback = ref("");
+const decisionVersion = ref("");
+const decisionTargets = ref<string[]>([]);
+const decisionReason = ref("");
+const lastDecision = ref<{ id: string; version: string }>();
+const write = useCloudWrite();
+const { status: writeStatus, needsRead, uncertain } = write;
+const aligned = computed(
+  () =>
+    props.assignment.id === id &&
+    props.assignment.actions?.compare &&
+    Boolean(decisionVersion.value) &&
+    openedVersion === decisionVersion.value &&
+    props.displayedVersion === decisionVersion.value,
+);
+const publishedVersion = computed(
+  () =>
+    lastDecision.value?.id === results.value?.current &&
+    lastDecision.value?.version === decisionVersion.value,
+);
+const canConfirm = computed(
+  () =>
+    aligned.value &&
+    !props.dirty &&
+    !props.editorBusy &&
+    !needsRead.value &&
+    !uncertain.value &&
+    !publishedVersion.value,
+);
 
 watch([selected, resolves, outcome], () => {
   feedback.value = reason.value = selectedElement.value = "";
@@ -34,7 +79,14 @@ watch([selected, resolves, outcome], () => {
 function resetEvidence() {
   source.value = undefined;
   selected.value = resolves.value = "";
+  decisionVersion.value = "";
+  resetConfirmation();
 }
+function resetConfirmation() {
+  decisionTargets.value = [];
+  decisionReason.value = "";
+}
+watch(() => [props.displayedVersion, props.dirty], resetConfirmation);
 async function run(action: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -45,7 +97,7 @@ async function run(action: () => Promise<void>) {
     if (error instanceof ApiError && error.status === 401)
       emit("unauthorized", error);
     else {
-      if (error instanceof ApiError && error.status === 403) {
+      if (error instanceof ApiError && [403, 404].includes(error.status)) {
         resetEvidence();
         results.value =
           workflow.value =
@@ -64,10 +116,67 @@ async function run(action: () => Promise<void>) {
 
 function refresh() {
   return run(async () => {
-    resetEvidence();
-    if (props.assignment.actions?.compare)
-      results.value = await api.comparison(id);
-    else workflow.value = await api.workflow(id);
+    if (props.assignment.actions?.compare) {
+      await write.read(readComparison);
+      if (lastDecision.value) emit("syncView", id);
+    } else {
+      resetEvidence();
+      results.value = undefined;
+      workflow.value = await api.workflow(id);
+    }
+  });
+}
+
+async function readComparison() {
+  resetEvidence();
+  results.value = undefined;
+  const [comparison, workspace] = await Promise.all([
+    api.comparison(id),
+    api.open(id),
+  ]);
+  if (
+    workspace.assignment.id !== id ||
+    workspace.assignment.versionId !== workspace.document.versionId ||
+    workspace.assignment.stage !== comparison.stage
+  )
+    throw new Error("分派或阶段已变化，请刷新工作流后重新核对。");
+  results.value = comparison;
+  decisionVersion.value = workspace.assignment.actions?.decide
+    ? workspace.document.versionId
+    : "";
+}
+
+function confirmDecision() {
+  return run(async () => {
+    const current = results.value;
+    const [first, ...rest] = decisionTargets.value;
+    if (
+      !canConfirm.value ||
+      !current?.closed ||
+      !decisionVersion.value ||
+      !first ||
+      !decisionReason.value.trim()
+    )
+      return;
+    const version = decisionVersion.value;
+    const body: ApiBody<"decideCase"> = {
+      epoch: current.epoch,
+      expectedFinal: current.current,
+      version,
+      targets: [first, ...rest],
+      reason: decisionReason.value.trim(),
+    };
+    const decision = await write.send(
+      () => api.decide(id, body),
+      (result) => `已记录裁定 ${result.id} · 阶段编号 ${result.epoch}`,
+      "裁定",
+      "裁定依据已更新，请核对新的阶段、提交和草稿版本后重新确认",
+    );
+    if (decision) {
+      lastDecision.value = { id: decision.id, version };
+      emit("confirmed", id);
+    }
+    await write.read(readComparison);
   });
 }
 
@@ -96,6 +205,7 @@ function viewFinal() {
 
 function record() {
   return run(async () => {
+    if (needsRead.value || uncertain.value) return;
     const resolution = results.value?.notes.find(
       (note) => note.id === resolves.value,
     );
@@ -116,19 +226,14 @@ function record() {
       body.anchors = [
         { submission: source.value.id, element: selectedElement.value },
       ];
-    try {
-      await api.review(id, body);
-      reason.value = feedback.value = resolves.value = "";
-      results.value = await api.comparison(id);
-      message.value = "已记录裁定意见";
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        results.value = await api.comparison(id);
-        source.value = undefined;
-        resolves.value = selected.value = selectedElement.value = "";
-        message.value = "其他窗口已更新裁定，请核对刷新后的证据再提交。";
-      } else throw error;
-    }
+    await write.send(
+      () => api.review(id, body),
+      (note) => `已记录裁定意见 ${note.id}`,
+      "裁定意见",
+      "其他窗口已更新裁定，请核对刷新后的证据再提交",
+    );
+    reason.value = feedback.value = "";
+    await write.read(readComparison);
   });
 }
 
@@ -223,6 +328,12 @@ onMounted(refresh);
       </template>
       <template v-if="results">
         <p>阶段 {{ results.stage }} · {{ results.rows.length }} 份当前提交</p>
+        <p v-if="results.current">当前定稿 {{ results.current }}</p>
+        <ul v-if="results.decisions.length">
+          <li v-for="decision in results.decisions" :key="decision.id">
+            裁定记录 {{ decision.id }}
+          </li>
+        </ul>
         <p v-for="pair in results.agreement" :key="pair.actors.join()">
           {{ pair.actors.join(" / ") }} · 切割一致率 {{ agreementText(pair) }}
         </p>
@@ -237,6 +348,13 @@ onMounted(refresh);
         <div v-if="source" class="inset">
           <strong>证据 {{ source.version }}</strong>
           <p>{{ source.body.source.text }}</p>
+          <button
+            v-if="results.stage === 'cut'"
+            :disabled="busy || !selected"
+            @click="emit('adoptCut', source.body)"
+          >
+            采用这份切割作为裁定草稿
+          </button>
           <label
             >定位要素
             <select v-model="selectedElement">
@@ -303,12 +421,75 @@ onMounted(refresh);
           </label>
           <button
             class="primary"
-            :disabled="busy || (outcome === 'resolved' ? !resolves : !selected)"
+            :disabled="
+              busy ||
+              needsRead ||
+              uncertain ||
+              (outcome === 'resolved' ? !resolves : !selected)
+            "
           >
             保存裁定意见
           </button>
         </form>
+        <form
+          v-if="decisionVersion && results.closed"
+          class="inset stack"
+          @submit.prevent="confirmDecision"
+        >
+          <h3>{{ results.stage === "cut" ? "确认统一切割" : "确认定稿" }}</h3>
+          <p v-if="aligned">采用已保存的裁定草稿 {{ decisionVersion }}。</p>
+          <p v-else>
+            云端裁定稿为
+            {{
+              decisionVersion
+            }}。请载入并核对编辑器中的原文、标注和关系，再打开裁定窗口。
+          </p>
+          <button
+            v-if="!aligned"
+            type="button"
+            :disabled="busy || dirty || editorBusy"
+            @click="emit('reloadDraft')"
+          >
+            载入云端裁定稿
+          </button>
+          <p v-if="dirty">请先处理本机修改、待同步操作或版本冲突。</p>
+          <p v-if="publishedVersion">
+            此版本已发布。保存新的裁定稿后可以再次确认。
+          </p>
+          <p v-if="results.agreement.some((pair) => pair.warn)">
+            存在切割一致率提醒。核对依据后仍可确认。
+          </p>
+          <label v-for="row in results.rows" :key="row.id">
+            <input
+              v-model="decisionTargets"
+              type="checkbox"
+              :value="row.id"
+              :disabled="busy"
+            />
+            引用 {{ row.actor }} 的提交 {{ row.version }}
+          </label>
+          <label>确认理由 <textarea v-model="decisionReason" required /></label>
+          <button
+            class="primary"
+            :disabled="
+              busy ||
+              !canConfirm ||
+              !decisionTargets.length ||
+              !decisionReason.trim()
+            "
+          >
+            {{ results.stage === "cut" ? "提交统一切割" : "提交定稿" }}
+          </button>
+        </form>
       </template>
+      <p v-if="writeStatus" role="status">{{ writeStatus }}</p>
+      <button
+        v-if="uncertain && !needsRead && results"
+        :disabled="busy"
+        @click="write.reset()"
+      >
+        已核对记录，开始新的确认
+      </button>
       <p v-if="message" role="status">{{ message }}</p>
       <button :disabled="busy" @click="emit('close')">关闭</button>
     </section>

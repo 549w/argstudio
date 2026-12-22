@@ -104,7 +104,9 @@ void app.whenReady().then(() => {
       const target = new URL(base);
       if (
         target.protocol !== "https:" &&
-        target.origin !== "http://127.0.0.1:4310"
+        !["http://127.0.0.1:4310", "http://127.0.0.1:4311"].includes(
+          target.origin,
+        )
       ) {
         return new Response(null, { status: 503 });
       }

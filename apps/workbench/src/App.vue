@@ -29,6 +29,11 @@ const DocumentEditor = defineAsyncComponent(
 const CloudExports = defineAsyncComponent(() => import("./CloudExports.vue"));
 const CloudReview = defineAsyncComponent(() => import("./CloudReview.vue"));
 const CloudTeaching = defineAsyncComponent(() => import("./CloudTeaching.vue"));
+const CloudTaskManagement = defineAsyncComponent(
+  () => import("./CloudTaskManagement.vue"),
+);
+const CloudHistory = defineAsyncComponent(() => import("./CloudHistory.vue"));
+const DeviceLogin = defineAsyncComponent(() => import("./DeviceLogin.vue"));
 
 const workbench = useWorkbench();
 const {
@@ -57,6 +62,7 @@ const device = ref("");
 const demoIdentity = ref("demo-student");
 const cloudExportsOpen = ref(false);
 const cloudReviewOpen = ref(false);
+const cloudHistoryOpen = ref(false);
 const cloudNotifications = ref<ApiResult<"listNotifications">>([]);
 const importing = ref(false);
 const archiveName = ref("ARG-文书成果");
@@ -119,8 +125,13 @@ function go(next: typeof page.value) {
 
 watch(owner, () => {
   cloudExportsOpen.value = cloudReviewOpen.value = false;
+  cloudHistoryOpen.value = false;
   cloudNotifications.value = [];
   taskView.value = "assigned";
+});
+
+watch(activeId, () => {
+  cloudHistoryOpen.value = cloudReviewOpen.value = false;
 });
 
 async function refreshNotifications() {
@@ -207,9 +218,65 @@ function create() {
 async function startDemo() {
   await workbench.signInDemo(demoIdentity.value);
   if (!token.value) return;
+  finishSignIn();
+}
+
+async function startDeviceSession(session: ApiResult<"wechatLogin">) {
+  await workbench.signInDevice(session);
+  if (!token.value || token.value !== session.token) return false;
+  finishSignIn();
+  return true;
+}
+
+function finishSignIn() {
   device.value = localStorage.getItem(`arg.device.${owner.value}`) ?? "";
   dialog.value = desktop && !device.value ? "device" : null;
   go("tasks");
+}
+
+function adoptCut(source: ArgumentDocument) {
+  const target = active.value?.document;
+  if (
+    !target ||
+    source.source.revisionId !== target.source.revisionId ||
+    source.source.text !== target.source.text
+  ) {
+    notice.value = "证据与当前题面不同，请刷新分派后核对。";
+    return;
+  }
+  workbench.edit({
+    ...target,
+    annotations: source.annotations.map(({ id, span }) => ({
+      id,
+      span,
+      label: null,
+    })),
+    relations: [],
+    layout: {},
+  });
+  cloudReviewOpen.value = false;
+  notice.value = "切割已复制到本机草稿，请保存后确认。";
+}
+
+function reloadReviewDraft() {
+  const entry = active.value;
+  if (
+    !entry?.assignment ||
+    requestBusy.value ||
+    entry.dirty ||
+    entry.pendingSave ||
+    entry.pendingSubmission ||
+    entry.conflict
+  )
+    return;
+  cloudReviewOpen.value = false;
+  void workbench.openAssignment(entry.assignment);
+}
+
+function syncReviewDraft(assignmentId: string) {
+  const assignment = active.value?.assignment;
+  if (assignment?.id === assignmentId)
+    void workbench.openAssignment(assignment);
 }
 
 function chooseDevice(choice: "private" | "shared") {
@@ -362,7 +429,9 @@ onUnmounted(() => {
         >
           退出会话
         </button>
-        <button v-else @click="dialog = 'login'">微信登录</button>
+        <button v-else :disabled="requestBusy" @click="dialog = 'login'">
+          微信登录
+        </button>
       </div>
     </header>
     <div class="shell-body">
@@ -511,6 +580,12 @@ onUnmounted(() => {
                 @click="requestSubmit"
               >
                 {{ active.pendingSubmission ? "重试原提交" : "提交版本" }}
+              </button>
+              <button
+                v-if="token && active.assignment"
+                @click="cloudHistoryOpen = true"
+              >
+                云端提交历史
               </button>
               <button
                 v-if="token && active.assignment"
@@ -736,15 +811,24 @@ onUnmounted(() => {
                 </section>
               </template>
             </template>
-            <CloudTeaching
-              v-else-if="token && taskView === 'created'"
-              :key="owner"
-              :token="token"
-              :tasks="cloudTasks"
-              :documents="personalDocuments"
-              @unauthorized="workbench.reportCloudError"
-              @published="workbench.refresh"
-            />
+            <template v-else-if="token && taskView === 'created'">
+              <CloudTaskManagement
+                :key="owner"
+                :token="token"
+                :tasks="cloudTasks"
+                @unauthorized="workbench.reportCloudError"
+                @changed="workbench.refresh"
+              />
+              <CloudTeaching
+                :key="owner"
+                :token="token"
+                :tasks="cloudTasks"
+                :documents="personalDocuments"
+                @unauthorized="workbench.reportCloudError"
+                @published="workbench.refresh"
+                @graded="workbench.refresh"
+              />
+            </template>
             <WorkflowLab
               v-else
               :key="owner"
@@ -818,7 +902,9 @@ onUnmounted(() => {
     <div
       v-if="dialog"
       class="dialog-backdrop"
-      @click.self="!archiveBusy && (dialog = null)"
+      @click.self="
+        !archiveBusy && (dialog !== 'login' || !requestBusy) && (dialog = null)
+      "
     >
       <section
         class="dialog"
@@ -852,7 +938,11 @@ onUnmounted(() => {
         </template>
         <template v-else-if="dialog === 'login'">
           <h2>微信登录</h2>
-          <p>工作台的微信登录暂未开放。你仍可导入和编辑本机文书。</p>
+          <DeviceLogin
+            :client="desktop ? 'electron' : 'web'"
+            :busy="requestBusy"
+            :connect="startDeviceSession"
+          />
           <p v-if="demoEnabled" class="muted">
             本地联调可使用隔离服务的测试身份。
           </p>
@@ -866,7 +956,8 @@ onUnmounted(() => {
             </select>
           </label>
           <div class="dialog-actions">
-            <button @click="dialog = null">继续本机使用</button
+            <button :disabled="requestBusy" @click="dialog = null">
+              继续本机使用</button
             ><button
               v-if="demoEnabled"
               class="primary"
@@ -986,7 +1077,7 @@ onUnmounted(() => {
         <template v-else>
           <h2>这台电脑的用途</h2>
           <p>
-            演示账号
+            当前身份
             {{
               owner
             }}，当前还未有可上传到云端的独立本机文书接口。个人设备可自动同步已分派文书的更改。
@@ -1021,15 +1112,41 @@ onUnmounted(() => {
     :key="active.assignment.id"
     :token="token"
     :assignment="active.assignment"
+    :dirty="
+      Boolean(
+        active.dirty ||
+        active.pendingSave ||
+        active.pendingSubmission ||
+        active.conflict,
+      )
+    "
+    :displayed-version="
+      active.savedVersion === active.document.versionId
+        ? active.savedVersion
+        : undefined
+    "
+    :editor-busy="requestBusy"
     :teaching="
       cloudTasks.find(({ id }) => id === active?.assignment?.taskId)?.teaching
     "
     @close="cloudReviewOpen = false"
+    @confirmed="syncReviewDraft"
+    @sync-view="syncReviewDraft"
+    @reload-draft="reloadReviewDraft"
+    @adopt-cut="adoptCut"
     @unauthorized="
       (failure) => {
         cloudReviewOpen = false;
         workbench.reportCloudError(failure);
       }
     "
+  />
+  <CloudHistory
+    v-if="token && cloudHistoryOpen && active?.assignment"
+    :key="active.assignment.id"
+    :token="token"
+    :assignment="active.assignment"
+    @close="cloudHistoryOpen = false"
+    @unauthorized="workbench.reportCloudError"
   />
 </template>
