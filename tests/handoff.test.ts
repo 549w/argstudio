@@ -4,7 +4,7 @@ import clients from "../packages/contracts/examples/clients.json";
 import workflow from "../packages/contracts/examples/workflow.json";
 import captured from "../packages/contracts/examples/review.json";
 import examples from "../packages/contracts/examples/handoff.json";
-import { handoff } from "./handoff.ts";
+import { handoff, subscriptionCases } from "./handoff.ts";
 import { once } from "node:events";
 import { expect, test } from "vitest";
 import Ajv from "ajv/dist/2020.js";
@@ -297,5 +297,58 @@ test("phase two examples match the published request and response schemas", () =
     const schema =
       base + "/responses/" + (status === 200 ? "200" : "default") + json;
     expect(ajv.compile({ $ref: schema })(response), path).toBe(true);
+  }
+});
+
+test("subscription contract on Mock with and without a configured template", async ({
+  onTestFinished,
+}) => {
+  const ids = {
+    mine: "a",
+    other: "b",
+    reviewer: "r",
+    closed: "c",
+    submitted: "s",
+    undated: "u",
+    epoch: 1,
+  };
+  for (const configured of [true, false]) {
+    const mine = {
+      actor: "demo-student",
+      epoch: 0,
+      deadline: "2099-12-31T00:00:00.000Z",
+    };
+    const current = {
+      ...mine,
+      epoch: ids.epoch,
+      delivery: "pending" as "pending" | "sent" | "failed",
+    };
+    const app = createMock({
+      templateId: configured ? "fixture-id" : undefined,
+      copies: new Map(
+        Object.entries({
+          a: current,
+          b: { ...mine, actor: "other", epoch: 1 },
+          r: { ...mine, actor: "reviewer", reviewer: true, epoch: 1 },
+          c: { ...mine, closed: true, epoch: 1 },
+          s: { ...mine, submitted: true },
+          u: { ...mine, deadline: null },
+        }),
+      ),
+    }).listen(0, "127.0.0.1");
+    onTestFinished(() => {
+      app.close();
+    });
+    await once(app, "listening");
+    const addr = app.address();
+    if (!addr || typeof addr === "string") throw Error("missing port");
+    await subscriptionCases(
+      "http://127.0.0.1:" + addr.port,
+      ids,
+      configured,
+      async (state) => {
+        current.delivery = state;
+      },
+    );
   }
 });

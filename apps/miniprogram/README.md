@@ -48,7 +48,7 @@ pnpm check
 
 ## 启动
 
-1. 根目录运行 `pnpm mock`，Mock 只监听 `http://127.0.0.1:4310`，重启后数据清空。需要额外联调数据时用环境变量开启：`MOCK_MANAGER=1`（可管理任务与分享列表）、`MOCK_DUE=1`（有截止时间的副本）、`MOCK_TEMPLATE_ID=...` 与 `MOCK_TEMPLATE_FIELD=...`（订阅消息配置，需同时设置）。
+1. 根目录运行 `pnpm mock`，Mock 只监听 `http://127.0.0.1:4310`，重启后数据清空。需要额外联调数据时用环境变量开启：`MOCK_MANAGER=1`（可管理任务与分享列表）、`MOCK_DUE=1`（有截止时间的副本）、`MOCK_TEMPLATE_ID=...` 与 `MOCK_TEMPLATE_FIELD=thing1`（订阅消息配置，需同时设置，字段须为 `thing1`，与后端模板配置一致）。
 2. 微信开发者工具导入 `apps/miniprogram`，点“工具 → 构建 npm”。命令行需先在工具中打开“设置 → 安全设置 → 服务端口”，再运行 `cli build-npm --project <apps/miniprogram 的绝对路径>`。
 3. 详情 → 本地设置勾选“不校验合法域名”（仅 Mock 调试需要）。模拟器中编译即可打开欢迎页。
 
@@ -70,7 +70,7 @@ Mock 固定身份 `demo-student`，题面来自[劳务合同案](../../packages/
 默认 Mock 的 `GET /subscriptions/config` 返回 `{templateId:null,field:null}`、`GET /subscriptions` 初始返回 `{allowed:false}`；`POST /subscriptions` 接受普通 `{allowed}`，也接受带截止登记的 `{allowed:true,deadline:{assignmentId,epoch,templateId}}`（仅接受已归属副本、匹配 epoch 与已配置模板，否则 409/400）。开启环境变量后的 Mock 固定数据：
 
 - `MOCK_DUE=1`：提供邀请 `due`（任务 `t4`、标注者、12 小时后截止），`GET /invitations` 仍只列 `demo`，直接打开 `pages/invitation/index?id=due` 接受后生成副本 `d1`（epoch 2、可提交、未提交），`GET /assignments` 包含 `d1`。
-- `MOCK_TEMPLATE_ID` 与 `MOCK_TEMPLATE_FIELD` 同时设置：`GET /subscriptions/config` 返回该模板 ID 与字段（如 `mock-template-28327`/`thing1`），进度页按服务端配置显示订阅入口。
+- `MOCK_TEMPLATE_ID` 与 `MOCK_TEMPLATE_FIELD=thing1` 同时设置：`GET /subscriptions/config` 返回该模板 ID 与字段 `thing1`（如 `mock-template-28327`/`thing1`），进度页按服务端配置显示订阅入口。
 - `MOCK_MANAGER=1`：`GET /tasks` 增加可管理任务 `t9`（`canManage=true`，不参与分派）；`GET /tasks/t9/invitations` 返回 4 条可分享邀请：`task-open`（任务级群邀请）、`task-doc`（单文书定向）、`restricted-ok`（受限，`private-activity` 返回 `{activityId:"private-1",expiresAt:"2099-01-01T00:00:00Z"}`）、`restricted-fail`（受限，`private-activity` 返回 503）。普通邀请请求 `private-activity` 返回 400。
 - 默认 Mock 的电脑登录端点（`POST /sessions/device`、`GET /sessions/device/{id}`、`decision` 等）返回 503 `PROVIDER_UNAVAILABLE`，用于验证不降级、不自动同意。
 

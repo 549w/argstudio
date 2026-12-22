@@ -1734,8 +1734,7 @@ test("mock exposes device, share and reminder fixtures only when enabled", async
   onTestFinished,
 }) => {
   const url = await mockUrl(onTestFinished, {
-    subscriptionTemplate: "tmpl-1",
-    subscriptionField: "thing1",
+    templateId: "tmpl-1",
     manageableTask: true,
     dueInvitation: true,
   });
@@ -1845,7 +1844,7 @@ test("mock exposes device, share and reminder fixtures only when enabled", async
       epoch: 2,
       templateId: "other",
     }),
-  ).rejects.toMatchObject({ code: "INVALID_REQUEST", status: 400 });
+  ).rejects.toMatchObject({ code: "VERSION_CONFLICT", status: 409 });
   expect(await updateSubscription(client, false)).toEqual({ allowed: false });
   expect(await readSubscription(client)).toEqual({ allowed: false });
 

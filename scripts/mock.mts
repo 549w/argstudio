@@ -41,16 +41,31 @@ function validReferences(d: Model["Document"]) {
   );
 }
 
-export interface MockOptions {
-  // 默认保持契约最小夹具；本机联调或 e2e 按需开启
-  subscriptionTemplate?: string | null;
-  subscriptionField?: string | null;
-  manageableTask?: boolean;
-  dueInvitation?: boolean;
-}
+type DeadlineCopy = {
+  // Delivery of the due notice for this epoch, if one exists.
+  delivery?: "pending" | "sent" | "failed";
+  actor: string;
+  epoch: number;
+  deadline: string | null;
+  reviewer?: boolean;
+  closed?: boolean;
+  submitted?: boolean;
+};
+type Subscription =
+  operations["subscription"]["requestBody"]["content"]["application/json"];
+const validSubscription = ajv.compile<Subscription>({
+  $ref: "arg#/paths/~1subscriptions/post/requestBody/content/application~1json/schema",
+});
 
 // Development fixture only. Start with the question, never the annotated answer.
-export function createMock(options: MockOptions = {}) {
+export function createMock(
+  options: {
+    templateId?: string;
+    copies?: ReadonlyMap<string, DeadlineCopy>;
+    manageableTask?: boolean;
+    dueInvitation?: boolean;
+  } = {},
+) {
   const initial: unknown = {
     ...sample,
     annotations: [],
@@ -82,21 +97,6 @@ export function createMock(options: MockOptions = {}) {
     documentId: document.documentId,
     versionId: document.versionId,
   });
-  let read = false;
-  let subscribed = false;
-  let accepted = false,
-    waiting = false,
-    multiple = false,
-    dueAccepted = false,
-    active = true;
-  const templateId =
-    options.subscriptionTemplate && options.subscriptionField
-      ? options.subscriptionTemplate
-      : null;
-  const templateField =
-    options.subscriptionTemplate && options.subscriptionField
-      ? options.subscriptionField
-      : null;
   const dueTask = {
     taskId: "t4",
     title: "截止提醒练习",
@@ -119,16 +119,15 @@ export function createMock(options: MockOptions = {}) {
     versionId: document.versionId,
   });
   const dueItem = () => ({
-    id: "due",
-    task: dueTask.taskId,
-    item: "td4",
+    taskId: dueTask.taskId,
     title: dueTask.title,
     creatorId: dueTask.creatorId,
+    creator: dueTask.creator,
     inviter: dueTask.inviter,
     role: dueTask.role,
+    deadline: dueTask.deadline,
     stage: dueTask.stage,
     closed: dueTask.closed,
-    deadline: dueTask.deadline,
     status: dueAccepted ? "accepted" : "pending",
     allocation: dueAccepted ? "assigned" : "pending",
     assignments: dueAccepted ? [dueAssignment()] : [],
@@ -174,6 +173,23 @@ export function createMock(options: MockOptions = {}) {
       expiresAt: "2099-01-01T00:00:00Z",
     },
   ];
+  let read = false;
+  const preferences = new Map<string, boolean>();
+  const copies = new Map(options.copies ?? []);
+  if (options.dueInvitation && !copies.has("d1"))
+    copies.set("d1", {
+      actor: "demo-student",
+      epoch: 2,
+      deadline: dueTask.deadline,
+    });
+  // Only explicit fixtures extend the default single-user subscription API.
+  const subscribers = new Set(["demo-student"]);
+  for (const copy of copies.values()) subscribers.add(copy.actor);
+  let accepted = false,
+    waiting = false,
+    multiple = false,
+    dueAccepted = false,
+    active = true;
   const versions = new Map([[document.versionId, document]]);
   const choices = () =>
     ["b1", "b2"].map((id, index) => ({
@@ -257,6 +273,58 @@ export function createMock(options: MockOptions = {}) {
       active
     )
       return error(403, "FORBIDDEN");
+    const actor = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+    if (
+      actor &&
+      subscribers.has(actor) &&
+      (actor !== "demo-student" || active)
+    ) {
+      if (route === "GET /subscriptions/config")
+        return reply(
+          200,
+          options.templateId
+            ? { templateId: options.templateId, field: "thing1" }
+            : { templateId: null, field: null },
+        );
+      if (route === "GET /subscriptions")
+        return reply(200, { allowed: preferences.get(actor) ?? false });
+      if (route === "POST /subscriptions") {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        let body: unknown;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          return error(400, "INVALID_REQUEST");
+        }
+        if (!validSubscription(body) || (!body.allowed && body.deadline))
+          return error(400, "INVALID_REQUEST");
+        if (body.deadline) {
+          const { assignmentId, epoch, templateId } = body.deadline;
+          const copy: DeadlineCopy | undefined =
+            copies.get(assignmentId) ??
+            (actor === "demo-student" &&
+            ((assignmentId === "a1" && accepted) ||
+              (multiple && choices().some((x) => x.id === assignmentId)))
+              ? { actor, deadline: null, epoch: 0 }
+              : undefined);
+          if (!copy || copy.actor !== actor || copy.reviewer)
+            return error(403, "FORBIDDEN");
+          if (
+            copy.epoch !== epoch ||
+            !copy.deadline ||
+            Date.parse(copy.deadline) <= Date.now() ||
+            copy.closed ||
+            copy.submitted ||
+            (copy.delivery !== undefined && copy.delivery !== "pending") ||
+            templateId !== options.templateId
+          )
+            return error(409, "VERSION_CONFLICT");
+        }
+        preferences.set(actor, body.allowed);
+        return reply(200, { allowed: body.allowed });
+      }
+    }
     if (!active || !req.headers.authorization)
       return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
@@ -264,57 +332,6 @@ export function createMock(options: MockOptions = {}) {
     if (route === "POST /sessions/logout") {
       active = false;
       return reply(200, { ok: true });
-    }
-    if (route === "GET /subscriptions/config")
-      return reply(200, { templateId, field: templateField });
-    if (route === "GET /subscriptions")
-      return reply(200, { allowed: subscribed });
-    if (route === "POST /subscriptions") {
-      let raw = "";
-      for await (const chunk of req) raw += chunk;
-      try {
-        const body = JSON.parse(raw);
-        if (typeof body?.allowed !== "boolean") {
-          return error(400, "INVALID_REQUEST");
-        }
-        const keys = Object.keys(body);
-        if (keys.length === 1) {
-          if (keys[0] !== "allowed") return error(400, "INVALID_REQUEST");
-          subscribed = body.allowed;
-          return reply(200, { allowed: subscribed });
-        }
-        if (
-          keys.length !== 2 ||
-          !keys.includes("allowed") ||
-          !keys.includes("deadline")
-        )
-          return error(400, "INVALID_REQUEST");
-        if (!body.allowed) return error(400, "INVALID_REQUEST");
-        const deadline = body.deadline;
-        if (
-          !deadline ||
-          typeof deadline !== "object" ||
-          Object.keys(deadline).length !== 3 ||
-          typeof deadline.assignmentId !== "string" ||
-          typeof deadline.templateId !== "string" ||
-          !Number.isInteger(deadline.epoch) ||
-          deadline.epoch < 0
-        )
-          return error(400, "INVALID_REQUEST");
-        if (!templateId || deadline.templateId !== templateId)
-          return error(400, "INVALID_REQUEST");
-        const owned = [
-          ...(accepted ? [assignment()] : []),
-          ...(dueAccepted ? [dueAssignment()] : []),
-        ];
-        const match = owned.find((a) => a.id === deadline.assignmentId);
-        if (!match || match.epoch !== deadline.epoch)
-          return error(409, "VERSION_CONFLICT");
-        subscribed = true;
-        return reply(200, { allowed: subscribed });
-      } catch {
-        return error(400, "INVALID_REQUEST");
-      }
     }
     if (options.manageableTask && route === "GET /tasks/t9/invitations")
       return reply(200, shareable());
@@ -637,8 +654,11 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   createMock({
-    subscriptionTemplate: process.env.MOCK_TEMPLATE_ID ?? null,
-    subscriptionField: process.env.MOCK_TEMPLATE_FIELD ?? null,
+    templateId:
+      process.env.MOCK_TEMPLATE_ID &&
+      process.env.MOCK_TEMPLATE_FIELD === "thing1"
+        ? process.env.MOCK_TEMPLATE_ID
+        : undefined,
     manageableTask: process.env.MOCK_MANAGER === "1",
     dueInvitation: process.env.MOCK_DUE === "1",
   }).listen(4310, "127.0.0.1", () =>
