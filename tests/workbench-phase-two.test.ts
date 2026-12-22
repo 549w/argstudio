@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { workbenchApi, type ApiResult } from "../apps/workbench/src/api";
+import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+
+beforeEach(() => {
+  vi.stubEnv("VITE_ARG_API_BASE_URL", "");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it.each(["web", "electron"] as const)(
+  "starts %s confirmation without a session or a token in the URL",
+  async (client) => {
+    const send = vi.fn(async () =>
+      Response.json({ code: "PROVIDER_UNAVAILABLE" }, { status: 503 }),
+    );
+    vi.stubGlobal("fetch", send);
+    await expect(
+      workbenchApi("").startDeviceLogin(client),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: "PROVIDER_UNAVAILABLE",
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "/api/sessions/device",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client }),
+      }),
+    );
+  },
+);
+
+const session = { id: "student", token: "device-session" };
+
+function deviceWorkspace(identity: string, logout?: () => Promise<Response>) {
+  const readLibrary = vi.fn(async () => "[]");
+  vi.stubGlobal("window", { argDesktop: { readLibrary } });
+  const send = vi.fn(async (url: string, init: RequestInit) => {
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      `Bearer ${session.token}`,
+    );
+    switch (url) {
+      case "/api/me":
+        return Response.json({ id: identity });
+      case "/api/tasks":
+      case "/api/assignments":
+        return Response.json([]);
+      case "/api/sessions/logout":
+        return logout ? logout() : Response.json({ ok: true });
+      default:
+        throw new Error(`Unexpected request ${url}`);
+    }
+  });
+  vi.stubGlobal("fetch", send);
+  return { workbench: useWorkbench(), readLibrary, send };
+}
+
+it("keeps the guest workspace when approval and /me name different users", async () => {
+  const { workbench, readLibrary } = deviceWorkspace("different-student");
+  await workbench.load("local");
+  await workbench.signInDevice(session);
+  expect(readLibrary.mock.calls).toEqual([["local"]]);
+  expect(workbench.owner.value).toBe("local");
+  expect(workbench.token.value).toBe("");
+  expect(workbench.notice.value).toContain("设备会话身份不一致");
+});
+
+it("revokes the authenticated desktop session and restores the guest workspace", async () => {
+  const { workbench, send } = deviceWorkspace(session.id);
+  await workbench.signInDevice(session);
+  expect(workbench.owner.value).toBe(session.id);
+  expect(workbench.token.value).toBe(session.token);
+  await workbench.signOut();
+  expect(send.mock.calls.at(-1)?.[0]).toBe("/api/sessions/logout");
+  expect(workbench.owner.value).toBe("local");
+  expect(workbench.token.value).toBe("");
+  expect(workbench.notice.value).toBe("");
+});
+
+it("closes the signed-in workspace when offline logout cannot reach the server", async () => {
+  let localAtLogout = false;
+  const { workbench } = deviceWorkspace(session.id, async () => {
+    localAtLogout =
+      workbench.token.value === "" && workbench.owner.value === "local";
+    throw new TypeError("offline");
+  });
+  await workbench.signInDevice(session);
+  await workbench.signOut();
+  expect(localAtLogout).toBe(true);
+  expect(workbench.notice.value).toContain("服务端会话注销未确认");
+});
+
+const submission: ApiResult<"assignmentHistory">["submissions"][number] = {
+  id: "submission-8",
+  version: "version-8",
+  operationId: "confirmed-operation/8",
+  stage: "annotation",
+  created: "2026-01-01T00:00:00Z",
+};
+const receipt = {
+  id: submission.id,
+  versionId: submission.version,
+  assignmentId: "assignment-1",
+};
+
+it("recovers the original V8 receipt using its historical operation ID", async () => {
+  const send = vi.fn(async () => Response.json(receipt));
+  vi.stubGlobal("fetch", send);
+  await expect(
+    workbenchApi(session.token).submissionReceipt(
+      receipt.assignmentId,
+      submission,
+    ),
+  ).resolves.toEqual(receipt);
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    "/api/operations/confirmed-operation%2F8",
+    expect.objectContaining({ method: "GET" }),
+  );
+});
+
+it("does not request a receipt for an old submission with no operation ID", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  await expect(
+    workbenchApi(session.token).submissionReceipt(receipt.assignmentId, {
+      ...submission,
+      operationId: null,
+    }),
+  ).resolves.toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["assignment", { ...receipt, assignmentId: "other-assignment" }],
+  ["submission", { ...receipt, id: "other-submission" }],
+  ["version", { ...receipt, versionId: "version-9" }],
+])("rejects a receipt with a mismatched %s", async (_field, response) => {
+  vi.stubGlobal("fetch", async () => Response.json(response));
+  await expect(
+    workbenchApi(session.token).submissionReceipt(
+      receipt.assignmentId,
+      submission,
+    ),
+  ).rejects.toThrow("回执与历史提交不匹配");
+});

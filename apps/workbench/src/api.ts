@@ -127,8 +127,23 @@ export function workbenchApi(token: string) {
       ),
     decide: (id: string, body: ApiBody<"decideCase">) =>
       request<ApiResult<"decideCase">>(route(id) + "/decisions", body),
-    receipt: (id: string) =>
-      request<ApiResult<"receipt">>(`/operations/${segment(id)}`),
+    async submissionReceipt(
+      assignmentId: string,
+      row: ApiResult<"assignmentHistory">["submissions"][number],
+    ) {
+      if (!row.operationId) return;
+      const result = await request<ApiResult<"receipt">>(
+        `/operations/${segment(row.operationId)}`,
+      );
+      if (
+        !("assignmentId" in result) ||
+        result.assignmentId !== assignmentId ||
+        result.id !== row.id ||
+        result.versionId !== row.version
+      )
+        throw new Error("回执与历史提交不匹配，请刷新后核对。");
+      return result;
+    },
     grade: (item: string, body: ApiBody<"gradeSubmission">) =>
       request<ApiResult<"gradeSubmission">>(
         `/items/${segment(item)}/grade`,

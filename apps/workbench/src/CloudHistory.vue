@@ -47,16 +47,7 @@ function refresh() {
 function recover(row: ApiResult<"assignmentHistory">["submissions"][number]) {
   return run(async () => {
     receipt.value = undefined;
-    if (!row.operationId) return;
-    const result = await api.receipt(row.operationId);
-    if (
-      !("assignmentId" in result) ||
-      result.assignmentId !== props.assignment.id ||
-      result.id !== row.id ||
-      result.versionId !== row.version
-    )
-      throw new Error("回执与历史提交不匹配，请刷新后核对。");
-    receipt.value = result;
+    receipt.value = await api.submissionReceipt(props.assignment.id, row);
   });
 }
 
