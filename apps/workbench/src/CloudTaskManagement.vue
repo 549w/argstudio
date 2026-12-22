@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
+import { useCloudWrite } from "./cloudWrite";
 
 const props = defineProps<{ token: string; tasks: ApiResult<"myTasks"> }>();
 const emit = defineEmits<{ unauthorized: [failure: ApiError]; changed: [] }>();
@@ -17,6 +18,8 @@ const schedule = ref<{
 const deadline = ref("");
 const busy = ref(false);
 const notice = ref("");
+const write = useCloudWrite();
+const { status: writeStatus, needsRead, uncertain } = write;
 
 function clear() {
   invitations.value = [];
@@ -64,47 +67,54 @@ async function run(action: () => Promise<void>) {
 }
 
 function refresh() {
-  clear();
-  return run(load);
+  return run(async () => {
+    clear();
+    await write.read(load);
+  });
 }
 
 function confirm() {
   return run(async () => {
     const operation = schedule.value;
-    if (!operation) return;
+    if (!operation || needsRead.value || uncertain.value) return;
     schedule.value = undefined;
     const { item, ...body } = operation;
-    try {
-      await api.schedule(item, {
-        ...body,
-        ...(body.action === "reschedule"
-          ? {
-              deadline: deadline.value
-                ? new Date(deadline.value).toISOString()
-                : null,
-            }
-          : {}),
-      });
-      await load();
-      emit("changed");
-      notice.value = "阶段已更新。";
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        await load();
-        emit("changed");
-        notice.value = "阶段已由其他人更新，请核对后重新确认。";
-      } else throw error;
-    }
+    const request: ApiBody<"changeSchedule"> = {
+      ...body,
+      ...(body.action === "reschedule"
+        ? {
+            deadline: deadline.value
+              ? new Date(deadline.value).toISOString()
+              : null,
+          }
+        : {}),
+    };
+    const accepted = await write.send(
+      () => api.schedule(item, request),
+      ({ epoch }) => `阶段已更新 · ${item} · 阶段编号 ${epoch}`,
+      "阶段更新",
+      "阶段已由其他人更新，请核对后重新确认",
+    );
+    if (accepted) emit("changed");
+    clear();
+    await write.read(load);
   });
 }
 </script>
 
 <template>
-  <section v-if="tasks.length" class="stack">
+  <section v-if="tasks.length || writeStatus" class="stack">
     <h2>任务管理</h2>
     <label class="field"
       >可管理的任务
-      <select v-model="task" :disabled="busy" @change="refresh">
+      <select
+        v-model="task"
+        :disabled="busy || Boolean(task && (needsRead || uncertain))"
+        @change="
+          write.reset();
+          refresh();
+        "
+      >
         <option value="">选择一项任务</option>
         <option v-for="item in tasks" :key="item.id" :value="item.id">
           {{ item.title }} · {{ item.id }}
@@ -145,7 +155,7 @@ function confirm() {
         >
         <div class="dialog-actions">
           <button
-            :disabled="busy"
+            :disabled="busy || needsRead || uncertain"
             @click="
               schedule = {
                 item: row.id,
@@ -159,7 +169,7 @@ function confirm() {
           </button>
           <button
             v-if="!row.closed"
-            :disabled="busy"
+            :disabled="busy || needsRead || uncertain"
             @click="
               schedule = {
                 item: row.id,
@@ -192,6 +202,14 @@ function confirm() {
         <button class="primary" :disabled="busy">确认更新阶段</button>
       </form>
     </template>
+    <p v-if="writeStatus" role="status">{{ writeStatus }}</p>
+    <button
+      v-if="uncertain && !needsRead"
+      :disabled="busy"
+      @click="write.reset()"
+    >
+      已核对阶段，开始新的操作
+    </button>
     <p v-if="notice" role="status">{{ notice }}</p>
   </section>
 </template>

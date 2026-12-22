@@ -258,6 +258,27 @@ function adoptCut(source: ArgumentDocument) {
   notice.value = "切割已复制到本机草稿，请保存后确认。";
 }
 
+function reloadReviewDraft() {
+  const entry = active.value;
+  if (
+    !entry?.assignment ||
+    requestBusy.value ||
+    entry.dirty ||
+    entry.pendingSave ||
+    entry.pendingSubmission ||
+    entry.conflict
+  )
+    return;
+  cloudReviewOpen.value = false;
+  void workbench.openAssignment(entry.assignment);
+}
+
+function syncReviewDraft(assignmentId: string) {
+  const assignment = active.value?.assignment;
+  if (assignment?.id === assignmentId)
+    void workbench.openAssignment(assignment);
+}
+
 function chooseDevice(choice: "private" | "shared") {
   device.value = choice;
   localStorage.setItem(`arg.device.${owner.value}`, choice);
@@ -805,6 +826,7 @@ onUnmounted(() => {
                 :documents="personalDocuments"
                 @unauthorized="workbench.reportCloudError"
                 @published="workbench.refresh"
+                @graded="workbench.refresh"
               />
             </template>
             <WorkflowLab
@@ -1090,14 +1112,27 @@ onUnmounted(() => {
     :key="active.assignment.id"
     :token="token"
     :assignment="active.assignment"
-    :dirty="Boolean(active.dirty || active.pendingSave || active.conflict)"
+    :dirty="
+      Boolean(
+        active.dirty ||
+        active.pendingSave ||
+        active.pendingSubmission ||
+        active.conflict,
+      )
+    "
+    :displayed-version="
+      active.savedVersion === active.document.versionId
+        ? active.savedVersion
+        : undefined
+    "
+    :editor-busy="requestBusy"
     :teaching="
       cloudTasks.find(({ id }) => id === active?.assignment?.taskId)?.teaching
     "
     @close="cloudReviewOpen = false"
-    @confirmed="
-      active?.assignment && workbench.openAssignment(active.assignment)
-    "
+    @confirmed="syncReviewDraft"
+    @sync-view="syncReviewDraft"
+    @reload-draft="reloadReviewDraft"
     @adopt-cut="adoptCut"
     @unauthorized="
       (failure) => {

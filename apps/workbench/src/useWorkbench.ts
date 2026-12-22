@@ -431,7 +431,7 @@ export function useWorkbench() {
           ...stored,
           assignment: workspace.assignment,
         };
-        if (!stored?.dirty && !stored?.pendingSave)
+        if (!stored?.dirty && !stored?.pendingSave && !stored?.conflict)
           return {
             ...next,
             document: workspace.document,
