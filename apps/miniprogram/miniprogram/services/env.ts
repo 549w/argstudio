@@ -7,7 +7,6 @@ export interface Env {
   label: string;
   baseUrl: string;
   mockToken: string | null;
-  reminderTemplate?: string;
 }
 
 export const ENVS: Record<Env["name"], Env> = {
@@ -19,13 +18,16 @@ export const ENVS: Record<Env["name"], Env> = {
   },
   test: {
     name: "test",
-    label: "测试服务",
-    baseUrl: "https://arg-test.example.invalid",
+    label: "ARG 测试服务",
+    baseUrl: "https://arg.imjhy.com/api",
     mockToken: null,
   },
 };
 
-export const env: Env = ENVS.mock;
+// 本机 Mock 调试保持 mock；真机预览或测试服务构建改为 test
+const ACTIVE_ENV: Env["name"] = "mock";
+
+export const env: Env = ENVS[ACTIVE_ENV];
 
 export const client: Client = {
   baseUrl: env.baseUrl,

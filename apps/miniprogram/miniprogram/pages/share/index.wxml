@@ -1,0 +1,109 @@
+<!--pages/share/index.wxml-->
+<view class="page">
+  <view class="hero">
+    <view class="eyebrow">分享邀请</view>
+    <view class="page-title">可分享的邀请</view>
+    <view class="hero-copy">任务 {{task}}</view>
+  </view>
+
+  <view class="card loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在读取可分享的邀请…" />
+  </view>
+
+  <block wx:if="{{state === 'login'}}">
+    <view class="head-card">
+      <view class="eyebrow">分享邀请</view>
+      <view class="page-title">请先完成微信登录</view>
+    </view>
+    <view class="note">
+      登录后会按当前账号权限重新读取可分享的邀请；无权管理时不会显示旧列表。
+    </view>
+    <view class="actions">
+      <t-button theme="primary" block bind:tap="loginAndReload">
+        微信登录后继续
+      </t-button>
+    </view>
+  </block>
+
+  <block wx:if="{{state === 'failed'}}">
+    <view class="head-card">
+      <view class="eyebrow">分享邀请</view>
+      <view class="page-title">{{failedTitle}}</view>
+    </view>
+    <view class="notice-error">{{errorText}}</view>
+    <view class="actions">
+      <t-button variant="outline" block bind:tap="load">重试</t-button>
+      <t-button variant="text" block bind:tap="openHome">返回首页</t-button>
+    </view>
+  </block>
+
+  <block wx:if="{{state === 'ready'}}">
+    <view class="card" wx:if="{{items.length === 0}}">
+      <t-empty
+        icon="share"
+        description="这个任务暂时没有可分享的有效邀请。被接受或已过期的定向邀请不会列出，群邀请可重复转发。"
+      />
+    </view>
+
+    <block wx:if="{{items.length > 0}}">
+      <view class="card" wx:for="{{items}}" wx:key="id">
+        <view class="card-head">
+          <view class="card-title">{{item.title}}</view>
+          <view class="card-meta">{{item.restricted ? '需私密分享' : '普通邀请'}}</view>
+        </view>
+        <view class="card-pad">
+          <view class="share-desc">{{item.description}}</view>
+
+          <view wx:if="{{item.restricted && preparedId === item.id}}">
+            <view class="note share-note">
+              已准备私密分享，有效期至 {{preparedExpiresText}}。转发路径只带邀请 ID，不会公开。
+            </view>
+            <button
+              class="share-button"
+              open-type="share"
+              data-id="{{item.id}}"
+            >
+              转发私密邀请
+            </button>
+          </view>
+          <view wx:if="{{item.restricted && preparedId !== item.id}}">
+            <view class="share-hint">
+              受限邀请需要先准备私密分享，再转发到指定微信会话；准备失败或过期不会改为公开分享。
+            </view>
+            <view class="share-action">
+              <t-button
+                variant="outline"
+                block
+                data-id="{{item.id}}"
+                loading="{{prepareBusyId === item.id}}"
+                disabled="{{!!prepareBusyId}}"
+                bind:tap="prepare"
+              >
+                准备私密分享
+              </t-button>
+            </view>
+          </view>
+          <view wx:if="{{!item.restricted}}">
+            <button
+              class="share-button"
+              open-type="share"
+              data-id="{{item.id}}"
+            >
+              转发给他人
+            </button>
+          </view>
+
+          <view
+            class="notice-error share-error"
+            wx:if="{{itemErrorId === item.id && shareError}}"
+          >
+            {{shareError}}
+          </view>
+        </view>
+      </view>
+      <view class="hint">
+        列表只包含当前仍有效的邀请：任务级（item 为空）和单文书邀请分开显示；定向邀请被接受后不再列出，群邀请可复用。普通接收人仍从“待接受的邀请”进入。下拉可刷新。
+      </view>
+    </block>
+  </block>
+</view>

@@ -5,6 +5,7 @@ import type {
   Invitation,
   Notification,
   PendingInvitation,
+  ShareableInvitation,
   TaskParticipation,
   Workspace,
 } from "./api";
@@ -73,7 +74,7 @@ export function stageText(stage: string | undefined): string {
   return (stage && STAGE_TEXT[stage]) || stage || "未说明";
 }
 
-function formatTime(value: string): string {
+export function formatTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const pad = (part: number) => String(part).padStart(2, "0");
@@ -324,6 +325,8 @@ export interface ProgressView {
   assignmentId: string;
   taskDocumentId: string;
   actions: string;
+  epoch: number;
+  canSubscribeDeadline: boolean;
 }
 
 export function describeProgress(workspace: Workspace): ProgressView {
@@ -341,6 +344,11 @@ export function describeProgress(workspace: Workspace): ProgressView {
     assignmentId: assignment.id,
     taskDocumentId: assignment.taskDocumentId,
     actions: actionsText(assignment.actions),
+    epoch: assignment.epoch,
+    canSubscribeDeadline:
+      assignment.deadline !== null &&
+      assignment.actions.submit &&
+      assignment.submittedVersionId === null,
   };
 }
 
@@ -394,4 +402,112 @@ export function describeNoticeError(error: unknown): string {
     return "这条提醒已失效或不属于当前账号，请在“我参与的任务”中查看最新进度。";
   }
   return describeError(error);
+}
+
+export interface ManagedTaskView {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export function describeManagedTasks(
+  tasks: TaskParticipation[],
+): ManagedTaskView[] {
+  return tasks
+    .filter((task) => task.canManage)
+    .map((task) => ({
+      id: task.id,
+      title: task.title,
+      description: [
+        "管理邀请",
+        "创建者 " + task.creator,
+        "任务 " + task.id,
+      ].join(" · "),
+    }));
+}
+
+export interface ShareableInvitationView {
+  id: string;
+  title: string;
+  description: string;
+  restricted: boolean;
+  expiresAt: string;
+}
+
+export function describeShareableInvitation(
+  invitation: ShareableInvitation,
+): ShareableInvitationView {
+  const scope = invitation.item ? "文书 " + invitation.item : "任务级";
+  const audience = invitation.actor
+    ? "定向 " + invitation.actor
+    : "群邀请（可复用）";
+  return {
+    id: invitation.id,
+    title: roleText(invitation.role) + " · " + scope,
+    description: [
+      audience,
+      invitation.restricted ? "受限邀请（需私密分享）" : "普通邀请",
+      "到期 " + formatTime(invitation.expiresAt),
+    ].join(" · "),
+    restricted: invitation.restricted,
+    expiresAt: invitation.expiresAt,
+  };
+}
+
+export function isExpiredAt(expiresAt: string, now = Date.now()): boolean {
+  const time = new Date(expiresAt).getTime();
+  return Number.isFinite(time) && time <= now;
+}
+
+export function deviceClientText(client: string): string {
+  if (client === "web") return "网页端（web）";
+  if (client === "electron") return "桌面端（electron）";
+  return "未知设备（" + client + "）";
+}
+
+export function describeDeviceError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "FORBIDDEN") {
+      return "当前登录方式无权确认这次电脑登录，请在电脑上重新发起并用本人微信确认。";
+    }
+    if (error.code === "UNAVAILABLE") {
+      return "这次电脑登录请求已失效（可能已拒绝、取消、过期或已使用），请在电脑上重新发起。";
+    }
+    if (error.code === "PROVIDER_UNAVAILABLE") {
+      return "电脑登录确认暂时不可用，请在电脑上稍后重新发起；当前不会切换到演示账号。";
+    }
+  }
+  return describeError(error);
+}
+
+export function describeShareListError(error: unknown): string {
+  if (error instanceof ApiError && error.code === "FORBIDDEN") {
+    return "当前账号已无权管理该任务的邀请，旧列表已清除。";
+  }
+  if (error instanceof ApiError && error.code === "UNAVAILABLE") {
+    return "该任务已不可用，无法列出可分享的邀请。";
+  }
+  return describeError(error);
+}
+
+export function describePrivateShareCleanupError(): string {
+  return "私密分享配置清理失败，暂时无法转发邀请，请稍后重试；不会改为公开分享。";
+}
+
+export function describePrivateShareError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "FORBIDDEN") {
+      return "当前账号无权准备这份受限邀请的分享，邀请已保留；不会改为公开分享。";
+    }
+    if (error.code === "INVALID_REQUEST") {
+      return "这份邀请不是受限邀请，无法准备私密分享。";
+    }
+    if (error.code === "UNAVAILABLE" || error.code === "NOT_FOUND") {
+      return "这份邀请已失效或已撤回，无法准备分享。";
+    }
+    if (error.code === "PROVIDER_UNAVAILABLE") {
+      return "私密分享暂时不可用，请稍后重试；邀请已保留，不会改为公开分享。";
+    }
+  }
+  return "私密分享准备失败，请稍后重试；邀请已保留，不会改为公开分享。";
 }

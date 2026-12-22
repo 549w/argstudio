@@ -24,14 +24,57 @@ export async function privateProof(id: string): Promise<string | undefined> {
   });
 }
 
+export function preparePrivateShare(activityId: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!activityId || !wx.updateShareMenu)
+      return reject(new ApiError("PROVIDER_UNAVAILABLE"));
+    wx.updateShareMenu({
+      withShareTicket: true,
+      isPrivateMessage: true,
+      activityId,
+      success: () => resolve(),
+      fail: () => reject(new ApiError("PROVIDER_UNAVAILABLE")),
+    });
+  });
+}
+
+export function clearPrivateShare(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!wx.updateShareMenu)
+      return reject(new ApiError("PROVIDER_UNAVAILABLE"));
+    try {
+      wx.updateShareMenu({
+        withShareTicket: false,
+        isPrivateMessage: false,
+        success: () => resolve(),
+        fail: () => reject(new ApiError("PROVIDER_UNAVAILABLE")),
+      });
+    } catch {
+      reject(new ApiError("PROVIDER_UNAVAILABLE"));
+    }
+  });
+}
+
 export function requestReminder(template: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
     if (!template || !wx.requestSubscribeMessage)
       return reject(new ApiError("PROVIDER_UNAVAILABLE"));
     wx.requestSubscribeMessage({
       tmplIds: [template],
-      success: (result) => resolve(result[template] === "accept"),
-      fail: reject,
+      success: (result) => {
+        const choice = result[template];
+        if (
+          choice === "accept" ||
+          choice === "reject" ||
+          choice === "ban" ||
+          choice === "filter"
+        ) {
+          resolve(choice === "accept");
+          return;
+        }
+        reject(new ApiError("UNKNOWN"));
+      },
+      fail: () => reject(new ApiError("PROVIDER_UNAVAILABLE")),
     });
   });
 }

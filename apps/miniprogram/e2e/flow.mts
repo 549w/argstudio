@@ -76,6 +76,13 @@ async function startMock(): Promise<ChildProcess> {
   }
   const child = spawn(process.execPath, [mockPath], {
     cwd: root,
+    env: {
+      ...process.env,
+      MOCK_MANAGER: "1",
+      MOCK_TEMPLATE_ID: "mock-template-28327",
+      MOCK_TEMPLATE_FIELD: "thing1",
+      MOCK_DUE: "1",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -851,7 +858,7 @@ async function main() {
         mp,
         list,
         ".t-cell",
-        1,
+        2,
         "已分派任务条目",
         "pages/assignment/index",
       );
@@ -971,6 +978,291 @@ async function main() {
       );
       includes(data.noticeHint, "已失效", "失效通知提示");
       await screenshot(mp, "18-notice-invalid");
+    });
+
+    await step("通知页按服务端配置展示提醒偏好入口", async () => {
+      const page = await open(
+        mp,
+        "/pages/notifications/index",
+        "pages/notifications/index",
+      );
+      const data = await waitForData(
+        page,
+        "提醒偏好",
+        (d) =>
+          d.state === "ready" &&
+          d.reminderAvailable === true &&
+          d.reminderBusy === false,
+      );
+      equal(data.reminderAvailable, true, "订阅配置可用");
+      equal(data.reminderEnabled, false, "总偏好默认未开启");
+      const titles = await textsOf(page, ".card-title");
+      if (!titles.includes("提醒偏好")) fail("通知页缺少提醒偏好卡片");
+      await screenshot(mp, "19-notifications-reminder");
+    });
+
+    await step("电脑登录确认服务不可用时保留请求且不降级", async () => {
+      const page = await open(
+        mp,
+        "/pages/device-login/index?requestId=demo-device",
+        "pages/device-login/index",
+      );
+      const data = await waitForData(
+        page,
+        "电脑登录确认不可用",
+        (d) => d.state === "failed",
+      );
+      equal(data.requestId, "demo-device", "保留请求标识");
+      equal(data.failedTitle, "无法确认电脑登录", "失败标题");
+      equal(data.canRetry, true, "允许重试");
+      includes(data.errorText, "不会切换到演示账号", "不降级说明");
+      const buttons = await textsOf(page, ".t-button");
+      if (buttons.includes("同意登录") || buttons.includes("拒绝登录"))
+        fail("服务不可用时不应显示同意或拒绝按钮");
+      await screenshot(mp, "20-device-login-unavailable");
+    });
+
+    await step("任务列表显示我管理的任务并进入分享页", async () => {
+      const list = await open(
+        mp,
+        "/pages/assignments/index",
+        "pages/assignments/index",
+      );
+      const data = await waitForData(
+        list,
+        "管理任务",
+        (d) =>
+          d.state === "ready" &&
+          Array.isArray(d.managed) &&
+          (d.managed as Data[]).length === 1,
+      );
+      const managed = (data.managed as Data[])[0];
+      equal(managed?.id, "t9", "管理任务标识");
+      equal(managed?.title, "邀请分享练习", "管理任务名");
+      equal(
+        managed?.description,
+        "管理邀请 · 创建者 teacher · 任务 t9",
+        "管理任务描述",
+      );
+      const share = await tapToRoute(
+        mp,
+        list,
+        ".t-cell",
+        0,
+        "我管理的任务",
+        "pages/share/index",
+      );
+      const shareData = await waitForData(
+        share,
+        "可分享邀请",
+        (d) => d.state === "ready",
+      );
+      const items = shareData.items as Data[];
+      equal(items.length, 4, "可分享邀请数量");
+      equal(items[0]?.title, "标注者 · 任务级", "任务级邀请标题");
+      includes(items[0]?.description, "群邀请（可复用）", "群邀请说明");
+      equal(items[1]?.title, "标注者 · 文书 td9", "单文书邀请标题");
+      includes(items[1]?.description, "定向 student-b", "定向邀请说明");
+      equal(items[2]?.restricted, true, "受限邀请标记");
+      includes(items[2]?.description, "受限邀请（需私密分享）", "受限说明");
+      equal(items[3]?.restricted, true, "第二个受限邀请标记");
+      const buttons = await textsOf(share, ".share-button");
+      if (!buttons.includes("转发给他人")) fail("普通邀请缺少分享按钮");
+      await screenshot(mp, "21-share-list");
+    });
+
+    await step("受限邀请准备私密分享成功与失败均不降级为公开分享", async () => {
+      const page = await open(
+        mp,
+        "/pages/share/index?task=t9",
+        "pages/share/index",
+      );
+      await waitForData(
+        page,
+        "分享页",
+        (d) =>
+          d.state === "ready" &&
+          Array.isArray(d.items) &&
+          (d.items as Data[]).length === 4,
+      );
+      await tap(page, ".t-button", 0, "准备受限邀请分享");
+      const blocked = await waitForData(
+        page,
+        "平台不支持私密分享",
+        (d) =>
+          d.itemErrorId === "restricted-ok" &&
+          typeof d.shareError === "string" &&
+          d.shareError.length > 0,
+        12000,
+      );
+      equal(blocked.preparedId, "", "平台不支持时不保留准备状态");
+      includes(blocked.shareError, "不会改为公开分享", "平台不支持提示不降级");
+      const blockedButtons = await textsOf(page, ".share-button");
+      if (blockedButtons.includes("转发私密邀请"))
+        fail("平台不支持时不应出现私密转发按钮");
+      equal(
+        blockedButtons.filter((text) => text === "转发给他人").length,
+        2,
+        "平台不支持时普通邀请分享按钮保持可用",
+      );
+
+      const patched = await mp.evaluate(() => {
+        const wxAny = wx as unknown as Record<string, unknown>;
+        const store = globalThis as Record<string, unknown>;
+        if (typeof wxAny.updateShareMenu !== "function") return false;
+        store.__argOriginalUpdateShareMenu = wxAny.updateShareMenu;
+        wxAny.updateShareMenu = (option: Data) => {
+          const success = option.success as
+            ((result: Data) => void) | undefined;
+          const failure = option.fail as ((result: Data) => void) | undefined;
+          if (
+            option.withShareTicket === false &&
+            option.isPrivateMessage === false
+          ) {
+            success?.({ errMsg: "updateShareMenu:ok" });
+            return;
+          }
+          if (
+            option.withShareTicket === true &&
+            option.isPrivateMessage === true &&
+            option.activityId === "private-1" &&
+            success
+          ) {
+            success({ errMsg: "updateShareMenu:ok" });
+            return;
+          }
+          failure?.({ errMsg: "unexpected updateShareMenu options" });
+        };
+        return true;
+      });
+      if (!patched) fail("无法在模拟器中替换 updateShareMenu 以验证成功路径");
+      try {
+        await tap(page, ".t-button", 0, "准备受限邀请分享");
+        const prepared = await waitForData(
+          page,
+          "准备私密分享",
+          (d) => d.preparedId === "restricted-ok",
+          12000,
+        );
+        equal(prepared.preparedId, "restricted-ok", "受限邀请已准备");
+        equal(prepared.prepareBusyId, "", "准备结束");
+        includes(prepared.preparedExpiresText, "-", "记录准备有效期");
+        const shareButtons = await textsOf(page, ".share-button");
+        if (!shareButtons.includes("转发私密邀请"))
+          fail("已准备后缺少私密转发按钮");
+        await screenshot(mp, "22-share-restricted-prepared");
+
+        await tap(page, ".t-button", 0, "准备失败受限邀请");
+        const failed = await waitForData(
+          page,
+          "准备失败提示",
+          (d) =>
+            d.itemErrorId === "restricted-fail" &&
+            typeof d.shareError === "string" &&
+            d.shareError.length > 0,
+          12000,
+        );
+        equal(failed.preparedId, "", "失败后不保留已准备状态");
+        includes(failed.shareError, "不会改为公开分享", "失败提示不降级");
+        equal((failed.items as Data[]).length, 4, "失败后邀请列表保留");
+        const remaining = await textsOf(page, ".share-button");
+        if (remaining.includes("转发私密邀请"))
+          fail("准备失败后不应保留私密转发按钮");
+        const normalButtons = remaining.filter(
+          (text) => text === "转发给他人",
+        ).length;
+        equal(normalButtons, 2, "普通邀请分享按钮保持可用");
+        await screenshot(mp, "23-share-restricted-failed");
+      } finally {
+        await mp
+          .evaluate(() => {
+            const wxAny = wx as unknown as Record<string, unknown>;
+            const store = globalThis as Record<string, unknown>;
+            const original = store.__argOriginalUpdateShareMenu;
+            if (typeof original === "function")
+              wxAny.updateShareMenu = original;
+            delete store.__argOriginalUpdateShareMenu;
+          })
+          .catch(() => undefined);
+      }
+    });
+
+    await step(
+      "接受有截止时间的邀请后进度页提供本次截止提醒订阅入口",
+      async () => {
+        const invitation = await open(
+          mp,
+          "/pages/invitation/index?id=due",
+          "pages/invitation/index",
+        );
+        const before = await waitForData(
+          invitation,
+          "截止邀请",
+          (d) => d.state === "ready",
+        );
+        const view = before.view as Data;
+        equal(view.canAccept, true, "截止邀请可接受");
+        if (view.deadline === "未设置（由发起人手动结束）")
+          fail("截止邀请缺少截止时间");
+        await tapByText(
+          invitation,
+          ".t-button",
+          "确认接受任务",
+          "接受截止邀请",
+        );
+        const accepted = await waitForData(
+          invitation,
+          "接受截止邀请结果",
+          (d) => d.state === "accepted",
+          12000,
+        );
+        equal(accepted.assignmentId, "d1", "截止邀请分派标识");
+
+        const progress = await open(
+          mp,
+          "/pages/assignment/index?id=d1",
+          "pages/assignment/index",
+        );
+        const data = await waitForData(
+          progress,
+          "截止提醒入口",
+          (d) =>
+            d.state === "ready" &&
+            d.templateId === "mock-template-28327" &&
+            d.subscribeHint === "",
+        );
+        const p = data.progress as Data;
+        equal(p.assignmentId, "d1", "截止副本标识");
+        equal(p.epoch, 2, "副本 epoch");
+        equal(p.canSubscribeDeadline, true, "可订阅截止提醒");
+        if (p.deadline === "未设置（由发起人手动结束）")
+          fail("进度页缺少截止时间");
+        const buttons = await textsOf(progress, ".t-button");
+        if (!buttons.includes("订阅本次截止提醒"))
+          fail("缺少订阅本次截止提醒按钮");
+        await screenshot(mp, "24-assignment-deadline-reminder");
+      },
+    );
+
+    await step("无截止时间的副本不提供本次截止提醒订阅", async () => {
+      const page = await open(
+        mp,
+        "/pages/assignment/index?id=a1",
+        "pages/assignment/index",
+      );
+      const data = await waitForData(
+        page,
+        "无截止副本",
+        (d) => d.state === "ready" && d.templateId === "mock-template-28327",
+      );
+      equal(
+        (data.progress as Data).canSubscribeDeadline,
+        false,
+        "无截止时间不可订阅",
+      );
+      const buttons = await textsOf(page, ".t-button");
+      if (buttons.includes("订阅本次截止提醒"))
+        fail("无截止时间不应显示订阅按钮");
     });
   } finally {
     if (miniProgram) await miniProgram.close().catch(() => undefined);

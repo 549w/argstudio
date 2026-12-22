@@ -74,6 +74,38 @@
       </view>
     </view>
 
+    <view class="card" wx:if="{{progress.canSubscribeDeadline}}">
+      <view class="card-head">
+        <view class="card-title">截止提醒</view>
+        <view class="card-meta">仅此副本</view>
+      </view>
+      <view class="card-pad">
+        <view wx:if="{{templateId}}">
+          <view wx:if="{{!subscribed}}">
+            <t-button
+              theme="primary"
+              block
+              loading="{{subscribeBusy}}"
+              disabled="{{subscribeBusy}}"
+              bind:tap="subscribeDeadline"
+            >
+              订阅本次截止提醒
+            </t-button>
+          </view>
+          <view class="note" wx:if="{{subscribed}}">
+            已登记本次截止提醒；任务改期或重开后需重新订阅。
+          </view>
+          <view class="hint" wx:if="{{subscribeHint}}">{{subscribeHint}}</view>
+          <view class="hint" wx:if="{{!subscribeHint && !subscribed}}">
+            点击后由微信弹出订阅授权，仅在微信平台返回允许时登记本次截止提醒；拒绝、异常或取消不登记，也不影响其他任务。
+          </view>
+        </view>
+        <view class="note" wx:if="{{!templateId}}">
+          {{subscribeHint || '服务端尚未配置订阅消息模板，截止提醒暂不可用；站内通知仍可使用。'}}
+        </view>
+      </view>
+    </view>
+
     <view class="actions">
       <t-button variant="outline" block bind:tap="load">刷新进度</t-button>
     </view>
