@@ -1742,7 +1742,7 @@ pg(
       expect((await call(original, student)).expiresAt).toBe(expires ?? hour);
     }
     const other = await send("other", day);
-    const short = after(1400);
+    const short = after(60000);
     for (const [actor, path] of [
       [student, original],
       ["other", other],
@@ -1754,8 +1754,10 @@ pg(
     expect(await send("reviewer", day)).toBe(extended);
     expect((await call(extended, "reviewer")).expiresAt).toBe(day);
     await call(other + "/accept", "other", {});
-    await new Promise((r) =>
-      setTimeout(r, Date.parse(short) - Date.now() + 50),
+    // Expire just these two invitations without depending on app/DB clock skew.
+    await pool.query(
+      "update invitations set expires=timestamptz '2000-01-01 00:00:00+00' where id=any($1::text[])",
+      [[original, other].map((path) => path.slice("/invitations/".length))],
     );
     await call(original, student, undefined, 410);
     expect(await call(original + "/accept", student, {}, 410)).toMatchObject({
