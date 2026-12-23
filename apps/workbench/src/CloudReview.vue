@@ -9,6 +9,8 @@ import {
 } from "@arg/annotation-engine";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
+import DocumentSnapshot from "./DocumentSnapshot.vue";
+import CloudStudentFeedback from "./CloudStudentFeedback.vue";
 import type { Assignment } from "./taskParticipation";
 
 const props = defineProps<{
@@ -35,6 +37,10 @@ const message = ref("");
 const workflow = ref<ApiResult<"assignmentWorkflow">>();
 const results = ref<ApiResult<"compareSubmissions">>();
 const source = ref<ApiResult<"reviewSource">>();
+const pastEvidence = ref<{
+  decision: string;
+  source: ApiResult<"reviewSource">;
+}>();
 const final = ref<ApiResult<"readFinal">>();
 const ownVersion = ref<ApiResult<"assignmentVersion">>();
 const selected = ref("");
@@ -60,8 +66,11 @@ const aligned = computed(
 );
 const publishedVersion = computed(
   () =>
-    lastDecision.value?.id === results.value?.current &&
-    lastDecision.value?.version === decisionVersion.value,
+    Boolean(decisionVersion.value && results.value?.current) &&
+    (results.value?.decisions.find(({ id }) => id === results.value?.current)
+      ?.result?.versionId === decisionVersion.value ||
+      (lastDecision.value?.id === results.value?.current &&
+        lastDecision.value?.version === decisionVersion.value)),
 );
 const canConfirm = computed(
   () =>
@@ -78,6 +87,7 @@ watch([selected, resolves, outcome], () => {
 });
 function resetEvidence() {
   source.value = undefined;
+  pastEvidence.value = undefined;
   selected.value = resolves.value = "";
   decisionVersion.value = "";
   resetConfirmation();
@@ -117,8 +127,9 @@ async function run(action: () => Promise<void>) {
 function refresh() {
   return run(async () => {
     if (props.assignment.actions?.compare) {
-      await write.read(readComparison);
-      if (lastDecision.value) emit("syncView", id);
+      const loaded = await write.read(readComparison);
+      if (loaded && (lastDecision.value || uncertain.value))
+        emit("syncView", id);
     } else {
       resetEvidence();
       results.value = undefined;
@@ -176,7 +187,8 @@ function confirmDecision() {
       lastDecision.value = { id: decision.id, version };
       emit("confirmed", id);
     }
-    await write.read(readComparison);
+    const loaded = await write.read(readComparison);
+    if (!decision && loaded && uncertain.value) emit("syncView", id);
   });
 }
 
@@ -187,6 +199,19 @@ function viewSource(submission: string) {
       ? submission
       : "";
     selectedElement.value = "";
+  });
+}
+
+function viewPastEvidence(decision: string, submission: string) {
+  return run(async () => {
+    pastEvidence.value = undefined;
+    const evidence = await api.reviewSource(id, submission);
+    if (
+      evidence.id !== submission ||
+      evidence.body.versionId !== evidence.version
+    )
+      throw new Error("证据与选中的历史提交不一致，请刷新后核对。");
+    pastEvidence.value = { decision, source: evidence };
   });
 }
 
@@ -252,6 +277,12 @@ onMounted(refresh);
         {{ assignment.actions?.compare ? "裁定与证据" : "阶段反馈与定稿" }}
       </h2>
       <button :disabled="busy" @click="refresh">刷新工作流</button>
+      <CloudStudentFeedback
+        v-if="teaching && assignment.role === 'student'"
+        :token="token"
+        :assignment-id="id"
+        @unauthorized="emit('unauthorized', $event)"
+      />
       <template v-if="workflow">
         <p>阶段 {{ workflow.stage }} · 保存版本 {{ workflow.versionId }}</p>
         <p v-for="warning in workflow.warnings" :key="warning">
@@ -329,11 +360,51 @@ onMounted(refresh);
       <template v-if="results">
         <p>阶段 {{ results.stage }} · {{ results.rows.length }} 份当前提交</p>
         <p v-if="results.current">当前定稿 {{ results.current }}</p>
-        <ul v-if="results.decisions.length">
-          <li v-for="decision in results.decisions" :key="decision.id">
-            裁定记录 {{ decision.id }}
-          </li>
-        </ul>
+        <details
+          v-for="decision in results.decisions"
+          :key="decision.id"
+          class="inset"
+        >
+          <summary>
+            裁定记录 {{ decision.id }} ·
+            {{ decision.stage === "cut" ? "统一切割" : "定稿"
+            }}{{ decision.id === results.current ? "（当前）" : "" }}
+          </summary>
+          <div class="stack">
+            <p>
+              {{ decision.reviewer }} ·
+              {{ new Date(decision.created).toLocaleString() }}
+            </p>
+            <p>裁定理由 {{ decision.reason }}</p>
+            <p v-if="decision.previous">上一份裁定 {{ decision.previous }}</p>
+            <p
+              v-for="pair in decision.agreement ?? []"
+              :key="pair.actors.join('/')"
+            >
+              {{ pair.actors.join(" / ") }} · 当次一致率
+              {{ agreementText(pair) }}
+            </p>
+            <DocumentSnapshot
+              v-if="decision.result"
+              title="裁定成果"
+              :document="decision.result"
+            />
+            <button
+              v-for="submission in decision.reviewed"
+              :key="submission"
+              :disabled="busy"
+              @click="viewPastEvidence(decision.id, submission)"
+            >
+              查看裁定依据 {{ submission }}
+            </button>
+            <DocumentSnapshot
+              v-if="pastEvidence?.decision === decision.id"
+              :key="pastEvidence.source.id"
+              :title="'引用提交 · ' + pastEvidence.source.actor"
+              :document="pastEvidence.source.body"
+            />
+          </div>
+        </details>
         <p v-for="pair in results.agreement" :key="pair.actors.join()">
           {{ pair.actors.join(" / ") }} · 切割一致率 {{ agreementText(pair) }}
         </p>

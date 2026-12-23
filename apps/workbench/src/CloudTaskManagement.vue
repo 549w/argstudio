@@ -2,12 +2,16 @@
 import { computed, ref, watch } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
+import CloudAllocations from "./CloudAllocations.vue";
 
 const props = defineProps<{ token: string; tasks: ApiResult<"myTasks"> }>();
 const emit = defineEmits<{ unauthorized: [failure: ApiError]; changed: [] }>();
 const api = workbenchApi(props.token);
 const tasks = computed(() => props.tasks.filter((item) => item.canManage));
 const task = ref("");
+const selectedTask = computed(() =>
+  tasks.value.find(({ id }) => id === task.value),
+);
 const invitations = ref<ApiResult<"shareableInvitations">>([]);
 const rows = ref<ApiResult<"taskProgress">>([]);
 const schedule = ref<{
@@ -16,15 +20,27 @@ const schedule = ref<{
   action: ApiBody<"changeSchedule">["action"];
 }>();
 const deadline = ref("");
+const withdrawing = ref("");
 const busy = ref(false);
 const notice = ref("");
-const write = useCloudWrite();
-const { status: writeStatus, needsRead, uncertain } = write;
+const writeByTask = new Map<string, ReturnType<typeof useCloudWrite>>();
+const write = computed(() => {
+  let state = writeByTask.get(task.value);
+  if (!state) {
+    state = useCloudWrite();
+    writeByTask.set(task.value, state);
+  }
+  return state;
+});
+const writeStatus = computed(() => write.value.status.value);
+const needsRead = computed(() => write.value.needsRead.value);
+const uncertain = computed(() => write.value.uncertain.value);
 
 function clear() {
   invitations.value = [];
   rows.value = [];
   schedule.value = undefined;
+  withdrawing.value = "";
 }
 
 watch(tasks, (items) => {
@@ -69,7 +85,7 @@ async function run(action: () => Promise<void>) {
 function refresh() {
   return run(async () => {
     clear();
-    await write.read(load);
+    await write.value.read(load);
   });
 }
 
@@ -89,7 +105,8 @@ function confirm() {
           }
         : {}),
     };
-    const accepted = await write.send(
+    const update = write.value;
+    const accepted = await update.send(
       () => api.schedule(item, request),
       ({ epoch }) => `阶段已更新 · ${item} · 阶段编号 ${epoch}`,
       "阶段更新",
@@ -97,7 +114,24 @@ function confirm() {
     );
     if (accepted) emit("changed");
     clear();
-    await write.read(load);
+    await update.read(load);
+  });
+}
+
+function withdraw() {
+  return run(async () => {
+    const id = withdrawing.value;
+    if (!id || needsRead.value || uncertain.value) return;
+    const update = write.value;
+    const accepted = await update.send(
+      () => api.withdrawInvitation(id),
+      () => `已停止邀请 ${id} 的新接受`,
+      "撤销邀请",
+      "邀请已变化，请重新核对",
+    );
+    if (accepted) emit("changed");
+    clear();
+    await update.read(load);
   });
 }
 </script>
@@ -107,14 +141,7 @@ function confirm() {
     <h2>任务管理</h2>
     <label class="field"
       >可管理的任务
-      <select
-        v-model="task"
-        :disabled="busy || Boolean(task && (needsRead || uncertain))"
-        @change="
-          write.reset();
-          refresh();
-        "
-      >
+      <select v-model="task" :disabled="busy" @change="refresh">
         <option value="">选择一项任务</option>
         <option v-for="item in tasks" :key="item.id" :value="item.id">
           {{ item.title }} · {{ item.id }}
@@ -123,6 +150,19 @@ function confirm() {
     </label>
     <template v-if="task">
       <button :disabled="busy" @click="refresh">刷新邀请与阶段</button>
+      <CloudAllocations
+        v-if="selectedTask"
+        :key="task"
+        :token="token"
+        :task="selectedTask"
+        :items="rows"
+        @unauthorized="emit('unauthorized', $event)"
+        @changed="
+          emit('changed');
+          refresh();
+        "
+        @read-invitations="refresh"
+      />
       <h3>有效邀请</h3>
       <p v-if="!invitations.length && !busy">暂无可分享邀请。</p>
       <ul v-else>
@@ -135,6 +175,17 @@ function confirm() {
           <small v-if="invitation.restricted">
             · 请从小程序私密消息入口分享</small
           >
+          <button
+            :disabled="busy || needsRead || uncertain"
+            @click="withdrawing = invitation.id"
+          >
+            停止接受此邀请
+          </button>
+          <div v-if="withdrawing === invitation.id" class="dialog-actions">
+            <span>已接受的分派保留。</span>
+            <button :disabled="busy" @click="withdraw">确认停止接受</button>
+            <button :disabled="busy" @click="withdrawing = ''">取消</button>
+          </div>
         </li>
       </ul>
       <h3>文书阶段</h3>

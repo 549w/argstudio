@@ -83,6 +83,21 @@ function reviewScenario(stage = "annotation", head = "V1") {
   vi.stubGlobal("fetch", async (url, init) => {
     if (url.endsWith("/decisions")) {
       requests.push(JSON.parse(init.body));
+      if (controls.decisionStatus === "lost") {
+        comparison.current = "written";
+        comparison.decisions = [
+          {
+            id: "written",
+            stage,
+            reason: "首次确认的裁定",
+            result: v1,
+            reviewer: "reviewer",
+            reviewed: ["evidence-1"],
+            created: "2026-01-01",
+          },
+        ];
+        throw new TypeError("connection lost");
+      }
       if (controls.decisionStatus === 409)
         return response({ code: "VERSION_CONFLICT" }, 409);
       return response({ id: "written", result: v1, epoch: 5 });
@@ -209,6 +224,7 @@ it("retains the decision ID and signals the parent when subsequent comparison fa
   button("提交定稿").click();
   await textShown("已记录裁定 written");
   await textShown("最新状态加载失败");
+  expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
   expect(confirmed).toHaveBeenCalledOnce();
   expect(findButton("提交定稿")?.disabled ?? true).toBe(true);
   controls.readStatus = 200;
@@ -220,12 +236,67 @@ it("retains the decision ID and signals the parent when subsequent comparison fa
   expect(requests).toHaveLength(1);
 });
 
+it("blocks another write of the version already published when its response was lost", async () => {
+  const { controls, requests, confirmed } = reviewScenario();
+  await textShown("采用已保存的裁定草稿 V1");
+  controls.decisionStatus = "lost";
+  await chooseEvidence("首次确认的裁定");
+  button("提交定稿").click();
+  await textShown("此版本已发布");
+  button("已核对记录，开始新的确认").click();
+  await chooseEvidence("重复确认");
+  expect(button("提交定稿").disabled).toBe(true);
+  expect(requests).toHaveLength(1);
+  expect(confirmed).not.toHaveBeenCalled();
+});
+
 const task = { id: "t1", title: "审查任务", canManage: true, teaching: true };
 function selectTask() {
   const select = root.querySelector("select");
   select.value = task.id;
   select.dispatchEvent(new Event("change"));
 }
+
+it("lets a manager switch tasks during persistent read failure without losing the first result", async () => {
+  const other = { ...task, id: "other-task", title: "另一任务" };
+  let failed = false;
+  const write = vi.fn();
+  vi.stubGlobal("fetch", async (url) => {
+    if (url.endsWith("/schedule")) {
+      write();
+      failed = true;
+      return response({ epoch: 8 });
+    }
+    if (failed && url.includes("/tasks/t1/"))
+      return response({ code: "PROVIDER_UNAVAILABLE" }, 503);
+    if (url.endsWith("/invitations")) return response([]);
+    return response([
+      {
+        id: url.includes("other-task") ? "other-item" : "item",
+        stage: "cut",
+        epoch: 7,
+        closed: false,
+      },
+    ]);
+  });
+  mount(CloudTaskManagement, { token: "teacher", tasks: [task, other] });
+  selectTask();
+  await ready("关闭提交");
+  button("关闭提交").click();
+  await nextTick();
+  button("确认更新阶段").click();
+  await textShown("阶段已更新 · item · 阶段编号 8，最新状态加载失败");
+  expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
+  const select = root.querySelector("select");
+  expect(select.disabled).toBe(false);
+  select.value = other.id;
+  select.dispatchEvent(new Event("change"));
+  await textShown("other-item");
+  selectTask();
+  await textShown("阶段已更新 · item · 阶段编号 8，最新状态加载失败");
+  expect(findButton("关闭提交")).toBeUndefined();
+  expect(write).toHaveBeenCalledOnce();
+});
 
 it.each(["success", "conflict", "lost"])(
   "handles stage write %s and reloads without submitting again",

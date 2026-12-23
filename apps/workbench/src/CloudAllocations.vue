@@ -1,0 +1,248 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
+import { useCloudWrite } from "./cloudWrite";
+
+const props = defineProps<{
+  token: string;
+  task: ApiResult<"myTasks">[number];
+  items: ApiResult<"taskProgress">;
+}>();
+const emit = defineEmits<{
+  unauthorized: [failure: ApiError];
+  changed: [];
+  readInvitations: [];
+}>();
+const api = workbenchApi(props.token);
+const people = ref<ApiResult<"participants">>();
+const inviteItems = ref<string[]>([]);
+const allocateItems = ref<string[]>([]);
+const selected = ref<ApiBody<"batchAllocate">["participants"]>([]);
+const removing = ref("");
+const actors = ref("");
+const reviewer = ref(false);
+const restricted = ref(false);
+const busy = ref(false);
+const message = ref("");
+const write = useCloudWrite();
+const { status, needsRead, uncertain } = write;
+
+async function run(action: () => Promise<unknown>) {
+  if (busy.value) return;
+  busy.value = true;
+  message.value = "";
+  try {
+    await action();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401)
+      emit("unauthorized", error);
+    else {
+      if (error instanceof ApiError && [403, 404].includes(error.status)) {
+        people.value = undefined;
+        selected.value = [];
+        emit("readInvitations");
+      }
+      message.value =
+        error instanceof Error ? error.message : "无法完成分派操作";
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function load() {
+  people.value = undefined;
+  selected.value = [];
+  removing.value = "";
+  people.value = await api.participants(props.task.id);
+}
+
+function invite() {
+  return run(async () => {
+    if (needsRead.value || uncertain.value) return;
+    const duty: ApiBody<"allocate">["targets"][number]["duty"] = reviewer.value
+      ? "reviewer"
+      : props.task.teaching
+        ? "student"
+        : "annotator";
+    const ids = [
+      ...new Set(
+        actors.value
+          .trim()
+          .split(/[\s,，]+/u)
+          .filter(Boolean),
+      ),
+    ];
+    const targets = ids.length
+      ? ids.map((actor) => ({ actor, duty, restricted: restricted.value }))
+      : [{ duty, restricted: restricted.value }];
+    const created = await write.send(
+      () =>
+        api.allocateInvitations(props.task.id, {
+          items: inviteItems.value,
+          targets,
+        }),
+      (rows) => `已创建 ${rows.length} 条邀请`,
+      "邀请创建",
+      "分派状态已变化，请重新核对",
+    );
+    if (created) actors.value = "";
+    emit("readInvitations");
+    await write.read(load);
+  });
+}
+
+function remove() {
+  return run(async () => {
+    const actor = removing.value;
+    if (!actor || needsRead.value || uncertain.value) return;
+    const result = await write.send(
+      () => api.removeParticipant(props.task.id, actor),
+      () => `已撤销 ${actor} 的任务权限`,
+      "撤销权限",
+      "参与权限已变化，请重新核对",
+    );
+    if (result) emit("changed");
+    emit("readInvitations");
+    await write.read(load);
+  });
+}
+
+function allocate() {
+  return run(async () => {
+    if (
+      needsRead.value ||
+      uncertain.value ||
+      !selected.value.length ||
+      !allocateItems.value.length
+    )
+      return;
+    const allocated = await write.send(
+      () =>
+        api.batchAllocate(props.task.id, {
+          items: allocateItems.value,
+          participants: selected.value,
+        }),
+      (rows) => `已核对 ${rows.length} 份分派`,
+      "补派",
+      "分派状态已变化，请重新核对",
+    );
+    if (allocated) emit("changed");
+    await write.read(load);
+  });
+}
+</script>
+
+<template>
+  <details class="inset">
+    <summary>邀请与批量分派</summary>
+    <form class="stack" @submit.prevent="invite">
+      <h4>新邀请</h4>
+      <label
+        >定向账号 ID（多个用逗号分隔，留空创建群邀请） <input v-model="actors"
+      /></label>
+      <label class="check"
+        ><input v-model="reviewer" type="checkbox" />邀请裁定人</label
+      >
+      <label class="check"
+        ><input
+          v-model="restricted"
+          type="checkbox"
+        />仅允许小程序私密入口分享</label
+      >
+      <fieldset>
+        <legend>直接分派指定文书（留空时，接受后待分派）</legend>
+        <label v-for="item in items" :key="item.id" class="check"
+          ><input v-model="inviteItems" type="checkbox" :value="item.id" />{{
+            item.id
+          }}</label
+        >
+      </fieldset>
+      <button :disabled="busy || needsRead || uncertain">创建邀请</button>
+    </form>
+    <div class="stack">
+      <h4>已接受的参与者</h4>
+      <button :disabled="busy" @click="run(() => write.read(load))">
+        刷新参与者
+      </button>
+      <form v-if="people?.length" class="stack" @submit.prevent="allocate">
+        <fieldset>
+          <legend>选择待补派人员</legend>
+          <label
+            v-for="person in people"
+            :key="person.invitation + ':' + person.actor"
+            class="check"
+          >
+            <input
+              v-model="selected"
+              type="checkbox"
+              :value="{ invitation: person.invitation, actor: person.actor }"
+            />
+            {{ person.display }} · {{ person.actor }} · {{ person.role }} ·
+            {{
+              person.assignments.length
+                ? `已有 ${person.assignments.length} 份`
+                : "待分派"
+            }}
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>补派文书</legend>
+          <label v-for="item in items" :key="item.id" class="check"
+            ><input
+              v-model="allocateItems"
+              type="checkbox"
+              :value="item.id"
+            />{{ item.id }}</label
+          >
+        </fieldset>
+        <button
+          :disabled="
+            busy ||
+            needsRead ||
+            uncertain ||
+            !selected.length ||
+            !allocateItems.length
+          "
+        >
+          确认批量补派
+        </button>
+      </form>
+      <p v-else-if="people">暂无已接受的参与者。</p>
+      <template v-if="people?.length">
+        <label
+          >撤销任务访问<select
+            v-model="removing"
+            :disabled="busy || needsRead || uncertain"
+          >
+            <option value="">选择参与者</option>
+            <option
+              v-for="actor in [
+                ...new Set(people.map((person) => person.actor)),
+              ]"
+              :key="actor"
+              :value="actor"
+            >
+              {{ actor }}
+            </option>
+          </select></label
+        >
+        <div v-if="removing" class="inset stack">
+          <p>确认撤销此账号在当前任务的全部分派访问。</p>
+          <button :disabled="busy || needsRead || uncertain" @click="remove">
+            确认撤销参与权限
+          </button>
+        </div>
+      </template>
+    </div>
+    <p v-if="status" role="status">{{ status }}</p>
+    <button
+      v-if="uncertain && !needsRead"
+      :disabled="busy"
+      @click="write.reset()"
+    >
+      已核对邀请和分派
+    </button>
+    <p v-if="message" role="status">{{ message }}</p>
+  </details>
+</template>

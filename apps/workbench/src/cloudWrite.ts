@@ -49,8 +49,14 @@ export function useCloudWrite() {
     try {
       await load();
       needsRead.value = readFailed.value = false;
+      return true;
     } catch (error) {
       readFailed.value = needsRead.value;
+      if (
+        readFailed.value &&
+        !(error instanceof ApiError && [401, 403, 404].includes(error.status))
+      )
+        return false;
       throw error;
     }
   }
