@@ -1,7 +1,16 @@
 import { defaultNotation } from "@arg/annotation-engine";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { type Db, type Doc, uid, current, requireThat, valid } from "./db.ts";
+import {
+  type Db,
+  type Doc,
+  canonical,
+  digest,
+  uid,
+  current,
+  requireThat,
+  valid,
+} from "./db.ts";
 import { get, post, id, versionId } from "./http.ts";
 import { validate, documentInput } from "./validation.ts";
 export async function revision(
@@ -158,8 +167,33 @@ export const documents = [
   post(
     "/documents",
     "createDocument",
-    z.strictObject({ document: documentInput }),
-    ({ db, user }, b) => put(db, user, b.document),
+    z.strictObject({ operationId: id.optional(), document: documentInput }),
+    async ({ db, user }, b) => {
+      if (!b.operationId) return put(db, user, b.document);
+      const request = digest(JSON.stringify(canonical(b.document)));
+      await db.query("select pg_advisory_xact_lock(hashtextextended($1,1))", [
+        user + ":" + b.operationId,
+      ]);
+      const prior = (
+        await db.query(
+          "select request,result from document_creates where actor=$1 and id=$2",
+          [user, b.operationId],
+        )
+      ).rows[0];
+      if (prior) {
+        requireThat(prior.request === request, 409, "OPERATION_CONFLICT");
+        return prior.result;
+      }
+      const result = await put(db, user, b.document);
+      await db.query("insert into document_creates values($1,$2,$3,$4,$5)", [
+        user,
+        b.operationId,
+        request,
+        result.documentId,
+        result,
+      ]);
+      return result;
+    },
   ),
   get("/documents/:copy", "readDocument", async ({ db, user, params: p }) => {
     const l = await library(db, user, p.copy!);
