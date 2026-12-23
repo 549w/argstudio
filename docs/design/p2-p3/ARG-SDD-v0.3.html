@@ -1,0 +1,336 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ARG · 软件设计说明书 v0.3</title><style>@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;background:#e6edf2;color:#19354b;font:14px/1.58 'PingFang SC','Microsoft YaHei',sans-serif}section{width:210mm;min-height:296.8mm;margin:16px auto;padding:13mm 16mm 17mm;background:white;position:relative;break-after:page}section:last-child{break-after:auto}header,footer{display:flex;justify-content:space-between;font:600 11px/1.6 Arial,sans-serif;letter-spacing:1.6px;color:#23695f}header{border-top:4px solid #116b62;padding-top:9px;margin-bottom:19px}footer{position:absolute;bottom:10mm;left:16mm;right:16mm;border-top:1px solid #b2c8ca;padding-top:7px}h1{font-size:29px;letter-spacing:.5px;margin:0}h2{font-size:24px;margin:4px 0 13px;color:#0b675e}h3{font-size:18px;margin:19px 0 7px}p,li{margin:9px 0;text-align:left}strong{color:#08665d}figure{margin:14px 0}img{width:100%;display:block}figcaption{font-size:12px;color:#476174;margin-top:6px}table{width:100%!important;border-collapse:collapse;font-size:13px;line-height:1.48;margin:14px 0}col{width:auto!important}td,th{padding:8px;text-align:left;border-bottom:1px solid #ccdade}th{background:#173c54;color:white}tr:nth-child(even){background:#f1f6f7}code{font:12px/1.45 Menlo,monospace;color:#145850;overflow-wrap:anywhere}pre{padding:11px 14px;background:#eff6f6;border-left:3px solid #19796d;white-space:pre-wrap}ol{padding-left:22px}li::marker{font-weight:bold;color:#14746a}section:nth-child(4) td,section:nth-child(7) td{padding:6px}section:nth-child(7) td:first-child{width:27%}section:nth-child(7) td:last-child{width:14%}section:nth-child(1) figure{width:95%;margin:auto}section:nth-child(1) p{font-size:13.6px}section:nth-child(4) p{font-size:13px}pre,pre code{font:12px/1.35 Menlo,monospace}pre{margin:8px 0;padding:7px 10px}section:nth-child(4) h3,section:nth-child(5) h3{margin:10px 0 5px}section:nth-child(4) table,section:nth-child(5) table{margin:7px 0}section:nth-child(5) td{padding:4px 6px}section:nth-child(5) p{margin:6px 0}section:nth-child(5) figure{margin:6px 0}section:nth-child(5) img{width:93%;margin:auto}section:nth-child(5) p{font-size:13px}section:nth-child(4) p{margin:5px 0}section:nth-child(4) td{padding:4px}section:nth-child(6) li{margin:5px 0}section:nth-child(6) figure{margin:6px 0}section:nth-child(6) p{font-size:13.6px}section:nth-child(4) td:nth-child(2){width:43%}section:nth-child(1) figure{width:100%}section:nth-child(1) p{font-size:14px}section:nth-child(2) td{padding:11px}section:nth-child(7) p{font-size:13.5px}@media print{body{background:white;-webkit-print-color-adjust:exact}section{margin:0}}@media screen and (max-width:790px){section{width:100%;padding:20px;min-height:0}footer{position:static;margin-top:22px}table{font-size:12px;overflow-wrap:anywhere}h1{font-size:23px}h2{font-size:21px}}</style><body><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h1 id="arg-法律论证标注与教学支持系统">ARG 法律论证标注与教学支持系统</h1>
+<h2 id="体系结构与模块划分">01　体系结构与模块划分</h2>
+<p><strong>《软件工程与计算 II》 · 2026 秋 · P2 体系结构设计 / P3 详细设计</strong> 设计说明书 v0.3　｜　软工 2 小组　｜　2026 年 12 月 19 日</p>
+<p>小王在网页端提交劳务合同案的 V7 后，响应在网络中丢失。网络恢复后，他先保存 V8，等到重试提交时已截止。<strong>裁定者看到哪一版？</strong> 若首次提交成功且分派仍有效，重试应取回 V7 的回执，V8 仍是草稿。下面追踪这次提交怎样通过系统。</p>
+<figure>
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5MDAiIGhlaWdodD0iNDg0IiB2aWV3Qm94PSIwIDAgOTAwIDQ4NCI+PGRlZnM+PG1hcmtlciBpZD0idGlwIiB2aWV3Qm94PSIwIDAgMTAgMTAiIHJlZlg9IjkiIHJlZlk9IjUiIG1hcmtlcldpZHRoPSI3IiBtYXJrZXJIZWlnaHQ9IjciIG9yaWVudD0iYXV0by1zdGFydC1yZXZlcnNlIj48cGF0aCBkPSJNMCAwTDEwIDUgMCAxMFoiIGZpbGw9IiMyMTU0NjkiLz48L21hcmtlcj48L2RlZnM+PGcgZm9udC1mYW1pbHk9IlBpbmdGYW5nIFNDLCBNaWNyb3NvZnQgWWFIZWksIHNhbnMtc2VyaWYiPjxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSI2NzgiIGhlaWdodD0iNDc2IiByeD0iOSIgZmlsbD0iI2ZjZmRmZCIgc3Ryb2tlPSIjYTRiYmNhIi8+PHRleHQgeD0iOTUiIHk9IjI5IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNzAwIiBmb250LXNpemU9IjE4IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5BUkcgICAvICAg57O757uf5YaFPC90ZXh0Pjx0ZXh0IHg9Ijc5MiIgeT0iMjkiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI3MDAiIGZvbnQtc2l6ZT0iMTgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuesrOS4ieaWueacjeWKoTwvdGV4dD48cmVjdCB4PSIxOCIgeT0iNDQiIHdpZHRoPSIyMDgiIGhlaWdodD0iNjQiIHJ4PSI5IiBmaWxsPSIjZDlmM2VhIiBzdHJva2U9IiMyODg0NzciLz48dGV4dCB4PSIxMjIuMCIgeT0iNzAiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPlZ1ZSDlt6XkvZzlj7A8L3RleHQ+PHRleHQgeD0iMTIyLjAiIHk9Ijk0IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5XZWIgwrcg5qCH5rOo5LiO5o+Q5LqkPC90ZXh0PjxyZWN0IHg9IjIzOCIgeT0iNDQiIHdpZHRoPSIyMDgiIGhlaWdodD0iNjQiIHJ4PSI5IiBmaWxsPSIjZjFmNWY5IiBzdHJva2U9IiNhZGJmY2QiLz48dGV4dCB4PSIzNDIuMCIgeT0iNzAiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkVsZWN0cm9uIOahjOmdojwvdGV4dD48dGV4dCB4PSIzNDIuMCIgeT0iOTQiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuWFseeUqOW3peS9nOWPsCDCtyDnprvnur/nqL88L3RleHQ+PHJlY3QgeD0iNDU4IiB5PSI0NCIgd2lkdGg9IjIwOCIgaGVpZ2h0PSI2NCIgcng9IjkiIGZpbGw9IiNmMWY1ZjkiIHN0cm9rZT0iI2FkYmZjZCIvPjx0ZXh0IHg9IjU2Mi4wIiB5PSI3MCIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5b6u5L+h5bCP56iL5bqPPC90ZXh0Pjx0ZXh0IHg9IjU2Mi4wIiB5PSI5NCIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+6YKA6K+3IMK3IOaOpeWPlyDCtyDov5vluqY8L3RleHQ+PHBhdGggZD0iTTEyMiAxMDhWMTUyIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48cGF0aCBkPSJNMzQyIDEwOFYxNTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHBhdGggZD0iTTU2MiAxMDhWMTUyIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjIxNCIgeT0iMTM2IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE1IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5IVFRQUyAvIEpTT048L3RleHQ+PHJlY3QgeD0iMTgiIHk9IjE1MyIgd2lkdGg9IjY0OCIgaGVpZ2h0PSIyNDciIHJ4PSI5IiBmaWxsPSIjZWFmMWY2IiBzdHJva2U9IiNhNGJiY2EiLz48dGV4dCB4PSIzNDIiIHk9IjE4MSIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIxOSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+TmVzdEpTICDmqKHlnZfljJbljZXkvZMgICAgLyAgICBIVFRQIOWFpeWPoyDCtyDkvJror53moLjpqowgwrcg6K+35rGC5qCh6aqMPC90ZXh0PjxyZWN0IHg9IjM0IiB5PSIyMTciIHdpZHRoPSIxODAiIGhlaWdodD0iNjQiIHJ4PSI5IiBmaWxsPSIjZDlmM2VhIiBzdHJva2U9IiMyODg0NzciLz48dGV4dCB4PSIxMjQuMCIgeT0iMjQzIiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNjUwIiBmb250LXNpemU9IjIwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7ouqvku73kuI7mjojmnYM8L3RleHQ+PHRleHQgeD0iMTI0LjAiIHk9IjI2NyIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5Lya6K+dIMK3IOWIhua0vuiMg+WbtDwvdGV4dD48cmVjdCB4PSIyNDAiIHk9IjIxNyIgd2lkdGg9IjIwNCIgaGVpZ2h0PSI2NCIgcng9IjkiIGZpbGw9IiNkOWYzZWEiIHN0cm9rZT0iIzI4ODQ3NyIvPjx0ZXh0IHg9IjM0Mi4wIiB5PSIyNDMiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuS7u+WKoeS4juWIhua0vjwvdGV4dD48dGV4dCB4PSIzNDIuMCIgeT0iMjY3IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7nqpflj6Mgwrcg5o+Q5LqkIMK3IOijgeWumjwvdGV4dD48cmVjdCB4PSI0NzAiIHk9IjIxNyIgd2lkdGg9IjE4MCIgaGVpZ2h0PSI2NCIgcng9IjkiIGZpbGw9IiNkOWYzZWEiIHN0cm9rZT0iIzI4ODQ3NyIvPjx0ZXh0IHg9IjU2MC4wIiB5PSIyNDMiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuaWh+S5puS4jueJiOacrDwvdGV4dD48dGV4dCB4PSI1NjAuMCIgeT0iMjY3IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7lv6vnhacgwrcg6KeE6IyDPC90ZXh0PjxwYXRoIGQ9Ik0zNDIgMTkwVjIxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHBhdGggZD0iTTEyNCAxOTBWMjE2IiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48cGF0aCBkPSJNMjQwIDI0OUgyMTUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjxwYXRoIGQ9Ik00NDQgMjQ5SDQ2OSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHJlY3QgeD0iMzQiIHk9IjMxMSIgd2lkdGg9IjE4MCIgaGVpZ2h0PSI2NCIgcng9IjkiIGZpbGw9IiNkOWYzZWEiIHN0cm9rZT0iIzI4ODQ3NyIvPjx0ZXh0IHg9IjEyNC4wIiB5PSIzMzciIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPumAmuefpTwvdGV4dD48dGV4dCB4PSIxMjQuMCIgeT0iMzYxIiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7nq5nlhoXorrDlvZUgwrcg5oqV6YCSPC90ZXh0PjxyZWN0IHg9IjI0MCIgeT0iMzExIiB3aWR0aD0iMjA0IiBoZWlnaHQ9IjY0IiByeD0iOSIgZmlsbD0iI2YxZjVmOSIgc3Ryb2tlPSIjYWRiZmNkIi8+PHRleHQgeD0iMzQyLjAiIHk9IjMzNyIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5pWZ5a2m5LiOIEFJPC90ZXh0Pjx0ZXh0IHg9IjM0Mi4wIiB5PSIzNjEiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuivhOS7tyDCtyDlm57mlL4gwrcg5YCZ6YCJPC90ZXh0PjxyZWN0IHg9IjQ3MCIgeT0iMzExIiB3aWR0aD0iMTgwIiBoZWlnaHQ9IjY0IiByeD0iOSIgZmlsbD0iI2YxZjVmOSIgc3Ryb2tlPSIjYWRiZmNkIi8+PHRleHQgeD0iNTYwLjAiIHk9IjMzNyIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5oiQ5p6c5Lqk5o2iPC90ZXh0Pjx0ZXh0IHg9IjU2MC4wIiB5PSIzNjEiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuagoemqjCDCtyDlr7zlhaXlr7zlh7o8L3RleHQ+PHBhdGggZD0iTTI2MSAyODFWMjk1SDEyNFYzMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjxwYXRoIGQ9Ik0zNDIgMjgxVjMxMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWRhc2hhcnJheT0iNiA1IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48cGF0aCBkPSJNNTYwIDMxMVYyODIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHBhdGggZD0iTTM0MiA0MDBWNDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48cmVjdCB4PSIxOCIgeT0iNDI1IiB3aWR0aD0iNjQ4IiBoZWlnaHQ9IjQzIiByeD0iOSIgZmlsbD0iIzE0M2I1NCIgc3Ryb2tlPSIjYTRiYmNhIi8+PHRleHQgeD0iMzQyIiB5PSI0NTMiIGZpbGw9IndoaXRlIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5Qb3N0Z3JlU1FMICAgIC8gICAg5YiG5rS+44CB54mI5pys44CB5o+Q5Lqk5LiO5Zue5omn5YWx55So5LqL5YqhPC90ZXh0PjxyZWN0IHg9IjcwNSIgeT0iMTUzIiB3aWR0aD0iMTg4IiBoZWlnaHQ9IjY0IiByeD0iOSIgZmlsbD0iI2YxZjVmOSIgc3Ryb2tlPSIjYWRiZmNkIi8+PHRleHQgeD0iNzk5LjAiIHk9IjE3OSIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5b6u5L+h5bmz5Y+wPC90ZXh0Pjx0ZXh0IHg9Ijc5OS4wIiB5PSIyMDMiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPueZu+W9lSDCtyDorqLpmIXmtojmga88L3RleHQ+PHBhdGggZD0iTTY2NiAxODRINzA0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjxwYXRoIGQ9Ik01NjIgNDRWMjFINjkyVjE2NUg3MDQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHJlY3QgeD0iNzA1IiB5PSIzMTAiIHdpZHRoPSIxODgiIGhlaWdodD0iNjQiIHJ4PSI5IiBmaWxsPSIjZjFmNWY5IiBzdHJva2U9IiNhZGJmY2QiLz48dGV4dCB4PSI3OTkuMCIgeT0iMzM2IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNjUwIiBmb250LXNpemU9IjIwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7mqKHlnovmnI3liqE8L3RleHQ+PHRleHQgeD0iNzk5LjAiIHk9IjM2MCIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5pyN5Yqh56uv5Y+R6LW36LCD55SoPC90ZXh0PjxwYXRoIGQ9Ik00NDQgMzUzVjM4OEg2OTBWMzQySDcwNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWRhc2hhcnJheT0iNiA1IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48L2c+PC9zdmc+" alt="图 1　ARG 系统边界与依赖。实线为本例使用的依赖，虚线为其他路径。箭头指向被调用方。" />
+<figcaption aria-hidden="true">图 1　ARG 系统边界与依赖。实线为本例使用的依赖，虚线为其他路径。箭头指向被调用方。</figcaption>
+</figure>
+<p><strong>读图</strong>　Web 与桌面共享 Vue 工作台。X6 负责显示，elkjs 按需排版；桌面用 Electron 在本机保存离线稿。小程序负责邀请、接受和进度。三个客户端只经 API 访问云端。微信核验身份后，提交使用已有会话。数据库与第三方服务不向客户端提供业务写入接口。</p>
+<p><strong>本例边界</strong>　任务是唯一协作单元。小王已接受分派，题面和规范已固定。选普通标注阶段，不启用教学、不调用模型。个人文书、任务副本和最终定稿各有独立引用。提交不会自动定稿。</p>
+<p><strong>部署边界</strong>　图中展示模块依赖，不表示执行次序。工作台、桌面宿主和小程序分别发布。后端入口与各业务模块同进程部署，模块共享事务连接。站内通知写入数据库，微信投递在事务外完成。</p>
+<p><strong>依据</strong>　设计基线 v0.56，DD-006、010、014–019、026、034–036、045。本文合并修订原 SDD §5–10 的核心流程。第 2 页解释取舍，第 3–5 页给出对象、接口及数据，第 6–7 页展示协作和实测。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 01 / 07</span></footer></section><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h2 id="架构选择与理由">02　架构选择与理由</h2>
+<h3 id="adr-01-一次提交由任务模块在单库事务中受理">ADR-01　一次提交由任务模块在单库事务中受理</h3>
+<p>法律论证图的命题、标签和嵌套关系会一起变化。假如提交只指向“当前文书”，小王在 V8 中补标 P4、P5 并建立组合关系，就会让裁定者在原本空白的 V7 交付中看到后来新增的论证。即使接口从未报错，科研记录也已失真。</p>
+<p><strong>决策</strong>　把“保存内容”和“交付哪个版本”分开。文书模块保存不可变快照，任务模块只追加版本引用。NestJS 模块化单体在同一 PostgreSQL 事务内验证分派、截止与版本，写入提交、站内提醒和可重放的回执。工作台在会话之外只传分派、版本及操作标识。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>比较方案</th>
+<th>吸引力</th>
+<th>在劳务案中的后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>提交只记分派，读取时跟随最新稿</td>
+<td>少一次版本定位</td>
+<td>V8 会替换已交 V7。无法复现当时的标注，舍弃</td>
+</tr>
+<tr>
+<td>文书、任务、回执各用独立服务和库</td>
+<td>可独立扩容与发布</td>
+<td>一个库写成、另一个未写成时需补偿或对账。四人团队要额外维护跨服务恢复流程</td>
+</tr>
+<tr>
+<td><strong>模块化单体＋版本引用</strong></td>
+<td>同一事务给出明确成败，历史不复制整篇文书</td>
+<td>保留版本占用存储。同一任务文书的并发操作可能等待同一行锁</td>
+</tr>
+</tbody>
+</table>
+<h3 id="两种看起来一样的第二次点击">两种看起来一样的第二次点击</h3>
+<ul>
+<li><strong>网络重试</strong>沿用原操作号 submit7 和原版本 ver-07。即使当前稿已更新，仍要求同一回执。</li>
+<li><strong>主动重交</strong>生成新操作号。开放期可以再交同一版，产生新的交付记录。截止后拒绝新交，最后有效提交保持不变。</li>
+</ul>
+<p>因此，按版本号去重会误伤合法重交。只给每条提交生成随机主键，又无法识别重试。正确的去重范围是 <strong>用户和操作号</strong>，再核对请求内容。</p>
+<p><strong>一个反例</strong>　若先锁定回执，再从数据库查“最新稿”，重试时仍可能返回 V8。回执必须记录首次成功的版本 ID。反过来，只保存版本 ID 而没有操作号，则无法区分一次超时重试与两次主动提交。</p>
+<h3 id="代价怎样检验">代价怎样检验</h3>
+<p>第 7 页用并发重试和主动重交验证两种身份。向回执表故意写入一条违反测试约束的数据，验证前面的提交和提醒一起回滚。若后续同一文书的锁等待显著增加，先测临界区开销，将外部投递留在事务外，再评估缩小锁范围。当前没有吞吐量结论。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 02 / 07</span></footer></section><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h2 id="对象职责与信息隐藏">03　对象职责与信息隐藏</h2>
+<h3 id="谁知道小王交的是哪一版">谁知道小王交的是哪一版</h3>
+<p>下表按一次普通提交列出运行时对象和协作关系。服务端以 TypeScript 函数和数据对象实现。每次请求的 Context 携带当前用户、路径参数和事务连接。表中的名称可直接在后端快照中查找。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>对象或协作单元</th>
+<th>掌握的信息与责任</th>
+<th>依赖及边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Action / Endpoint</td>
+<td>从请求取会话和分派 ID，解析请求体，映射 HTTP 状态</td>
+<td>调用 identify 与路由处理函数，不信任客户端传入的用户或时间</td>
+</tr>
+<tr>
+<td>assignments.write</td>
+<td>协调用例，区分保存和提交，决定重放回执、报冲突或新写入</td>
+<td>调用 owned、revision、notify，使用同一 Db。授权先于回放</td>
+</tr>
+<tr>
+<td>access.owned / itemAccess</td>
+<td>找出当前用户有效分派，锁定该份任务文书，计算本次可见的关闭状态</td>
+<td>返回 Copy 和 Item。工作台无需知道表连接和锁顺序</td>
+</tr>
+<tr>
+<td>Copy / Item</td>
+<td>Copy 表示一份分派，持有编辑头 head。Item 表示任务中的一份文书，持有题面、阶段和截止时间</td>
+<td>多个独立 Copy 可对应同一 Item。不同 Item 可以分别截止</td>
+</tr>
+<tr>
+<td>documents.revision</td>
+<td>以副本和版本组成的键读取 Doc 快照</td>
+<td>不判断任务截止，不访问教学答案</td>
+</tr>
+<tr>
+<td>Submission / 操作回执</td>
+<td>提交记录回答“交过什么”。回执回答“这次操作以前是否成功”</td>
+<td>前者供裁定按阶段读取，后者供原请求重放。保存也有回执，却不产生提交</td>
+</tr>
+</tbody>
+</table>
+<h3 id="信息隐藏实例-截止规则">信息隐藏实例　截止规则</h3>
+<p>同一任务中的文书可能处于不同阶段。掌握当前阶段、手动关闭状态和生效截止时间的是 <strong>Item 所属的任务文书模块</strong>。它在取得文书锁后用服务端时间判断。itemAccess 先计算是否关闭，write 只对未命中回执的新操作执行关闭拒绝。若一发现已关闭就退出，连旧回执也取不回来。</p>
+<p>若产品改为“截止毫秒仍可交”，现有快照需要一起改 <strong>access.itemAccess 的按需判断和 notifications.deadlines 的定时判断</strong>，并核对定时查询的候选条件。建议在这两处共用纯函数 <code>isDue(deadline: Date | null, nowMs: number): boolean</code>，把非空时的 <code>nowMs &gt;= deadline.getTime()</code> 换为严格大于。该函数是待提取的设计，当前两处各有判断。</p>
+<p><strong>变更验收</strong>　分别在同一初态调用两条路径。新规则下 D 时首交应成功且定时检查不得关闭，D 后 1 毫秒两条路径均判为到期。原规则结果见第 7 页。</p>
+<p><strong>保持不变</strong>　手动关闭仍优先。请求 DTO、工作台、回执键、文书快照和裁定查询都无需改动。若只是教师调整某次截止时间，只改该 Item 的安排，不改代码。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 03 / 07</span></footer></section><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h2 id="接口与数据设计">04　接口与数据设计</h2>
+<h3 id="从-http-到业务层">4.1　从 HTTP 到业务层</h3>
+<pre class="http"><code>POST /assignments/a1/submissions
+Authorization: Bearer &lt;有效会话&gt;
+Content-Type: application/json
+
+{&quot;operationId&quot;:&quot;submit7&quot;,&quot;versionId&quot;:&quot;ver-07&quot;}</code></pre>
+<p>路由 submitVersion 从会话取得 demo-student。下列为 TypeScript 接口摘录，write 仅展开提交分支。业务拒绝抛出 Failure，HTTP 层另处理校验和数据库异常。</p>
+<pre class="typescript"><code>type Db = PoolClient
+type Context = { db: Db, user: string, token: string,
+                 params: Record&lt;string, string&gt; }
+type Submit = { operationId: string, versionId: string }
+type Receipt = { id: string, assignmentId: string, versionId: string }
+
+// 业务与任务访问
+write(ctx: Context, b: Submit): Promise&lt;Receipt&gt;
+itemAccess(db: Db, item: string, user: string,
+  manager?: boolean | &quot;schedule&quot; | &quot;teacher&quot;): Promise&lt;Item&gt;
+transaction&lt;T&gt;(pool: Pool, run: (db: Db) =&gt; Promise&lt;T&gt;): Promise&lt;T&gt;
+identify(db: Db, token: string, logout?: boolean): Promise&lt;string&gt;
+owned(db: Db, user: string, copy: string): Promise&lt;{a: Copy, item: Item}&gt;
+revision(db: Db, copy: string, version: string): Promise&lt;Doc&gt;
+notify(db: Db, task: string, actor: string, kind: string,
+       copy?: string): Promise&lt;void&gt;</code></pre>
+<h3 id="这次调用会得到什么">4.2　这次调用会得到什么</h3>
+<p><code>write(ctx, {operationId:"submit7", versionId:"ver-07"})</code> 中，ctx.params.id 为 a1。成功返回 HTTP 200 和下列 JSON，S7 是实际生成 ID 的示例简写。原样重试返回同一 ID。</p>
+<pre class="json"><code>{&quot;id&quot;:&quot;S7&quot;,&quot;assignmentId&quot;:&quot;a1&quot;,&quot;versionId&quot;:&quot;ver-07&quot;}</code></pre>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>失败条件</th>
+<th>HTTP 与错误代码</th>
+<th>调用方处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>会话失效 / 分派无权访问</td>
+<td>401 UNAUTHENTICATED / 403 FORBIDDEN</td>
+<td>重新认证或核对账号，不回显旧回执</td>
+</tr>
+<tr>
+<td>请求字段不合法</td>
+<td>400 INVALID_REQUEST</td>
+<td>修正参数，保留草稿</td>
+</tr>
+<tr>
+<td>同一操作号换版本</td>
+<td>409 OPERATION_CONFLICT</td>
+<td>不当作成功，不自动替换请求</td>
+</tr>
+<tr>
+<td>已关闭或裁定者提交</td>
+<td>409 CLOSED</td>
+<td>保留本机修改，刷新安排</td>
+</tr>
+<tr>
+<td>版本不存在或阶段不同</td>
+<td>409 VERSION_CONFLICT</td>
+<td>重新读取分派，核对版本</td>
+</tr>
+<tr>
+<td>本例注入的回执写入失败</td>
+<td>500 INTERNAL_ERROR</td>
+<td>核实结果，重试沿用原操作号</td>
+</tr>
+</tbody>
+</table>
+<p>表中错误名均表示单字段 JSON，例如 <code>{"code":"CLOSED"}</code>。本例题面不一致也返回 400。服务端判定有效性，客户端按钮仅作提示。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 04 / 07</span></footer></section><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h2 id="接口与数据设计-续">04　接口与数据设计 · 续</h2>
+<h3 id="数据层的供需关系">4.3　数据层的供需关系</h3>
+<p><code>owned(db, "demo-student", "a1")</code> 查 assignments，调用 itemAccess 锁定 cases 中的 td1，返回有效分派和任务文书；无权时抛出 FORBIDDEN。write 直接用同一 Db 执行下列参数化查询。</p>
+<pre class="typescript"><code>// 本流程使用的文本参数子集，结果集为行数组
+db.query&lt;R extends QueryResultRow&gt;(text: string, values: string[]):
+    Promise&lt;QueryResult&lt;R&gt;&gt;
+type Prior = { request: string, result: Receipt }
+type Phase = { phase: string | null }
+const prior = await db.query&lt;Prior&gt;(
+  &quot;SELECT request,result FROM operations WHERE actor=$1 AND id=$2&quot;,
+  [&quot;demo-student&quot;, &quot;submit7&quot;])</code></pre>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>调用与绑定值</th>
+<th>读取或写入</th>
+<th>正常与空结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>query，demo-student:submit7</td>
+<td>pg_advisory_xact_lock，按请求键串行</td>
+<td>获锁后再查回执；锁随事务释放</td>
+</tr>
+<tr>
+<td>query&lt;Prior&gt;，用户、submit7</td>
+<td>operations.request、result</td>
+<td>有行比对请求摘要，空行走新提交</td>
+</tr>
+<tr>
+<td>query&lt;Phase&gt;，a1、ver-07</td>
+<td>revisions.phase</td>
+<td>须等于 cases.stage，空行或异阶段返回 409</td>
+</tr>
+<tr>
+<td>query，S7、a1、ver-07、annotation</td>
+<td>写 submissions 的 id、copy、version、stage</td>
+<td>成功写一行，不修改 head；失败回滚</td>
+</tr>
+<tr>
+<td>query，用户、submit7、摘要、a1、序列化回执</td>
+<td>追加 operations</td>
+<td>与交付原子写入，失败则整体回滚</td>
+</tr>
+</tbody>
+</table>
+<p><code>revision(db, "a1", "ver-07")</code> 读 revisions.body，缺失报 VERSION_CONFLICT。 <code>notify(db, "t1", "teacher", "submitted")</code> 写 notices，成功无返回值。</p>
+<h3 id="哪些数据能变哪些必须保留">4.4　哪些数据能变，哪些必须保留</h3>
+<figure>
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5MDAiIGhlaWdodD0iMTk2IiB2aWV3Qm94PSIwIDAgOTAwIDE5NiI+PGRlZnM+PG1hcmtlciBpZD0idGlwIiB2aWV3Qm94PSIwIDAgMTAgMTAiIHJlZlg9IjkiIHJlZlk9IjUiIG1hcmtlcldpZHRoPSI3IiBtYXJrZXJIZWlnaHQ9IjciIG9yaWVudD0iYXV0by1zdGFydC1yZXZlcnNlIj48cGF0aCBkPSJNMCAwTDEwIDUgMCAxMFoiIGZpbGw9IiMyMTU0NjkiLz48L21hcmtlcj48L2RlZnM+PGcgZm9udC1mYW1pbHk9IlBpbmdGYW5nIFNDLCBNaWNyb3NvZnQgWWFIZWksIHNhbnMtc2VyaWYiPjxyZWN0IHg9IjMiIHk9IjgiIHdpZHRoPSIxOTQiIGhlaWdodD0iNjQiIHJ4PSI5IiBmaWxsPSIjZjFmNWY5IiBzdHJva2U9IiNhZGJmY2QiLz48dGV4dCB4PSIxMDAuMCIgeT0iMzQiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPmNhc2VzPC90ZXh0Pjx0ZXh0IHg9IjEwMC4wIiB5PSI1OCIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+aWQgwrcgc3RhZ2UgwrcgZGVhZGxpbmU8L3RleHQ+PHJlY3QgeD0iMjkzIiB5PSI4IiB3aWR0aD0iMjY2IiBoZWlnaHQ9IjY0IiByeD0iOSIgZmlsbD0iI2Q5ZjNlYSIgc3Ryb2tlPSIjMjg4NDc3Ii8+PHRleHQgeD0iNDI2LjAiIHk9IjM0IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNjUwIiBmb250LXNpemU9IjIwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5hc3NpZ25tZW50czwvdGV4dD48dGV4dCB4PSI0MjYuMCIgeT0iNTgiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPmlkIMK3IGl0ZW0gwrcgYWN0b3IgwrcgaGVhZDwvdGV4dD48cmVjdCB4PSI2ODUiIHk9IjgiIHdpZHRoPSIyMTIiIGhlaWdodD0iNjQiIHJ4PSI5IiBmaWxsPSIjZjFmNWY5IiBzdHJva2U9IiNhZGJmY2QiLz48dGV4dCB4PSI3OTEuMCIgeT0iMzQiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnJldmlzaW9uczwvdGV4dD48dGV4dCB4PSI3OTEuMCIgeT0iNTgiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPihjb3B5LCBpZCkgwrcgcGhhc2UgwrcgYm9keTwvdGV4dD48cmVjdCB4PSIxMiIgeT0iMTIzIiB3aWR0aD0iMjQ2IiBoZWlnaHQ9IjY0IiByeD0iOSIgZmlsbD0iI2YxZjVmOSIgc3Ryb2tlPSIjYWRiZmNkIi8+PHRleHQgeD0iMTM1LjAiIHk9IjE0OSIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+b3BlcmF0aW9uczwvdGV4dD48dGV4dCB4PSIxMzUuMCIgeT0iMTczIiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4oYWN0b3IsIGlkKSDCtyByZXF1ZXN0IMK3IHJlc3VsdDwvdGV4dD48cmVjdCB4PSI1ODIiIHk9IjEyMyIgd2lkdGg9IjMwMCIgaGVpZ2h0PSI2NCIgcng9IjkiIGZpbGw9IiNkOWYzZWEiIHN0cm9rZT0iIzI4ODQ3NyIvPjx0ZXh0IHg9IjczMi4wIiB5PSIxNDkiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnN1Ym1pc3Npb25zPC90ZXh0Pjx0ZXh0IHg9IjczMi4wIiB5PSIxNzMiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPmlkIMK3IGNvcHkgwrcgdmVyc2lvbiDCtyBzdGFnZSDCtyBzZXE8L3RleHQ+PHBhdGggZD0iTTE5NyA0MEgyOTMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIC8+PHRleHQgeD0iMjQ0IiB5PSIyOSIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MSDlr7kgMC4uKjwvdGV4dD48cGF0aCBkPSJNNTU5IDQwSDY4NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgLz48dGV4dCB4PSI2MjIiIHk9IjI2IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE1IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5oZWFkIOaMh+S4gOeJiDwvdGV4dD48cGF0aCBkPSJNNzkyIDcyVjEyMyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgLz48dGV4dCB4PSI4NDMiIHk9IjEwMyIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MC4uKiDmrKHmj5DkuqQ8L3RleHQ+PHBhdGggZD0iTTQzMiA3MlYxMDFINjQwVjEyMyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgLz48dGV4dCB4PSI1MjMiIHk9Ijk0IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE1IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7mr4/ku73liIbmtL4gMC4uKiDmrKHmj5DkuqQ8L3RleHQ+PHBhdGggZD0iTTI1OCAxNTZINTgyIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjQyMCIgeT0iMTQ1IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7mj5DkuqTlm57miaflhoXlkKvkuIDkuKrmj5DkuqQgSUQ8L3RleHQ+PC9nPjwvc3ZnPg==" alt="图 2　提交所需的数据关系。连线旁的文字表示基数，虚线表示按内容追踪的逻辑引用。" />
+<figcaption aria-hidden="true">图 2　提交所需的数据关系。连线旁的文字表示基数，虚线表示按内容追踪的逻辑引用。</figcaption>
+</figure>
+<p><strong>复合外键</strong>　assignments 的 (id, head) 与 submissions 的 (copy, version) 均引用 revisions 的 (copy, id)。前者可移动，后者保留历史。裁定按任务文书及阶段筛选，按参与者取 seq 最大的一条，不能按客户端时间挑选。</p>
+<p><strong>回执边界</strong>　operations 以 (actor, id) 为主键，request 来自分派 ID 与规范化请求体的摘要。result 为 JSON，内含提交 ID，未设置到 submissions 的独立外键。保存和提交都用这张表。身份和分派权限必须在读取回执前重验。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 05 / 07</span></footer></section><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h2 id="对象协作与验证">05　对象协作与验证</h2>
+<h3 id="截止前完成提交截止后取回回执">5.1　截止前完成提交，截止后取回回执</h3>
+<figure>
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5MDAiIGhlaWdodD0iNDA1IiB2aWV3Qm94PSIwIDAgOTAwIDQwNSI+PGRlZnM+PG1hcmtlciBpZD0idGlwIiB2aWV3Qm94PSIwIDAgMTAgMTAiIHJlZlg9IjkiIHJlZlk9IjUiIG1hcmtlcldpZHRoPSI3IiBtYXJrZXJIZWlnaHQ9IjciIG9yaWVudD0iYXV0by1zdGFydC1yZXZlcnNlIj48cGF0aCBkPSJNMCAwTDEwIDUgMCAxMFoiIGZpbGw9IiMyMTU0NjkiLz48L21hcmtlcj48L2RlZnM+PGcgZm9udC1mYW1pbHk9IlBpbmdGYW5nIFNDLCBNaWNyb3NvZnQgWWFIZWksIHNhbnMtc2VyaWYiPjxyZWN0IHg9IjYiIHk9IjUiIHdpZHRoPSIxNTgiIGhlaWdodD0iMzkiIHJ4PSI5IiBmaWxsPSIjZGRmM2VlIiBzdHJva2U9IiNhNGJiY2EiLz48dGV4dCB4PSI4NSIgeT0iMzEiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMTgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuW3peS9nOWPsDwvdGV4dD48cGF0aCBkPSJNODUgNDRWNDAwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIC8+PHJlY3QgeD0iMjU0IiB5PSI1IiB3aWR0aD0iMTU4IiBoZWlnaHQ9IjM5IiByeD0iOSIgZmlsbD0iI2RkZjNlZSIgc3Ryb2tlPSIjYTRiYmNhIi8+PHRleHQgeD0iMzMzIiB5PSIzMSIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIxOCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+QWN0aW9uLnJ1bjwvdGV4dD48cGF0aCBkPSJNMzMzIDQ0VjQwMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWRhc2hhcnJheT0iNiA1IiAvPjxyZWN0IHg9IjQ3NCIgeT0iNSIgd2lkdGg9IjE1OCIgaGVpZ2h0PSIzOSIgcng9IjkiIGZpbGw9IiNkZGYzZWUiIHN0cm9rZT0iI2E0YmJjYSIvPjx0ZXh0IHg9IjU1MyIgeT0iMzEiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI2NTAiIGZvbnQtc2l6ZT0iMTgiIHRleHQtYW5jaG9yPSJtaWRkbGUiPndyaXRlPC90ZXh0PjxwYXRoIGQ9Ik01NTMgNDRWNDAwIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIC8+PHJlY3QgeD0iNzIyIiB5PSI1IiB3aWR0aD0iMTU4IiBoZWlnaHQ9IjM5IiByeD0iOSIgZmlsbD0iI2RkZjNlZSIgc3Ryb2tlPSIjYTRiYmNhIi8+PHRleHQgeD0iODAxIiB5PSIzMSIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjY1MCIgZm9udC1zaXplPSIxOCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+UG9zdGdyZVNRTDwvdGV4dD48cGF0aCBkPSJNODAxIDQ0VjQwMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWRhc2hhcnJheT0iNiA1IiAvPjxwYXRoIGQ9Ik04NSA3NEgzMzMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjIwOS4wIiB5PSI2OCIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+UE9TVCDCtyBhMSAvIHN1Ym1pdDcgLyBWNzwvdGV4dD48cGF0aCBkPSJNMzMzIDEwM0g4MDEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjxyZWN0IHg9IjQzNS4wIiB5PSI4MyIgd2lkdGg9IjI2NCIgaGVpZ2h0PSIxNyIgcng9IjkiIGZpbGw9IndoaXRlIiBzdHJva2U9Im5vbmUiLz48dGV4dCB4PSI1NjcuMCIgeT0iOTciIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkJFR0lOICDCtyAg5oyJ5Lya6K+d5pGY6KaB5p+l6K+i55So5oi3PC90ZXh0PjxwYXRoIGQ9Ik0zMzMgMTMySDU1MyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjE1NDY5IiBzdHJva2Utd2lkdGg9IjEuOCIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHRleHQgeD0iNDQzLjAiIHk9IjEyNiIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+d3JpdGUoY3R4LCBiKTwvdGV4dD48cGF0aCBkPSJNNTUzIDE2MUg4MDEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjY3Ny4wIiB5PSIxNTUiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPumUgeWumiB0ZDHvvIzor7vlj5bliIbmtL4gYTE8L3RleHQ+PHBhdGggZD0iTTU1MyAxOTBIODAxIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48dGV4dCB4PSI2NzcuMCIgeT0iMTg0IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7lj5bmk43kvZzplIHvvIzmn6Xljoblj7Llm57miac8L3RleHQ+PHBhdGggZD0iTTgwMSAyMTlINTUzIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjY3Ny4wIiB5PSIyMTMiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuepuue7k+aenDwvdGV4dD48cGF0aCBkPSJNNTUzIDI0OEg4MDEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjY3Ny4wIiB5PSIyNDIiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPuaguOmqjOmYtuaute+8jOivu+WPliBWNyDkuI7popjpnaI8L3RleHQ+PHBhdGggZD0iTTU1MyAyNzdIODAxIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48dGV4dCB4PSI2NzcuMCIgeT0iMjcxIiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7lhpnmj5DkuqTjgIHnq5nlhoXmj5DphpLlkozlm57miac8L3RleHQ+PHBhdGggZD0iTTU1MyAzMDZIMzMzIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtZGFzaGFycmF5PSI2IDUiIG1hcmtlci1lbmQ9InVybCgjdGlwKSIvPjx0ZXh0IHg9IjQ0My4wIiB5PSIzMDAiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPlJlY2VpcHQgwrcgUzc8L3RleHQ+PHBhdGggZD0iTTMzMyAzMzVIODAxIiBmaWxsPSJub25lIiBzdHJva2U9IiMyMTU0NjkiIHN0cm9rZS13aWR0aD0iMS44IiBtYXJrZXItZW5kPSJ1cmwoI3RpcCkiLz48cmVjdCB4PSI0MzUuMCIgeT0iMzE1IiB3aWR0aD0iMjY0IiBoZWlnaHQ9IjE3IiByeD0iOSIgZmlsbD0id2hpdGUiIHN0cm9rZT0ibm9uZSIvPjx0ZXh0IHg9IjU2Ny4wIiB5PSIzMjkiIGZpbGw9IiMxNjM2NTAiIGZvbnQtd2VpZ2h0PSI1MDAiIGZvbnQtc2l6ZT0iMTYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkNPTU1JVDwvdGV4dD48cGF0aCBkPSJNODAxIDM2NEgzMzMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHJlY3QgeD0iNDM1LjAiIHk9IjM0NCIgd2lkdGg9IjI2NCIgaGVpZ2h0PSIxNyIgcng9IjkiIGZpbGw9IndoaXRlIiBzdHJva2U9Im5vbmUiLz48dGV4dCB4PSI1NjcuMCIgeT0iMzU4IiBmaWxsPSIjMTYzNjUwIiBmb250LXdlaWdodD0iNTAwIiBmb250LXNpemU9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7mj5DkuqTmiJDlip88L3RleHQ+PHBhdGggZD0iTTMzMyAzOTNIODUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIxNTQ2OSIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1kYXNoYXJyYXk9IjYgNSIgbWFya2VyLWVuZD0idXJsKCN0aXApIi8+PHRleHQgeD0iMjA5LjAiIHk9IjM4NyIgZmlsbD0iIzE2MzY1MCIgZm9udC13ZWlnaHQ9IjUwMCIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MjAwIMK3IFM3IC8gYTEgLyBWNzwvdGV4dD48L2c+PC9zdmc+" alt="图 3　普通提交的调用时序。横向实线为调用，虚线为返回。重复与失败分支在图下展开。" />
+<figcaption aria-hidden="true">图 3　普通提交的调用时序。横向实线为调用，虚线为返回。重复与失败分支在图下展开。</figcaption>
+</figure>
+<ol type="1">
+<li><strong>确认操作者。</strong> Action 在 transaction 回调内通过 identify 验证会话。路由校验请求体并交给 write。owned 校验分派、锁定 td1、读取关闭状态，复核 a1 仍有效。此处取得的服务端时间决定是否已到期。</li>
+<li><strong>判定是不是同一件事。</strong> write 在事务内取得操作锁并查 operations。相同操作号且内容相同，直接返回已有结果；内容不同，返回 OPERATION_CONFLICT。两种路径都跳过新建提交。</li>
+<li><strong>仅对新提交检查资格。</strong> 本例为标注者，窗口必须仍开放。读取 ver-07 的阶段和原文并核对题面，插入 S7。本例未启用教学，automatic 直接返回。通知写入站内表，回执与 S7 同一事务提交。对外投递不决定提交是否成立。</li>
+<li><strong>还原丢失响应。</strong> 假定 COMMIT 成功但客户端没收到响应。保存 V8 只推进 head。截止后用原请求重试，步骤 2 返回 S7；换新操作号交 V8 则在步骤 3 收到 CLOSED。此时裁定者读取 V7，编辑器仍能打开 V8。</li>
+</ol>
+<p><strong>读回验证</strong>　分派详情按副本与阶段查询最新提交，和编辑头分别显示。下式对应 access.summary，参数为 a1、annotation。无记录时 submittedVersionId 为空。</p>
+<pre class="sql"><code>SELECT version FROM submissions
+WHERE copy = $1 AND stage = $2 ORDER BY seq DESC LIMIT 1</code></pre>
+<p><strong>裁定端复核</strong>　裁定者 GET /assignments/a2/comparison。reviewed 按 td1、annotation 查出每人的最新提交，再按 (copy, version) 连接快照。实测仅返回小王一行，提交 ID 为 S7，正文仍是无标注的 V7，保存的 V8 已有标注。</p>
+<p><strong>为什么并发也只写一份？</strong> 同一文书的行锁让窗口调整与提交依次判定。操作锁使另一个相同请求在首笔事务结束后查回执，复合主键再约束唯一性。若首笔回滚，则没有成功回执，重试按届时窗口重新判断。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 06 / 07</span></footer></section><section><header><span>ARG　 /　 ARGUMENT STUDIO</span><span>SOFTWARE DESIGN　 ·　 P2 + P3</span></header><main><h2 id="对象协作与验证-续">05　对象协作与验证 · 续</h2>
+<h3 id="用十组独立实验核对响应与落库">5.2　用十组独立实验核对响应与落库</h3>
+<p>2026-12-19，NestJS 回环 HTTP、PostgreSQL 17.12、Vitest 4.1.12。每行新建独立 schema，迁移并装入劳务案，demo-student 接受 demo 得到 a1。D 为北京时间 18:00:00.000。固定应用时钟，默认 D 前 1 毫秒，数据库记录时间不作为判定依据。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>场景 / 测试名</th>
+<th>操作与实测响应</th>
+<th>S / O / M</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>正常 first</td>
+<td>提交 ver-07 → 200，取得新回执</td>
+<td>1 / 1 / 1</td>
+</tr>
+<tr>
+<td>恰好截止 deadline</td>
+<td>D 首交 → 409 CLOSED</td>
+<td>0 / 0 / 0</td>
+</tr>
+<tr>
+<td>截止后 late</td>
+<td>D 后 1 毫秒首交 → 409 CLOSED</td>
+<td>0 / 0 / 0</td>
+</tr>
+<tr>
+<td>丢响应重试 retry</td>
+<td>首交 200，另存 V8，D 后原请求 200 同回执，新交 409 CLOSED</td>
+<td>1 / 1 / 1</td>
+</tr>
+<tr>
+<td>同时提交 parallel</td>
+<td>并发发两次相同请求 → 200、200，ID 相同</td>
+<td>1 / 1 / 1</td>
+</tr>
+<tr>
+<td>操作号复用 reused</td>
+<td>首交 200，同号改版本 → 409 OPERATION_CONFLICT</td>
+<td>1 / 1 / 1</td>
+</tr>
+<tr>
+<td>他人分派 other</td>
+<td>other 请求 a1 → 403 FORBIDDEN</td>
+<td>0 / 0 / 0</td>
+</tr>
+<tr>
+<td>版本缺失 wrongVersion</td>
+<td>引用 absent → 409 VERSION_CONFLICT</td>
+<td>0 / 0 / 0</td>
+</tr>
+<tr>
+<td>主动重交 resubmit</td>
+<td>同版换号 → 200、200，裁定只读第二条</td>
+<td>2 / 2 / 2</td>
+</tr>
+<tr>
+<td>回执写失败 rollback</td>
+<td>注入检查约束，末次写入失败 → 500 INTERNAL_ERROR</td>
+<td>0 / 0 / 0</td>
+</tr>
+</tbody>
+</table>
+<p><strong>计数口径</strong>　S 为 submissions 行数，O 为 operations 中排除 save8 后的行数，M 为 notices 中 kind 为 submitted 的行数。retry 用忽略首个成功响应再重发来模拟掉线，V8 是新版本的别称。retry 与 resubmit 另设裁定分派 a2。未模拟物理断网或真实微信认证。</p>
+<p><strong>边界发现</strong>　deadline 和 late 都拒绝提交，但按需关闭的更新随异常回滚，实测 closed 仍为 false。retry 返回既有回执时事务成功，closed 为 true。读取窗口应同时看截止时间与关闭标志。后台 deadlines 可独立落库；本实验没有测量轮询延迟。</p>
+<h3 id="证据与适用范围">5.3　证据与适用范围</h3>
+<p>后端 PR #2 快照 <strong>0e4c3ba</strong> 的原有 12 项服务测试和随附 10 项专项测试全部通过。该快照仍保留旧空间逻辑，本例只用个人任务。主线 <strong>f848ff0</strong> 未合入该服务，主线 Mock 也不覆盖全部错误。测试结论仅限标明的版本，不能据此认定三端已验收。</p>
+<p><strong>核查路径</strong>　apps/server/src 下 app.ts、assignments.ts 的 write、access.ts 的 owned 与 itemAccess、review.ts 的裁定查询、notifications.ts 的 deadlines；表约束见 apps/server/migrations。复测命令、断言和运行记录见随附 evidence 目录。</p>
+</main><footer><span>软件工程与计算 II　 /　 2026 秋</span><span>ARG　 v0.3　　 07 / 07</span></footer></section></body></html>
