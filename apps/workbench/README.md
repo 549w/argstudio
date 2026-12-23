@@ -1,5 +1,7 @@
 # ARG Web 工作台
 
+[第三轮验收记录](final-acceptance.md)记录回归命令、真实服务走查和外部依赖。
+
 本工作台与 [Electron 桌面端](../desktop/README.md)共用 Vue 3、TypeScript、Vite、AntV X6 和 elkjs。日常启动使用 Node.js 24.14 及以上的 24 系列或 26 系列和 pnpm 12.4.2。
 
 ```sh

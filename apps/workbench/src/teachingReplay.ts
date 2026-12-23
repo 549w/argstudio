@@ -3,13 +3,50 @@ import {
   textAt,
   type ArgumentDocument,
 } from "@arg/annotation-engine";
+import type { ApiResult } from "./api";
 
 export type ReplayEvent = {
   at: number;
   description: string;
   fragments: string[];
+  document?: ArgumentDocument;
 };
-export type Replay = { events: ReplayEvent[]; gap: boolean };
+export type Replay = { events: ReplayEvent[]; gap: boolean; missing?: string };
+
+export function cloudReplay(result: ApiResult<"replay">): Replay {
+  const versions = new Map(
+    result.versions.map((document) => [document.versionId, document]),
+  );
+  const events = result.events.flatMap(({ seq, atMs, action }) => {
+    if (
+      typeof seq !== "number" ||
+      typeof atMs !== "number" ||
+      !action ||
+      typeof action !== "object"
+    )
+      return [];
+    const { kind, version, element } = action as Record<string, unknown>;
+    if (typeof kind !== "string" || typeof version !== "string") return [];
+    const document = versions.get(version);
+    const mark = document?.annotations.find(({ id }) => id === element);
+    return [
+      {
+        at: atMs,
+        description: `${seq} · ${kind}${typeof element === "string" ? " · " + element : ""}`,
+        fragments:
+          document && mark ? [textAt(document.source.text, mark.span)] : [],
+        document,
+      },
+    ];
+  });
+  return {
+    events,
+    gap: Boolean(result.gaps.length || events.length !== result.events.length),
+    missing: result.gaps
+      .map(([from, to]) => (from === to ? String(from) : `${from}–${to}`))
+      .join("、"),
+  };
+}
 
 function key(owner: string, id: string) {
   return `arg.exercise-replay.${owner}.${id}`;

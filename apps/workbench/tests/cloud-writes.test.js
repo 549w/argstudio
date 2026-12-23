@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import CloudReview from "../src/CloudReview.vue";
 import CloudTaskManagement from "../src/CloudTaskManagement.vue";
 import CloudTeaching from "../src/CloudTeaching.vue";
+import CloudPersonalLibrary from "../src/CloudPersonalLibrary.vue";
 import DeviceLogin from "../src/DeviceLogin.vue";
 import labor from "../../../packages/contracts/examples/labor.json";
 
@@ -83,6 +84,21 @@ function reviewScenario(stage = "annotation", head = "V1") {
   vi.stubGlobal("fetch", async (url, init) => {
     if (url.endsWith("/decisions")) {
       requests.push(JSON.parse(init.body));
+      if (controls.decisionStatus === "lost") {
+        comparison.current = "written";
+        comparison.decisions = [
+          {
+            id: "written",
+            stage,
+            reason: "首次确认的裁定",
+            result: v1,
+            reviewer: "reviewer",
+            reviewed: ["evidence-1"],
+            created: "2026-01-01",
+          },
+        ];
+        throw new TypeError("connection lost");
+      }
       if (controls.decisionStatus === 409)
         return response({ code: "VERSION_CONFLICT" }, 409);
       return response({ id: "written", result: v1, epoch: 5 });
@@ -209,6 +225,7 @@ it("retains the decision ID and signals the parent when subsequent comparison fa
   button("提交定稿").click();
   await textShown("已记录裁定 written");
   await textShown("最新状态加载失败");
+  expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
   expect(confirmed).toHaveBeenCalledOnce();
   expect(findButton("提交定稿")?.disabled ?? true).toBe(true);
   controls.readStatus = 200;
@@ -220,12 +237,67 @@ it("retains the decision ID and signals the parent when subsequent comparison fa
   expect(requests).toHaveLength(1);
 });
 
+it("blocks another write of the version already published when its response was lost", async () => {
+  const { controls, requests, confirmed } = reviewScenario();
+  await textShown("采用已保存的裁定草稿 V1");
+  controls.decisionStatus = "lost";
+  await chooseEvidence("首次确认的裁定");
+  button("提交定稿").click();
+  await textShown("此版本已发布");
+  button("已核对记录，开始新的确认").click();
+  await chooseEvidence("重复确认");
+  expect(button("提交定稿").disabled).toBe(true);
+  expect(requests).toHaveLength(1);
+  expect(confirmed).not.toHaveBeenCalled();
+});
+
 const task = { id: "t1", title: "审查任务", canManage: true, teaching: true };
 function selectTask() {
   const select = root.querySelector("select");
   select.value = task.id;
   select.dispatchEvent(new Event("change"));
 }
+
+it("lets a manager switch tasks during persistent read failure without losing the first result", async () => {
+  const other = { ...task, id: "other-task", title: "另一任务" };
+  let failed = false;
+  const write = vi.fn();
+  vi.stubGlobal("fetch", async (url) => {
+    if (url.endsWith("/schedule")) {
+      write();
+      failed = true;
+      return response({ epoch: 8 });
+    }
+    if (failed && url.includes("/tasks/t1/"))
+      return response({ code: "PROVIDER_UNAVAILABLE" }, 503);
+    if (url.endsWith("/invitations")) return response([]);
+    return response([
+      {
+        id: url.includes("other-task") ? "other-item" : "item",
+        stage: "cut",
+        epoch: 7,
+        closed: false,
+      },
+    ]);
+  });
+  mount(CloudTaskManagement, { token: "teacher", tasks: [task, other] });
+  selectTask();
+  await ready("关闭提交");
+  button("关闭提交").click();
+  await nextTick();
+  button("确认更新阶段").click();
+  await textShown("阶段已更新 · item · 阶段编号 8，最新状态加载失败");
+  expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
+  const select = root.querySelector("select");
+  expect(select.disabled).toBe(false);
+  select.value = other.id;
+  select.dispatchEvent(new Event("change"));
+  await textShown("other-item");
+  selectTask();
+  await textShown("阶段已更新 · item · 阶段编号 8，最新状态加载失败");
+  expect(findButton("关闭提交")).toBeUndefined();
+  expect(write).toHaveBeenCalledOnce();
+});
 
 it.each(["success", "conflict", "lost"])(
   "handles stage write %s and reloads without submitting again",
@@ -407,4 +479,116 @@ it("does not connect a late approval after cancellation and revokes its session"
   );
   expect(cancel).toHaveBeenCalledExactlyOnceWith(proof);
   expect(connect).not.toHaveBeenCalled();
+});
+
+const storedPolicy = {
+  mode: "practice",
+  feedback: "manual",
+  grading: "rules",
+  studentAI: false,
+  record: true,
+};
+
+it("reads and updates the policy of an existing lesson item", async () => {
+  const writes = [];
+  vi.stubGlobal("fetch", async (url, init) => {
+    if (url.endsWith("/learning/query"))
+      return response([
+        {
+          item: "item",
+          metadata: { title: "劳务练习" },
+          students: [],
+          submitted: 0,
+          graded: 0,
+        },
+      ]);
+    if (url.endsWith("/items/item/policy")) {
+      if (init.method === "POST") {
+        const body = JSON.parse(init.body);
+        writes.push(body);
+        return response(body);
+      }
+      return response({ policy: storedPolicy, released: true });
+    }
+    return response([]);
+  });
+  mount(CloudTeaching, {
+    token: "teacher",
+    tasks: [task],
+    documents: [],
+  });
+  selectTask();
+  await ready("筛选当前阶段学情");
+  button("筛选当前阶段学情").click();
+  await ready("查看教学策略");
+  button("查看教学策略").click();
+  await textShown("当前状态：反馈已发布");
+  const feedback = root.querySelector('select[aria-label="既有题目反馈时机"]');
+  expect(feedback.value).toBe("manual");
+  feedback.value = "submitted";
+  feedback.dispatchEvent(new Event("change"));
+  await nextTick();
+  await textShown("修改反馈时机将重置已发布状态");
+  button("保存教学策略").click();
+  await textShown("已保存策略");
+  expect(writes).toEqual([{ ...storedPolicy, feedback: "submitted" }]);
+});
+
+it("reuses one upload operation id after a lost response", async () => {
+  const store = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+  });
+  const uploads = [];
+  let lost = true;
+  const created = { ...labor, documentId: "cloud-1", versionId: "cloud-v1" };
+  vi.stubGlobal("fetch", async (url, init) => {
+    if (url.endsWith("/documents") && init.method === "GET")
+      return response([
+        { id: "cloud-1", head: "cloud-v1", origin: null, metadata: {} },
+      ]);
+    if (url.endsWith("/documents") && init.method === "POST") {
+      uploads.push(JSON.parse(init.body));
+      if (lost) {
+        lost = false;
+        throw new TypeError("connection lost");
+      }
+      return response(created);
+    }
+    return response([]);
+  });
+  mount(CloudPersonalLibrary, {
+    token: "student",
+    owner: "student",
+    documents: [
+      { id: "local-1", title: "劳务案", document: labor, updated: 1 },
+    ],
+  });
+  button("读取个人云端文书").click();
+  await vi.waitFor(() =>
+    expect(root.querySelectorAll("form select option").length).toBe(2),
+  );
+  const select = root.querySelector("form select");
+  expect(select).not.toBeNull();
+  select.value = "local-1";
+  select.dispatchEvent(new Event("change"));
+  await nextTick();
+  await ready("上传所选文书");
+  button("上传所选文书").click();
+  await textShown("上传结果未确认");
+  await vi.waitFor(() =>
+    expect(findButton("已核对云端文书列表")).toBeDefined(),
+  );
+  button("已核对云端文书列表").click();
+  await nextTick();
+  expect(select.value).toBe("local-1");
+  await ready("上传所选文书");
+  button("上传所选文书").click();
+  await textShown("已创建独立云端副本 cloud-1");
+  expect(uploads).toHaveLength(2);
+  expect(uploads[0].operationId).toEqual(uploads[1].operationId);
+  expect(uploads[1].document.documentId).toBe(labor.documentId);
+  expect(store.size).toBe(0);
 });

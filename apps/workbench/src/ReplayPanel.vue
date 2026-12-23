@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import { readReplay } from "./teachingReplay";
+import { readReplay, type Replay } from "./teachingReplay";
+import DocumentSnapshot from "./DocumentSnapshot.vue";
 
-const props = defineProps<{ owner: string; documentId: string }>();
-const replay = computed(() => readReplay(props.owner, props.documentId));
+const props = defineProps<{
+  owner?: string;
+  documentId?: string;
+  cloud?: Replay;
+}>();
+const replay = computed(
+  () => props.cloud ?? readReplay(props.owner ?? "", props.documentId ?? ""),
+);
 const index = ref(0);
 const playing = ref(false);
 const speed = ref(1);
@@ -43,9 +50,13 @@ onUnmounted(() => window.clearTimeout(timer));
 <template>
   <section class="workflow-card stack" aria-label="教学操作回放">
     <h3>教学操作回放</h3>
-    <p v-if="!event">此练习尚无可播放的本机编辑事件。</p>
+    <p v-if="!event">此练习尚无可播放的编辑事件。</p>
     <p v-if="replay.gap" class="banner">
-      较早的操作超过本机留存上限，回放从现有第一项开始。
+      {{
+        cloud
+          ? `录制存在缺口${replay.missing ? "，缺少操作 " + replay.missing : ""}。以下只显示已收到的事件。`
+          : "较早的操作超过本机留存上限，回放从现有第一项开始。"
+      }}
     </p>
     <template v-if="event">
       <div class="compact-actions">
@@ -76,6 +87,12 @@ onUnmounted(() => window.clearTimeout(timer));
       <p v-for="(fragment, i) in event.fragments" :key="i" class="definition">
         {{ fragment }}
       </p>
+      <DocumentSnapshot
+        v-if="event.document"
+        :key="event.document.versionId"
+        title="事件关联的已保存版本"
+        :document="event.document"
+      />
     </template>
   </section>
 </template>

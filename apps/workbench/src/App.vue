@@ -29,10 +29,16 @@ const DocumentEditor = defineAsyncComponent(
 const CloudExports = defineAsyncComponent(() => import("./CloudExports.vue"));
 const CloudReview = defineAsyncComponent(() => import("./CloudReview.vue"));
 const CloudTeaching = defineAsyncComponent(() => import("./CloudTeaching.vue"));
+const CloudResearchTask = defineAsyncComponent(
+  () => import("./CloudResearchTask.vue"),
+);
 const CloudTaskManagement = defineAsyncComponent(
   () => import("./CloudTaskManagement.vue"),
 );
 const CloudHistory = defineAsyncComponent(() => import("./CloudHistory.vue"));
+const CloudPersonalLibrary = defineAsyncComponent(
+  () => import("./CloudPersonalLibrary.vue"),
+);
 const DeviceLogin = defineAsyncComponent(() => import("./DeviceLogin.vue"));
 
 const workbench = useWorkbench();
@@ -46,6 +52,7 @@ const {
   initialized,
   library,
   localStatus,
+  recordingFailure,
   notice,
   requestBusy,
   tabs,
@@ -733,6 +740,15 @@ onUnmounted(() => {
                 复制
               </button>
             </div>
+            <CloudPersonalLibrary
+              v-if="token"
+              :key="owner"
+              :token="token"
+              :owner="owner"
+              :documents="personalDocuments"
+              @unauthorized="workbench.reportCloudError"
+              @open-copy="workbench.add"
+            />
           </template>
           <template v-if="page === 'tasks'">
             <div class="section-heading">
@@ -812,6 +828,14 @@ onUnmounted(() => {
               </template>
             </template>
             <template v-else-if="token && taskView === 'created'">
+              <CloudResearchTask
+                :key="owner"
+                :token="token"
+                :documents="personalDocuments"
+                :assignments="assignments"
+                @created="workbench.refresh"
+                @unauthorized="workbench.reportCloudError"
+              />
               <CloudTaskManagement
                 :key="owner"
                 :token="token"
@@ -879,6 +903,12 @@ onUnmounted(() => {
           ><span v-if="active?.pendingSubmission"
             >待确认提交 {{ active.pendingSubmission.versionId }}</span
           >
+          <span v-if="recordingFailure && active?.assignment" role="status">
+            {{ recordingFailure }}
+            <button @click="workbench.recordSave(active.assignment)">
+              重试录制
+            </button>
+          </span>
         </footer>
       </main>
     </div>
@@ -1080,7 +1110,7 @@ onUnmounted(() => {
             当前身份
             {{
               owner
-            }}，当前还未有可上传到云端的独立本机文书接口。个人设备可自动同步已分派文书的更改。
+            }}。个人设备可自动同步已分派文书的更改。个人文书需在“我的文书”中选中并确认上传。
           </p>
           <div class="dialog-actions">
             <button @click="dialog = null">稍后选择</button

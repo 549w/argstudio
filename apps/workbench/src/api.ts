@@ -118,6 +118,30 @@ export function workbenchApi(token: string) {
       request<ApiResult<"shareableInvitations">>(
         `/tasks/${segment(task)}/invitations`,
       ),
+    allocateInvitations: (task: string, body: ApiBody<"allocate">) =>
+      request<ApiResult<"allocate">>(
+        `/tasks/${segment(task)}/invitations`,
+        body,
+      ),
+    withdrawInvitation: (id: string) =>
+      request<ApiResult<"withdrawInvitation">>(
+        `/invitations/${segment(id)}/revoke`,
+        {},
+      ),
+    participants: (task: string) =>
+      request<ApiResult<"participants">>(
+        `/tasks/${segment(task)}/participants`,
+      ),
+    removeParticipant: (task: string, actor: string) =>
+      request<ApiResult<"removeParticipant">>(
+        `/tasks/${segment(task)}/participants/${segment(actor)}/revoke`,
+        {},
+      ),
+    batchAllocate: (task: string, body: ApiBody<"batchAllocate">) =>
+      request<ApiResult<"batchAllocate">>(
+        `/tasks/${segment(task)}/allocations`,
+        body,
+      ),
     progress: (task: string) =>
       request<ApiResult<"taskProgress">>(`/tasks/${segment(task)}/progress`),
     schedule: (item: string, body: ApiBody<"changeSchedule">) =>
@@ -153,6 +177,30 @@ export function workbenchApi(token: string) {
       request<ApiResult<"gradeHistory">>(
         `/items/${segment(item)}/grades/${segment(submission)}`,
       ),
+    releaseLesson: (item: string) =>
+      request<ApiResult<"releaseLesson">>(
+        `/items/${segment(item)}/release`,
+        {},
+      ),
+    lessonPolicy: (id: string) =>
+      request<ApiResult<"readPolicy">>(route(id) + "/policy"),
+    itemPolicy: (item: string) =>
+      request<ApiResult<"readItemPolicy">>(`/items/${segment(item)}/policy`),
+    configureLesson: (item: string, body: ApiBody<"configureLesson">) =>
+      request<ApiResult<"configureLesson">>(
+        `/items/${segment(item)}/policy`,
+        body,
+      ),
+    lessonFeedback: (id: string, body: ApiBody<"feedback">) =>
+      request<ApiResult<"feedback">>(route(id) + "/feedback", body),
+    assignmentEvents: (id: string) =>
+      request<ApiResult<"readEvents">>(route(id) + "/events"),
+    captureEvents: (id: string, body: ApiBody<"captureEvents">) =>
+      request<ApiResult<"captureEvents">>(route(id) + "/events", body),
+    lessonReplay: (item: string, assignment: string) =>
+      request<ApiResult<"replay">>(
+        `/items/${segment(item)}/replay/${segment(assignment)}`,
+      ),
     notifications: () =>
       request<ApiResult<"listNotifications">>("/notifications"),
     notification: (id: string) =>
@@ -170,6 +218,8 @@ export function workbenchApi(token: string) {
     review: (id: string, body: ApiBody<"recordReview">) =>
       request<ApiResult<"recordReview">>(route(id) + "/reviews", body),
     documents: () => request<ApiResult<"listDocuments">>("/documents"),
+    createDocument: (body: ApiBody<"createDocument">) =>
+      request<ApiResult<"createDocument">>("/documents", body),
     document: (id: string) =>
       request<ApiResult<"readDocument">>(`/documents/${segment(id)}`),
     revision: (id: string, version: string) =>

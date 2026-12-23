@@ -19,6 +19,7 @@ import {
   type TaskOrigin,
 } from "./library";
 import type { Assignment } from "./taskParticipation";
+import { recordCheckpoint } from "./cloudRecording";
 
 type History = { undo: ArgumentDocument[]; redo: ArgumentDocument[] };
 
@@ -35,6 +36,7 @@ export function useWorkbench() {
   const histories = reactive(new Map<string, History>());
   const notice = ref("");
   const localStatus = ref("");
+  const recordingFailures = reactive(new Map<string, string>());
   const requestBusy = ref(false);
   const initialized = ref(false);
   const active = computed(() =>
@@ -42,6 +44,11 @@ export function useWorkbench() {
   );
   const history = computed(() =>
     activeId.value === null ? undefined : histories.get(activeId.value),
+  );
+  const recordingFailure = computed(
+    () =>
+      active.value?.assignment &&
+      recordingFailures.get(active.value.assignment.id),
   );
   let pendingWrite = Promise.resolve();
   const edits = new WeakMap<LocalEntry, number>();
@@ -155,6 +162,7 @@ export function useWorkbench() {
     tabs.value = [];
     activeId.value = null;
     histories.clear();
+    recordingFailures.clear();
     localStatus.value = "";
     initialized.value = true;
   }
@@ -452,6 +460,33 @@ export function useWorkbench() {
     });
   }
 
+  function recordSave(assignment: Assignment, version?: string) {
+    if (assignment.role !== "student" || !token.value) return;
+    const account = owner.value;
+    const credential = token.value;
+    const isCurrent = () =>
+      owner.value === account && token.value === credential;
+    return recordCheckpoint(
+      assignmentApi(credential),
+      account,
+      assignment.id,
+      isCurrent,
+      version,
+    )
+      .then(() => {
+        if (isCurrent()) recordingFailures.delete(assignment.id);
+      })
+      .catch((failure: unknown) => {
+        if (!isCurrent()) return;
+        recordingFailures.set(
+          assignment.id,
+          failure instanceof ApiError && failure.status === 409
+            ? "录制序号与已有记录冲突，文书保存结果不受影响"
+            : "录制未确认，文书保存结果不受影响",
+        );
+      });
+  }
+
   async function storeRemote(
     entry: LocalEntry,
     target?: ArgumentDocument,
@@ -493,10 +528,12 @@ export function useWorkbench() {
       if (!pending) return current.savedVersion ?? current.document.versionId;
       try {
         const remote = await api.save(assignment.id, pending);
+        let savedHere = false;
         await changeAssignment(id, (stored) => {
           if (stored.pendingSave?.operationId !== pending.operationId)
             return stored;
           const dirty = !sameDocument(stored.document, pending.document);
+          savedHere = true;
           return {
             ...stored,
             dirty,
@@ -508,6 +545,8 @@ export function useWorkbench() {
             pendingSave: undefined,
           };
         });
+        if (savedHere)
+          void recordSave(remote.assignment, remote.document.versionId);
         // A submission is bound to this save. Later edits stay dirty for the next save.
         if (target) return remote.document.versionId;
       } catch (failure) {
@@ -669,6 +708,8 @@ export function useWorkbench() {
     active,
     history,
     localStatus,
+    recordingFailure,
+    recordSave,
     notice,
     requestBusy,
     initialized,
