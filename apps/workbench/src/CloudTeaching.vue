@@ -65,6 +65,15 @@ const {
   needsRead: gradeNeedsRead,
   uncertain: gradeUncertain,
 } = grading;
+const policy = useCloudWrite();
+const {
+  status: policyStatus,
+  needsRead: policyNeedsRead,
+  uncertain: policyUncertain,
+} = policy;
+const policyItem = ref("");
+const policyState = ref<ApiResult<"readItemPolicy">>();
+const policyDraft = ref<ApiBody<"configureLesson">>();
 const rosterLabels = {
   notAccepted: "未接受",
   accepted: "已接受未提交",
@@ -88,6 +97,10 @@ async function run(action: () => Promise<unknown>) {
       learning.value = answer.value = reconciliation.value = undefined;
       evaluation.value = undefined;
       playback.value = undefined;
+      policyItem.value = "";
+      policyState.value = undefined;
+      policyDraft.value = undefined;
+      policy.reset();
       message.value = failure.message;
     } else
       message.value =
@@ -103,8 +116,68 @@ function resetTask() {
   item.value = "";
   evaluation.value = undefined;
   grading.reset();
+  policyItem.value = "";
+  policyState.value = undefined;
+  policyDraft.value = undefined;
+  policy.reset();
   gradeReview.value = releaseItem.value = "";
   playback.value = undefined;
+}
+
+function openPolicy(target: string) {
+  return run(async () => {
+    if (policyItem.value !== target) policy.reset();
+    policyItem.value = target;
+    policyState.value = undefined;
+    policyDraft.value = undefined;
+    await policy.read(loadPolicy);
+  });
+}
+
+function editablePolicy(policy: ApiResult<"readItemPolicy">["policy"]) {
+  return {
+    mode: policy.mode === "demo" ? ("demo" as const) : ("practice" as const),
+    feedback:
+      policy.feedback === "live"
+        ? ("live" as const)
+        : policy.feedback === "submitted"
+          ? ("submitted" as const)
+          : ("manual" as const),
+    grading: policy.grading === "ai" ? ("ai" as const) : ("rules" as const),
+    studentAI: policy.studentAI,
+    record: policy.record,
+  };
+}
+
+async function loadPolicy() {
+  const target = policyItem.value;
+  const current = await api.itemPolicy(target);
+  if (policyItem.value !== target) return;
+  policyState.value = current;
+  policyDraft.value = editablePolicy(current.policy);
+}
+
+function savePolicy() {
+  const target = policyItem.value;
+  const draft = policyDraft.value;
+  if (!target || !draft || policyNeedsRead.value || policyUncertain.value)
+    return;
+  return run(async () => {
+    const accepted = await policy.send(
+      () => api.configureLesson(target, { ...draft }),
+      (result) =>
+        `已保存策略 · ${result.mode === "demo" ? "示范" : "练习"} · 反馈 ${
+          result.feedback === "live"
+            ? "实时"
+            : result.feedback === "submitted"
+              ? "提交后"
+              : "手动发布"
+        } · ${result.grading === "ai" ? "AI" : "规则"}批改`,
+      "策略更新",
+      "策略已由其他人更新，请核对后重新确认",
+    );
+    await policy.read(loadPolicy);
+  });
 }
 
 function openGradeHistory(item: string, submission: string) {
@@ -466,6 +539,73 @@ onMounted(() =>
             取消
           </button>
         </form>
+        <button :disabled="pending" @click="openPolicy(row.item)">
+          查看教学策略
+        </button>
+        <form
+          v-if="policyItem === row.item && policyDraft"
+          class="inset stack"
+          @submit.prevent="savePolicy"
+        >
+          <h4>教学策略</h4>
+          <p>
+            当前状态：{{ policyState?.released ? "反馈已发布" : "反馈未发布" }}
+            <span
+              v-if="
+                policyState &&
+                policyState.policy.feedback !== policyDraft.feedback
+              "
+            >
+              · 修改反馈时机将重置已发布状态</span
+            >
+          </p>
+          <label
+            >教学方式
+            <select v-model="policyDraft.mode" aria-label="既有题目教学方式">
+              <option value="practice">练习</option>
+              <option value="demo">示范</option>
+            </select></label
+          >
+          <label
+            >反馈时机
+            <select
+              v-model="policyDraft.feedback"
+              aria-label="既有题目反馈时机"
+            >
+              <option value="live">实时</option>
+              <option value="submitted">提交后</option>
+              <option value="manual">教师手动发布</option>
+            </select></label
+          >
+          <label
+            >批改方式
+            <select v-model="policyDraft.grading" aria-label="既有题目批改方式">
+              <option value="rules">规则</option>
+              <option value="ai">AI</option>
+            </select></label
+          >
+          <label class="check"
+            ><input
+              v-model="policyDraft.studentAI"
+              type="checkbox"
+            />允许学生使用 AI 辅助</label
+          >
+          <label class="check"
+            ><input
+              v-model="policyDraft.record"
+              type="checkbox"
+            />允许记录编辑操作供教师回放</label
+          >
+          <button
+            class="primary"
+            :disabled="pending || policyNeedsRead || policyUncertain"
+          >
+            保存教学策略
+          </button>
+          <button type="button" :disabled="pending" @click="policyItem = ''">
+            关闭策略
+          </button>
+        </form>
         <ul>
           <li v-for="student in row.students" :key="student.copy">
             <label
@@ -586,6 +726,14 @@ onMounted(() =>
       </button>
     </section>
     <p v-if="gradeStatus" role="status">{{ gradeStatus }}</p>
+    <p v-if="policyStatus" role="status">{{ policyStatus }}</p>
+    <button
+      v-if="policyUncertain && !policyNeedsRead && policyDraft"
+      :disabled="pending"
+      @click="policy.reset()"
+    >
+      已核对教学策略，开始新的操作
+    </button>
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>

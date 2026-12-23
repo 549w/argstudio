@@ -1,4 +1,4 @@
-import type { ApiBody, workbenchApi } from "./api";
+import { ApiError, type ApiBody, type workbenchApi } from "./api";
 
 type Event = ApiBody<"captureEvents">["events"][number];
 type Queue = { next: number; pending: Event[]; last?: string };
@@ -34,6 +34,14 @@ export async function recordCheckpoint(
       }
       return;
     }
+    if (!raw) {
+      const progress = await api.assignmentEvents(assignment);
+      if (!isCurrent()) return;
+      queue.next = Math.max(queue.next, progress.nextSeq);
+      queue.last = progress.events
+        .filter(({ action }) => action.kind === "checkpoint")
+        .at(-1)?.action.version;
+    }
     if (version && queue.last !== version) {
       queue.pending.push({
         seq: queue.next++,
@@ -43,9 +51,28 @@ export async function recordCheckpoint(
       queue.last = version;
       localStorage.setItem(key, JSON.stringify(queue));
     }
+    let conflicts = 0;
     while (queue.pending.length && isCurrent()) {
       const events = queue.pending.slice(0, 200);
-      const result = await api.captureEvents(assignment, { events });
+      let result;
+      try {
+        result = await api.captureEvents(assignment, { events });
+      } catch (failure) {
+        if (
+          !(failure instanceof ApiError) ||
+          failure.status !== 409 ||
+          conflicts >= 2
+        )
+          throw failure;
+        conflicts++;
+        const progress = await api.assignmentEvents(assignment);
+        if (!isCurrent()) return;
+        let next = progress.nextSeq;
+        for (const event of queue.pending) event.seq = next++;
+        queue.next = next;
+        localStorage.setItem(key, JSON.stringify(queue));
+        continue;
+      }
       if (result.accepted !== events.length)
         throw new Error("服务端未确认全部录制事件");
       queue.pending.splice(0, events.length);

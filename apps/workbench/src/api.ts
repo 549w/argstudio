@@ -184,8 +184,17 @@ export function workbenchApi(token: string) {
       ),
     lessonPolicy: (id: string) =>
       request<ApiResult<"readPolicy">>(route(id) + "/policy"),
+    itemPolicy: (item: string) =>
+      request<ApiResult<"readItemPolicy">>(`/items/${segment(item)}/policy`),
+    configureLesson: (item: string, body: ApiBody<"configureLesson">) =>
+      request<ApiResult<"configureLesson">>(
+        `/items/${segment(item)}/policy`,
+        body,
+      ),
     lessonFeedback: (id: string, body: ApiBody<"feedback">) =>
       request<ApiResult<"feedback">>(route(id) + "/feedback", body),
+    assignmentEvents: (id: string) =>
+      request<ApiResult<"readEvents">>(route(id) + "/events"),
     captureEvents: (id: string, body: ApiBody<"captureEvents">) =>
       request<ApiResult<"captureEvents">>(route(id) + "/events", body),
     lessonReplay: (item: string, assignment: string) =>

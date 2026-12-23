@@ -47,6 +47,33 @@ async function load() {
   rows.value = await api.documents();
 }
 
+type UploadOperation = { operationId: string; signature: string };
+
+function operationKey(id: string) {
+  return `arg.upload-op.${JSON.stringify([props.owner, id])}`;
+}
+
+function uploadOperation(entry: LocalEntry) {
+  const key = operationKey(entry.id);
+  const signature = `${entry.document.versionId}\u0000${entry.title}`;
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(key) ?? "null",
+    ) as UploadOperation | null;
+    if (saved?.operationId && saved.signature === signature)
+      return saved.operationId;
+  } catch {
+    // Regenerate an unusable local entry below.
+  }
+  const operationId = crypto.randomUUID();
+  localStorage.setItem(key, JSON.stringify({ operationId, signature }));
+  return operationId;
+}
+
+function forgetOperation(id: string) {
+  localStorage.removeItem(operationKey(id));
+}
+
 function upload() {
   return run(async () => {
     if (needsRead.value || uncertain.value) return;
@@ -56,13 +83,15 @@ function upload() {
       ...entry.document,
       metadata: { ...entry.document.metadata, title: entry.title },
     };
+    const operationId = uploadOperation(entry);
     const uploaded = await write.send(
-      () => api.createDocument({ document }),
+      () => api.createDocument({ operationId, document }),
       (result) => `已创建独立云端副本 ${result.documentId}`,
       "上传",
       "云端文书状态已变化，请刷新核对",
     );
     if (uploaded) selection.value = "";
+    if (uploaded || !uncertain.value) forgetOperation(entry.id);
     await write.read(load);
   });
 }

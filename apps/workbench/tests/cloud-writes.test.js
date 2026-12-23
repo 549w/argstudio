@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import CloudReview from "../src/CloudReview.vue";
 import CloudTaskManagement from "../src/CloudTaskManagement.vue";
 import CloudTeaching from "../src/CloudTeaching.vue";
+import CloudPersonalLibrary from "../src/CloudPersonalLibrary.vue";
 import DeviceLogin from "../src/DeviceLogin.vue";
 import labor from "../../../packages/contracts/examples/labor.json";
 
@@ -478,4 +479,116 @@ it("does not connect a late approval after cancellation and revokes its session"
   );
   expect(cancel).toHaveBeenCalledExactlyOnceWith(proof);
   expect(connect).not.toHaveBeenCalled();
+});
+
+const storedPolicy = {
+  mode: "practice",
+  feedback: "manual",
+  grading: "rules",
+  studentAI: false,
+  record: true,
+};
+
+it("reads and updates the policy of an existing lesson item", async () => {
+  const writes = [];
+  vi.stubGlobal("fetch", async (url, init) => {
+    if (url.endsWith("/learning/query"))
+      return response([
+        {
+          item: "item",
+          metadata: { title: "劳务练习" },
+          students: [],
+          submitted: 0,
+          graded: 0,
+        },
+      ]);
+    if (url.endsWith("/items/item/policy")) {
+      if (init.method === "POST") {
+        const body = JSON.parse(init.body);
+        writes.push(body);
+        return response(body);
+      }
+      return response({ policy: storedPolicy, released: true });
+    }
+    return response([]);
+  });
+  mount(CloudTeaching, {
+    token: "teacher",
+    tasks: [task],
+    documents: [],
+  });
+  selectTask();
+  await ready("筛选当前阶段学情");
+  button("筛选当前阶段学情").click();
+  await ready("查看教学策略");
+  button("查看教学策略").click();
+  await textShown("当前状态：反馈已发布");
+  const feedback = root.querySelector('select[aria-label="既有题目反馈时机"]');
+  expect(feedback.value).toBe("manual");
+  feedback.value = "submitted";
+  feedback.dispatchEvent(new Event("change"));
+  await nextTick();
+  await textShown("修改反馈时机将重置已发布状态");
+  button("保存教学策略").click();
+  await textShown("已保存策略");
+  expect(writes).toEqual([{ ...storedPolicy, feedback: "submitted" }]);
+});
+
+it("reuses one upload operation id after a lost response", async () => {
+  const store = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+  });
+  const uploads = [];
+  let lost = true;
+  const created = { ...labor, documentId: "cloud-1", versionId: "cloud-v1" };
+  vi.stubGlobal("fetch", async (url, init) => {
+    if (url.endsWith("/documents") && init.method === "GET")
+      return response([
+        { id: "cloud-1", head: "cloud-v1", origin: null, metadata: {} },
+      ]);
+    if (url.endsWith("/documents") && init.method === "POST") {
+      uploads.push(JSON.parse(init.body));
+      if (lost) {
+        lost = false;
+        throw new TypeError("connection lost");
+      }
+      return response(created);
+    }
+    return response([]);
+  });
+  mount(CloudPersonalLibrary, {
+    token: "student",
+    owner: "student",
+    documents: [
+      { id: "local-1", title: "劳务案", document: labor, updated: 1 },
+    ],
+  });
+  button("读取个人云端文书").click();
+  await vi.waitFor(() =>
+    expect(root.querySelectorAll("form select option").length).toBe(2),
+  );
+  const select = root.querySelector("form select");
+  expect(select).not.toBeNull();
+  select.value = "local-1";
+  select.dispatchEvent(new Event("change"));
+  await nextTick();
+  await ready("上传所选文书");
+  button("上传所选文书").click();
+  await textShown("上传结果未确认");
+  await vi.waitFor(() =>
+    expect(findButton("已核对云端文书列表")).toBeDefined(),
+  );
+  button("已核对云端文书列表").click();
+  await nextTick();
+  expect(select.value).toBe("local-1");
+  await ready("上传所选文书");
+  button("上传所选文书").click();
+  await textShown("已创建独立云端副本 cloud-1");
+  expect(uploads).toHaveLength(2);
+  expect(uploads[0].operationId).toEqual(uploads[1].operationId);
+  expect(uploads[1].document.documentId).toBe(labor.documentId);
+  expect(store.size).toBe(0);
 });
