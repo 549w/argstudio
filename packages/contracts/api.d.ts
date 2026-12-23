@@ -923,7 +923,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["readItemPolicy"];
         put?: never;
         post: operations["configureLesson"];
         delete?: never;
@@ -1003,7 +1003,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["readEvents"];
         put?: never;
         post: operations["captureEvents"];
         delete?: never;
@@ -1412,6 +1412,18 @@ export interface components {
             role: "student" | "reviewer" | "annotator";
             restricted: boolean;
             expiresAt: string;
+        };
+        Event: {
+            seq: number;
+            atMs: number;
+            action: {
+                /** @enum {string} */
+                kind: "mark" | "link" | "delete" | "undo" | "redo" | "checkpoint" | "move" | "edit";
+                version: string;
+                changes: {
+                    [key: string]: unknown;
+                };
+            };
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -2275,6 +2287,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    operationId?: string;
                     document: components["schemas"]["document.schema"];
                 };
             };
@@ -3985,6 +3998,46 @@ export interface operations {
             };
         };
     };
+    readItemPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        policy: {
+                            mode: string;
+                            feedback: string;
+                            grading: string;
+                            studentAI: boolean;
+                            record: boolean;
+                        };
+                        released: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     configureLesson: {
         parameters: {
             query?: never;
@@ -4187,6 +4240,40 @@ export interface operations {
             };
         };
     };
+    readEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        events: components["schemas"]["Event"][];
+                        nextSeq: number;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     captureEvents: {
         parameters: {
             query?: never;
@@ -4256,9 +4343,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        events: {
-                            [key: string]: unknown;
-                        }[];
+                        events: components["schemas"]["Event"][];
                         gaps: number[][];
                         versions: components["schemas"]["document.schema"][];
                     };

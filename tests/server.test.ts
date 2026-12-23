@@ -4120,8 +4120,8 @@ pg(
     const first = await migrations();
     await migrate(pool);
     expect(await migrations()).toEqual(first);
-    expect(first).toHaveLength(17);
-    expect(first.at(-1)?.name).toBe("017.sql");
+    expect(first).toHaveLength(18);
+    expect(first.at(-1)?.name).toBe("018.sql");
     await verifyHistory(pool);
     expect(await call("/subscriptions", "old")).toEqual({ allowed: true });
     expect(
@@ -4157,5 +4157,124 @@ pg(
       { id: "old-due", due_epoch: null, attempts: 0 },
       { id: expect.not.stringMatching(/^old-due$/), due_epoch: 0, attempts: 1 },
     ]);
+  },
+);
+
+pg(
+  "teachers read the current policy and release state of an existing lesson",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const teaching = {
+      mode: "practice",
+      feedback: "manual",
+      grading: "rules",
+      studentAI: true,
+      record: true,
+    };
+    const { item } = await publish(call, { teaching }, ["other"]);
+    expect(await call(item + "/policy", "teacher")).toEqual({
+      policy: teaching,
+      released: false,
+    });
+    for (const user of ["other", "demo-student", "reviewer"])
+      await call(item + "/policy", user, undefined, 403);
+    await call(item + "/release", "teacher", {});
+    expect(await call(item + "/policy", "teacher")).toEqual({
+      policy: teaching,
+      released: true,
+    });
+    await call(item + "/policy", "teacher", { ...teaching, feedback: "live" });
+    expect(await call(item + "/policy", "teacher")).toEqual({
+      policy: { ...teaching, feedback: "live" },
+      released: false,
+    });
+    const plain = await publish(call, {}, ["other"]);
+    await call(plain.item + "/policy", "teacher", undefined, 403);
+  },
+);
+
+pg(
+  "students read only their own recording events and continue from the latest sequence",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const teaching = { mode: "practice", feedback: "manual", grading: "rules" };
+    await publish(call, { teaching }, ["other", "reviewer"]);
+    const [own] = await call("/assignments", "other");
+    const path = "/assignments/" + own.id;
+    expect(await call(path + "/events", "other")).toEqual({
+      events: [],
+      nextSeq: 1,
+    });
+    const event = {
+      seq: 2,
+      atMs: 4,
+      action: { kind: "checkpoint", version: sample.versionId, changes: {} },
+    };
+    await call(path + "/events", "other", { events: [event] });
+    await call(path + "/events", "other", { events: [event] });
+    expect(await call(path + "/events", "other")).toEqual({
+      events: [event],
+      nextSeq: 3,
+    });
+    await call(path + "/events", "demo-student", undefined, 403);
+    await call(path + "/events", "teacher", undefined, 403);
+    const [reviewer] = await call("/assignments", "reviewer");
+    await call(
+      "/assignments/" + reviewer.id + "/events",
+      "reviewer",
+      undefined,
+      403,
+    );
+  },
+);
+
+pg(
+  "createDocument replays one actor operation and rejects reused ids with different content",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const body = { operationId: "create-local-1", document: sample };
+    const first = await call("/documents", "teacher", body);
+    expect(first.documentId).not.toBe(sample.documentId);
+    expect(await call("/documents", "teacher", body)).toEqual(first);
+    const changed = structuredClone(sample);
+    changed.annotations[0]!.label = "SM";
+    await call(
+      "/documents",
+      "teacher",
+      { operationId: "create-local-1", document: changed },
+      409,
+    );
+    const [a, b] = await Promise.all([
+      call("/documents", "other", {
+        operationId: "create-race",
+        document: sample,
+      }),
+      call("/documents", "other", {
+        operationId: "create-race",
+        document: sample,
+      }),
+    ]);
+    expect(a).toEqual(b);
+    const list = async (actor: string) => call("/documents", actor);
+    const teacherDocs = await list("teacher");
+    expect(teacherDocs).toHaveLength(1);
+    expect(teacherDocs[0].id).toBe(first.documentId);
+    const otherDocs = await list("other");
+    expect(otherDocs).toHaveLength(1);
+    expect(otherDocs[0].id).toBe(a.documentId);
+    const otherActor = await call("/documents", "demo-student", body);
+    expect(otherActor.documentId).not.toBe(first.documentId);
+    const one = await call("/documents", "teacher", { document: sample });
+    const two = await call("/documents", "teacher", { document: sample });
+    expect(two.documentId).not.toBe(one.documentId);
+    await call(
+      "/documents",
+      "teacher",
+      { operationId: "bad/id", document: sample },
+      400,
+    );
   },
 );

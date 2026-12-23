@@ -37,6 +37,14 @@ async function findSubmission(db: Db, item: string, sid: string) {
   requireThat(row);
   return row as { id: string; copy: string; body: Doc; actor: string };
 }
+async function recordedEvents(db: Db, copy: string) {
+  return (
+    await db.query(
+      'select seq,at_ms::float8 as "atMs",action from events where copy=$1 order by seq',
+      [copy],
+    )
+  ).rows as { seq: number }[];
+}
 async function grade(l: Lesson, work: Doc) {
   return {
     method: l.policy.grading,
@@ -197,6 +205,15 @@ export const teaching = [
       return { policy: l.policy, released: l.released };
     },
   ),
+  get(
+    "/items/:item/policy",
+    "readItemPolicy",
+    async ({ db, user, params: p }) => {
+      const c = await itemAccess(db, p.item!, user, "teacher");
+      const l = await lesson(db, c);
+      return { policy: l.policy, released: l.released };
+    },
+  ),
   post(
     "/items/:item/policy",
     "configureLesson",
@@ -335,6 +352,18 @@ export const teaching = [
       };
     },
   ),
+  get(
+    "/assignments/:id/events",
+    "readEvents",
+    async ({ db, user, params: p }) => {
+      const { item, a } = await owned(db, user, p.id!);
+      await lesson(db, item);
+      requireThat(a.duty === "student");
+      const events = await recordedEvents(db, a.id);
+      const last = events.at(-1);
+      return { events, nextSeq: last ? last.seq + 1 : 1 };
+    },
+  ),
   post(
     "/assignments/:id/events",
     "captureEvents",
@@ -368,12 +397,7 @@ export const teaching = [
           ])
         ).rowCount,
       );
-      const events = (
-        await db.query(
-          'select seq,at_ms::float8 as "atMs",action from events where copy=$1 order by seq',
-          [p.copy],
-        )
-      ).rows;
+      const events = await recordedEvents(db, p.copy!);
       const gaps = [];
       let next = 1;
       for (const e of events) {
