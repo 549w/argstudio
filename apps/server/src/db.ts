@@ -8,6 +8,16 @@ export type Db = PoolClient;
 export const uid = () => randomUUID() as string;
 export const digest = (s: string) =>
   createHash("sha256").update(s).digest("hex");
+export function canonical(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(canonical);
+  if (x && typeof x === "object")
+    return Object.fromEntries(
+      Object.entries(x)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => [k, canonical(v)]),
+    );
+  return x;
+}
 export class Failure extends Error {
   status: number;
   code: Model["Error"]["code"];

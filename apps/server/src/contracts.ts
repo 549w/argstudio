@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.9.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.10.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -93,6 +93,27 @@ Object.assign(api.components.schemas, {
     role,
     restricted: bool,
     expiresAt: str,
+  }),
+  Event: shape({
+    seq: num,
+    atMs: num,
+    action: shape({
+      kind: {
+        type: "string",
+        enum: [
+          "mark",
+          "link",
+          "delete",
+          "undo",
+          "redo",
+          "checkpoint",
+          "move",
+          "edit",
+        ],
+      },
+      version: str,
+      changes: obj,
+    }),
   }),
   AllowedActions: shape({
     save: bool,
@@ -433,13 +454,19 @@ const responses: Record<string, unknown> = {
   currentAnswer: shape({ answerRef: str, answer: doc }),
   replaceAnswer: shape({ version: str, answerRef: str }),
   readPolicy: shape({ policy: policies, released: bool }),
+  readItemPolicy: shape({ policy: policies, released: bool }),
   configureLesson: policies,
   releaseLesson: shape({ released: bool }),
   feedback: shape({ answer: doc, report: ref("GradeReport") }),
   gradeSubmission: shape({ id: str, report: ref("GradeReport") }),
   gradeHistory: shape({ answer: doc, work: doc, grades: arr(ref("Grade")) }),
   captureEvents: shape({ accepted: num }),
-  replay: shape({ events: arr(obj), gaps: arr(arr(num)), versions: arr(doc) }),
+  readEvents: shape({ events: arr(ref("Event")), nextSeq: num }),
+  replay: shape({
+    events: arr(ref("Event")),
+    gaps: arr(arr(num)),
+    versions: arr(doc),
+  }),
   classLearning: learning,
   filterLearning: learning,
   requestExport: shape({ id: str, state: str }),

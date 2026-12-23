@@ -2,21 +2,19 @@ import { subscriptionConfig } from "./notifications.ts";
 import { automatic } from "./teaching.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { type Db, digest, current, requireThat, uid, valid } from "./db.ts";
+import {
+  type Db,
+  canonical,
+  digest,
+  current,
+  requireThat,
+  uid,
+  valid,
+} from "./db.ts";
 import { list, owned, summary, notify, announce } from "./access.ts";
 import { append, revision, history, put } from "./documents.ts";
 import { validate, documentInput } from "./validation.ts";
 import { get, post, empty, id, versionId, type Context } from "./http.ts";
-function canonical(x: unknown): unknown {
-  if (Array.isArray(x)) return x.map(canonical);
-  if (x && typeof x === "object")
-    return Object.fromEntries(
-      Object.entries(x)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([k, v]) => [k, canonical(v)]),
-    );
-  return x;
-}
 const save = z.strictObject({ operationId: id, document: documentInput });
 const submit = z.strictObject({ operationId: id, versionId });
 async function write(

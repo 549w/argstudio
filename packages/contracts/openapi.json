@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "paths": {
     "/sessions/wechat": {
@@ -1284,6 +1284,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "operationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[\\p{L}\\p{N}_.-]+$"
+                  },
                   "document": {
                     "$ref": "#/components/schemas/Document"
                   }
@@ -4422,6 +4428,74 @@
       }
     },
     "/items/{item}/policy": {
+      "get": {
+        "operationId": "readItemPolicy",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string"
+                        },
+                        "feedback": {
+                          "type": "string"
+                        },
+                        "grading": {
+                          "type": "string"
+                        },
+                        "studentAI": {
+                          "type": "boolean"
+                        },
+                        "record": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "feedback",
+                        "grading",
+                        "studentAI",
+                        "record"
+                      ]
+                    },
+                    "released": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["policy", "released"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "configureLesson",
         "parameters": [
@@ -4756,6 +4830,53 @@
       }
     },
     "/assignments/{id}/events": {
+      "get": {
+        "operationId": "readEvents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Event"
+                      }
+                    },
+                    "nextSeq": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["events", "nextSeq"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "captureEvents",
         "parameters": [
@@ -4899,8 +5020,7 @@
                     "events": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "additionalProperties": true
+                        "$ref": "#/components/schemas/Event"
                       }
                     },
                     "gaps": {
@@ -6550,6 +6670,44 @@
           "restricted",
           "expiresAt"
         ]
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "atMs": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "mark",
+                  "link",
+                  "delete",
+                  "undo",
+                  "redo",
+                  "checkpoint",
+                  "move",
+                  "edit"
+                ]
+              },
+              "version": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "required": ["kind", "version", "changes"]
+          }
+        },
+        "required": ["seq", "atMs", "action"]
       }
     },
     "securitySchemes": {

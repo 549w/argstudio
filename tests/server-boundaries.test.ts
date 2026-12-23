@@ -8,7 +8,8 @@ const write: Record<string, string> = {
   rosters: "rosters",
   identity: "sessions people wechat_issuer",
   "device-login": "device_logins",
-  documents: "library revisions notations library_writes notation_versions",
+  documents:
+    "library revisions notations library_writes notation_versions document_creates",
   access: "cases notices",
   tasks: "tasks cases invitations assignments lessons acceptances delegations",
   invitations:

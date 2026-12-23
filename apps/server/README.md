@@ -2,7 +2,7 @@
 
 NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
 
-[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.9.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
+[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.10.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，区间一致率由 packages/domain 统一维护。
 
 ## 从空库启动
 
@@ -19,7 +19,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.9.0 要求先备份并执行至迁移 017，再启动服务。生产设置 NODE_ENV=production，只接受与 WECHAT_APP_ID 一致的微信会话，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
+契约 0.10.0 要求先备份并执行至迁移 018，再启动服务。生产设置 NODE_ENV=production，只接受与 WECHAT_APP_ID 一致的微信会话，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
