@@ -4,6 +4,7 @@ import {
   displayNames,
   expression,
   type ArgumentDocument,
+  type Notation,
 } from "@arg/annotation-engine";
 import validate from "virtual:arg-document-validator";
 import guideline from "../../../packages/contracts/examples/labor.json";
@@ -13,6 +14,10 @@ const example: unknown = guideline;
 if (!validate(example)) throw new Error("劳务案样例与文书契约不兼容");
 export const labor = example;
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
 
 export const metadataFields: Record<string, Record<string, string>> = {
   原始判决书: {
@@ -43,7 +48,10 @@ export const metadataFields: Record<string, Record<string, string>> = {
   },
 };
 
-export function textDocument(input: string): ArgumentDocument {
+export function textDocument(
+  input: string,
+  notation: Notation = defaultNotation,
+): ArgumentDocument {
   const text = input.replace(/\r\n?/g, "\n").trim();
   if (!text) throw new Error("没有可导入的文本");
   const start = text.indexOf("本院认为");
@@ -61,7 +69,24 @@ export function textDocument(input: string): ArgumentDocument {
       ],
     },
     metadata: { kind: "原始判决书" },
-    notation: structuredClone(defaultNotation),
+    notation: clone(notation),
+    annotations: [],
+    relations: [],
+    layout: {},
+  };
+}
+
+export function documentFromSource(
+  source: ArgumentDocument,
+  notation: Notation,
+): ArgumentDocument {
+  return {
+    formatVersion: "draft-02",
+    documentId: crypto.randomUUID(),
+    versionId: crypto.randomUUID(),
+    source: clone(source.source),
+    metadata: clone(source.metadata),
+    notation: clone(notation),
     annotations: [],
     relations: [],
     layout: {},

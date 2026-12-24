@@ -4,11 +4,15 @@ import {
   diagnose,
   displayNames,
   expression,
+  findDuplicateRelation,
+  isNotationLocked,
   pointToUtf16,
+  referencesElement,
   removeElements,
   reviseText,
   textAt,
   utf16ToPoint,
+  validateRelationChange,
   type ArgumentDocument,
 } from "../packages/annotation-engine/src/index";
 
@@ -92,5 +96,56 @@ describe("argument editing", () => {
       diagnose(changed).filter(({ message }) => message.includes("重叠")),
     ).toHaveLength(2);
     expect(changed.relations[0]?.args).toEqual(["p1", "p2"]);
+  });
+
+  it("validates relation edits for cycles, duplicates and same-level operands", () => {
+    expect(validateRelationChange(document, "S", ["p1", "p2"])).toBeNull();
+    expect(validateRelationChange(document, "I", ["p1", "p2"])).toBeNull();
+    expect(validateRelationChange(document, "I", ["p1", "j"])).toContain(
+      "同一关系仅连接命题",
+    );
+    expect(validateRelationChange(document, "S", ["p1", "p1"])).toContain(
+      "重复引用",
+    );
+    expect(validateRelationChange(document, "S", ["missing", "p2"])).toContain(
+      "引用失效",
+    );
+    expect(validateRelationChange(document, "S", ["j", "p2"])).toBeNull();
+    expect(findDuplicateRelation(document, "J", ["p2", "p1"])?.id).toBe("j");
+    expect(
+      findDuplicateRelation(document, "J", ["p2", "p1"], "j"),
+    ).toBeUndefined();
+    expect(referencesElement(document, "s", "p1")).toBe(true);
+    expect(validateRelationChange(document, "M", ["j", "p3"])).toBe(
+      "已存在操作数相同的关系",
+    );
+    expect(
+      validateRelationChange(document, "M", ["j", "p3"], { id: "m" }),
+    ).toBeNull();
+    expect(
+      validateRelationChange(document, "S", ["s", "p4"], { id: "s" }),
+    ).toContain("间接引用自身");
+    expect(
+      validateRelationChange(document, "J", ["j", "p4"], { id: "j" }),
+    ).toContain("直接或间接引用");
+    expect(
+      validateRelationChange(document, "J", ["m", "p1"], {
+        id: "m",
+        checkDuplicate: false,
+      }),
+    ).toContain("引用自身");
+    expect(validateRelationChange(document, "S", ["p1"])).toBe(
+      "需要两个操作数",
+    );
+    expect(validateRelationChange(document, "J", ["p1"])).toBe(
+      "至少需要两个操作数",
+    );
+    expect(validateRelationChange(document, "S", ["p1", "p2", "p4"])).toBe(
+      "需要两个操作数",
+    );
+    expect(isNotationLocked(document)).toBe(true);
+    expect(
+      isNotationLocked({ ...document, annotations: [], relations: [] }),
+    ).toBe(false);
   });
 });

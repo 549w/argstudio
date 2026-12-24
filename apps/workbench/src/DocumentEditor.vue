@@ -1,82 +1,174 @@
 <script setup lang="ts">
-import { computed, nextTick, onDeactivated, ref } from "vue";
 import {
-  defaultNotation,
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
+import {
   diagnose,
   displayNames,
   expression,
+  isNotationLocked,
+  notationVersionLabel,
   orderedAnnotations,
   propositionRoles,
   reachableAnnotations,
   removeElements,
   reviseTextTo,
+  textAt,
+  validateRelationChange,
   type ArgumentDocument,
+  type Relation,
   type Span,
 } from "@arg/annotation-engine";
 import ArgumentCanvas from "./ArgumentCanvas.vue";
 import AppIcon from "./AppIcon.vue";
-import { automaticLayout } from "./diagram";
-import { download, exportSpreadsheet, metadataFields } from "./files";
+import { automaticLayout, placeRelationNode } from "./diagram";
+import {
+  describeRevisionImpact,
+  normalizeSourceText,
+  revisionImpact,
+} from "./documentText";
+import {
+  documentFromSource,
+  download,
+  exportSpreadsheet,
+  metadataFields,
+} from "./files";
+import {
+  applyReadingAnchor,
+  captureReadingAnchor,
+  sourceOffsetForNode,
+  visibleSelectionRect,
+  type ReadingAnchor,
+  type SelectionRect,
+} from "./readingAnchor";
+
+type CanvasMenuTarget =
+  | { target: "node"; id: string; x: number; y: number }
+  | { target: "edge"; id: string; x: number; y: number }
+  | { target: "blank"; x: number; y: number };
+
+type MenuTarget = {
+  kind: "element" | "relation" | "blank";
+  id?: string;
+  source: "list" | "canvas";
+  x: number;
+  y: number;
+};
+
+type MenuItem = {
+  label?: string;
+  icon?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  separator?: boolean;
+  action?: () => void;
+  children?: MenuItem[];
+};
+
+type QuickEditor =
+  | { type: "label"; id: string; x: number; y: number }
+  | { type: "relation"; id: string; x: number; y: number }
+  | { type: "compose"; x: number; y: number; kind: string };
+
+type NotationChoice = {
+  id: string;
+  name: string;
+  notation: ArgumentDocument["notation"];
+};
 
 const props = defineProps<{
   doc: ArgumentDocument;
   title: string;
   locked: boolean;
+  readonly?: boolean;
+  docKey: string;
+  notations?: NotationChoice[];
 }>();
 const emit = defineEmits<{
-  edit: [doc: ArgumentDocument];
+  edit: [doc: ArgumentDocument, command?: string];
+  derive: [payload: { title: string; document: ArgumentDocument }];
   notice: [text: string];
+  undoNotice: [text: string];
+  editing: [key: string, value: boolean];
 }>();
+
 const view = ref<
   "elements" | "relations" | "diagnostics" | "metadata" | "notation"
 >("elements");
 const selected = ref<string | null>(null);
+const multiSelected = ref<string[]>([]);
+const listMulti = ref<"elements" | "relations" | null>(null);
+const paper = ref<HTMLElement>();
 const reading = ref<HTMLElement>();
+const editingEl = ref<HTMLElement>();
 const graph = ref<InstanceType<typeof ArgumentCanvas>>();
 const fullText = ref(false);
 const selection = ref<Span | null>(null);
+const selectionRect = ref<SelectionRect | null>(null);
 const overlapChoices = ref<string[]>([]);
-const editText = ref(false);
+const editing = ref(false);
 const sourceText = ref("");
-const relationKind = ref("S");
+const originalText = ref("");
+const editConfirmCancel = ref(false);
 const layoutBusy = ref(false);
 const exportBusy = ref(false);
 const firstWidth = ref(27);
 const secondWidth = ref(39);
+const isActive = ref(true);
+const menu = ref<MenuTarget | null>(null);
+const quickEditor = ref<QuickEditor | null>(null);
+const relationComposer = ref<{
+  kind: string;
+  operands: string[];
+  query: string;
+} | null>(null);
+const deriveOpen = ref(false);
+const deriveTitle = ref("");
+const deriveChoice = ref("");
+const deriveVersion = ref("");
+const menuEl = ref<HTMLElement>();
+const quickEditorEl = ref<HTMLElement>();
+let menuReturnFocus: HTMLElement | null = null;
+let editStartAnchor: ReadingAnchor | null = null;
+let editStartScroll = 0;
+let selectionFrame = 0;
+const autoPlacedRelations = new Set<string>();
+const canEdit = computed(() => !props.readonly);
 const names = computed(() => displayNames(props.doc));
 const annotations = computed(() => orderedAnnotations(props.doc));
 const sourcePoints = computed(() => Array.from(props.doc.source.text));
 const roles = computed(() => propositionRoles(props.doc));
 const diagnostics = computed(() => diagnose(props.doc));
-const activeMarks = computed(
-  () =>
-    new Set(
-      selected.value
-        ? reachableAnnotations(props.doc, selected.value).map(({ id }) => id)
-        : [],
-    ),
+const annotationIds = computed(
+  () => new Set(props.doc.annotations.map((annotation) => annotation.id)),
 );
-const activeAnnotation = computed(() =>
-  props.doc.annotations.find(({ id }) => id === selected.value),
+const relationIds = computed(
+  () => new Set(props.doc.relations.map((relation) => relation.id)),
 );
-const activeRelation = computed(() =>
-  props.doc.relations.find(({ id }) => id === selected.value),
-);
-const range = computed<Span>(() =>
-  fullText.value
-    ? [0, sourcePoints.value.length]
-    : props.doc.source.reasoningSpan,
-);
-const fields = computed(() => metadataFields[props.doc.metadata.kind] ?? {});
-onDeactivated(() => {
-  selection.value = null;
-  overlapChoices.value = [];
-  const selectionInDocument = window.getSelection();
-  if (reading.value?.contains(selectionInDocument?.anchorNode ?? null))
-    selectionInDocument?.removeAllRanges();
+
+const reasoningSpan = computed<Span>(() => {
+  const length = sourcePoints.value.length;
+  const [rawStart, rawEnd] = props.doc.source.reasoningSpan;
+  const start = Math.min(Math.max(0, rawStart), length);
+  const end = Math.min(Math.max(start, rawEnd), length);
+  return [start, end];
 });
+const contextPrefix = computed(() =>
+  sourcePoints.value.slice(0, reasoningSpan.value[0]).join(""),
+);
+const contextSuffix = computed(() =>
+  sourcePoints.value.slice(reasoningSpan.value[1]).join(""),
+);
+
 const sourceRuns = computed(() => {
-  const [start, end] = range.value;
+  const [start, end] = reasoningSpan.value;
   const points = sourcePoints.value;
   const boundaries = new Set([start, end]);
   const starts = new Map<number, string[]>();
@@ -110,24 +202,783 @@ const sourceRuns = computed(() => {
   });
 });
 
-function captureSelection() {
+const activeMarkIds = computed(() => {
+  const roots = multiSelected.value.length
+    ? multiSelected.value
+    : selected.value
+      ? [selected.value]
+      : [];
+  const result = new Set<string>();
+  for (const root of roots)
+    for (const item of reachableAnnotations(props.doc, root))
+      result.add(item.id);
+  return result;
+});
+const selectedAnnotations = computed(() =>
+  multiSelected.value.flatMap((id) => {
+    const annotation = props.doc.annotations.find((item) => item.id === id);
+    return annotation ? [annotation] : [];
+  }),
+);
+const selectedRelations = computed(() =>
+  multiSelected.value.flatMap((id) => {
+    const relation = props.doc.relations.find((item) => item.id === id);
+    return relation ? [relation] : [];
+  }),
+);
+const singleAnnotation = computed(() =>
+  multiSelected.value.length === 1 ? selectedAnnotations.value[0] : undefined,
+);
+const singleRelation = computed(() =>
+  multiSelected.value.length === 1 ? selectedRelations.value[0] : undefined,
+);
+const selectionIsMixed = computed(
+  () =>
+    selectedAnnotations.value.length > 0 && selectedRelations.value.length > 0,
+);
+const batchLabelValue = computed(() => {
+  const labels = selectedAnnotations.value.map((item) => item.label ?? "");
+  const first = labels[0] ?? "";
+  return labels.every((label) => label === first) ? first : "__mixed";
+});
+const selectionSummaryText = computed(() => {
+  const parts: string[] = [];
+  if (selectedAnnotations.value.length)
+    parts.push(`${selectedAnnotations.value.length} 个命题`);
+  if (selectedRelations.value.length)
+    parts.push(`${selectedRelations.value.length} 个关系`);
+  return `已选 ${multiSelected.value.length} 项${
+    parts.length ? `：${parts.join(" · ")}` : ""
+  }`;
+});
+const fields = computed(() => metadataFields[props.doc.metadata.kind] ?? {});
+const notationLocked = computed(() => isNotationLocked(props.doc));
+const notationChoices = computed(() => props.notations ?? []);
+const deriveNotationSpec = computed<ArgumentDocument["notation"] | null>(() => {
+  if (deriveChoice.value === "__custom__") {
+    const base = notationChoices.value[0]?.notation;
+    const version = deriveVersion.value.trim();
+    if (!base || !version) return null;
+    return {
+      ...(JSON.parse(JSON.stringify(base)) as ArgumentDocument["notation"]),
+      version,
+    };
+  }
+  return (
+    notationChoices.value.find(({ id }) => id === deriveChoice.value)
+      ?.notation ?? null
+  );
+});
+const deriveSameNotation = computed(
+  () =>
+    !!deriveNotationSpec.value &&
+    JSON.stringify(deriveNotationSpec.value) ===
+      JSON.stringify(props.doc.notation),
+);
+
+const selectionInfo = computed<{
+  status: "none" | "valid" | "empty" | "outside" | "unavailable";
+  reason: string;
+  canSetReasoning: boolean;
+}>(() => {
+  if (editing.value)
+    return {
+      status: "unavailable",
+      reason: "修订原文时不可新建命题",
+      canSetReasoning: false,
+    };
+  if (props.readonly)
+    return {
+      status: "unavailable",
+      reason: "只读预览不可新建命题",
+      canSetReasoning: false,
+    };
+  if (!selection.value)
+    return {
+      status: "none",
+      reason: "在原文中选中文字后新建命题",
+      canSetReasoning: false,
+    };
+  const [start, end] = selection.value;
+  const content = textAt(props.doc.source.text, selection.value);
+  if (!content.trim())
+    return {
+      status: "empty",
+      reason: "请选择包含文字的片段",
+      canSetReasoning: false,
+    };
+  const [reasonStart, reasonEnd] = reasoningSpan.value;
+  if (start < reasonStart || end > reasonEnd)
+    return {
+      status: "outside",
+      reason: "选区在裁判理由范围外",
+      canSetReasoning: !props.locked && fullText.value,
+    };
+  return {
+    status: "valid",
+    reason: `已选 ${Array.from(content).length} 字`,
+    canSetReasoning: false,
+  };
+});
+
+const selectionToolbarStyle = computed(() => {
+  const rect = selectionRect.value;
+  if (!rect) return {};
+  const width = 270;
+  const left = Math.min(
+    Math.max(12, rect.left),
+    Math.max(12, window.innerWidth - width - 12),
+  );
+  const above = rect.top > 70;
+  const top = above
+    ? Math.max(8, rect.top - 46)
+    : Math.min(window.innerHeight - 52, rect.bottom + 10);
+  return { left: `${left}px`, top: `${top}px` };
+});
+
+const editImpact = computed(() =>
+  editing.value ? revisionImpact(props.doc, sourceText.value) : null,
+);
+const editImpactText = computed(() =>
+  editImpact.value ? describeRevisionImpact(editImpact.value) : "",
+);
+
+const quickLabelAnnotation = computed(() => {
+  const editor = quickEditor.value;
+  if (editor?.type !== "label") return undefined;
+  return props.doc.annotations.find((item) => item.id === editor.id);
+});
+const quickRelation = computed(() => {
+  const editor = quickEditor.value;
+  if (editor?.type !== "relation") return undefined;
+  return props.doc.relations.find((item) => item.id === editor.id);
+});
+
+type ComposerOption = {
+  id: string;
+  name: string;
+  kindLabel: string;
+  detail: string;
+  issue: string;
+  search: string;
+};
+
+function composerOperandIssue(id: string) {
+  const editor = relationComposer.value;
+  if (!editor) return "";
+  if (editor.operands.includes(id)) return "已添加";
+  if (editor.kind === "I" && relationIds.value.has(id))
+    return "同一关系仅连接命题";
+  if (!["J", "I"].includes(editor.kind) && editor.operands.length >= 2)
+    return "该关系只需要两个操作数";
+  return "";
+}
+
+const composerOptions = computed<ComposerOption[]>(() => {
+  const editor = relationComposer.value;
+  if (!editor) return [];
+  const query = editor.query.trim().toLowerCase();
+  const options: ComposerOption[] = [];
+  for (const [id, name] of names.value) {
+    const annotation = props.doc.annotations.find((item) => item.id === id);
+    const relation = props.doc.relations.find((item) => item.id === id);
+    if (!annotation && !relation) continue;
+    const detail = annotation
+      ? textAt(props.doc.source.text, annotation.span)
+      : expression(props.doc, id, names.value);
+    const kindLabel = annotation
+      ? `命题 · ${
+          annotation.label
+            ? (props.doc.notation.labels[annotation.label] ?? annotation.label)
+            : "待分类"
+        }`
+      : `关系 · ${props.doc.notation.relations[relation!.kind] ?? relation!.kind}`;
+    const search = [
+      id,
+      name,
+      kindLabel,
+      detail,
+      annotation ? (annotation.label ?? "") : relation!.kind,
+    ]
+      .join(" ")
+      .toLowerCase();
+    if (query && !search.includes(query)) continue;
+    options.push({
+      id,
+      name,
+      kindLabel,
+      detail: truncate(detail, 36),
+      issue: composerOperandIssue(id),
+      search,
+    });
+  }
+  return options;
+});
+const composerError = computed(() => {
+  const editor = relationComposer.value;
+  if (!editor) return null;
+  return validateRelationChange(props.doc, editor.kind, editor.operands);
+});
+const composerPreview = computed(() => {
+  const editor = relationComposer.value;
+  if (!editor) return "";
+  return `${editor.kind}(${editor.operands
+    .map((id) => names.value.get(id) ?? id)
+    .join(", ")})`;
+});
+
+const composeKinds = computed(() => {
+  const ids = multiSelected.value;
+  const count = ids.length;
+  const hasRelation = ids.some((id) => relationIds.value.has(id));
+  return Object.keys(props.doc.notation.relations).filter((code) => {
+    if (code === "J") return count >= 2;
+    if (code === "I") return count >= 2 && !hasRelation;
+    return count === 2;
+  });
+});
+const composeKind = computed({
+  get: () =>
+    quickEditor.value?.type === "compose" ? quickEditor.value.kind : "",
+  set: (value: string) => {
+    if (quickEditor.value?.type === "compose")
+      quickEditor.value = { ...quickEditor.value, kind: value };
+  },
+});
+const composeError = computed(() => {
+  const editor = quickEditor.value;
+  if (!editor || editor.type !== "compose") return null;
+  if (multiSelected.value.length < 2) return "至少选择两个要素";
+  return validateRelationChange(props.doc, editor.kind, multiSelected.value);
+});
+
+const menuItems = computed<MenuItem[]>(() => {
+  const target = menu.value;
+  if (!target) return [];
+  const { x, y } = target;
+  if (target.kind === "blank") {
+    const items: MenuItem[] = [];
+    if (!props.readonly)
+      items.push({
+        label: "自动排版",
+        icon: "sparkle",
+        disabled: layoutBusy.value,
+        action: () => void arrange(),
+      });
+    items.push(
+      {
+        label: "适应窗口",
+        icon: "maximize",
+        action: () => graph.value?.fit(),
+      },
+      {
+        label: "重置为 100%",
+        icon: "rotate-ccw",
+        action: () => graph.value?.resetZoom(),
+      },
+    );
+    if (selected.value || multiSelected.value.length)
+      items.push(
+        { separator: true },
+        {
+          label: "取消选择",
+          icon: "x",
+          action: () => clearAllSelection(),
+        },
+      );
+    return items;
+  }
+  const id = target.id;
+  if (!id) return [];
+  const batchDeleteIds =
+    multiSelected.value.length > 1 && multiSelected.value.includes(id)
+      ? [...multiSelected.value]
+      : [id];
+  if (!relationIds.value.has(id)) {
+    const items: MenuItem[] = [];
+    if (target.source === "list")
+      items.push({
+        label: "在画布中显示",
+        icon: "circle-dot",
+        action: () => revealInGraph(id),
+      });
+    else
+      items.push({
+        label: "定位到原文",
+        icon: "crosshair",
+        action: () => revealInSource(id),
+      });
+    if (target.source === "canvas")
+      items.push({
+        label: "定位到列表",
+        icon: "list",
+        action: () => revealInList(id),
+      });
+    if (!props.readonly) {
+      items.push(
+        {
+          label: "修改命题标签…",
+          icon: "pen-line",
+          action: () => openLabelEditor(id, x, y),
+        },
+        {
+          label: "建立关系…",
+          icon: "link",
+          action: () => openRelationComposer("S", [id]),
+        },
+      );
+      items.push(
+        { separator: true },
+        {
+          label:
+            batchDeleteIds.length > 1
+              ? `删除所选 ${batchDeleteIds.length} 个对象`
+              : "删除命题",
+          icon: "trash",
+          danger: true,
+          action: () => deleteElements(batchDeleteIds),
+        },
+      );
+    }
+    return items;
+  }
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (!relation) return [];
+  const items: MenuItem[] = [];
+  if (!props.readonly)
+    items.push({
+      label: "编辑操作数…",
+      icon: "pen-line",
+      action: () => {
+        selectForEdit(id);
+        openRelationEditor(id, x, y);
+      },
+    });
+  if (target.source === "canvas")
+    items.push({
+      label: "定位到列表",
+      icon: "list",
+      action: () => revealInList(id),
+    });
+  items.push(
+    {
+      label: "查看关联对象",
+      icon: "link",
+      children: relation.args.map((arg, index) => ({
+        label: arg
+          ? `${operandLabel(relation, index)} · ${names.value.get(arg) ?? arg}`
+          : `${operandLabel(relation, index)} · 等待连接`,
+        icon: arg ? "corner-down-right" : "circle-dot",
+        disabled: !arg,
+        action: () => {
+          if (arg) revealElement(arg);
+        },
+      })),
+    },
+    {
+      label: "定位所属论证",
+      icon: "crosshair",
+      action: () => focusRelationArgument(id),
+    },
+  );
+  if (!props.readonly) {
+    items.push(
+      { separator: true },
+      {
+        label:
+          batchDeleteIds.length > 1
+            ? `删除所选 ${batchDeleteIds.length} 个对象`
+            : "删除关系",
+        icon: "trash",
+        danger: true,
+        action: () => deleteElements(batchDeleteIds),
+      },
+    );
+  }
+  return items;
+});
+
+const menuStyle = computed(() => {
+  const target = menu.value;
+  if (!target) return {};
+  const width = 236;
+  const height = 320;
+  return {
+    left: `${Math.min(Math.max(8, target.x), Math.max(8, window.innerWidth - width - 8))}px`,
+    top: `${Math.min(Math.max(8, target.y), Math.max(8, window.innerHeight - height - 8))}px`,
+    width: `${width}px`,
+  };
+});
+const quickEditorStyle = computed(() => {
+  const editor = quickEditor.value;
+  if (!editor) return {};
+  const width = 304;
+  const height = 420;
+  return {
+    left: `${Math.min(Math.max(12, editor.x), Math.max(12, window.innerWidth - width - 12))}px`,
+    top: `${Math.min(Math.max(12, editor.y), Math.max(12, window.innerHeight - height - 12))}px`,
+    width: `${width}px`,
+  };
+});
+
+function report(error: unknown) {
+  emit("notice", error instanceof Error ? error.message : "操作失败，请重试");
+}
+
+function clearSourceSelection() {
+  selection.value = null;
+  selectionRect.value = null;
+  overlapChoices.value = [];
   const chosen = window.getSelection();
-  if (!reading.value || !chosen?.rangeCount || chosen.isCollapsed) {
+  if (
+    chosen?.rangeCount &&
+    paper.value?.contains(chosen.getRangeAt(0).commonAncestorContainer)
+  )
+    chosen.removeAllRanges();
+}
+
+function clearObjectSelection() {
+  selected.value = null;
+  multiSelected.value = [];
+  overlapChoices.value = [];
+}
+
+function clearAllSelection() {
+  clearObjectSelection();
+  clearSourceSelection();
+  listMulti.value = null;
+  closeMenu();
+  closeQuickEditor();
+}
+
+function closeMenu(focusBack = false) {
+  menu.value = null;
+  if (focusBack && menuReturnFocus?.isConnected)
+    menuReturnFocus.focus({ preventScroll: true });
+  menuReturnFocus = null;
+}
+
+function closeQuickEditor() {
+  quickEditor.value = null;
+}
+
+function closeSelectionOverlays() {
+  closeMenu();
+  closeQuickEditor();
+}
+
+function scheduleSelectionSync() {
+  if (!isActive.value || editing.value || props.readonly) return;
+  window.cancelAnimationFrame(selectionFrame);
+  selectionFrame = window.requestAnimationFrame(() => {
+    if (isActive.value && !editing.value && !props.readonly)
+      syncSelectionFromDOM();
+  });
+}
+
+function syncSelectionFromDOM() {
+  if (!paper.value) return;
+  const chosen = window.getSelection();
+  if (!chosen?.rangeCount || chosen.isCollapsed) {
     selection.value = null;
+    selectionRect.value = null;
     return;
   }
-  const selectedRange = chosen.getRangeAt(0);
+  const range = chosen.getRangeAt(0);
+  if (!paper.value.contains(range.commonAncestorContainer)) {
+    selection.value = null;
+    selectionRect.value = null;
+    return;
+  }
+  const from = sourceOffsetForNode(
+    paper.value,
+    range.startContainer,
+    range.startOffset,
+  );
+  const to = sourceOffsetForNode(
+    paper.value,
+    range.endContainer,
+    range.endOffset,
+  );
+  if (from === null || to === null) {
+    selection.value = null;
+    selectionRect.value = null;
+    return;
+  }
+  const left = Math.min(from, to);
+  const right = Math.max(from, to);
+  if (left === right) {
+    selection.value = null;
+    selectionRect.value = null;
+    return;
+  }
+  selection.value = [left, right];
+  selectionRect.value = visibleSelectionRect(paper.value);
+  overlapChoices.value = [];
+}
+
+function updateSelectionRect() {
+  if (!selection.value || !paper.value) {
+    selectionRect.value = null;
+    return;
+  }
+  selectionRect.value = visibleSelectionRect(paper.value);
+}
+
+function onPaperScroll() {
+  updateSelectionRect();
+}
+
+function onSelectionChange() {
+  if (!isActive.value || editing.value || props.readonly) return;
+  scheduleSelectionSync();
+}
+
+function onGlobalPointerDown(event: PointerEvent) {
+  if (!isActive.value) return;
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
   if (
-    !reading.value.contains(selectedRange.startContainer) ||
-    !reading.value.contains(selectedRange.endContainer)
+    target.closest(".context-menu") ||
+    target.closest(".quick-editor") ||
+    target.closest(".selection-toolbar") ||
+    target.closest(".source-toolbar")
   )
     return;
-  const prefix = document.createRange();
+  closeMenu();
+  closeQuickEditor();
+  if (!target.closest(".document-paper") && selection.value)
+    clearSourceSelection();
+}
+
+function onWindowResize() {
+  closeMenu();
+  closeQuickEditor();
+  updateSelectionRect();
+}
+
+function onWindowScroll(event: Event) {
+  const target = event.target;
+  if (
+    target instanceof Element &&
+    target.closest(".quick-editor, .context-menu")
+  )
+    return;
+  if (menu.value) closeMenu();
+  if (quickEditor.value) closeQuickEditor();
+}
+
+function elementName(id: string) {
+  return names.value.get(id) ?? id;
+}
+
+function truncate(text: string, max = 18) {
+  const chars = Array.from(text);
+  return chars.length > max ? chars.slice(0, max).join("") + "…" : text;
+}
+
+function operandLabel(relation: Relation, index: number) {
+  if (relation.kind === "S" || relation.kind === "A")
+    return index === 0 ? "前提" : "结论";
+  if (relation.kind === "M") return index === 0 ? "个别判断" : "一般判断";
+  return `操作数 ${index + 1}`;
+}
+
+function operandDetail(id: string | null) {
+  if (!id) return "等待连接";
+  const annotation = props.doc.annotations.find((item) => item.id === id);
+  if (annotation)
+    return truncate(textAt(props.doc.source.text, annotation.span), 22);
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (relation) return truncate(expression(props.doc, id, names.value), 26);
+  return elementName(id);
+}
+
+function operandOptions(relation: Relation, index: number) {
+  return [...names.value.entries()]
+    .filter(([id]) => id !== relation.id)
+    .filter(([id]) => {
+      if (id === relation.args[index]) return true;
+      const nextArgs = [...relation.args];
+      nextArgs[index] = id;
+      return (
+        validateRelationChange(props.doc, relation.kind, nextArgs, {
+          id: relation.id,
+          checkDuplicate: false,
+        }) === null
+      );
+    })
+    .map(([id, name]) => ({
+      id,
+      label: relationIds.value.has(id)
+        ? `${name} · ${expression(props.doc, id, names.value)}`
+        : `${name} · ${operandDetail(id)}`,
+    }));
+}
+
+function relationKindOptions(relation: Relation) {
+  const annotationIds = new Set(props.doc.annotations.map(({ id }) => id));
+  const length = relation.args.length;
+  return Object.entries(props.doc.notation.relations).filter(([code]) => {
+    if (code === relation.kind) return true;
+    if (code === "J" || code === "I") {
+      if (
+        code === "I" &&
+        relation.args.some((arg) => arg !== null && !annotationIds.has(arg))
+      )
+        return false;
+      return true;
+    }
+    return length === 2;
+  });
+}
+
+function scrollSourceMarks() {
+  if (!paper.value) return;
+  const marks = paper.value.querySelectorAll<HTMLElement>(
+    ".reasoning-block [data-marks]",
+  );
+  for (const item of marks) {
+    const ids = JSON.parse(item.dataset.marks ?? "[]") as string[];
+    if (ids.some((id) => activeMarkIds.value.has(id))) {
+      item.scrollIntoView({ block: "nearest" });
+      break;
+    }
+  }
+}
+
+function focusRow(id: string) {
+  if (id === "") return;
+  void nextTick(() => {
+    document
+      .getElementById(`element-${id}`)
+      ?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+function select(
+  id: string,
+  from: "source" | "list" | "graph" | "diagnostic",
+  additive = false,
+) {
+  if (from !== "list" && listMulti.value) listMulti.value = null;
+  if (additive) {
+    toggleMultiSelection(id);
+    return;
+  }
   overlapChoices.value = [];
-  prefix.selectNodeContents(reading.value);
-  prefix.setEnd(selectedRange.startContainer, selectedRange.startOffset);
-  const from = range.value[0] + Array.from(prefix.toString()).length;
-  selection.value = [from, from + Array.from(selectedRange.toString()).length];
+  selected.value = id;
+  multiSelected.value = [id];
+  closeSelectionOverlays();
+  if (from !== "list") {
+    view.value = relationIds.value.has(id) ? "relations" : "elements";
+    focusRow(id);
+  }
+  if (from !== "graph") graph.value?.center(id);
+  if (from !== "source" && from !== "list") void nextTick(scrollSourceMarks);
+  if (from === "list") void nextTick(scrollSourceMarks);
+}
+
+function switchView(
+  next: "elements" | "relations" | "diagnostics" | "metadata" | "notation",
+) {
+  if (next !== view.value) listMulti.value = null;
+  view.value = next;
+}
+
+function startListMulti() {
+  if (!canEdit.value) return;
+  if (view.value !== "elements" && view.value !== "relations") return;
+  const scope = view.value;
+  listMulti.value = scope;
+  const inScope =
+    scope === "elements" ? annotationIds.value : relationIds.value;
+  const kept = multiSelected.value.filter((id) => inScope.has(id));
+  multiSelected.value = kept;
+  selected.value = kept.at(-1) ?? null;
+  closeSelectionOverlays();
+}
+
+function exitListMulti() {
+  if (!listMulti.value) return;
+  listMulti.value = null;
+  const primary =
+    selected.value && multiSelected.value.includes(selected.value)
+      ? selected.value
+      : (multiSelected.value.at(-1) ?? null);
+  selected.value = primary;
+  multiSelected.value = primary ? [primary] : [];
+}
+
+function onListRowClick(id: string) {
+  if (listMulti.value) {
+    toggleMultiSelection(id);
+    return;
+  }
+  select(id, "list");
+}
+
+function toggleMultiSelection(id: string) {
+  closeSelectionOverlays();
+  overlapChoices.value = [];
+  const index = multiSelected.value.indexOf(id);
+  if (index >= 0) {
+    multiSelected.value.splice(index, 1);
+    if (selected.value === id)
+      selected.value = multiSelected.value.at(-1) ?? null;
+  } else {
+    multiSelected.value.push(id);
+    selected.value = id;
+  }
+}
+
+function selectForEdit(id: string) {
+  overlapChoices.value = [];
+  selected.value = id;
+  if (!multiSelected.value.includes(id)) multiSelected.value = [id];
+}
+
+function revealInSource(id: string) {
+  selectForEdit(id);
+  closeMenu();
+  void nextTick(scrollSourceMarks);
+}
+
+function revealInGraph(id: string) {
+  selectForEdit(id);
+  closeMenu();
+  void nextTick(() => graph.value?.center(id));
+}
+
+function revealInList(id: string) {
+  selectForEdit(id);
+  view.value = relationIds.value.has(id) ? "relations" : "elements";
+  closeMenu();
+  focusRow(id);
+}
+
+function revealElement(id: string) {
+  selectForEdit(id);
+  view.value = relationIds.value.has(id) ? "relations" : "elements";
+  closeMenu();
+  focusRow(id);
+  void nextTick(() => {
+    scrollSourceMarks();
+    graph.value?.center(id);
+  });
+}
+
+function focusRelationArgument(id: string) {
+  selectForEdit(id);
+  closeMenu();
+  void nextTick(() => {
+    graph.value?.center(id);
+    graph.value?.focusArgument();
+  });
+}
+
+function captureSelectionFromReading() {
+  scheduleSelectionSync();
 }
 
 function chooseSourceMark(ids: string[]) {
@@ -139,148 +990,758 @@ function chooseSourceMark(ids: string[]) {
   else select(ids[0]!, "source");
 }
 
-function report(error: unknown) {
-  emit("notice", error instanceof Error ? error.message : "操作失败，请重试");
-}
-
 function addAnnotation() {
+  if (!canEdit.value || selectionInfo.value.status !== "valid") return;
   const span = selection.value;
   if (!span) return;
-  const [left, right] = props.doc.source.reasoningSpan;
-  if (span[0] < left || span[1] > right) {
-    emit("notice", "选区需位于裁判理由范围内");
-    return;
-  }
+  const rect = selectionRect.value;
   const id = crypto.randomUUID();
-  emit("edit", {
+  const next: ArgumentDocument = {
     ...props.doc,
     annotations: [...props.doc.annotations, { id, span, label: null }],
-  });
+  };
+  emit("edit", next, `新建命题 ${displayNames(next).get(id) ?? ""}`.trim());
   selected.value = id;
+  multiSelected.value = [id];
   view.value = "elements";
+  focusRow(id);
   selection.value = null;
+  selectionRect.value = null;
   window.getSelection()?.removeAllRanges();
+  const point = rect
+    ? { x: rect.left + rect.width / 2, y: rect.bottom + 8 }
+    : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  openLabelEditor(id, point.x, point.y);
 }
 
 function setReasoning() {
-  if (!selection.value || props.locked) return;
+  if (!selection.value || props.locked || !canEdit.value) return;
   const span = selection.value;
-  emit("edit", {
-    ...props.doc,
-    source: { ...props.doc.source, reasoningSpan: span },
-  });
+  emit(
+    "edit",
+    { ...props.doc, source: { ...props.doc.source, reasoningSpan: span } },
+    "调整理由范围",
+  );
   fullText.value = false;
-  selection.value = null;
+  clearSourceSelection();
+  void nextTick(() => {
+    if (paper.value) paper.value.scrollTop = 0;
+  });
 }
 
-function select(id: string, from: "source" | "list" | "graph") {
-  overlapChoices.value = [];
-  selected.value = id;
-  if (from !== "list") {
-    view.value = props.doc.relations.some((relation) => relation.id === id)
-      ? "relations"
-      : "elements";
-    void nextTick(() =>
-      document
-        .getElementById(`element-${id}`)
-        ?.scrollIntoView({ block: "nearest" }),
-    );
+function setReadingMode(next: boolean) {
+  if (editing.value || next === fullText.value) return;
+  const anchor = paper.value ? captureReadingAnchor(paper.value) : null;
+  const [reasonStart, reasonEnd] = reasoningSpan.value;
+  let target = anchor;
+  if (!next && anchor) {
+    if (anchor.offset < reasonStart)
+      target = { offset: reasonStart, screenY: 8 };
+    else if (anchor.offset > reasonEnd)
+      target = { offset: reasonEnd, screenY: 8 };
   }
-  if (from !== "graph") graph.value?.center(id);
-  if (from !== "source")
-    void nextTick(() => {
-      for (const item of reading.value?.querySelectorAll<HTMLElement>(
-        "[data-marks]",
-      ) ?? []) {
-        if (
-          JSON.parse(item.dataset.marks ?? "[]").some((key: string) =>
-            activeMarks.value.has(key),
-          )
-        ) {
-          item.scrollIntoView({ block: "nearest" });
-          break;
-        }
-      }
-    });
+  fullText.value = next;
+  clearSourceSelection();
+  closeSelectionOverlays();
+  if (target)
+    void nextTick(() =>
+      window.requestAnimationFrame(() => {
+        if (paper.value) applyReadingAnchor(paper.value, target!);
+      }),
+    );
 }
 
-function label(event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  emit("edit", {
-    ...props.doc,
-    annotations: props.doc.annotations.map((item) =>
-      item.id === selected.value ? { ...item, label: value || null } : item,
-    ),
-  });
+function placeCaret(el: HTMLElement, point: number) {
+  const node = el.firstChild;
+  const selected = window.getSelection();
+  if (!selected) return;
+  if (node?.nodeType === Node.TEXT_NODE) {
+    const text = node as Text;
+    const safe = Math.max(0, Math.min(point, Array.from(text.data).length));
+    const utf = Array.from(text.data).slice(0, safe).join("").length;
+    const range = document.createRange();
+    range.setStart(text, utf);
+    range.collapse(true);
+    selected.removeAllRanges();
+    selected.addRange(range);
+  } else {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    selected.removeAllRanges();
+    selected.addRange(range);
+  }
 }
 
-function addRelation(
-  source: string | null = selected.value,
-  target: string | null = null,
+function readEditableText() {
+  const el = editingEl.value;
+  if (!el) return sourceText.value;
+  return normalizeSourceText(el.innerText ?? el.textContent ?? "");
+}
+
+function scrollEditCaretToAnchor(
+  el: HTMLElement,
+  container: HTMLElement,
+  point: number,
+  screenY: number,
 ) {
-  const id = crypto.randomUUID();
-  emit("edit", {
-    ...props.doc,
-    relations: [
-      ...props.doc.relations,
-      { id, kind: relationKind.value, args: [source, target] },
-    ],
-  });
-  selected.value = id;
-  view.value = "relations";
-}
-
-function updateOperand(index: number, value: string | null, remove = false) {
-  if (!activeRelation.value) return;
-  const { id, args } = activeRelation.value;
-  const next = [...args];
-  if (remove) next.splice(index, 1);
-  else next[index] = value;
-  emit("edit", {
-    ...props.doc,
-    relations: props.doc.relations.map((relation) =>
-      relation.id === id ? { ...relation, args: next } : relation,
-    ),
-  });
-}
-
-function deleteSelected() {
-  if (!selected.value) return;
-  emit("edit", removeElements(props.doc, new Set([selected.value])));
-  selected.value = null;
+  const node = el.firstChild;
+  if (node?.nodeType !== Node.TEXT_NODE) {
+    container.scrollTop = editStartScroll;
+    return;
+  }
+  const text = node as Text;
+  const points = Array.from(text.data);
+  const utf = points
+    .slice(0, Math.max(0, Math.min(point, points.length)))
+    .join("").length;
+  const range = document.createRange();
+  range.setStart(text, utf);
+  range.collapse(true);
+  const rect = range.getBoundingClientRect();
+  const area = container.getBoundingClientRect();
+  if (rect.height || rect.top)
+    container.scrollTop += rect.top - area.top - screenY;
+  else container.scrollTop = editStartScroll;
 }
 
 function startEdit() {
+  if (props.locked || !canEdit.value || editing.value) return;
+  clearAllSelection();
+  editStartAnchor = paper.value ? captureReadingAnchor(paper.value) : null;
+  editStartScroll = paper.value?.scrollTop ?? 0;
+  originalText.value = props.doc.source.text;
   sourceText.value = props.doc.source.text;
-  editText.value = true;
+  editConfirmCancel.value = false;
+  editing.value = true;
+  void nextTick(() => {
+    const el = editingEl.value;
+    if (!el) return;
+    el.textContent = props.doc.source.text;
+    el.focus({ preventScroll: true });
+    const point = Math.min(
+      editStartAnchor?.offset ?? 0,
+      Array.from(props.doc.source.text).length,
+    );
+    placeCaret(el, point);
+    if (paper.value) {
+      if (editStartAnchor)
+        scrollEditCaretToAnchor(
+          el,
+          paper.value,
+          point,
+          editStartAnchor.screenY,
+        );
+      else paper.value.scrollTop = editStartScroll;
+    }
+  });
+}
+
+function onEditInput() {
+  sourceText.value = readEditableText();
+  editConfirmCancel.value = false;
+}
+
+function pastePlain(event: ClipboardEvent) {
+  event.preventDefault();
+  const text = event.clipboardData?.getData("text/plain") ?? "";
+  if (!text) return;
+  const normalized = normalizeSourceText(text);
+  const inserted = document.execCommand("insertText", false, normalized);
+  if (!inserted) {
+    const current = window.getSelection();
+    if (current?.rangeCount) {
+      const range = current.getRangeAt(0);
+      range.deleteContents();
+      const node = document.createTextNode(normalized);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      current.removeAllRanges();
+      current.addRange(range);
+    }
+  }
+  onEditInput();
+}
+
+function onEditKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  const mod = event.metaKey || event.ctrlKey;
+  if (mod && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    event.stopPropagation();
+    applyText();
+    return;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    cancelEdit();
+  }
+}
+
+function exitEdit(scroll = editStartScroll) {
+  editing.value = false;
+  editConfirmCancel.value = false;
+  originalText.value = "";
+  sourceText.value = "";
+  void nextTick(() => {
+    if (paper.value) paper.value.scrollTop = scroll;
+    reading.value?.focus({ preventScroll: true });
+  });
 }
 
 function applyText() {
+  if (!editing.value) return;
+  const nextText = readEditableText();
+  if (nextText === originalText.value) {
+    exitEdit();
+    return;
+  }
   try {
-    const next = reviseTextTo(
-      props.doc,
-      sourceText.value.replace(/\r\n?/g, "\n"),
-      crypto.randomUUID(),
-    );
-    if (next !== props.doc) emit("edit", next);
-    editText.value = false;
+    const next = reviseTextTo(props.doc, nextText, crypto.randomUUID());
+    if (next !== props.doc) {
+      emit("edit", next, "修改原文");
+      emit("undoNotice", "已应用原文修订");
+    }
+    const scroll = paper.value?.scrollTop ?? editStartScroll;
+    exitEdit(scroll);
   } catch (error) {
     report(error);
   }
 }
 
+function cancelEdit() {
+  if (!editing.value) return;
+  if (readEditableText() !== originalText.value && !editConfirmCancel.value) {
+    editConfirmCancel.value = true;
+    return;
+  }
+  exitEdit();
+}
+
+function discardEdit() {
+  if (!editing.value) return;
+  exitEdit();
+}
+
+function updateLabel(id: string, value: string | null) {
+  if (!canEdit.value) return;
+  const annotation = props.doc.annotations.find((item) => item.id === id);
+  if (!annotation || (annotation.label ?? null) === (value || null)) return;
+  emit(
+    "edit",
+    {
+      ...props.doc,
+      annotations: props.doc.annotations.map((item) =>
+        item.id === id ? { ...item, label: value || null } : item,
+      ),
+    },
+    `修改命题标签 ${names.value.get(id) ?? ""}`.trim(),
+  );
+}
+
+function handleLabelSelect(event: Event) {
+  if (!singleAnnotation.value) return;
+  updateLabel(
+    singleAnnotation.value.id,
+    (event.target as HTMLSelectElement).value || null,
+  );
+}
+
+function handleBatchLabelSelect(event: Event) {
+  if (!canEdit.value) return;
+  const value = (event.target as HTMLSelectElement).value;
+  if (value === "__mixed") return;
+  const items = selectedAnnotations.value;
+  if (!items.length) return;
+  const label = value || null;
+  if (items.every((item) => (item.label ?? null) === label)) return;
+  if (items.length === 1) {
+    updateLabel(items[0]!.id, label);
+    return;
+  }
+  const ids = new Set(items.map(({ id }) => id));
+  emit(
+    "edit",
+    {
+      ...props.doc,
+      annotations: props.doc.annotations.map((item) =>
+        ids.has(item.id) ? { ...item, label } : item,
+      ),
+    },
+    `修改 ${items.length} 个命题标签`,
+  );
+}
+
+function chooseLabel(value: string) {
+  const editor = quickEditor.value;
+  if (editor?.type !== "label") return;
+  updateLabel(editor.id, value || null);
+  closeQuickEditor();
+}
+
+function relationExpressionLabel(
+  kind: string,
+  args: readonly (string | null)[],
+) {
+  return `${kind}(${args
+    .map((arg) => (arg ? (names.value.get(arg) ?? arg) : "□"))
+    .join(", ")})`;
+}
+
+function relationChangeCommand(
+  relation: Relation,
+  kind: string,
+  args: readonly (string | null)[],
+) {
+  const name = names.value.get(relation.id) ?? "";
+  if (relation.kind !== kind) return `修改关系类型 ${name}`.trim();
+  if (args.length > relation.args.length)
+    return `添加关系操作数 ${name}`.trim();
+  if (args.length < relation.args.length)
+    return `移除关系操作数 ${name}`.trim();
+  return `修改关系操作数 ${name}`.trim();
+}
+
+function createRelation(
+  kind: string,
+  args: (string | null)[],
+  options: {
+    point?: { x: number; y: number };
+    edit?: boolean;
+    notice?: string;
+  } = {},
+) {
+  if (!canEdit.value) return null;
+  const error = validateRelationChange(props.doc, kind, args);
+  if (error) {
+    report(new Error(error));
+    return null;
+  }
+  const id = crypto.randomUUID();
+  const position = placeRelationNode(props.doc, kind, args);
+  const next: ArgumentDocument = {
+    ...props.doc,
+    relations: [...props.doc.relations, { id, kind, args }],
+    layout: { ...props.doc.layout, [id]: position },
+  };
+  autoPlacedRelations.add(id);
+  const expressionLabel = relationExpressionLabel(kind, args);
+  emit("edit", next, `新建关系 ${expressionLabel}`);
+  selected.value = id;
+  multiSelected.value = [id];
+  view.value = "relations";
+  listMulti.value = null;
+  overlapChoices.value = [];
+  emit("undoNotice", options.notice ?? `已新建关系 ${expressionLabel}`);
+  if (options.edit && options.point)
+    openRelationEditor(id, options.point.x, options.point.y);
+  focusRow(id);
+  return id;
+}
+
+function openRelationComposer(kind = "S", operands: string[] = [], query = "") {
+  if (!canEdit.value) return;
+  closeMenu();
+  closeQuickEditor();
+  selection.value = null;
+  selectionRect.value = null;
+  relationComposer.value = {
+    kind,
+    operands: [...new Set(operands)],
+    query,
+  };
+}
+
+function closeRelationComposer() {
+  relationComposer.value = null;
+}
+
+function addComposerOperand(id: string) {
+  const editor = relationComposer.value;
+  if (!editor || composerOperandIssue(id)) return;
+  editor.operands.push(id);
+  editor.query = "";
+}
+
+function removeComposerOperand(index: number) {
+  relationComposer.value?.operands.splice(index, 1);
+}
+
+function createFromComposer() {
+  const editor = relationComposer.value;
+  if (!editor || composerError.value) return;
+  const id = createRelation(editor.kind, [...editor.operands]);
+  if (id) closeRelationComposer();
+}
+
+function openBlankRelation() {
+  openRelationComposer("S", []);
+}
+
+function updateRelation(id: string, kind: string, args: (string | null)[]) {
+  if (!canEdit.value) return false;
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (!relation) return false;
+  if (
+    relation.kind === kind &&
+    relation.args.length === args.length &&
+    relation.args.every((arg, index) => arg === args[index])
+  )
+    return true;
+  const error = validateRelationChange(props.doc, kind, args, { id });
+  if (error) {
+    emit("notice", error);
+    return false;
+  }
+  const layout = autoPlacedRelations.has(id)
+    ? {
+        ...props.doc.layout,
+        [id]: placeRelationNode(props.doc, kind, args, id),
+      }
+    : props.doc.layout;
+  emit(
+    "edit",
+    {
+      ...props.doc,
+      relations: props.doc.relations.map((item) =>
+        item.id === id ? { ...item, kind, args } : item,
+      ),
+      layout,
+    },
+    relationChangeCommand(relation, kind, args),
+  );
+  return true;
+}
+
+function handleKindChange(id: string, event: Event) {
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (!relation) return;
+  const selectElement = event.target as HTMLSelectElement;
+  if (!updateRelation(id, selectElement.value, relation.args))
+    selectElement.value = relation.kind;
+}
+
+function handleOperandChange(id: string, index: number, event: Event) {
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (!relation) return;
+  const selectElement = event.target as HTMLSelectElement;
+  const nextArgs = [...relation.args];
+  nextArgs[index] = selectElement.value || null;
+  if (!updateRelation(id, relation.kind, nextArgs))
+    selectElement.value = relation.args[index] ?? "";
+}
+
+function addRelationOperand(id: string) {
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (!relation || !["J", "I"].includes(relation.kind)) return;
+  updateRelation(id, relation.kind, [...relation.args, null]);
+}
+
+function removeRelationOperand(id: string, index: number) {
+  const relation = props.doc.relations.find((item) => item.id === id);
+  if (!relation || relation.args.length <= 2) return;
+  const nextArgs = [...relation.args];
+  nextArgs.splice(index, 1);
+  updateRelation(id, relation.kind, nextArgs);
+}
+
+function deleteElements(ids: string[]) {
+  if (!canEdit.value || !ids.length) return;
+  const unique = [...new Set(ids)];
+  const command =
+    unique.length === 1
+      ? `${annotationIds.value.has(unique[0]!) ? "删除命题" : "删除关系"} ${elementName(unique[0]!)}`
+      : `删除 ${unique.length} 个对象`;
+  for (const id of unique) autoPlacedRelations.delete(id);
+  emit("edit", removeElements(props.doc, new Set(unique)), command);
+  emit("undoNotice", command.replace(/^删除/, "已删除"));
+  clearObjectSelection();
+  closeSelectionOverlays();
+}
+
+function deleteSelected() {
+  const ids = multiSelected.value.length
+    ? multiSelected.value
+    : selected.value
+      ? [selected.value]
+      : [];
+  deleteElements(ids);
+}
+
+function startCompose(event: Event) {
+  if (!canEdit.value || multiSelected.value.length < 2) return;
+  const kinds = composeKinds.value;
+  if (!kinds.length) {
+    report(new Error("当前所选无法创建关系"));
+    return;
+  }
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  quickEditor.value = {
+    type: "compose",
+    x: rect.right + 8,
+    y: rect.bottom + 8,
+    kind: kinds.includes("J") ? "J" : kinds[0]!,
+  };
+}
+
+function createFromCompose() {
+  const editor = quickEditor.value;
+  if (!editor || editor.type !== "compose") return;
+  if (composeError.value) {
+    report(new Error(composeError.value));
+    return;
+  }
+  const id = createRelation(editor.kind, [...multiSelected.value], {
+    notice: `已创建 ${editor.kind} · ${props.doc.notation.relations[editor.kind] ?? editor.kind}`,
+  });
+  if (id) closeQuickEditor();
+}
+
+function openLabelEditor(id: string, x: number, y: number) {
+  if (!canEdit.value) return;
+  closeMenu();
+  selectForEdit(id);
+  view.value = "elements";
+  listMulti.value = null;
+  selection.value = null;
+  selectionRect.value = null;
+  quickEditor.value = { type: "label", id, x, y };
+}
+
+function openRelationEditor(id: string, x: number, y: number) {
+  if (!canEdit.value) return;
+  closeMenu();
+  selectForEdit(id);
+  view.value = "relations";
+  listMulti.value = null;
+  selection.value = null;
+  selectionRect.value = null;
+  quickEditor.value = { type: "relation", id, x, y };
+}
+
+function onCanvasSelect(id: string, additive: boolean) {
+  select(id, "graph", additive);
+}
+
+function onCanvasSelectRange(ids: string[], additive: boolean) {
+  listMulti.value = null;
+  closeSelectionOverlays();
+  overlapChoices.value = [];
+  if (!ids.length) {
+    if (!additive) clearObjectSelection();
+    return;
+  }
+  const next = additive ? [...new Set([...multiSelected.value, ...ids])] : ids;
+  multiSelected.value = next;
+  selected.value = ids.at(-1) ?? next.at(-1) ?? null;
+  void nextTick(scrollSourceMarks);
+}
+
+function onCanvasClear() {
+  listMulti.value = null;
+  clearObjectSelection();
+  closeSelectionOverlays();
+}
+
+function onCanvasContextMenu(target: CanvasMenuTarget) {
+  if (listMulti.value) listMulti.value = null;
+  if (target.target === "blank") {
+    openMenuAt({ kind: "blank", source: "canvas", x: target.x, y: target.y });
+    return;
+  }
+  const id = target.id;
+  if (!multiSelected.value.includes(id)) {
+    selected.value = id;
+    multiSelected.value = [id];
+    overlapChoices.value = [];
+  } else if (selected.value !== id) selected.value = id;
+  openMenuAt({
+    kind: relationIds.value.has(id) ? "relation" : "element",
+    id,
+    source: "canvas",
+    x: target.x,
+    y: target.y,
+  });
+}
+
+function onCanvasEdit(target: {
+  target: "node" | "edge";
+  id: string;
+  x: number;
+  y: number;
+}) {
+  if (!canEdit.value) return;
+  if (target.target === "edge" || relationIds.value.has(target.id))
+    openRelationEditor(target.id, target.x, target.y);
+  else openLabelEditor(target.id, target.x, target.y);
+}
+
+function onCanvasConnect(
+  source: string,
+  target: string,
+  _point: { x: number; y: number },
+) {
+  if (!canEdit.value) return;
+  openRelationComposer("S", [source, target]);
+}
+
+function openListMenu(event: Event, id: string) {
+  event.preventDefault();
+  event.stopPropagation();
+  const element = event.currentTarget as HTMLElement;
+  const mouse = event as MouseEvent;
+  const rect = element.getBoundingClientRect();
+  const x = mouse.clientX || rect.right - 8;
+  const y = mouse.clientY || rect.bottom;
+  if (listMulti.value) {
+    if (!multiSelected.value.includes(id)) toggleMultiSelection(id);
+    else if (selected.value !== id) selected.value = id;
+  } else if (!multiSelected.value.includes(id)) {
+    selected.value = id;
+    multiSelected.value = [id];
+    overlapChoices.value = [];
+  } else if (selected.value !== id) selected.value = id;
+  openMenuAt({
+    kind: relationIds.value.has(id) ? "relation" : "element",
+    id,
+    source: "list",
+    x,
+    y,
+  });
+}
+
+function openMenuAt(target: MenuTarget) {
+  closeQuickEditor();
+  menuReturnFocus =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+  menu.value = target;
+  void nextTick(() => {
+    menuEl.value
+      ?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")
+      ?.focus({ preventScroll: true });
+  });
+}
+
+function runMenuItem(item: MenuItem) {
+  if (item.disabled || !item.action) return;
+  closeMenu();
+  item.action();
+}
+
+function onMenuKeydown(event: KeyboardEvent) {
+  if (!menuEl.value) return;
+  const items = [
+    ...menuEl.value.querySelectorAll<HTMLButtonElement>(
+      ".menu-item:not(:disabled)",
+    ),
+  ].filter((item) => item.offsetParent !== null);
+  if (!items.length) return;
+  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    items[(index + 1 + items.length) % items.length]?.focus();
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    items[(index - 1 + items.length) % items.length]?.focus();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu(true);
+  }
+}
+
+function onWindowKeyDown(event: KeyboardEvent) {
+  if (!isActive.value || event.defaultPrevented) return;
+  const mod = event.metaKey || event.ctrlKey;
+  const target = event.target as HTMLElement | null;
+  if (event.key === "Escape") {
+    if (deriveOpen.value) {
+      event.preventDefault();
+      deriveOpen.value = false;
+      return;
+    }
+    if (relationComposer.value) {
+      event.preventDefault();
+      closeRelationComposer();
+      return;
+    }
+    if (menu.value) {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (quickEditor.value) {
+      event.preventDefault();
+      closeQuickEditor();
+      return;
+    }
+  }
+  if (
+    target?.closest(
+      "input, textarea, select, [contenteditable], [contenteditable='true'], [contenteditable='plaintext-only']",
+    )
+  )
+    return;
+  if (event.key === "Escape") {
+    if (props.readonly) return;
+    if (selected.value || multiSelected.value.length || selection.value) {
+      event.preventDefault();
+      clearAllSelection();
+    }
+    return;
+  }
+  if (mod && (event.key === "1" || event.key === "2")) {
+    event.preventDefault();
+    setReadingMode(event.key === "2");
+    return;
+  }
+  if (mod && event.key === "0") {
+    event.preventDefault();
+    graph.value?.fit();
+    return;
+  }
+  if (
+    !mod &&
+    (event.key === "Delete" || event.key === "Backspace") &&
+    !props.readonly
+  ) {
+    if (selected.value || multiSelected.value.length) {
+      event.preventDefault();
+      deleteSelected();
+    }
+  }
+}
+
+function onDesktopResize() {
+  onWindowResize();
+}
+
 function move(id: string, x: number, y: number) {
+  if (!canEdit.value) return;
   const previous = props.doc.layout[id];
   if (previous?.[0] === x && previous[1] === y) return;
-  emit("edit", { ...props.doc, layout: { ...props.doc.layout, [id]: [x, y] } });
+  autoPlacedRelations.delete(id);
+  emit(
+    "edit",
+    { ...props.doc, layout: { ...props.doc.layout, [id]: [x, y] } },
+    `移动节点 ${names.value.get(id) ?? ""}`.trim(),
+  );
 }
 
 async function arrange() {
+  if (!canEdit.value) return;
   const doc = props.doc;
   layoutBusy.value = true;
   try {
     const layout = await automaticLayout(doc);
-    if (props.doc === doc) emit("edit", { ...doc, layout });
+    if (props.doc === doc) {
+      autoPlacedRelations.clear();
+      emit("edit", { ...doc, layout }, "自动排版");
+    }
   } catch (error) {
     report(error);
   } finally {
@@ -289,38 +1750,44 @@ async function arrange() {
 }
 
 function updateMetadata(key: string, value: string) {
-  emit("edit", {
-    ...props.doc,
-    metadata: { ...props.doc.metadata, [key]: value },
-  });
-}
-
-function saveNotation(event: Event) {
-  const form = new FormData(event.target as HTMLFormElement);
-  const section = form.get("section") === "relations" ? "relations" : "labels";
-  const code = String(form.get("code")).trim();
-  const name = String(form.get("name")).trim();
-  if (!code || !name) return;
-  emit("edit", {
-    ...props.doc,
-    notation: {
-      ...props.doc.notation,
-      version: `local-${crypto.randomUUID().slice(0, 8)}`,
-      [section]: { ...props.doc.notation[section], [code]: name },
+  if (!canEdit.value) return;
+  emit(
+    "edit",
+    {
+      ...props.doc,
+      metadata: { ...props.doc.metadata, [key]: value },
     },
-  });
-  (event.target as HTMLFormElement).reset();
+    `修改${fields.value[key] ?? "案例信息"}`,
+  );
 }
 
-function useDefaultNotation() {
-  emit("edit", { ...props.doc, notation: structuredClone(defaultNotation) });
+function openDerive() {
+  if (!canEdit.value || props.locked) return;
+  const current = JSON.stringify(props.doc.notation);
+  const alternative = notationChoices.value.find(
+    ({ notation }) => JSON.stringify(notation) !== current,
+  );
+  deriveTitle.value = `${props.title}（新规范）`;
+  deriveChoice.value = alternative?.id ?? "__custom__";
+  deriveVersion.value = `local-${crypto.randomUUID().slice(0, 8)}`;
+  deriveOpen.value = true;
+}
+
+function confirmDerive() {
+  const notation = deriveNotationSpec.value;
+  if (!notation || deriveSameNotation.value) return;
+  emit("derive", {
+    title: deriveTitle.value.trim() || `${props.title}（新规范）`,
+    document: documentFromSource(props.doc, notation),
+  });
+  deriveOpen.value = false;
 }
 
 async function exportFile(event: Event) {
   const select = event.target as HTMLSelectElement;
   const format = select.value;
   select.value = "";
-  if (!format) return;
+  if (!format || props.readonly) return;
   if (diagnostics.value.some(({ level }) => level === "error")) {
     view.value = "diagnostics";
     emit("notice", "请修复结构错误，再导出成果");
@@ -366,6 +1833,89 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
     { once: true },
   );
 }
+
+watch(editing, (value) => emit("editing", props.docKey, value));
+watch(
+  () => props.readonly,
+  (readonly) => {
+    if (!readonly) return;
+    closeSelectionOverlays();
+    clearSourceSelection();
+    if (editing.value) exitEdit();
+  },
+);
+watch(
+  () => props.doc,
+  (doc) => {
+    const ids = new Set([
+      ...doc.annotations.map(({ id }) => id),
+      ...doc.relations.map(({ id }) => id),
+    ]);
+    if (selected.value && !ids.has(selected.value)) selected.value = null;
+    multiSelected.value = multiSelected.value.filter((id) => ids.has(id));
+    if (!selected.value) selected.value = multiSelected.value.at(-1) ?? null;
+    const editor = quickEditor.value;
+    if (editor && editor.type !== "compose" && !ids.has(editor.id))
+      closeQuickEditor();
+  },
+);
+watch(
+  () => [multiSelected.value.length, composeKinds.value.join("\u0000")],
+  () => {
+    const editor = quickEditor.value;
+    if (editor?.type !== "compose") return;
+    if (multiSelected.value.length < 2) {
+      closeQuickEditor();
+      return;
+    }
+    if (!composeKinds.value.includes(editor.kind))
+      quickEditor.value = { ...editor, kind: composeKinds.value[0]! };
+  },
+);
+watch(quickEditor, (editor) => {
+  if (!editor) return;
+  void nextTick(() => {
+    const target = quickEditorEl.value?.querySelector<HTMLElement>(
+      editor.type === "label"
+        ? ".label-option"
+        : "select, button:not(:disabled)",
+    );
+    target?.focus({ preventScroll: true });
+  });
+});
+
+onMounted(() => {
+  window.addEventListener("pointerdown", onGlobalPointerDown, true);
+  window.addEventListener("keydown", onWindowKeyDown);
+  window.addEventListener("resize", onDesktopResize);
+  window.addEventListener("scroll", onWindowScroll, true);
+  document.addEventListener("selectionchange", onSelectionChange);
+});
+onActivated(() => {
+  isActive.value = true;
+  if (editing.value) {
+    void nextTick(() => {
+      if (editingEl.value && !editingEl.value.textContent)
+        editingEl.value.textContent = sourceText.value;
+    });
+  }
+});
+onDeactivated(() => {
+  isActive.value = false;
+  window.cancelAnimationFrame(selectionFrame);
+  clearSourceSelection();
+  closeSelectionOverlays();
+});
+onBeforeUnmount(() => {
+  isActive.value = false;
+  window.cancelAnimationFrame(selectionFrame);
+  window.removeEventListener("pointerdown", onGlobalPointerDown, true);
+  window.removeEventListener("keydown", onWindowKeyDown);
+  window.removeEventListener("resize", onDesktopResize);
+  window.removeEventListener("scroll", onWindowScroll, true);
+  document.removeEventListener("selectionchange", onSelectionChange);
+  if (editing.value) emit("editing", props.docKey, false);
+});
 </script>
 
 <template>
@@ -376,148 +1926,215 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
       '--source-width': secondWidth + '%',
     }"
   >
-    <section class="pane element-pane" aria-label="标注与关系">
+    <section class="pane element-pane" aria-label="命题与关系">
       <div class="pane-heading">
-        <h2>标注与要素</h2>
+        <h2>命题与关系</h2>
         <button
-          class="quiet danger"
-          title="删除选中"
-          :disabled="!selected"
-          @click="deleteSelected"
+          v-if="
+            canEdit &&
+            (view === 'elements' || view === 'relations') &&
+            !listMulti
+          "
+          class="quiet btn-sm"
+          title="多选当前列表对象"
+          @click="startListMulti"
         >
-          <AppIcon name="trash" :size="14" />
-          <span class="btn-text">删除选中</span>
+          <AppIcon name="check" :size="13" />
+          <span class="btn-text">多选</span>
+        </button>
+        <button
+          v-else-if="listMulti"
+          class="quiet btn-sm"
+          title="退出多选"
+          @click="exitListMulti"
+        >
+          完成
         </button>
       </div>
       <nav class="editor-tabs" aria-label="编辑面板">
         <button
           :class="{ chosen: view === 'elements' }"
-          @click="view = 'elements'"
+          @click="switchView('elements')"
         >
-          标记 <small>{{ annotations.length }}</small>
+          命题 <small>{{ annotations.length }}</small>
         </button>
         <button
           :class="{ chosen: view === 'relations' }"
-          @click="view = 'relations'"
+          @click="switchView('relations')"
         >
           关系 <small>{{ doc.relations.length }}</small>
         </button>
         <button
           :class="{ chosen: view === 'diagnostics' }"
-          @click="view = 'diagnostics'"
+          @click="switchView('diagnostics')"
         >
           诊断 <small>{{ diagnostics.length }}</small>
         </button>
         <button
           :class="{ chosen: view === 'metadata' }"
-          @click="view = 'metadata'"
+          @click="switchView('metadata')"
         >
           案例
         </button>
         <button
           :class="{ chosen: view === 'notation' }"
-          @click="view = 'notation'"
+          @click="switchView('notation')"
         >
           规范
         </button>
       </nav>
+      <div v-if="listMulti" class="multi-bar" aria-label="多选操作">
+        <div class="multi-chips">
+          <span class="multi-count">已选 {{ multiSelected.length }} 项</span>
+          <span v-for="id in multiSelected" :key="id" class="multi-chip">{{
+            names.get(id) ?? id
+          }}</span>
+        </div>
+        <div class="compact-actions">
+          <button
+            v-if="canEdit && composeKinds.length"
+            class="primary btn-sm"
+            @click="startCompose($event)"
+          >
+            创建关系…
+          </button>
+          <button
+            v-if="canEdit && multiSelected.length"
+            class="quiet btn-sm danger"
+            @click="deleteSelected"
+          >
+            删除选中
+          </button>
+          <button
+            v-if="multiSelected.length"
+            class="quiet btn-sm"
+            @click="clearObjectSelection"
+          >
+            清除选择
+          </button>
+        </div>
+      </div>
       <div class="pane-body">
         <template v-if="view === 'elements'">
           <p v-if="!annotations.length" class="muted empty-message">
-            在原文中选中文字，再点“新建标记”。
+            在原文中选中文字，再点“新建命题”。
           </p>
-          <button
+          <p v-else-if="listMulti === 'elements'" class="list-hint">
+            点击行或复选框切换选择，可创建关系、批量修改命题标签或删除
+          </p>
+          <div
             v-for="item in annotations"
             :id="`element-${item.id}`"
             :key="item.id"
             class="element-row"
-            :class="{ active: selected === item.id }"
-            @click="select(item.id, 'list')"
+            :class="{
+              active: multiSelected.includes(item.id),
+              multi: multiSelected.includes(item.id) && selected !== item.id,
+            }"
           >
-            <span class="element-kicker"
-              ><b>{{ names.get(item.id) }}</b
-              ><span>{{ item.label || "待分类" }}</span
-              ><span v-if="roles.has(item.id)">{{
-                roles.get(item.id)
-              }}</span></span
+            <button
+              v-if="listMulti === 'elements'"
+              class="row-multi-toggle"
+              :class="{ selected: multiSelected.includes(item.id) }"
+              :aria-pressed="multiSelected.includes(item.id)"
+              :aria-label="`${names.get(item.id)} ${
+                multiSelected.includes(item.id) ? '取消多选' : '加入多选'
+              }`"
+              :title="multiSelected.includes(item.id) ? '取消多选' : '加入多选'"
+              @click.stop="toggleMultiSelection(item.id)"
             >
-            <span>{{ sourcePoints.slice(...item.span).join("") }}</span>
-          </button>
-          <label v-if="activeAnnotation" class="field inset"
-            >标记标签
-            <select :value="activeAnnotation.label || ''" @change="label">
-              <option value="">待分类</option>
-              <option
-                v-for="(name, code) in doc.notation.labels"
-                :key="code"
-                :value="code"
+              <AppIcon name="check" :size="12" />
+            </button>
+            <button
+              class="row-main"
+              @click="onListRowClick(item.id)"
+              @dblclick="
+                canEdit &&
+                openLabelEditor(item.id, $event.clientX, $event.clientY)
+              "
+              @contextmenu="openListMenu($event, item.id)"
+            >
+              <span class="element-kicker"
+                ><b>{{ names.get(item.id) }}</b
+                ><span>{{ item.label || "待分类" }}</span
+                ><span v-if="roles.has(item.id)">{{
+                  roles.get(item.id)
+                }}</span></span
               >
-                {{ code }} · {{ name }}
-              </option>
-            </select>
-          </label>
+              <span class="row-text">{{
+                sourcePoints.slice(...item.span).join("")
+              }}</span>
+            </button>
+            <button
+              class="row-menu-btn icon-btn xs"
+              aria-label="更多操作"
+              title="更多操作"
+              @click="openListMenu($event, item.id)"
+            >
+              <AppIcon name="more-horizontal" :size="14" />
+            </button>
+          </div>
         </template>
         <template v-else-if="view === 'relations'">
-          <div class="compact-actions">
-            <select v-model="relationKind" aria-label="新关系类型">
-              <option
-                v-for="(name, code) in doc.notation.relations"
-                :key="code"
-                :value="code"
-              >
-                {{ code }} · {{ name }}
-              </option>
-            </select>
-            <button @click="addRelation()">新建关系</button>
+          <div v-if="!listMulti" class="compact-actions relation-create">
+            <button :disabled="!canEdit" @click="openBlankRelation">
+              <AppIcon name="plus" :size="14" />新建关系
+            </button>
+            <span class="list-hint inline">
+              从节点右侧连接点拖到另一对象，或在这里新建关系
+            </span>
           </div>
-          <button
+          <p v-if="!doc.relations.length" class="muted empty-message">
+            在画布中从节点右侧的连接点拖到另一个对象，或在这里新建关系；在列表中多选后也可创建关系。
+          </p>
+          <p v-else-if="listMulti === 'relations'" class="list-hint">
+            点击行或复选框切换选择，可创建嵌套关系或批量删除
+          </p>
+          <div
             v-for="item in doc.relations"
             :id="`element-${item.id}`"
             :key="item.id"
             class="element-row"
-            :class="{ active: selected === item.id }"
-            @click="select(item.id, 'list')"
+            :class="{
+              active: multiSelected.includes(item.id),
+              multi: multiSelected.includes(item.id) && selected !== item.id,
+            }"
           >
-            <span class="element-kicker"
-              ><b>{{ names.get(item.id) }}</b
-              ><span>{{ doc.notation.relations[item.kind] }}</span></span
-            >
-            <code>{{ expression(doc, item.id, names) }}</code>
-          </button>
-          <div v-if="activeRelation" class="inset">
-            <label
-              v-for="(arg, index) in activeRelation.args"
-              :key="index"
-              class="field"
-              >操作数 {{ index + 1 }}
-              <select
-                :value="arg || ''"
-                @change="
-                  updateOperand(
-                    index,
-                    ($event.target as HTMLSelectElement).value || null,
-                  )
-                "
-              >
-                <option value="">□ 等待连接</option>
-                <template v-for="[id, name] in names" :key="id"
-                  ><option v-if="id !== selected" :value="id">
-                    {{ name }}
-                  </option></template
-                >
-              </select>
-              <button
-                v-if="activeRelation.args.length > 2"
-                @click="updateOperand(index, null, true)"
-              >
-                移除此操作数
-              </button>
-            </label>
             <button
-              v-if="['J', 'I'].includes(activeRelation.kind)"
-              @click="updateOperand(activeRelation.args.length, null)"
+              v-if="listMulti === 'relations'"
+              class="row-multi-toggle"
+              :class="{ selected: multiSelected.includes(item.id) }"
+              :aria-pressed="multiSelected.includes(item.id)"
+              :aria-label="`${names.get(item.id)} ${
+                multiSelected.includes(item.id) ? '取消多选' : '加入多选'
+              }`"
+              :title="multiSelected.includes(item.id) ? '取消多选' : '加入多选'"
+              @click.stop="toggleMultiSelection(item.id)"
             >
-              添加操作数
+              <AppIcon name="check" :size="12" />
+            </button>
+            <button
+              class="row-main"
+              @click="onListRowClick(item.id)"
+              @dblclick="
+                canEdit &&
+                openRelationEditor(item.id, $event.clientX, $event.clientY)
+              "
+              @contextmenu="openListMenu($event, item.id)"
+            >
+              <span class="element-kicker"
+                ><b>{{ names.get(item.id) }}</b
+                ><span>{{ doc.notation.relations[item.kind] }}</span></span
+              >
+              <code>{{ expression(doc, item.id, names) }}</code>
+            </button>
+            <button
+              class="row-menu-btn icon-btn xs"
+              aria-label="更多操作"
+              title="更多操作"
+              @click="openListMenu($event, item.id)"
+            >
+              <AppIcon name="more-horizontal" :size="14" />
             </button>
           </div>
         </template>
@@ -528,8 +2145,8 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
           <button
             v-for="(item, i) in diagnostics"
             :key="i"
-            class="element-row"
-            @click="select(item.id, 'graph')"
+            class="element-row diagnostic-row"
+            @click="select(item.id, 'diagnostic')"
           >
             <span class="element-kicker"
               ><b>{{ names.get(item.id) || "原文" }}</b
@@ -543,7 +2160,7 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
         <div v-else-if="view === 'metadata'" class="inset">
           <label class="field"
             >文书类型<select
-              :disabled="locked"
+              :disabled="locked || !canEdit"
               :value="doc.metadata.kind"
               @change="
                 updateMetadata(
@@ -560,7 +2177,7 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
           <label v-for="(name, key) in fields" :key="key" class="field"
             >{{ name }}
             <input
-              :disabled="locked"
+              :disabled="locked || !canEdit"
               :value="doc.metadata[key] || ''"
               @change="
                 updateMetadata(key, ($event.target as HTMLInputElement).value)
@@ -568,9 +2185,18 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
             />
           </label>
         </div>
-        <div v-else class="inset">
+        <div v-else class="inset notation-info">
           <p>
-            当前版本 <strong>{{ doc.notation.version }}</strong>
+            适用规范
+            <strong>{{ notationVersionLabel(doc.notation.version) }}</strong>
+          </p>
+          <p class="muted notation-note">
+            {{
+              notationLocked
+                ? "该文书已开始标注，适用规范保持固定，以保证已有命题与关系的解释一致。"
+                : "适用规范在文书创建时确定，之后不可切换。"
+            }}
+            如需使用其他规范，请基于原始原文创建一份新文书。
           </p>
           <div
             v-for="(name, code) in doc.notation.labels"
@@ -586,28 +2212,168 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
           >
             <code>{{ code }}</code> {{ name }}
           </div>
-          <form v-if="!locked" class="stack" @submit.prevent="saveNotation">
-            <h3>另存自定义规范版本</h3>
-            <select name="section" aria-label="规范类别">
-              <option value="labels">标签</option>
-              <option value="relations">关系</option>
-            </select>
-            <input
-              name="code"
-              aria-label="符号"
-              placeholder="符号"
-              required
-            /><input
-              name="name"
-              aria-label="显示名称"
-              placeholder="显示名称"
-              required
-            />
-            <button>保存新版本</button
-            ><button type="button" @click="useDefaultNotation">
-              切换内置 v1.2
+          <div v-if="canEdit && !locked" class="compact-actions">
+            <button @click="openDerive">
+              <AppIcon name="copy" :size="14" />基于原文新建文书…
             </button>
-          </form>
+          </div>
+          <p v-else-if="locked" class="muted notation-note">
+            当前任务文书的原文与规范版本已锁定，不可更改。
+          </p>
+        </div>
+      </div>
+      <div
+        v-if="
+          (view === 'elements' || view === 'relations') && multiSelected.length
+        "
+        class="selection-inspector-wrap"
+      >
+        <div class="inset selection-inspector" aria-label="选中对象检查器">
+          <template v-if="singleAnnotation">
+            <label class="field"
+              >命题标签
+              <select
+                :value="singleAnnotation.label || ''"
+                :disabled="!canEdit"
+                @change="handleLabelSelect"
+              >
+                <option value="">待分类</option>
+                <option
+                  v-for="(name, code) in doc.notation.labels"
+                  :key="code"
+                  :value="code"
+                >
+                  {{ code }} · {{ name }}
+                </option>
+              </select>
+            </label>
+          </template>
+          <template
+            v-else-if="
+              selectedAnnotations.length >= 2 && !selectedRelations.length
+            "
+          >
+            <div class="inspector-heading">
+              <strong>已选 {{ selectedAnnotations.length }} 个命题</strong>
+              <span class="muted">批量修改会作用于全部所选命题</span>
+            </div>
+            <label class="field"
+              >批量修改命题标签
+              <select
+                :value="batchLabelValue"
+                :disabled="!canEdit"
+                @change="handleBatchLabelSelect"
+              >
+                <option
+                  v-if="batchLabelValue === '__mixed'"
+                  value="__mixed"
+                  disabled
+                >
+                  多个标签
+                </option>
+                <option value="">待分类</option>
+                <option
+                  v-for="(name, code) in doc.notation.labels"
+                  :key="code"
+                  :value="code"
+                >
+                  {{ code }} · {{ name }}
+                </option>
+              </select>
+            </label>
+          </template>
+          <template v-else-if="singleRelation">
+            <div class="relation-inspector">
+              <label class="field"
+                >关系类型
+                <select
+                  :value="singleRelation.kind"
+                  :disabled="!canEdit"
+                  @change="handleKindChange(singleRelation.id, $event)"
+                >
+                  <option
+                    v-for="[code, name] in relationKindOptions(singleRelation)"
+                    :key="code"
+                    :value="code"
+                  >
+                    {{ code }} · {{ name }}
+                  </option>
+                </select>
+              </label>
+              <label
+                v-for="(arg, index) in singleRelation.args"
+                :key="index"
+                class="field"
+                >{{ operandLabel(singleRelation, index) }}
+                <div class="operand-row">
+                  <select
+                    :value="arg || ''"
+                    :disabled="!canEdit"
+                    @change="
+                      handleOperandChange(singleRelation.id, index, $event)
+                    "
+                  >
+                    <option value="">□ 等待连接</option>
+                    <option
+                      v-for="option in operandOptions(singleRelation, index)"
+                      :key="option.id"
+                      :value="option.id"
+                    >
+                      {{ option.label }}
+                    </option>
+                  </select>
+                  <button
+                    v-if="singleRelation.args.length > 2"
+                    class="icon-btn xs"
+                    title="移除此操作数"
+                    aria-label="移除此操作数"
+                    :disabled="!canEdit"
+                    @click="removeRelationOperand(singleRelation.id, index)"
+                  >
+                    <AppIcon name="trash" :size="13" />
+                  </button>
+                </div>
+              </label>
+              <div class="compact-actions">
+                <button
+                  v-if="['J', 'I'].includes(singleRelation.kind)"
+                  :disabled="!canEdit"
+                  @click="addRelationOperand(singleRelation.id)"
+                >
+                  <AppIcon name="plus" :size="14" />添加操作数
+                </button>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <div class="inspector-heading">
+              <strong>{{ selectionSummaryText }}</strong>
+            </div>
+            <div class="multi-chips">
+              <span v-for="id in multiSelected" :key="id" class="multi-chip">{{
+                names.get(id) ?? id
+              }}</span>
+            </div>
+            <div class="compact-actions">
+              <button
+                v-if="canEdit && composeKinds.length"
+                class="primary btn-sm"
+                @click="startCompose($event)"
+              >
+                创建关系…
+              </button>
+              <button
+                v-if="canEdit"
+                class="quiet btn-sm danger"
+                @click="deleteSelected"
+              >
+                批量删除
+              </button>
+              <button class="quiet btn-sm" @click="clearObjectSelection">
+                清除选择
+              </button>
+            </div>
+          </template>
         </div>
       </div>
     </section>
@@ -619,16 +2385,18 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
     <section class="pane source-pane" aria-label="裁判原文">
       <div class="pane-heading source-heading">
         <h2>裁判原文</h2>
-        <div class="segmented" role="tablist" aria-label="阅读范围">
+        <div
+          v-if="!editing"
+          class="segmented"
+          role="tablist"
+          aria-label="阅读范围"
+        >
           <button
             role="tab"
             :aria-selected="!fullText"
             :class="{ active: !fullText }"
-            title="只看裁判理由"
-            @click="
-              fullText = false;
-              selection = null;
-            "
+            title="只看裁判理由 (⌘1 / Ctrl+1)"
+            @click="setReadingMode(false)"
           >
             理由
           </button>
@@ -636,87 +2404,150 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
             role="tab"
             :aria-selected="fullText"
             :class="{ active: fullText }"
-            title="查看全文"
-            @click="
-              fullText = true;
-              selection = null;
-            "
+            title="查看全文 (⌘2 / Ctrl+2)"
+            @click="setReadingMode(true)"
           >
             全文
           </button>
         </div>
+        <span
+          v-else
+          class="mode-pill"
+          role="status"
+          title="应用后生成新版本，原版本保留"
+          >正在修订原文</span
+        >
       </div>
       <div class="source-toolbar">
-        <button
-          :disabled="!selection || editText"
-          class="primary"
-          @pointerdown.prevent
-          @click="addAnnotation"
-        >
-          <AppIcon name="plus" :size="14" />新建标记
-        </button>
-        <button v-if="!locked && !editText" class="quiet" @click="startEdit">
-          <AppIcon name="pen-line" :size="14" />修订原文
-        </button>
-        <button
-          v-if="!locked && fullText"
-          :disabled="!selection || editText"
-          class="quiet"
-          @pointerdown.prevent
-          @click="setReasoning"
-        >
-          设为理由范围
-        </button>
+        <template v-if="editing">
+          <button class="primary" @click="applyText">
+            <AppIcon name="check" :size="14" />应用修订
+          </button>
+          <button @click="cancelEdit">取消</button>
+          <span class="edit-hint" :title="editImpactText">{{
+            editImpactText
+          }}</span>
+          <span v-if="editConfirmCancel" class="edit-confirm" role="alert">
+            有未应用的修改
+            <button class="danger btn-sm" @click="discardEdit">放弃修改</button>
+            <button class="btn-sm" @click="editConfirmCancel = false">
+              继续编辑
+            </button>
+          </span>
+        </template>
+        <template v-else>
+          <button
+            class="primary"
+            :disabled="selectionInfo.status !== 'valid'"
+            :title="selectionInfo.reason"
+            @pointerdown.prevent
+            @click="addAnnotation"
+          >
+            <AppIcon name="plus" :size="14" />新建命题
+          </button>
+          <span class="selection-status" :class="selectionInfo.status">{{
+            selectionInfo.reason
+          }}</span>
+          <button
+            v-if="!locked && canEdit"
+            class="quiet"
+            title="修订原文"
+            @click="startEdit"
+          >
+            <AppIcon name="pen-line" :size="14" />修订原文
+          </button>
+          <button
+            v-if="!locked && canEdit && fullText"
+            :disabled="selectionInfo.status !== 'outside'"
+            class="quiet"
+            @pointerdown.prevent
+            @click="setReasoning"
+          >
+            设为理由范围
+          </button>
+        </template>
       </div>
-      <div v-if="editText" class="source-edit pane-body">
-        <textarea v-model="sourceText" aria-label="修订原文" />
-        <div class="compact-actions">
-          <button class="primary" @click="applyText">应用修订</button
-          ><button @click="editText = false">取消</button>
-        </div>
-      </div>
-      <article v-else class="document-paper pane-body">
+      <article
+        ref="paper"
+        class="document-paper pane-body"
+        :class="{ editing }"
+        @scroll.passive="onPaperScroll"
+      >
         <h3>{{ title }}</h3>
         <div v-if="doc.metadata.caseNumber" class="case-number">
           {{ doc.metadata.caseNumber }}
         </div>
-        <div
-          ref="reading"
-          class="source-text"
-          tabindex="0"
-          @pointerup="captureSelection"
-          @keyup="captureSelection"
-        >
-          <span
-            v-for="run in sourceRuns"
-            :key="run.from"
-            :data-marks="JSON.stringify(run.ids)"
-            :data-number="
-              run.starting.map((id) => names.get(id)).join(' · ') || undefined
-            "
-            :class="{
-              marked: run.ids.length,
-              overlap: run.ids.length > 1,
-              focused: run.ids.some((id) => activeMarks.has(id)),
-            }"
-            @click="chooseSourceMark(run.ids)"
-            >{{ run.text }}</span
+        <template v-if="editing">
+          <div
+            ref="editingEl"
+            class="source-text source-editable reasoning-block"
+            contenteditable="plaintext-only"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="修订原文"
+            spellcheck="false"
+            @input="onEditInput"
+            @paste="pastePlain"
+            @keydown="onEditKeydown"
+            @drop.prevent
+          ></div>
+        </template>
+        <template v-else>
+          <template v-if="fullText && contextPrefix">
+            <div class="context-label">理由前原文</div>
+            <div class="source-context" :data-from="0" aria-label="理由前原文">
+              {{ contextPrefix }}
+            </div>
+          </template>
+          <div
+            ref="reading"
+            class="source-text reasoning-block"
+            tabindex="0"
+            @pointerup="captureSelectionFromReading"
+            @keyup="captureSelectionFromReading"
           >
-        </div>
-        <div
-          v-if="overlapChoices.length"
-          class="compact-actions"
-          aria-label="重叠标记选择"
-        >
-          <span>选择重叠标记</span>
-          <button
-            v-for="id in overlapChoices"
-            :key="id"
-            @click="select(id, 'source')"
+            <span
+              v-for="run in sourceRuns"
+              :key="run.from"
+              :data-marks="JSON.stringify(run.ids)"
+              :data-number="
+                run.starting.map((id) => names.get(id)).join(' · ') || undefined
+              "
+              :data-from="run.from"
+              :class="{
+                marked: run.ids.length,
+                overlap: run.ids.length > 1,
+                focused: run.ids.some((id) => activeMarkIds.has(id)),
+              }"
+              @click="chooseSourceMark(run.ids)"
+              >{{ run.text }}</span
+            >
+          </div>
+          <template v-if="fullText && contextSuffix">
+            <div class="context-label context-label-after">理由后原文</div>
+            <div
+              class="source-context"
+              :data-from="reasoningSpan[1]"
+              aria-label="理由后原文"
+            >
+              {{ contextSuffix }}
+            </div>
+          </template>
+          <div
+            v-if="overlapChoices.length"
+            class="compact-actions overlap-choices"
+            aria-label="重叠命题选择"
           >
-            {{ names.get(id) }}
-          </button>
-        </div>
+            <span>选择重叠命题</span>
+            <button
+              v-for="id in overlapChoices"
+              :key="id"
+              @click="select(id, 'source')"
+            >
+              {{ names.get(id) }}
+            </button>
+          </div>
+        </template>
       </article>
     </section>
     <button
@@ -730,7 +2561,7 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
         <button
           class="quiet"
           title="自动排版"
-          :disabled="layoutBusy"
+          :disabled="layoutBusy || !canEdit"
           @click="arrange"
         >
           <AppIcon name="sparkle" :size="14" />
@@ -739,7 +2570,7 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
           }}</span>
         </button>
         <select
-          :disabled="exportBusy"
+          :disabled="exportBusy || !canEdit"
           aria-label="导出成果"
           @change="exportFile"
         >
@@ -757,10 +2588,508 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
         ref="graph"
         :doc="doc"
         :selected="selected"
-        @select="select($event, 'graph')"
+        :selected-ids="multiSelected"
+        :readonly="!!readonly"
+        @select="onCanvasSelect"
+        @select-range="onCanvasSelectRange"
+        @clear="onCanvasClear"
         @move="move"
-        @connect="addRelation"
+        @connect="onCanvasConnect"
+        @contextmenu="onCanvasContextMenu"
+        @edit="onCanvasEdit"
       />
+      <div
+        v-if="!readonly && multiSelected.length < 2"
+        class="canvas-tip"
+        aria-hidden="true"
+      >
+        拖空白框选 · ⌘/Ctrl 点击多选 · 空格拖拽平移 · 右侧 + 建立关系
+      </div>
+      <div
+        v-if="multiSelected.length >= 2 && !readonly"
+        class="canvas-multi-bar"
+        role="toolbar"
+        aria-label="画布多选操作"
+      >
+        <span>已选 {{ multiSelected.length }} 项</span>
+        <button
+          v-if="composeKinds.length"
+          class="btn-sm"
+          @click="startCompose($event)"
+        >
+          创建关系…
+        </button>
+        <button class="quiet btn-sm danger" @click="deleteSelected">
+          删除选中
+        </button>
+        <button class="quiet btn-sm" @click="clearAllSelection">清除</button>
+      </div>
     </section>
+    <div
+      v-if="
+        !editing &&
+        !readonly &&
+        selection &&
+        selectionRect &&
+        selectionInfo.status !== 'none'
+      "
+      class="selection-toolbar"
+      :style="selectionToolbarStyle"
+      role="toolbar"
+      aria-label="选区操作"
+      @pointerdown.prevent
+    >
+      <span class="selection-count">
+        <AppIcon name="pen-line" :size="13" />
+        <span>{{ selectionInfo.reason }}</span>
+      </span>
+      <template v-if="selectionInfo.status === 'valid'">
+        <span class="selection-sep"></span>
+        <button class="primary btn-sm" @click="addAnnotation">
+          <AppIcon name="plus" :size="14" />新建命题
+        </button>
+      </template>
+      <template
+        v-else-if="
+          selectionInfo.status === 'outside' && selectionInfo.canSetReasoning
+        "
+      >
+        <button class="btn-sm" @click="setReasoning">设为理由范围</button>
+      </template>
+    </div>
+    <div
+      v-if="menu"
+      ref="menuEl"
+      class="context-menu"
+      role="menu"
+      :style="menuStyle"
+      @keydown="onMenuKeydown"
+    >
+      <template v-for="(item, index) in menuItems" :key="index">
+        <div v-if="item.separator" class="menu-sep" role="separator"></div>
+        <div v-else-if="item.children" class="menu-submenu-wrap">
+          <button
+            class="menu-item has-submenu"
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            :disabled="item.disabled"
+            @click.stop
+          >
+            <AppIcon
+              v-if="item.icon"
+              :name="item.icon"
+              :size="15"
+              class="menu-icon"
+            />
+            <span class="menu-text">{{ item.label }}</span>
+            <AppIcon name="chevron-right" :size="13" class="menu-chevron" />
+          </button>
+          <div class="menu-submenu" role="menu">
+            <button
+              v-for="(child, childIndex) in item.children"
+              :key="childIndex"
+              class="menu-item"
+              type="button"
+              role="menuitem"
+              :disabled="child.disabled"
+              @click.stop="runMenuItem(child)"
+            >
+              <AppIcon
+                v-if="child.icon"
+                :name="child.icon"
+                :size="15"
+                class="menu-icon"
+              />
+              <span class="menu-text">{{ child.label }}</span>
+            </button>
+          </div>
+        </div>
+        <button
+          v-else
+          class="menu-item"
+          :class="{ danger: item.danger }"
+          type="button"
+          role="menuitem"
+          :disabled="item.disabled"
+          @click.stop="runMenuItem(item)"
+        >
+          <AppIcon
+            v-if="item.icon"
+            :name="item.icon"
+            :size="15"
+            class="menu-icon"
+          />
+          <span class="menu-text">{{ item.label }}</span>
+        </button>
+      </template>
+    </div>
+    <div
+      v-if="quickEditor"
+      ref="quickEditorEl"
+      class="quick-editor"
+      :style="quickEditorStyle"
+      @pointerdown.stop
+    >
+      <template v-if="quickEditor.type === 'label'">
+        <div class="quick-editor-head">
+          <strong>选择标签</strong>
+          <button
+            class="icon-btn xs"
+            aria-label="关闭"
+            title="关闭"
+            @click="closeQuickEditor"
+          >
+            <AppIcon name="x" :size="13" />
+          </button>
+        </div>
+        <div class="label-options" role="listbox" aria-label="选择标签">
+          <button
+            class="label-option"
+            :class="{ current: quickLabelAnnotation?.label == null }"
+            @click="chooseLabel('')"
+          >
+            <span class="code-badge">—</span><span>待分类</span>
+          </button>
+          <button
+            v-for="(name, code) in doc.notation.labels"
+            :key="code"
+            class="label-option"
+            :class="{ current: quickLabelAnnotation?.label === code }"
+            @click="chooseLabel(String(code))"
+          >
+            <span class="code-badge">{{ code }}</span><span>{{ name }}</span>
+          </button>
+        </div>
+      </template>
+      <template v-else-if="quickEditor.type === 'relation' && quickRelation">
+        <div class="quick-editor-head">
+          <strong>编辑关系</strong>
+          <span class="quick-editor-id">{{ names.get(quickRelation.id) }}</span>
+          <button
+            class="icon-btn xs"
+            aria-label="关闭"
+            title="关闭"
+            @click="closeQuickEditor"
+          >
+            <AppIcon name="x" :size="13" />
+          </button>
+        </div>
+        <form class="stack" @submit.prevent>
+          <label class="field"
+            >关系类型
+            <select
+              :value="quickRelation.kind"
+              @change="handleKindChange(quickRelation.id, $event)"
+            >
+              <option
+                v-for="[code, name] in relationKindOptions(quickRelation)"
+                :key="code"
+                :value="code"
+              >
+                {{ code }} · {{ name }}
+              </option>
+            </select>
+          </label>
+          <label
+            v-for="(arg, index) in quickRelation.args"
+            :key="index"
+            class="field"
+            >{{ operandLabel(quickRelation, index) }}
+            <div class="operand-row">
+              <select
+                :value="arg || ''"
+                @change="handleOperandChange(quickRelation.id, index, $event)"
+              >
+                <option value="">□ 等待连接</option>
+                <option
+                  v-for="option in operandOptions(quickRelation, index)"
+                  :key="option.id"
+                  :value="option.id"
+                >
+                  {{ option.label }}
+                </option>
+              </select>
+              <button
+                v-if="quickRelation.args.length > 2"
+                class="icon-btn xs"
+                type="button"
+                title="移除此操作数"
+                aria-label="移除此操作数"
+                @click="removeRelationOperand(quickRelation.id, index)"
+              >
+                <AppIcon name="trash" :size="13" />
+              </button>
+            </div>
+          </label>
+          <div class="compact-actions">
+            <button
+              v-if="['J', 'I'].includes(quickRelation.kind)"
+              type="button"
+              class="btn-sm"
+              @click="addRelationOperand(quickRelation.id)"
+            >
+              <AppIcon name="plus" :size="13" />添加操作数
+            </button>
+            <button
+              type="button"
+              class="btn-sm quiet"
+              @click="closeQuickEditor"
+            >
+              完成
+            </button>
+          </div>
+        </form>
+      </template>
+      <template v-else-if="quickEditor.type === 'compose'">
+        <div class="quick-editor-head">
+          <strong>用所选 {{ multiSelected.length }} 项创建关系</strong>
+          <button
+            class="icon-btn xs"
+            aria-label="关闭"
+            title="关闭"
+            @click="closeQuickEditor"
+          >
+            <AppIcon name="x" :size="13" />
+          </button>
+        </div>
+        <form class="stack" @submit.prevent="createFromCompose">
+          <label class="field"
+            >关系类型
+            <select v-model="composeKind">
+              <option v-for="code in composeKinds" :key="code" :value="code">
+                {{ code }} · {{ doc.notation.relations[code] }}
+              </option>
+            </select>
+          </label>
+          <div class="compose-preview">
+            <div
+              v-for="(id, index) in multiSelected"
+              :key="id"
+              class="compose-operand"
+            >
+              <span class="compose-index">{{ index + 1 }}</span>
+              <span class="code-badge">{{ names.get(id) }}</span>
+              <span class="compose-detail">{{ operandDetail(id) }}</span>
+            </div>
+          </div>
+          <p v-if="composeError" class="form-error" role="alert">
+            {{ composeError }}
+          </p>
+          <div class="compact-actions">
+            <button class="primary btn-sm" :disabled="!!composeError">
+              创建关系
+            </button>
+            <button
+              type="button"
+              class="btn-sm quiet"
+              @click="closeQuickEditor"
+            >
+              取消
+            </button>
+          </div>
+        </form>
+      </template>
+    </div>
+    <div
+      v-if="relationComposer"
+      class="dialog-backdrop composer-backdrop"
+      @click.self="closeRelationComposer"
+    >
+      <section
+        class="dialog relation-composer-dialog stack"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新建关系"
+      >
+        <header class="dialog-head">
+          <div>
+            <h2>新建关系</h2>
+            <p class="muted small">
+              选择关系类型和操作数，命题与关系可以混合组成操作数
+            </p>
+          </div>
+          <button
+            class="icon-btn"
+            aria-label="关闭"
+            title="关闭"
+            @click="closeRelationComposer"
+          >
+            <AppIcon name="x" :size="16" />
+          </button>
+        </header>
+        <label class="field"
+          >关系类型
+          <select v-model="relationComposer.kind">
+            <option
+              v-for="(name, code) in doc.notation.relations"
+              :key="code"
+              :value="code"
+            >
+              {{ code }} · {{ name }}
+            </option>
+          </select>
+        </label>
+        <div class="composer-preview">
+          <span class="muted small">表达式预览</span>
+          <code>{{ composerPreview }}</code>
+        </div>
+        <div class="composer-section">
+          <div class="composer-section-head">
+            <strong>操作数</strong>
+            <span class="muted small"
+              >{{ relationComposer.operands.length }} 个</span
+            >
+          </div>
+          <p
+            v-if="!relationComposer.operands.length"
+            class="muted small composer-empty"
+          >
+            尚未添加操作数，至少添加两个后才能创建
+          </p>
+          <div
+            v-for="(id, index) in relationComposer.operands"
+            :key="id"
+            class="composer-operand-row"
+          >
+            <span class="compose-index">{{ index + 1 }}</span>
+            <span class="code-badge">{{ names.get(id) ?? id }}</span>
+            <span class="composer-operand-detail">{{ operandDetail(id) }}</span>
+            <button
+              class="icon-btn xs"
+              title="移除操作数"
+              aria-label="移除操作数"
+              @click="removeComposerOperand(index)"
+            >
+              <AppIcon name="trash" :size="13" />
+            </button>
+          </div>
+        </div>
+        <div class="composer-section">
+          <div class="composer-section-head">
+            <strong>添加操作数</strong>
+          </div>
+          <input
+            v-model="relationComposer.query"
+            type="search"
+            class="composer-search"
+            placeholder="搜索编号、标签、原文或关系表达式"
+            aria-label="搜索可添加的操作数"
+          />
+          <div
+            class="composer-options"
+            role="listbox"
+            aria-label="可添加的操作数"
+          >
+            <p v-if="!composerOptions.length" class="muted small">
+              没有匹配的对象
+            </p>
+            <button
+              v-for="option in composerOptions"
+              :key="option.id"
+              class="composer-option"
+              :disabled="!!option.issue"
+              :title="option.issue || `添加 ${option.name}`"
+              @click="addComposerOperand(option.id)"
+            >
+              <span class="code-badge">{{ option.name }}</span>
+              <span class="composer-option-main">
+                <strong>{{ option.kindLabel }}</strong>
+                <small>{{ option.issue || option.detail }}</small>
+              </span>
+            </button>
+          </div>
+          <p class="muted small">
+            对象会按当前规范标注是否可加入，不可用的组合会说明原因。
+          </p>
+        </div>
+        <p
+          v-if="composerError && relationComposer.operands.length"
+          class="form-error"
+          role="alert"
+        >
+          {{ composerError }}
+        </p>
+        <footer class="dialog-actions">
+          <button type="button" @click="closeRelationComposer">取消</button>
+          <button
+            class="primary"
+            :disabled="!!composerError"
+            @click="createFromComposer"
+          >
+            创建关系
+          </button>
+        </footer>
+      </section>
+    </div>
+    <div
+      v-if="deriveOpen"
+      class="dialog-backdrop composer-backdrop"
+      @click.self="deriveOpen = false"
+    >
+      <section
+        class="dialog derive-dialog stack"
+        role="dialog"
+        aria-modal="true"
+        aria-label="基于原文新建文书"
+      >
+        <header class="dialog-head">
+          <div>
+            <h2>基于原文新建文书</h2>
+            <p class="muted small">
+              新文书复制当前原文与案例信息，不继承命题、关系和历史版本。
+            </p>
+          </div>
+          <button
+            class="icon-btn"
+            aria-label="关闭"
+            title="关闭"
+            @click="deriveOpen = false"
+          >
+            <AppIcon name="x" :size="16" />
+          </button>
+        </header>
+        <label class="field"
+          >文书名称
+          <input v-model="deriveTitle" />
+        </label>
+        <label class="field"
+          >适用规范
+          <select v-model="deriveChoice">
+            <option
+              v-for="choice in notationChoices"
+              :key="choice.id"
+              :value="choice.id"
+            >
+              {{ choice.name }}
+            </option>
+            <option value="__custom__">新建自定义规范版本…</option>
+          </select>
+        </label>
+        <label v-if="deriveChoice === '__custom__'" class="field"
+          >新规范版本标识
+          <input v-model="deriveVersion" placeholder="例如 local-2026" />
+        </label>
+        <p v-if="deriveChoice === '__custom__'" class="muted small">
+          将沿用内置规范的定义，以新的版本标识绑定到新文书。
+        </p>
+        <p v-if="!deriveNotationSpec" class="form-error" role="alert">
+          请填写规范版本标识
+        </p>
+        <p v-else-if="deriveSameNotation" class="form-error" role="alert">
+          与当前文书规范相同，请选择其他规范或新建自定义版本
+        </p>
+        <footer class="dialog-actions">
+          <button type="button" @click="deriveOpen = false">取消</button>
+          <button
+            class="primary"
+            :disabled="!deriveNotationSpec || deriveSameNotation"
+            @click="confirmDerive"
+          >
+            创建文书
+          </button>
+        </footer>
+      </section>
+    </div>
   </div>
 </template>

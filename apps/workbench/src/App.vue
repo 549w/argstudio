@@ -7,7 +7,12 @@ import {
   ref,
   watch,
 } from "vue";
-import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
+import {
+  defaultNotation,
+  diagnose,
+  notationVersionLabel,
+  type ArgumentDocument,
+} from "@arg/annotation-engine";
 import AppIcon from "./AppIcon.vue";
 import { demoEnabled, workbenchApi, type ApiResult } from "./api";
 import {
@@ -19,6 +24,7 @@ import {
   type ArchiveFormat,
 } from "./files";
 import { localCopy, type LocalEntry } from "./library";
+import { versionTagLabels, type VersionTag } from "./versionHistory";
 import {
   hashForRoute,
   parseRoute,
@@ -43,7 +49,9 @@ const CloudResearchTask = defineAsyncComponent(
 const CloudTaskManagement = defineAsyncComponent(
   () => import("./CloudTaskManagement.vue"),
 );
-const CloudHistory = defineAsyncComponent(() => import("./CloudHistory.vue"));
+const VersionHistory = defineAsyncComponent(
+  () => import("./VersionHistory.vue"),
+);
 const CloudPersonalLibrary = defineAsyncComponent(
   () => import("./CloudPersonalLibrary.vue"),
 );
@@ -70,15 +78,31 @@ const {
 const page = ref<WorkbenchPage>("welcome");
 const taskView = ref<TaskView>("assigned");
 const fileInput = ref<HTMLInputElement>();
-const dialog = ref<
-  "paste" | "login" | "submit" | "device" | "history" | "archive" | null
->(null);
+const dialog = ref<"paste" | "login" | "submit" | "device" | "archive" | null>(
+  null,
+);
 const device = ref("");
 const demoIdentity = ref("demo-student");
 const cloudExportsOpen = ref(false);
 const cloudReviewOpen = ref(false);
-const cloudHistoryOpen = ref(false);
+const versionHistoryOpen = ref(false);
 const cloudNotifications = ref<ApiResult<"listNotifications">>([]);
+type PreviewState = {
+  document: ArgumentDocument;
+  versionId: string;
+  time: number;
+  timeText?: string;
+  tags: VersionTag[];
+};
+const preview = ref<PreviewState | null>(null);
+const editingDocs = ref<Record<string, boolean>>({});
+const noticeAction = ref<{
+  text: string;
+  label: string;
+  run: () => void;
+} | null>(null);
+let noticeTimer: number | undefined;
+const createNotationKey = ref("");
 const importing = ref(false);
 const archiveName = ref("ARG-文书成果");
 const archiveFormats = ref<ArchiveFormat[]>(["json"]);
@@ -116,6 +140,29 @@ const localDocs = computed(() =>
 const recent = computed(() =>
   [...library.value].sort((a, b) => b.updated - a.updated).slice(0, 5),
 );
+const notationChoices = computed(() => {
+  const list = [
+    {
+      id: "builtin:default",
+      name: `内置规范 ${notationVersionLabel(defaultNotation.version)}`,
+      notation: defaultNotation,
+    },
+  ];
+  const seen = new Set([JSON.stringify(defaultNotation)]);
+  for (const entry of library.value) {
+    const notation = entry.document.notation;
+    if (notation.version === defaultNotation.version) continue;
+    const key = JSON.stringify(notation);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({
+      id: key,
+      name: `规范 ${notationVersionLabel(notation.version)}`,
+      notation,
+    });
+  }
+  return list;
+});
 const practice = computed(() =>
   active.value
     ? exercisePolicy(owner.value, active.value.document.documentId)
@@ -124,6 +171,22 @@ const practice = computed(() =>
 const navSection = computed<WorkbenchPage | null>(() => {
   if (active.value) return active.value.assignment ? "tasks" : "library";
   return page.value;
+});
+const previewTimeLabel = computed(() => {
+  const current = preview.value;
+  if (!current) return "";
+  const date = current.timeText
+    ? new Date(current.timeText)
+    : new Date(current.time);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+});
+const canSaveVersion = computed(() => {
+  const entry = active.value;
+  if (!entry || preview.value) return false;
+  if (!entry.assignment) return true;
+  return Boolean(
+    token.value && entry.assignment.actions?.save && !entry.conflict,
+  );
 });
 
 function currentRoute(): WorkbenchRoute {
@@ -201,13 +264,16 @@ function selectTaskView(next: TaskView) {
 
 watch(owner, () => {
   cloudExportsOpen.value = cloudReviewOpen.value = false;
-  cloudHistoryOpen.value = false;
+  versionHistoryOpen.value = false;
+  preview.value = null;
+  editingDocs.value = {};
   cloudNotifications.value = [];
   taskView.value = "assigned";
 });
 
 watch(activeId, (id) => {
-  cloudHistoryOpen.value = cloudReviewOpen.value = false;
+  cloudReviewOpen.value = versionHistoryOpen.value = false;
+  preview.value = null;
   if (!readyForRouting.value) return;
   if (id) writeRoute({ name: "document", id });
   else writeRoute(currentRoute(), true);
@@ -283,15 +349,33 @@ async function imports(event: Event) {
 
 function create() {
   try {
+    const choice = notationChoices.value.find(
+      ({ id }) => id === createNotationKey.value,
+    );
     workbench.add(
       title.value.trim() || "未命名文书",
-      textDocument(paste.value),
+      textDocument(paste.value, choice?.notation),
     );
     title.value = paste.value = "";
+    createNotationKey.value = notationChoices.value[0]?.id ?? "";
     dialog.value = null;
   } catch (failure) {
     error(failure);
   }
+}
+
+function openPasteDialog() {
+  if (!createNotationKey.value)
+    createNotationKey.value = notationChoices.value[0]?.id ?? "";
+  dialog.value = "paste";
+}
+
+function deriveFromEditor(payload: {
+  title: string;
+  document: ArgumentDocument;
+}) {
+  workbench.add(payload.title, payload.document);
+  showNotice("已基于原文新建文书");
 }
 
 async function startDemo() {
@@ -323,16 +407,19 @@ function adoptCut(source: ArgumentDocument) {
     notice.value = "证据与当前题面不同，请刷新分派后核对。";
     return;
   }
-  workbench.edit({
-    ...target,
-    annotations: source.annotations.map(({ id, span }) => ({
-      id,
-      span,
-      label: null,
-    })),
-    relations: [],
-    layout: {},
-  });
+  workbench.edit(
+    {
+      ...target,
+      annotations: source.annotations.map(({ id, span }) => ({
+        id,
+        span,
+        label: null,
+      })),
+      relations: [],
+      layout: {},
+    },
+    "复制统一切割结果",
+  );
   cloudReviewOpen.value = false;
   notice.value = "切割已复制到本机草稿，请保存后确认。";
 }
@@ -365,7 +452,7 @@ function chooseDevice(choice: "private" | "shared") {
 }
 
 function requestSubmit() {
-  if (!active.value) return;
+  if (!active.value || preview.value) return;
   if (active.value.pendingSubmission) {
     void workbench.submit(active.value);
     return;
@@ -413,31 +500,166 @@ function record(before: ArgumentDocument | undefined, command?: string) {
   }
 }
 
-function edit(doc: ArgumentDocument) {
-  const before = active.value?.document;
-  workbench.edit(doc);
-  record(before);
+function showNotice(text: string) {
+  notice.value = text;
+  noticeAction.value = null;
 }
 
-function travel(direction: "undo" | "redo") {
+function notifyAction(text: string, label: string, run: () => void) {
+  notice.value = text;
+  noticeAction.value = { text, label, run };
+}
+
+function notifyUndoable(text: string) {
+  notifyAction(text, "撤销", () => {
+    noticeAction.value = null;
+    travel("undo");
+  });
+}
+
+function onEditorEditing(key: string, value: boolean) {
+  if (value) editingDocs.value = { ...editingDocs.value, [key]: true };
+  else {
+    const next = { ...editingDocs.value };
+    delete next[key];
+    editingDocs.value = next;
+  }
+}
+
+function closeTab(id: string) {
+  if (editingDocs.value[id]) {
+    showNotice("当前文书正在修订原文，请先应用或取消修订后再关闭标签");
+    return;
+  }
+  if (activeId.value === id) preview.value = null;
+  workbench.close(id);
+}
+
+function edit(doc: ArgumentDocument, command = "编辑文书") {
+  if (preview.value) return;
   const before = active.value?.document;
-  workbench.travel(direction);
+  if (noticeAction.value) {
+    noticeAction.value = null;
+    notice.value = "";
+  } else if (
+    notice.value.startsWith("已撤销：") ||
+    notice.value.startsWith("已重做：")
+  )
+    notice.value = "";
+  workbench.edit(doc, command);
+  record(before, command);
+}
+
+function travel(direction: "undo" | "redo", expectedToken?: string) {
+  if (preview.value) return;
+  if (active.value && editingDocs.value[active.value.id]) return;
+  const before = active.value?.document;
+  const result = workbench.travel(direction, expectedToken);
+  if (!result) return;
   record(before, direction === "undo" ? "撤销" : "重做");
+  if (direction === "undo") {
+    notifyAction(`已撤销：${result.label}`, "恢复", () => {
+      noticeAction.value = null;
+      travel("redo", result.token);
+    });
+  } else {
+    showNotice(`已重做：${result.label}`);
+  }
+}
+
+async function saveVersion() {
+  const entry = active.value;
+  if (!entry || preview.value) return;
+  if (editingDocs.value[entry.id]) {
+    showNotice("请先应用或取消原文修订，再保存当前版本");
+    return;
+  }
+  if (entry.assignment) {
+    if (!token.value || entry.conflict || !entry.assignment.actions?.save) {
+      showNotice(
+        entry.conflict
+          ? "请先处理版本冲突，再保存当前版本"
+          : "当前暂不可保存版本，请核对登录或权限",
+      );
+      return;
+    }
+    if (entry.pendingSave || entry.dirty) await workbench.sync(entry);
+    else showNotice("当前内容已是已保存版本");
+    return;
+  }
+  workbench.checkpoint(entry);
+  showNotice("已保存当前版本");
+}
+
+function openVersionHistory() {
+  const entry = active.value;
+  if (!entry) return;
+  if (editingDocs.value[entry.id]) {
+    showNotice("请先应用或取消原文修订，再查看版本历史");
+    return;
+  }
+  versionHistoryOpen.value = true;
+}
+
+function previewVersion(payload: PreviewState) {
+  versionHistoryOpen.value = false;
+  preview.value = payload;
+}
+
+function exitPreview() {
+  if (!preview.value) return;
+  preview.value = null;
+  showNotice("已返回当前版本");
+}
+
+async function restoreDraftVersion(document: ArgumentDocument) {
+  const entry = active.value;
+  if (!entry?.assignment) return;
+  versionHistoryOpen.value = false;
+  preview.value = null;
+  await workbench.restoreAssignmentDraft(entry, document);
+}
+
+function openHistoryCopy({
+  document,
+  label,
+}: {
+  document: ArgumentDocument;
+  versionId: string;
+  label: string;
+}) {
+  const entry = active.value;
+  if (!entry) return;
+  versionHistoryOpen.value = false;
+  preview.value = null;
+  workbench.add(
+    `${entry.title}（历史副本）`,
+    localCopy(document),
+    entry.origin,
+  );
+  showNotice(`已从“${label}”打开独立副本`);
 }
 
 function keys(event: KeyboardEvent) {
+  if (preview.value) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      exitPreview();
+    }
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey) || !active.value) return;
   const target = event.target as HTMLElement;
   const key = event.key.toLowerCase();
   if (key === "s") {
     event.preventDefault();
-    if (active.value.assignment && !active.value.conflict)
-      void workbench.sync(active.value);
-    else if (!active.value.assignment) workbench.checkpoint(active.value);
+    if (target.closest("[contenteditable]")) return;
+    void saveVersion();
   } else if (
     !target.matches("input, textarea, select, [contenteditable]") &&
     (key === "z" || key === "y")
   ) {
+    if (editingDocs.value[active.value.id]) return;
     event.preventDefault();
     travel(key === "y" || event.shiftKey ? "redo" : "undo");
   }
@@ -462,6 +684,17 @@ watch([() => active.value?.document, device], () => {
   window.clearTimeout(syncTimer);
   syncTimer = window.setTimeout(deviceSync, 3_000);
 });
+watch([notice, noticeAction], ([text, action]) => {
+  window.clearTimeout(noticeTimer);
+  if (!text) return;
+  noticeTimer = window.setTimeout(
+    () => {
+      notice.value = "";
+      noticeAction.value = null;
+    },
+    action ? 7000 : 4500,
+  );
+});
 onMounted(() => {
   void workbench
     .load("local")
@@ -476,6 +709,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.clearTimeout(syncTimer);
+  window.clearTimeout(noticeTimer);
   window.removeEventListener("keydown", keys);
   window.removeEventListener("online", deviceSync);
   window.removeEventListener("hashchange", onHashChange);
@@ -637,7 +871,7 @@ onUnmounted(() => {
             class="close-tab"
             :aria-label="`关闭 ${library.find((entry) => entry.id === id)?.title}`"
             title="关闭文书"
-            @click="workbench.close(id)"
+            @click="closeTab(id)"
           >
             <AppIcon name="x" :size="12" />
           </button>
@@ -683,7 +917,9 @@ onUnmounted(() => {
               class="icon-btn"
               aria-label="撤销"
               title="撤销 (⌘Z / Ctrl+Z)"
-              :disabled="!history?.undo.length"
+              :disabled="
+                !!preview || !!editingDocs[active.id] || !history?.undo.length
+              "
               @click="travel('undo')"
             >
               <AppIcon name="undo" :size="16" />
@@ -692,7 +928,9 @@ onUnmounted(() => {
               class="icon-btn"
               aria-label="重做"
               title="重做 (⇧⌘Z / Ctrl+Shift+Z)"
-              :disabled="!history?.redo.length"
+              :disabled="
+                !!preview || !!editingDocs[active.id] || !history?.redo.length
+              "
               @click="travel('redo')"
             >
               <AppIcon name="redo" :size="16" />
@@ -703,44 +941,36 @@ onUnmounted(() => {
               class="quiet"
               aria-label="另存到我的文书"
               title="另存到我的文书"
-              :disabled="requestBusy"
+              :disabled="requestBusy || !!preview"
               @click="workbench.duplicate(active)"
             >
               <AppIcon name="copy" :size="15" />
               <span class="btn-text">另存到我的文书</span>
             </button>
             <button
-              v-if="!active.assignment || active.checkpoints?.length"
-              class="quiet"
-              :aria-label="active.assignment ? '本机草稿' : '版本历史'"
-              :title="active.assignment ? '本机草稿' : '版本历史'"
-              @click="dialog = 'history'"
+              aria-label="保存当前版本"
+              title="保存当前版本 (⌘S / Ctrl+S)"
+              :disabled="!canSaveVersion || !!editingDocs[active.id]"
+              @click="saveVersion"
             >
-              <AppIcon name="history" :size="15" />
-              <span class="btn-text">{{
-                active.assignment ? "本机草稿" : "版本历史"
-              }}</span>
+              <AppIcon name="bookmark" :size="15" />
+              <span class="btn-text">保存当前版本</span>
             </button>
             <button
-              v-if="active.assignment"
-              aria-label="云端保存"
-              title="云端保存"
-              :disabled="
-                !token ||
-                requestBusy ||
-                !!active.conflict ||
-                !active.assignment.actions?.save
-              "
-              @click="workbench.sync(active)"
+              class="quiet"
+              aria-label="版本历史"
+              title="版本历史"
+              @click="openVersionHistory"
             >
-              <AppIcon name="cloud-check" :size="15" />
-              <span class="btn-text">云端保存</span>
+              <AppIcon name="history" :size="15" />
+              <span class="btn-text">版本历史</span>
             </button>
             <button
               v-if="active.assignment"
               class="primary"
               title="提交版本"
               :disabled="
+                !!preview ||
                 !token ||
                 requestBusy ||
                 ((!!active.conflict ||
@@ -755,16 +985,6 @@ onUnmounted(() => {
             <button
               v-if="token && active.assignment"
               class="quiet"
-              aria-label="云端提交历史"
-              title="云端提交历史"
-              @click="cloudHistoryOpen = true"
-            >
-              <AppIcon name="history" :size="15" />
-              <span class="btn-text">云端提交历史</span>
-            </button>
-            <button
-              v-if="token && active.assignment"
-              class="quiet"
               :aria-label="
                 active.assignment.actions?.compare
                   ? '裁定与证据'
@@ -775,6 +995,7 @@ onUnmounted(() => {
                   ? '裁定与证据'
                   : '阶段反馈与定稿'
               "
+              :disabled="!!preview"
               @click="cloudReviewOpen = true"
             >
               <AppIcon name="users" :size="15" />
@@ -789,7 +1010,7 @@ onUnmounted(() => {
               class="quiet"
               aria-label="刷新分派"
               title="刷新分派"
-              :disabled="!token || requestBusy"
+              :disabled="!token || requestBusy || !!preview"
               @click="workbench.openAssignment(active.assignment)"
             >
               <AppIcon name="rotate-ccw" :size="15" />
@@ -797,12 +1018,31 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
+        <div v-if="preview" class="preview-banner" role="status">
+          <AppIcon name="history" :size="15" />
+          <div class="preview-copy">
+            <strong>只读预览</strong>
+            <span>{{ previewTimeLabel }}</span>
+            <span class="preview-tags">
+              <span
+                v-for="tag in preview.tags"
+                :key="tag"
+                class="version-tag"
+                :class="`tag-${tag}`"
+                >{{ versionTagLabels[tag] }}</span
+              >
+            </span>
+          </div>
+          <button class="primary btn-sm" @click="exitPreview">
+            <AppIcon name="arrow-left" :size="14" />返回当前版本
+          </button>
+        </div>
         <div v-if="active.origin" class="origin-note">
           来源任务 {{ active.origin.taskTitle }} · {{ active.origin.taskId }} ·
           分派 {{ active.origin.assignmentId }}
         </div>
         <div v-if="active.conflict" class="banner">
-          云端 {{ active.conflict.versionId }} 与本机草稿不同。<button
+          云端版本与本机草稿不同。<button
             :disabled="requestBusy"
             @click="workbench.resolveConflict(active)"
           >
@@ -812,18 +1052,24 @@ onUnmounted(() => {
         <div v-if="practice" class="banner">
           {{
             practice.recording
-              ? "本机练习记录标记、关系和撤销等编辑操作，供教师查看。"
+              ? "本机练习记录命题、关系和撤销等编辑操作，供教师查看。"
               : "本机练习已关闭教学过程记录。"
           }}
         </div>
         <KeepAlive :max="4">
           <DocumentEditor
             :key="active.id"
-            :doc="active.document"
+            :doc-key="active.id"
+            :doc="preview?.document ?? active.document"
             :title="active.title"
             :locked="!!active.assignment || !!practice"
+            :readonly="!!preview"
+            :notations="notationChoices"
             @edit="edit"
-            @notice="notice = $event"
+            @derive="deriveFromEditor"
+            @notice="showNotice"
+            @undo-notice="notifyUndoable"
+            @editing="onEditorEditing"
           />
         </KeepAlive>
       </template>
@@ -842,7 +1088,7 @@ onUnmounted(() => {
                 >
                   <AppIcon name="upload" :size="15" />导入文书
                 </button>
-                <button :disabled="!initialized" @click="dialog = 'paste'">
+                <button :disabled="!initialized" @click="openPasteDialog">
                   <AppIcon name="file-text" :size="15" />粘贴原文
                 </button>
                 <button class="quiet" :disabled="!initialized" @click="sample">
@@ -911,7 +1157,7 @@ onUnmounted(() => {
               <button
                 class="primary"
                 :disabled="!initialized"
-                @click="dialog = 'paste'"
+                @click="openPasteDialog"
               >
                 <AppIcon name="plus" :size="15" />粘贴原文
               </button>
@@ -1046,10 +1292,8 @@ onUnmounted(() => {
                       <strong>{{ assignment.title }}</strong>
                       <small
                         >分派 {{ assignment.id }} · 已保存
-                        {{ assignment.versionId }}
                         <template v-if="assignment.submittedVersionId">
-                          · 已提交
-                          {{ assignment.submittedVersionId }}</template
+                          · 已提交</template
                         ></small
                       >
                     </span>
@@ -1151,13 +1395,10 @@ onUnmounted(() => {
         <span>{{
           localStatus || (initialized ? "工作区就绪" : "正在读取本机文书")
         }}</span><span v-if="active?.assignment"
-          >云端 {{ active.savedVersion || "待同步"
+          >{{ active.savedVersion ? "云端已保存" : "云端待同步"
           }}{{ active.dirty ? " · 有本机修改" : "" }}</span
-        ><span v-if="active?.submission"
-          >已提交 {{ active.submission.versionId }}</span
-        ><span v-if="active?.pendingSubmission"
-          >待确认提交 {{ active.pendingSubmission.versionId }}</span
-        >
+        ><span v-if="active?.submission">已提交</span
+        ><span v-if="active?.pendingSubmission">待确认提交</span>
         <span v-if="recordingFailure && active?.assignment" role="status">
           {{ recordingFailure }}
           <button @click="workbench.recordSave(active.assignment)">
@@ -1177,7 +1418,21 @@ onUnmounted(() => {
     <div v-if="notice" class="toast" role="status">
       <AppIcon name="info" :size="15" class="toast-icon" />
       <span>{{ notice }}</span>
-      <button class="quiet" aria-label="关闭提示" @click="notice = ''">
+      <button
+        v-if="noticeAction && noticeAction.text === notice"
+        class="toast-action"
+        @click="noticeAction.run()"
+      >
+        {{ noticeAction.label }}
+      </button>
+      <button
+        class="quiet"
+        aria-label="关闭提示"
+        @click="
+          notice = '';
+          noticeAction = null;
+        "
+      >
         <AppIcon name="x" :size="14" />
       </button>
     </div>
@@ -1198,7 +1453,6 @@ onUnmounted(() => {
             login: '微信登录',
             submit: '确认提交',
             device: '设备用途',
-            history: '版本历史',
             archive: '批量导出',
           }[dialog]
         "
@@ -1209,6 +1463,18 @@ onUnmounted(() => {
             <label class="field"
               >文书名称<input v-model="title" placeholder="文书标题"
             /></label>
+            <label class="field"
+              >适用规范
+              <select v-model="createNotationKey">
+                <option
+                  v-for="choice in notationChoices"
+                  :key="choice.id"
+                  :value="choice.id"
+                >
+                  {{ choice.name }}
+                </option>
+              </select>
+            </label>
             <label class="field"
               >裁判文书原文<textarea v-model="paste" rows="8" required />
             </label>
@@ -1317,43 +1583,6 @@ onUnmounted(() => {
             </div>
           </form>
         </template>
-        <template v-else-if="dialog === 'history' && active">
-          <h2>{{ active.assignment ? "本机分派草稿" : "本机版本历史" }}</h2>
-          <button
-            v-if="!active.assignment"
-            @click="workbench.checkpoint(active)"
-          >
-            保留当前版本
-          </button>
-          <p v-if="!active.checkpoints?.length" class="empty-message">
-            保留重要版本后可在这里打开副本。
-          </p>
-          <button
-            v-for="(version, index) in active.checkpoints"
-            :key="`${version.time}-${index}`"
-            class="resource-row"
-            :disabled="requestBusy"
-            @click="
-              active.assignment
-                ? workbench.restoreAssignmentDraft(active, version.document)
-                : workbench.add(
-                    active.title + '（历史副本）',
-                    localCopy(version.document),
-                    active.origin,
-                  );
-              dialog = null;
-            "
-          >
-            <span>{{ new Date(version.time).toLocaleString() }}</span>
-            <span class="row-arrow">
-              {{ active.assignment ? "恢复到当前分派" : "打开为独立副本" }}
-              <AppIcon name="arrow-right" :size="14" />
-            </span>
-          </button>
-          <div class="dialog-actions">
-            <button @click="dialog = null">关闭</button>
-          </div>
-        </template>
         <template v-else>
           <h2>这台电脑的用途</h2>
           <p>
@@ -1421,12 +1650,20 @@ onUnmounted(() => {
       }
     "
   />
-  <CloudHistory
-    v-if="token && cloudHistoryOpen && active?.assignment"
-    :key="active.assignment.id"
+  <VersionHistory
+    v-if="versionHistoryOpen && active"
+    :key="active.id"
+    :entry="active"
     :token="token"
-    :assignment="active.assignment"
-    @close="cloudHistoryOpen = false"
-    @unauthorized="workbench.reportCloudError"
+    @close="versionHistoryOpen = false"
+    @preview="previewVersion"
+    @restore-draft="restoreDraftVersion"
+    @open-copy="openHistoryCopy"
+    @unauthorized="
+      (failure) => {
+        versionHistoryOpen = false;
+        workbench.reportCloudError(failure);
+      }
+    "
   />
 </template>

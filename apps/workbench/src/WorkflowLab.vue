@@ -433,7 +433,7 @@ function decide(kind: string) {
         <p class="muted">
           {{
             task.recording
-              ? "练习记录标记、关系和撤销等编辑操作，供教师查看。"
+              ? "练习记录命题、关系和撤销等编辑操作，供教师查看。"
               : "当前练习已关闭过程记录。"
           }}
         </p>

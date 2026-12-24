@@ -8,6 +8,15 @@ export type TaskOrigin = {
   assignmentId: string;
 };
 
+export type CheckpointTag =
+  "initial" | "auto" | "manual" | "conflict" | "draft";
+
+export type LocalCheckpoint = {
+  time: number;
+  document: ArgumentDocument;
+  tags?: CheckpointTag[];
+};
+
 export type LocalEntry = {
   id: string;
   title: string;
@@ -21,7 +30,7 @@ export type LocalEntry = {
   pendingSave?: { operationId: string; document: ArgumentDocument };
   pendingSubmission?: { operationId: string; versionId: string };
   conflict?: ArgumentDocument;
-  checkpoints?: { time: number; document: ArgumentDocument }[];
+  checkpoints?: LocalCheckpoint[];
   storageRevision?: string;
 };
 

@@ -21,7 +21,12 @@ import {
 import type { Assignment } from "./taskParticipation";
 import { recordCheckpoint } from "./cloudRecording";
 
-type History = { undo: ArgumentDocument[]; redo: ArgumentDocument[] };
+type HistoryEntry = {
+  document: ArgumentDocument;
+  label: string;
+  token: string;
+};
+type History = { undo: HistoryEntry[]; redo: HistoryEntry[] };
 
 class SubmissionBlocked extends Error {}
 
@@ -203,12 +208,14 @@ export function useWorkbench() {
 
   function add(title: string, doc: ArgumentDocument, origin?: TaskOrigin) {
     const id = doc.documentId;
+    const now = Date.now();
     library.value.unshift({
       id,
       title,
       document: doc,
       origin,
-      updated: Date.now(),
+      updated: now,
+      checkpoints: [{ time: now, document: doc, tags: ["initial"] }],
     });
     open(id);
     void persist(library.value[0]!).catch(() => undefined);
@@ -226,30 +233,74 @@ export function useWorkbench() {
     add(title, localCopy(entry.document), origin);
   }
 
-  function rememberCheckpoint(entry: LocalEntry) {
+  const AUTO_VERSION_WINDOW = 60_000;
+
+  function preserveForRevision(entry: LocalEntry) {
     if (entry.assignment) return false;
     entry.checkpoints ??= [];
     if (
-      !entry.checkpoints.some(
+      entry.checkpoints.some(
         ({ document }) => document.versionId === entry.document.versionId,
       )
+    )
+      return false;
+    entry.checkpoints.unshift({
+      time: Date.now(),
+      document: entry.document,
+      tags: ["auto"],
+    });
+    return true;
+  }
+
+  function rememberAutoVersion(entry: LocalEntry, allowCoalesce = true) {
+    if (entry.assignment) return;
+    entry.checkpoints ??= [];
+    const now = Date.now();
+    const head = entry.checkpoints[0];
+    if (
+      allowCoalesce &&
+      head?.tags?.includes("auto") &&
+      !head.tags.includes("manual") &&
+      now - head.time < AUTO_VERSION_WINDOW
     ) {
-      entry.checkpoints.unshift({ time: Date.now(), document: entry.document });
-      return true;
+      head.time = now;
+      head.document = entry.document;
+      return;
     }
-    return false;
+    entry.checkpoints.unshift({
+      time: now,
+      document: entry.document,
+      tags: ["auto"],
+    });
   }
 
   function checkpoint(entry: LocalEntry) {
-    if (rememberCheckpoint(entry)) void persist(entry).catch(() => undefined);
+    if (entry.assignment) return;
+    entry.checkpoints ??= [];
+    const now = Date.now();
+    const current = entry.checkpoints.find(
+      ({ document }) => document.versionId === entry.document.versionId,
+    );
+    if (current) {
+      current.time = now;
+      current.tags = [...new Set([...(current.tags ?? []), "manual" as const])];
+    } else {
+      entry.checkpoints.unshift({
+        time: now,
+        document: entry.document,
+        tags: ["manual"],
+      });
+    }
+    void persist(entry).catch(() => undefined);
   }
 
   function change(entry: LocalEntry, doc: ArgumentDocument) {
+    let preserved = false;
     if (
       doc.source.revisionId !== entry.document.source.revisionId ||
       doc.notation.version !== entry.document.notation.version
     )
-      rememberCheckpoint(entry);
+      preserved = preserveForRevision(entry);
     entry.document = {
       ...doc,
       versionId: entry.assignment
@@ -259,31 +310,45 @@ export function useWorkbench() {
     if (entry.assignment) {
       entry.dirty = true;
       edits.set(entry, (edits.get(entry) ?? 0) + 1);
+    } else {
+      rememberAutoVersion(entry, !preserved);
     }
     entry.updated = Date.now();
     void persist(entry).catch(() => undefined);
   }
 
-  function edit(doc: ArgumentDocument) {
+  function edit(doc: ArgumentDocument, label = "编辑文书") {
     const entry = active.value;
     if (!entry) return;
     if (!histories.has(entry.id))
       histories.set(entry.id, { undo: [], redo: [] });
     const stack = histories.get(entry.id)!;
-    stack.undo.push(entry.document);
+    stack.undo.push({
+      document: entry.document,
+      label,
+      token: crypto.randomUUID(),
+    });
     if (stack.undo.length > 60) stack.undo.shift();
     stack.redo = [];
     change(entry, doc);
   }
 
-  function travel(direction: "undo" | "redo") {
+  function travel(direction: "undo" | "redo", expectedToken?: string) {
     const entry = active.value;
     const stack = history.value;
-    if (!entry || !stack) return;
-    const content = stack[direction].pop();
-    if (!content) return;
-    stack[direction === "undo" ? "redo" : "undo"].push(entry.document);
-    change(entry, content);
+    if (!entry || !stack) return null;
+    const pending = stack[direction].at(-1);
+    if (!pending) return null;
+    if (expectedToken !== undefined && pending.token !== expectedToken)
+      return null;
+    stack[direction].pop();
+    stack[direction === "undo" ? "redo" : "undo"].push({
+      document: entry.document,
+      label: pending.label,
+      token: pending.token,
+    });
+    change(entry, pending.document);
+    return { label: pending.label, token: pending.token };
   }
 
   async function run(action: () => Promise<void>) {

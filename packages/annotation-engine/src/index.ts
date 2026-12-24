@@ -126,6 +126,85 @@ export function removeElements(
   };
 }
 
+export function relationSignature(
+  kind: string,
+  args: readonly (string | null)[],
+) {
+  const items = args.map((arg) => arg ?? "□");
+  if (variadic.has(kind)) items.sort();
+  return `${kind}(${items.join(",")})`;
+}
+
+export function findDuplicateRelation(
+  doc: ArgumentDocument,
+  kind: string,
+  args: readonly (string | null)[],
+  ignoreId?: string,
+) {
+  if (!args.some((arg) => arg !== null)) return undefined;
+  const signature = relationSignature(kind, args);
+  return doc.relations.find(
+    (relation) =>
+      relation.id !== ignoreId &&
+      relationSignature(relation.kind, relation.args) === signature,
+  );
+}
+
+export function referencesElement(
+  doc: ArgumentDocument,
+  fromId: string,
+  targetId: string,
+) {
+  if (fromId === targetId) return true;
+  const relations = new Map(
+    doc.relations.map((relation) => [relation.id, relation]),
+  );
+  const seen = new Set<string>();
+  function visit(id: string): boolean {
+    if (id === targetId) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const relation = relations.get(id);
+    return Boolean(relation?.args.some((arg) => arg !== null && visit(arg)));
+  }
+  return visit(fromId);
+}
+
+export function validateRelationChange(
+  doc: ArgumentDocument,
+  kind: string,
+  args: readonly (string | null)[],
+  options: { id?: string; checkDuplicate?: boolean } = {},
+): string | null {
+  if (!Object.hasOwn(doc.notation.relations, kind))
+    return "关系类型不属于当前标注规范";
+  if (args.length < 2)
+    return variadic.has(kind) ? "至少需要两个操作数" : "需要两个操作数";
+  if (!variadic.has(kind) && args.length !== 2) return "需要两个操作数";
+  const targets = args.filter((arg): arg is string => arg !== null);
+  if (new Set(targets).size !== targets.length)
+    return "同一关系不能重复引用同一操作数";
+  const annotations = new Set(doc.annotations.map(({ id }) => id));
+  const elements = new Set([
+    ...annotations,
+    ...doc.relations.map(({ id }) => id),
+  ]);
+  for (const target of targets) {
+    if (!elements.has(target)) return "操作数引用失效";
+    if (kind === "I" && !annotations.has(target)) return "同一关系仅连接命题";
+    if (
+      options.id &&
+      (target === options.id || referencesElement(doc, target, options.id))
+    )
+      return "关系不能直接或间接引用自身";
+  }
+  if (options.checkDuplicate !== false) {
+    const duplicate = findDuplicateRelation(doc, kind, args, options.id);
+    if (duplicate) return "已存在操作数相同的关系";
+  }
+  return null;
+}
+
 export function reviseText(
   doc: ArgumentDocument,
   [start, end]: Span,
@@ -239,6 +318,14 @@ export function reviseTextTo(
   return current;
 }
 
+export function isNotationLocked(doc: ArgumentDocument) {
+  return doc.annotations.length > 0 || doc.relations.length > 0;
+}
+
+export function notationVersionLabel(version: string) {
+  return /^\d/.test(version) ? `v${version}` : version;
+}
+
 export function diagnose(doc: ArgumentDocument): Diagnostic[] {
   const result: Diagnostic[] = [];
   const report = (
@@ -264,14 +351,14 @@ export function diagnose(doc: ArgumentDocument): Diagnostic[] {
       label,
     } = annotation;
     if (start < from || end > to || start >= end)
-      report(id, "标记超出裁判理由范围或为空");
-    if (label === null) report(id, "待分类标记", "warning");
+      report(id, "命题超出裁判理由范围或为空");
+    if (label === null) report(id, "待分类命题", "warning");
     else if (!Object.hasOwn(doc.notation.labels, label))
       report(id, "标签不属于当前标注规范");
     for (let next = index + 1; next < annotations.length; next++) {
       const other = annotations[next]!;
       if (other.span[0] >= end) break;
-      report(id, `与 ${names.get(other.id)} 的标记范围重叠`, "warning");
+      report(id, `与 ${names.get(other.id)} 的命题范围重叠`, "warning");
     }
   }
   const active = new Set<string>();
@@ -315,7 +402,7 @@ export function diagnose(doc: ArgumentDocument): Diagnostic[] {
         if (relation.kind === "A" && target.kind === "A")
           report(relation.id, "反对关系嵌套需要按指南复核", "warning");
       } else if (target.label && nonPropositions.has(target.label)) {
-        report(relation.id, `${names.get(target.id)} 是非命题标记`);
+        report(relation.id, `${names.get(target.id)} 是非命题`);
       } else if (
         relation.kind === "M" &&
         target.label &&
