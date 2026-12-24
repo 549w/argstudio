@@ -29,6 +29,7 @@ import {
 import ArgumentCanvas from "./ArgumentCanvas.vue";
 import AppIcon from "./AppIcon.vue";
 import { automaticLayout, placeRelationNode } from "./diagram";
+import { matchRelationShortcut, relationTypeChoices } from "./relationMenu";
 import {
   describeRevisionImpact,
   normalizeSourceText,
@@ -75,8 +76,14 @@ type MenuItem = {
 
 type QuickEditor =
   | { type: "label"; id: string; x: number; y: number }
-  | { type: "relation"; id: string; x: number; y: number }
-  | { type: "compose"; x: number; y: number; kind: string };
+  | { type: "relation"; id: string; x: number; y: number };
+
+type CanvasRelationMenu = {
+  operands: string[];
+  x: number;
+  y: number;
+  source: "connect" | "selection";
+};
 
 type NotationChoice = {
   id: string;
@@ -130,10 +137,16 @@ const secondWidth = ref(39);
 const isActive = ref(true);
 const menu = ref<MenuTarget | null>(null);
 const quickEditor = ref<QuickEditor | null>(null);
+const canvasRelationMenu = ref<CanvasRelationMenu | null>(null);
+const relationMenuError = ref("");
+const relationMenuEl = ref<HTMLElement>();
+let relationMenuReturnFocus: HTMLElement | null = null;
 const relationComposer = ref<{
   kind: string;
   operands: string[];
   query: string;
+  x: number;
+  y: number;
 } | null>(null);
 const deriveOpen = ref(false);
 const deriveTitle = ref("");
@@ -468,29 +481,42 @@ const composerPreview = computed(() => {
     .join(", ")})`;
 });
 
-const composeKinds = computed(() => {
-  const ids = multiSelected.value;
-  const count = ids.length;
-  const hasRelation = ids.some((id) => relationIds.value.has(id));
-  return Object.keys(props.doc.notation.relations).filter((code) => {
-    if (code === "J") return count >= 2;
-    if (code === "I") return count >= 2 && !hasRelation;
-    return count === 2;
-  });
+const canvasRelationChoices = computed(() => {
+  const menu = canvasRelationMenu.value;
+  if (!menu) return [];
+  return relationTypeChoices(props.doc, menu.operands);
 });
-const composeKind = computed({
-  get: () =>
-    quickEditor.value?.type === "compose" ? quickEditor.value.kind : "",
-  set: (value: string) => {
-    if (quickEditor.value?.type === "compose")
-      quickEditor.value = { ...quickEditor.value, kind: value };
-  },
+
+const canvasRelationStyle = computed(() => {
+  const menu = canvasRelationMenu.value;
+  if (!menu) return {};
+  const width = 248;
+  const height = 344;
+  const left =
+    menu.x + width + 16 <= window.innerWidth
+      ? menu.x + 12
+      : Math.max(12, menu.x - width - 12);
+  const top =
+    menu.y + height + 16 <= window.innerHeight
+      ? menu.y + 12
+      : Math.max(12, menu.y - height - 12);
+  return {
+    left: `${Math.min(Math.max(8, left), Math.max(8, window.innerWidth - width - 8))}px`,
+    top: `${Math.min(Math.max(8, top), Math.max(8, window.innerHeight - height - 8))}px`,
+    width: `${width}px`,
+  };
 });
-const composeError = computed(() => {
-  const editor = quickEditor.value;
-  if (!editor || editor.type !== "compose") return null;
-  if (multiSelected.value.length < 2) return "至少选择两个要素";
-  return validateRelationChange(props.doc, editor.kind, multiSelected.value);
+
+const relationComposerStyle = computed(() => {
+  const composer = relationComposer.value;
+  if (!composer) return {};
+  const width = 380;
+  const height = 580;
+  return {
+    left: `${Math.min(Math.max(12, composer.x), Math.max(12, window.innerWidth - width - 12))}px`,
+    top: `${Math.min(Math.max(12, composer.y), Math.max(12, window.innerHeight - height - 12))}px`,
+    width: `min(${width}px, calc(100vw - 24px))`,
+  };
 });
 
 const menuItems = computed<MenuItem[]>(() => {
@@ -499,12 +525,6 @@ const menuItems = computed<MenuItem[]>(() => {
   const { x, y } = target;
   if (target.kind === "blank") {
     const items: MenuItem[] = [];
-    if (!props.readonly)
-      items.push({
-        label: "新建关系…",
-        icon: "plus",
-        action: () => openBlankRelation(),
-      });
     if (!props.readonly)
       items.push({
         label: "自动排版",
@@ -562,18 +582,17 @@ const menuItems = computed<MenuItem[]>(() => {
         action: () => revealInList(id),
       });
     if (!props.readonly) {
-      items.push(
-        {
-          label: "修改命题标签…",
-          icon: "pen-line",
-          action: () => openLabelEditor(id, x, y),
-        },
-        {
+      items.push({
+        label: "修改命题标签…",
+        icon: "pen-line",
+        action: () => openLabelEditor(id, x, y),
+      });
+      if (target.source === "list")
+        items.push({
           label: "新建关系…",
           icon: "link",
-          action: () => openRelationComposer("S", [id]),
-        },
-      );
+          action: () => openRelationComposer("S", [id], { x, y }),
+        });
       items.push(
         { separator: true },
         {
@@ -696,6 +715,7 @@ function clearAllSelection() {
   multiMode.value = false;
   closeMenu();
   closeQuickEditor();
+  closeCanvasRelationMenu();
 }
 
 function closeMenu(focusBack = false) {
@@ -709,9 +729,18 @@ function closeQuickEditor() {
   quickEditor.value = null;
 }
 
+function closeCanvasRelationMenu(focusBack = false) {
+  canvasRelationMenu.value = null;
+  relationMenuError.value = "";
+  if (focusBack && relationMenuReturnFocus?.isConnected)
+    relationMenuReturnFocus.focus({ preventScroll: true });
+  relationMenuReturnFocus = null;
+}
+
 function closeSelectionOverlays() {
   closeMenu();
   closeQuickEditor();
+  closeCanvasRelationMenu();
 }
 
 function scheduleSelectionSync() {
@@ -788,6 +817,8 @@ function onGlobalPointerDown(event: PointerEvent) {
   if (
     target.closest(".context-menu") ||
     target.closest(".quick-editor") ||
+    target.closest(".relation-type-menu") ||
+    target.closest(".relation-composer") ||
     target.closest(".selection-toolbar") ||
     target.closest(".source-toolbar") ||
     target.closest(".list-action-bar")
@@ -795,6 +826,8 @@ function onGlobalPointerDown(event: PointerEvent) {
     return;
   closeMenu();
   closeQuickEditor();
+  closeCanvasRelationMenu();
+  if (relationComposer.value) closeRelationComposer();
   if (!target.closest(".document-paper") && selection.value)
     clearSourceSelection();
 }
@@ -802,6 +835,7 @@ function onGlobalPointerDown(event: PointerEvent) {
 function onWindowResize() {
   closeMenu();
   closeQuickEditor();
+  closeCanvasRelationMenu();
   updateSelectionRect();
 }
 
@@ -809,11 +843,14 @@ function onWindowScroll(event: Event) {
   const target = event.target;
   if (
     target instanceof Element &&
-    target.closest(".quick-editor, .context-menu")
+    target.closest(
+      ".quick-editor, .context-menu, .relation-type-menu, .relation-composer",
+    )
   )
     return;
   if (menu.value) closeMenu();
   if (quickEditor.value) closeQuickEditor();
+  if (canvasRelationMenu.value) closeCanvasRelationMenu();
 }
 
 function elementName(id: string) {
@@ -1511,6 +1548,112 @@ function relationChangeCommand(
   return `修改关系操作数 ${name}`.trim();
 }
 
+function openCanvasRelationMenu(
+  operands: string[],
+  x: number,
+  y: number,
+  source: CanvasRelationMenu["source"],
+) {
+  if (!canEdit.value || operands.length < 2) return;
+  closeMenu();
+  closeQuickEditor();
+  if (relationComposer.value) closeRelationComposer();
+  selection.value = null;
+  selectionRect.value = null;
+  relationMenuReturnFocus =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+  relationMenuError.value = "";
+  canvasRelationMenu.value = {
+    operands: [...new Set(operands)],
+    x,
+    y,
+    source,
+  };
+  void nextTick(() => {
+    const first = relationMenuEl.value?.querySelector<HTMLButtonElement>(
+      ".relation-menu-item:not(:disabled)",
+    );
+    if (first) first.focus({ preventScroll: true });
+    else relationMenuEl.value?.focus({ preventScroll: true });
+  });
+}
+
+function chooseRelationType(code: string) {
+  const menu = canvasRelationMenu.value;
+  if (!menu) return;
+  const choice = canvasRelationChoices.value.find((item) => item.code === code);
+  if (!choice) return;
+  if (choice.error) {
+    relationMenuError.value = `${choice.code} · ${choice.error}`;
+    return;
+  }
+  const id = createRelation(choice.code, [...menu.operands], {
+    notice: `已创建 ${choice.code} · ${choice.name}`,
+  });
+  if (id) closeCanvasRelationMenu();
+}
+
+function onRelationMenuKeydown(event: KeyboardEvent) {
+  if (!relationMenuEl.value) return;
+  const items = [
+    ...relationMenuEl.value.querySelectorAll<HTMLButtonElement>(
+      ".relation-menu-item:not(:disabled)",
+    ),
+  ];
+  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    event.stopPropagation();
+    items[(index + 1 + items.length) % items.length]?.focus();
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    event.stopPropagation();
+    items[(index - 1 + items.length) % items.length]?.focus();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeCanvasRelationMenu(true);
+  }
+}
+
+function openCanvasCompose() {
+  if (!canEdit.value || multiSelected.value.length < 2) return;
+  const anchor = graph.value?.selectionAnchor(multiSelected.value) ?? {
+    x: window.innerWidth / 2,
+    y: window.innerHeight / 2,
+  };
+  openCanvasRelationMenu(
+    [...multiSelected.value],
+    anchor.x,
+    anchor.y,
+    "selection",
+  );
+}
+
+function openListCompose(event?: Event) {
+  if (!canEdit.value || multiSelected.value.length < 2) return;
+  const choices = relationTypeChoices(props.doc, multiSelected.value);
+  const kind =
+    choices.find(({ code, error }) => code === "J" && !error)?.code ??
+    choices.find(({ error }) => !error)?.code ??
+    Object.keys(props.doc.notation.relations)[0] ??
+    "S";
+  const point = anchorPoint(event);
+  openRelationComposer(kind, [...multiSelected.value], point);
+}
+
+function anchorPoint(event?: Event) {
+  if (event?.currentTarget instanceof HTMLElement) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: rect.left, y: rect.bottom + 6 };
+  }
+  if (event instanceof MouseEvent && event.clientX && event.clientY)
+    return { x: event.clientX, y: event.clientY };
+  return { x: 232, y: 120 };
+}
+
 function createRelation(
   kind: string,
   args: (string | null)[],
@@ -1548,16 +1691,24 @@ function createRelation(
   return id;
 }
 
-function openRelationComposer(kind = "S", operands: string[] = [], query = "") {
+function openRelationComposer(
+  kind = "S",
+  operands: string[] = [],
+  point: { x: number; y: number } = { x: 232, y: 120 },
+  query = "",
+) {
   if (!canEdit.value) return;
   closeMenu();
   closeQuickEditor();
+  closeCanvasRelationMenu();
   selection.value = null;
   selectionRect.value = null;
   relationComposer.value = {
     kind,
     operands: [...new Set(operands)],
     query,
+    x: point.x,
+    y: point.y,
   };
 }
 
@@ -1583,8 +1734,8 @@ function createFromComposer() {
   if (id) closeRelationComposer();
 }
 
-function openBlankRelation() {
-  openRelationComposer("S", []);
+function openBlankRelation(event?: Event) {
+  openRelationComposer("S", [], anchorPoint(event));
 }
 
 function updateRelation(id: string, kind: string, args: (string | null)[]) {
@@ -1677,35 +1828,6 @@ function deleteSelected() {
   deleteElements(ids);
 }
 
-function startCompose(event: Event) {
-  if (!canEdit.value || multiSelected.value.length < 2) return;
-  const kinds = composeKinds.value;
-  if (!kinds.length) {
-    report(new Error("当前所选无法创建关系"));
-    return;
-  }
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  quickEditor.value = {
-    type: "compose",
-    x: rect.right + 8,
-    y: rect.bottom + 8,
-    kind: kinds.includes("J") ? "J" : kinds[0]!,
-  };
-}
-
-function createFromCompose() {
-  const editor = quickEditor.value;
-  if (!editor || editor.type !== "compose") return;
-  if (composeError.value) {
-    report(new Error(composeError.value));
-    return;
-  }
-  const id = createRelation(editor.kind, [...multiSelected.value], {
-    notice: `已创建 ${editor.kind} · ${props.doc.notation.relations[editor.kind] ?? editor.kind}`,
-  });
-  if (id) closeQuickEditor();
-}
-
 function openLabelEditor(id: string, x: number, y: number) {
   if (!canEdit.value) return;
   closeMenu();
@@ -1788,10 +1910,10 @@ function onCanvasEdit(target: {
 function onCanvasConnect(
   source: string,
   target: string,
-  _point: { x: number; y: number },
+  point: { x: number; y: number },
 ) {
   if (!canEdit.value) return;
-  openRelationComposer("S", [source, target]);
+  openCanvasRelationMenu([source, target], point.x, point.y, "connect");
 }
 
 function openListMenu(event: Event, id: string) {
@@ -1865,6 +1987,31 @@ function onWindowKeyDown(event: KeyboardEvent) {
   if (!isActive.value || event.defaultPrevented) return;
   const mod = event.metaKey || event.ctrlKey;
   const target = event.target as HTMLElement | null;
+  const typing = Boolean(
+    target?.closest(
+      "input, textarea, select, [contenteditable], [contenteditable='true'], [contenteditable='plaintext-only']",
+    ),
+  );
+  if (canvasRelationMenu.value) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeCanvasRelationMenu(true);
+      return;
+    }
+    if (!mod && !event.altKey && !typing) {
+      const choice = matchRelationShortcut(
+        canvasRelationChoices.value,
+        event.key,
+      );
+      if (choice) {
+        event.preventDefault();
+        event.stopPropagation();
+        chooseRelationType(choice.code);
+        return;
+      }
+    }
+  }
   if (event.key === "Escape") {
     if (deriveOpen.value) {
       event.preventDefault();
@@ -1887,12 +2034,7 @@ function onWindowKeyDown(event: KeyboardEvent) {
       return;
     }
   }
-  if (
-    target?.closest(
-      "input, textarea, select, [contenteditable], [contenteditable='true'], [contenteditable='plaintext-only']",
-    )
-  )
-    return;
+  if (typing) return;
   if (event.key === "Escape") {
     if (props.readonly) return;
     if (selected.value || multiSelected.value.length || selection.value) {
@@ -2055,6 +2197,7 @@ watch(
   (readonly) => {
     if (!readonly) return;
     closeSelectionOverlays();
+    if (relationComposer.value) closeRelationComposer();
     clearSourceSelection();
     if (editing.value) exitEdit();
   },
@@ -2062,6 +2205,7 @@ watch(
 watch(
   () => props.doc,
   (doc) => {
+    if (canvasRelationMenu.value) closeCanvasRelationMenu();
     const ids = new Set([
       ...doc.annotations.map(({ id }) => id),
       ...doc.relations.map(({ id }) => id),
@@ -2070,21 +2214,7 @@ watch(
     multiSelected.value = multiSelected.value.filter((id) => ids.has(id));
     if (!selected.value) selected.value = multiSelected.value.at(-1) ?? null;
     const editor = quickEditor.value;
-    if (editor && editor.type !== "compose" && !ids.has(editor.id))
-      closeQuickEditor();
-  },
-);
-watch(
-  () => [multiSelected.value.length, composeKinds.value.join("\u0000")],
-  () => {
-    const editor = quickEditor.value;
-    if (editor?.type !== "compose") return;
-    if (multiSelected.value.length < 2) {
-      closeQuickEditor();
-      return;
-    }
-    if (!composeKinds.value.includes(editor.kind))
-      quickEditor.value = { ...editor, kind: composeKinds.value[0]! };
+    if (editor && !ids.has(editor.id)) closeQuickEditor();
   },
 );
 watch(quickEditor, (editor) => {
@@ -2120,6 +2250,7 @@ onDeactivated(() => {
   window.cancelAnimationFrame(selectionFrame);
   clearSourceSelection();
   closeSelectionOverlays();
+  if (relationComposer.value) closeRelationComposer();
 });
 onBeforeUnmount(() => {
   isActive.value = false;
@@ -2227,10 +2358,10 @@ onBeforeUnmount(() => {
         <div class="compact-actions">
           <button
             class="primary btn-sm"
-            :disabled="!canEdit || !composeKinds.length"
-            @click="startCompose($event)"
+            :disabled="!canEdit || multiSelected.length < 2"
+            @click="openListCompose($event)"
           >
-            <AppIcon name="plus" :size="13" />用所选新建关系…
+            <AppIcon name="plus" :size="13" />创建关系…
           </button>
           <button
             class="quiet btn-sm danger"
@@ -2270,11 +2401,13 @@ onBeforeUnmount(() => {
         <button
           class="primary btn-sm"
           :disabled="!canEdit"
-          @click="openBlankRelation"
+          @click="openBlankRelation($event)"
         >
           <AppIcon name="plus" :size="14" />新建关系
         </button>
-        <span class="list-hint inline">从画布连接节点，或在此选择操作数</span>
+        <span class="list-hint inline"
+          >在列表中选择操作数创建；画布中可直接拖线或框选创建</span
+        >
       </div>
       <div class="pane-body">
         <template v-if="view === 'elements'">
@@ -2612,11 +2745,11 @@ onBeforeUnmount(() => {
             </div>
             <div v-if="!multiMode" class="compact-actions">
               <button
-                v-if="canEdit && composeKinds.length"
+                v-if="canEdit && multiSelected.length >= 2"
                 class="primary btn-sm"
-                @click="startCompose($event)"
+                @click="openCanvasCompose()"
               >
-                用所选新建关系…
+                创建关系
               </button>
               <button
                 v-if="canEdit"
@@ -2918,11 +3051,11 @@ onBeforeUnmount(() => {
       >
         <span>已选 {{ multiSelected.length }} 项</span>
         <button
-          v-if="composeKinds.length"
+          v-if="canEdit && multiSelected.length >= 2"
           class="btn-sm"
-          @click="startCompose($event)"
+          @click="openCanvasCompose()"
         >
-          用所选新建关系…
+          创建关系
         </button>
         <button class="quiet btn-sm danger" @click="deleteSelected">
           删除选中
@@ -3146,187 +3279,210 @@ onBeforeUnmount(() => {
           </div>
         </form>
       </template>
-      <template v-else-if="quickEditor.type === 'compose'">
-        <div class="quick-editor-head">
-          <strong>用所选 {{ multiSelected.length }} 项创建关系</strong>
-          <button
-            class="icon-btn xs"
-            aria-label="关闭"
-            title="关闭"
-            @click="closeQuickEditor"
-          >
-            <AppIcon name="x" :size="13" />
-          </button>
-        </div>
-        <form class="stack" @submit.prevent="createFromCompose">
-          <label class="field"
-            >关系类型
-            <select v-model="composeKind">
-              <option v-for="code in composeKinds" :key="code" :value="code">
-                {{ code }} · {{ doc.notation.relations[code] }}
-              </option>
-            </select>
-          </label>
-          <div class="compose-preview">
-            <div
-              v-for="(id, index) in multiSelected"
-              :key="id"
-              class="compose-operand"
-            >
-              <span class="compose-index">{{ index + 1 }}</span>
-              <span class="code-badge">{{ names.get(id) }}</span>
-              <span class="compose-detail">{{ operandDetail(id) }}</span>
-            </div>
-          </div>
-          <p v-if="composeError" class="form-error" role="alert">
-            {{ composeError }}
-          </p>
-          <div class="compact-actions">
-            <button class="primary btn-sm" :disabled="!!composeError">
-              创建关系
-            </button>
-            <button
-              type="button"
-              class="btn-sm quiet"
-              @click="closeQuickEditor"
-            >
-              取消
-            </button>
-          </div>
-        </form>
-      </template>
     </div>
     <div
-      v-if="relationComposer"
-      class="dialog-backdrop composer-backdrop"
-      @click.self="closeRelationComposer"
+      v-if="canvasRelationMenu"
+      ref="relationMenuEl"
+      class="context-menu relation-type-menu"
+      role="menu"
+      tabindex="-1"
+      aria-label="选择关系类型"
+      :style="canvasRelationStyle"
+      @pointerdown.stop
+      @keydown="onRelationMenuKeydown"
     >
-      <section
-        class="dialog relation-composer-dialog stack"
-        role="dialog"
-        aria-modal="true"
-        aria-label="新建关系"
-      >
-        <header class="dialog-head">
-          <div>
-            <h2>新建关系</h2>
-            <p class="muted small">
-              选择关系类型和操作数，命题与关系可以混合组成操作数
-            </p>
-          </div>
-          <button
-            class="icon-btn"
-            aria-label="关闭"
-            title="关闭"
-            @click="closeRelationComposer"
-          >
-            <AppIcon name="x" :size="16" />
-          </button>
-        </header>
-        <label class="field"
-          >关系类型
-          <select v-model="relationComposer.kind">
-            <option
-              v-for="(name, code) in doc.notation.relations"
-              :key="code"
-              :value="code"
-            >
-              {{ code }} · {{ name }}
-            </option>
-          </select>
-        </label>
-        <div class="composer-preview">
-          <span class="muted small">表达式预览</span>
-          <code>{{ composerPreview }}</code>
+      <div class="relation-menu-head">
+        <div>
+          <strong>选择关系类型</strong>
+          <small>
+            {{
+              canvasRelationMenu.source === "connect"
+                ? "在连线处创建关系"
+                : "为所选对象创建关系"
+            }}
+          </small>
         </div>
-        <div class="composer-section">
-          <div class="composer-section-head">
-            <strong>操作数</strong>
-            <span class="muted small"
-              >{{ relationComposer.operands.length }} 个</span
-            >
-          </div>
-          <p
-            v-if="!relationComposer.operands.length"
-            class="muted small composer-empty"
-          >
-            尚未添加操作数，至少添加两个后才能创建
-          </p>
-          <div
-            v-for="(id, index) in relationComposer.operands"
-            :key="id"
-            class="composer-operand-row"
-          >
-            <span class="compose-index">{{ index + 1 }}</span>
-            <span class="code-badge">{{ names.get(id) ?? id }}</span>
-            <span class="composer-operand-detail">{{ operandDetail(id) }}</span>
-            <button
-              class="icon-btn xs"
-              title="移除操作数"
-              aria-label="移除操作数"
-              @click="removeComposerOperand(index)"
-            >
-              <AppIcon name="trash" :size="13" />
-            </button>
-          </div>
-        </div>
-        <div class="composer-section">
-          <div class="composer-section-head">
-            <strong>添加操作数</strong>
-          </div>
-          <input
-            v-model="relationComposer.query"
-            type="search"
-            class="composer-search"
-            placeholder="搜索编号、标签、原文或关系表达式"
-            aria-label="搜索可添加的操作数"
+        <button
+          class="icon-btn xs"
+          type="button"
+          aria-label="取消创建关系"
+          title="取消 (Esc)"
+          @click="closeCanvasRelationMenu(true)"
+        >
+          <AppIcon name="x" :size="13" />
+        </button>
+      </div>
+      <div class="relation-menu-operands" aria-label="操作数顺序">
+        <span v-for="(id, index) in canvasRelationMenu.operands" :key="id">
+          <i>{{ index + 1 }}</i>{{ names.get(id) ?? id }}
+        </span>
+      </div>
+      <div class="relation-menu-items" role="group" aria-label="关系类型">
+        <button
+          v-for="choice in canvasRelationChoices"
+          :key="choice.code"
+          type="button"
+          class="relation-menu-item"
+          :class="{ invalid: !!choice.error }"
+          role="menuitem"
+          :disabled="!!choice.error"
+          :aria-label="`${choice.code} · ${choice.name}，快捷键 ${choice.shortcut}${
+            choice.error ? `，不可用：${choice.error}` : ''
+          }`"
+          :title="choice.error || choice.description"
+          @click="chooseRelationType(choice.code)"
+        >
+          <kbd class="relation-shortcut">{{ choice.shortcut }}</kbd>
+          <span class="relation-menu-main">
+            <strong>{{ choice.code }} · {{ choice.name }}</strong>
+            <small :class="{ error: !!choice.error }">{{
+              choice.error || choice.description
+            }}</small>
+          </span>
+          <AppIcon
+            v-if="!choice.error"
+            name="corner-down-right"
+            :size="13"
+            class="relation-menu-arrow"
           />
-          <div
-            class="composer-options"
-            role="listbox"
-            aria-label="可添加的操作数"
-          >
-            <p v-if="!composerOptions.length" class="muted small">
-              没有匹配的对象
-            </p>
-            <button
-              v-for="option in composerOptions"
-              :key="option.id"
-              class="composer-option"
-              :disabled="!!option.issue"
-              :title="option.issue || `添加 ${option.name}`"
-              @click="addComposerOperand(option.id)"
-            >
-              <span class="code-badge">{{ option.name }}</span>
-              <span class="composer-option-main">
-                <strong>{{ option.kindLabel }}</strong>
-                <small>{{ option.issue || option.detail }}</small>
-              </span>
-            </button>
-          </div>
+        </button>
+      </div>
+      <p v-if="relationMenuError" class="relation-menu-error" role="alert">
+        {{ relationMenuError }}
+      </p>
+      <p v-else class="relation-menu-hint">点击或按对应字母键创建 · Esc 取消</p>
+    </div>
+    <section
+      v-if="relationComposer"
+      class="relation-composer stack"
+      role="dialog"
+      aria-modal="false"
+      aria-label="新建关系"
+      :style="relationComposerStyle"
+      @pointerdown.stop
+    >
+      <header class="relation-composer-head">
+        <div>
+          <strong>新建关系</strong>
           <p class="muted small">
-            对象会按当前规范标注是否可加入，不可用的组合会说明原因。
+            列表操作数选择器：命题与关系可以混合组成操作数
           </p>
+        </div>
+        <button
+          class="icon-btn xs"
+          aria-label="关闭"
+          title="关闭 (Esc)"
+          @click="closeRelationComposer"
+        >
+          <AppIcon name="x" :size="14" />
+        </button>
+      </header>
+      <label class="field"
+        >关系类型
+        <select v-model="relationComposer.kind">
+          <option
+            v-for="(name, code) in doc.notation.relations"
+            :key="code"
+            :value="code"
+          >
+            {{ code }} · {{ name }}
+          </option>
+        </select>
+      </label>
+      <div class="composer-preview">
+        <span class="muted small">表达式预览</span>
+        <code>{{ composerPreview }}</code>
+      </div>
+      <div class="composer-section">
+        <div class="composer-section-head">
+          <strong>操作数</strong>
+          <span class="muted small"
+            >{{ relationComposer.operands.length }} 个</span
+          >
         </div>
         <p
-          v-if="composerError && relationComposer.operands.length"
-          class="form-error"
-          role="alert"
+          v-if="!relationComposer.operands.length"
+          class="muted small composer-empty"
         >
-          {{ composerError }}
+          尚未添加操作数，至少添加两个后才能创建
         </p>
-        <footer class="dialog-actions">
-          <button type="button" @click="closeRelationComposer">取消</button>
+        <div
+          v-for="(id, index) in relationComposer.operands"
+          :key="id"
+          class="composer-operand-row"
+        >
+          <span class="compose-index">{{ index + 1 }}</span>
+          <span class="code-badge">{{ names.get(id) ?? id }}</span>
+          <span class="composer-operand-detail">{{ operandDetail(id) }}</span>
           <button
-            class="primary"
-            :disabled="!!composerError"
-            @click="createFromComposer"
+            class="icon-btn xs"
+            title="移除操作数"
+            aria-label="移除操作数"
+            @click="removeComposerOperand(index)"
           >
-            创建关系
+            <AppIcon name="trash" :size="13" />
           </button>
-        </footer>
-      </section>
-    </div>
+        </div>
+      </div>
+      <div class="composer-section">
+        <div class="composer-section-head">
+          <strong>添加操作数</strong>
+        </div>
+        <input
+          v-model="relationComposer.query"
+          type="search"
+          class="composer-search"
+          placeholder="搜索编号、标签、原文或关系表达式"
+          aria-label="搜索可添加的操作数"
+        />
+        <div
+          class="composer-options"
+          role="listbox"
+          aria-label="可添加的操作数"
+        >
+          <p v-if="!composerOptions.length" class="muted small">
+            没有匹配的对象
+          </p>
+          <button
+            v-for="option in composerOptions"
+            :key="option.id"
+            class="composer-option"
+            :disabled="!!option.issue"
+            :title="option.issue || `添加 ${option.name}`"
+            @click="addComposerOperand(option.id)"
+          >
+            <span class="code-badge">{{ option.name }}</span>
+            <span class="composer-option-main">
+              <strong>{{ option.kindLabel }}</strong>
+              <small>{{ option.issue || option.detail }}</small>
+            </span>
+          </button>
+        </div>
+        <p class="muted small">
+          对象会按当前规范标注是否可加入，不可用的组合会说明原因。
+        </p>
+      </div>
+      <p
+        v-if="composerError && relationComposer.operands.length"
+        class="form-error"
+        role="alert"
+      >
+        {{ composerError }}
+      </p>
+      <footer class="relation-composer-actions">
+        <button type="button" class="quiet" @click="closeRelationComposer">
+          取消
+        </button>
+        <button
+          type="button"
+          class="primary"
+          :disabled="!!composerError"
+          @click="createFromComposer"
+        >
+          创建关系
+        </button>
+      </footer>
+    </section>
     <div
       v-if="deriveOpen"
       class="dialog-backdrop composer-backdrop"

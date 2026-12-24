@@ -430,6 +430,33 @@ function onCanvasWheel(event: WheelEvent) {
   );
 }
 
+function selectionAnchor(ids: readonly string[]) {
+  if (!graph || !holder.value || !ids.length) return undefined;
+  const area = holder.value.getBoundingClientRect();
+  const wanted = new Set(ids);
+  const rects: DOMRect[] = [];
+  for (const node of graph.getNodes()) {
+    if (!wanted.has(node.id)) continue;
+    const rect = graph.findViewByCell(node)?.container.getBoundingClientRect();
+    if (rect) rects.push(rect);
+  }
+  for (const edge of graph.getEdges()) {
+    const relation = edge.getData() as string | undefined;
+    if (!relation || !wanted.has(relation)) continue;
+    const rect = graph.findViewByCell(edge)?.container.getBoundingClientRect();
+    if (rect && (rect.width || rect.height)) rects.push(rect);
+  }
+  if (!rects.length) return undefined;
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const right = Math.max(...rects.map((rect) => rect.right));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+  return {
+    x: Math.min(Math.max((left + right) / 2, area.left + 24), area.right - 24),
+    y: Math.min(Math.max(bottom, top + 16), area.bottom - 16),
+  };
+}
+
 function center(id: string) {
   if (!graph || !holder.value) return;
   const cell = graph.getCellById(id);
@@ -825,6 +852,7 @@ defineExpose({
   zoomOut: () => zoomBy(-0.12),
   resetZoom,
   focusArgument,
+  selectionAnchor,
 });
 </script>
 

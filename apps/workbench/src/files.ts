@@ -189,6 +189,7 @@ export function download(data: Blob, name: string) {
 }
 
 export type ArchiveFormat = "json" | "xlsx";
+export type SingleExportFormat = "json" | "xlsx" | "svg" | "png" | "jpg";
 
 export async function exportArchive(
   entries: { title: string; document: ArgumentDocument }[],

@@ -17,13 +17,18 @@ import AppIcon from "./AppIcon.vue";
 import { demoEnabled, workbenchApi, type ApiResult } from "./api";
 import {
   download,
+  documentFromSource,
   exportArchive,
-  labor,
   readFile,
   textDocument,
   type ArchiveFormat,
 } from "./files";
-import { localCopy, uniqueTitle, type LocalEntry } from "./library";
+import {
+  localCopy,
+  uniqueTitle,
+  type LocalEntry,
+  type TaskOrigin,
+} from "./library";
 import { versionTagLabels, type VersionTag } from "./versionHistory";
 import {
   hashForRoute,
@@ -56,6 +61,9 @@ const CloudPersonalLibrary = defineAsyncComponent(
   () => import("./CloudPersonalLibrary.vue"),
 );
 const DeviceLogin = defineAsyncComponent(() => import("./DeviceLogin.vue"));
+const DocumentExportDialog = defineAsyncComponent(
+  () => import("./DocumentExportDialog.vue"),
+);
 
 const workbench = useWorkbench();
 const {
@@ -78,9 +86,27 @@ const {
 const page = ref<WorkbenchPage>("welcome");
 const taskView = ref<TaskView>("assigned");
 const fileInput = ref<HTMLInputElement>();
-const dialog = ref<"paste" | "login" | "submit" | "device" | "archive" | null>(
-  null,
-);
+const createButton = ref<HTMLElement>();
+const dialog = ref<
+  | "new-document"
+  | "paste"
+  | "derive"
+  | "reuse"
+  | "login"
+  | "submit"
+  | "device"
+  | "archive"
+  | null
+>(null);
+const createMenuOpen = ref(false);
+const createMenuStyle = ref<Record<string, string>>({});
+const pendingTask = ref<
+  { mode: "create" } | { mode: "document"; id: string } | null
+>(null);
+const taskCreateRequested = ref(false);
+const selectMode = ref(false);
+const selectedDocs = ref<string[]>([]);
+const exportDocId = ref<string | null>(null);
 const device = ref("");
 const demoIdentity = ref("demo-student");
 const cloudExportsOpen = ref(false);
@@ -121,6 +147,15 @@ const rowMenu = ref<{ id: string; x: number; y: number } | null>(null);
 const detailId = ref<string | null>(null);
 const deleteDocId = ref<string | null>(null);
 const archiveIds = ref<string[]>([]);
+const docDeriveSourceId = ref("");
+const docDeriveTitle = ref("");
+const docDeriveTitleTouched = ref(false);
+const docDeriveChoice = ref("");
+const docDeriveVersion = ref("");
+const reuseSelection = ref("");
+const reuseTitle = ref("");
+const reuseTitleTouched = ref(false);
+const reuseBusy = ref(false);
 const taskDraftDocument = ref("");
 const assignedTasks = computed(() => {
   const participating = cloudTasks.value.filter((task) => task.participating);
@@ -167,8 +202,134 @@ const detailEntry = computed(() =>
 const deleteEntry = computed(() =>
   library.value.find(({ id }) => id === deleteDocId.value),
 );
+const exportDocEntry = computed(() =>
+  library.value.find(({ id }) => id === exportDocId.value),
+);
 const archiveDocs = computed(() =>
-  localDocs.value.filter(({ id }) => archiveIds.value.includes(id)),
+  personalDocuments.value.filter(({ id }) => archiveIds.value.includes(id)),
+);
+const archiveHasErrors = computed(() =>
+  archiveDocs.value.some(({ document }) =>
+    diagnose(document).some(({ level }) => level === "error"),
+  ),
+);
+const allVisibleSelected = computed(
+  () =>
+    localDocs.value.length > 0 &&
+    localDocs.value.every(({ id }) => selectedDocs.value.includes(id)),
+);
+const docDeriveSource = computed(() =>
+  personalDocuments.value.find(({ id }) => id === docDeriveSourceId.value),
+);
+const docDeriveSpec = computed<ArgumentDocument["notation"] | null>(() => {
+  if (docDeriveChoice.value === "__custom__") {
+    const base = notationChoices.value[0]?.notation;
+    const version = docDeriveVersion.value.trim();
+    if (!base || !version) return null;
+    return {
+      ...(JSON.parse(JSON.stringify(base)) as ArgumentDocument["notation"]),
+      version,
+    };
+  }
+  return (
+    notationChoices.value.find(({ id }) => id === docDeriveChoice.value)
+      ?.notation ?? null
+  );
+});
+const docDeriveSameNotation = computed(
+  () =>
+    !!docDeriveSpec.value &&
+    !!docDeriveSource.value &&
+    JSON.stringify(docDeriveSpec.value) ===
+      JSON.stringify(docDeriveSource.value.document.notation),
+);
+const docDeriveNotationLabel = computed(() => {
+  const notation = docDeriveSpec.value;
+  if (!notation) return "";
+  const version = notationVersionLabel(notation.version);
+  const choice = notationChoices.value.find(
+    ({ notation: candidate }) =>
+      JSON.stringify(candidate) === JSON.stringify(notation),
+  );
+  return choice && choice.id !== "builtin:default"
+    ? choice.name
+    : `规范 ${version}`;
+});
+const docDeriveSuggestedTitle = computed(() => {
+  const source = docDeriveSource.value;
+  if (!source) return "新文书";
+  if (!docDeriveSpec.value || docDeriveSameNotation.value) return source.title;
+  return `${source.title} · ${docDeriveNotationLabel.value}`;
+});
+type ReuseCandidate = {
+  key: string;
+  title: string;
+  subtitle: string;
+  document?: ArgumentDocument;
+  origin?: TaskOrigin;
+  assignment?: (typeof assignments.value)[number];
+};
+const reuseCandidates = computed<ReuseCandidate[]>(() => {
+  const list: ReuseCandidate[] = [];
+  const localAssignments = new Set<string>();
+  for (const entry of library.value) {
+    if (!entry.origin && !entry.assignment) continue;
+    const assignment = entry.assignment;
+    if (assignment) localAssignments.add(assignment.id);
+    const origin: TaskOrigin | undefined =
+      entry.origin ??
+      (assignment
+        ? {
+            taskId: assignment.taskId,
+            taskTitle: assignment.title,
+            assignmentId: assignment.id,
+            ...(assignment.inviter ? { inviter: assignment.inviter } : {}),
+          }
+        : undefined);
+    const taskTitle = origin?.taskTitle ?? "任务";
+    const assignmentId = origin?.assignmentId;
+    list.push({
+      key: "local:" + entry.id,
+      title: entry.title,
+      subtitle: `来源任务 ${taskTitle}${
+        assignmentId ? ` · 分派 ${assignmentId}` : ""
+      }`,
+      document: entry.document,
+      origin,
+    });
+  }
+  for (const assignment of assignments.value) {
+    if (localAssignments.has(assignment.id)) continue;
+    list.push({
+      key: "assignment:" + assignment.id,
+      title: assignment.title,
+      subtitle: `任务分派 ${assignment.id} · 需读取云端当前版本`,
+      assignment,
+      origin: {
+        taskId: assignment.taskId,
+        taskTitle: assignment.title,
+        assignmentId: assignment.id,
+        ...(assignment.inviter ? { inviter: assignment.inviter } : {}),
+      },
+    });
+  }
+  return list;
+});
+const reuseSelected = computed(() =>
+  reuseCandidates.value.find(({ key }) => key === reuseSelection.value),
+);
+const dialogLabel = computed(
+  () =>
+    ({
+      "new-document": "新建文书",
+      paste: "新建文书 · 粘贴原文",
+      derive: "新建文书 · 从已有文书派生",
+      reuse: "新建文书 · 从任务成果复用",
+      login: "微信登录",
+      submit: "确认提交",
+      device: "设备用途",
+      archive: "批量导出",
+    })[dialog.value ?? "new-document"] ?? "对话框",
 );
 const rowMenuStyle = computed(() => {
   const menu = rowMenu.value;
@@ -176,7 +337,7 @@ const rowMenuStyle = computed(() => {
   const width = 168;
   return {
     left: `${Math.min(Math.max(8, menu.x), Math.max(8, window.innerWidth - width - 8))}px`,
-    top: `${Math.min(Math.max(8, menu.y), Math.max(8, window.innerHeight - 220))}px`,
+    top: `${Math.min(Math.max(8, menu.y), Math.max(8, window.innerHeight - 280))}px`,
     width: `${width}px`,
   };
 });
@@ -243,6 +404,10 @@ function formatStamp(value: number | string) {
   };
   if (date.getFullYear() !== now.getFullYear()) options.year = "numeric";
   return date.toLocaleString("zh-CN", options);
+}
+
+function shortDocRef(id: string) {
+  return id.replace(/-/g, "").slice(-6).toUpperCase();
 }
 
 function entryCreatedAt(entry: LocalEntry) {
@@ -317,6 +482,7 @@ function applyRoute(hash: string) {
   }
   activeId.value = null;
   page.value = route.name;
+  if (route.name !== "library") exitSelectMode();
   if (route.name === "tasks") {
     if (route.view === "local" && !demoEnabled) {
       taskView.value = "assigned";
@@ -340,6 +506,8 @@ function onHashChange() {
 function go(next: WorkbenchPage) {
   activeId.value = null;
   page.value = next;
+  closeCreateMenu();
+  if (next !== "library") exitSelectMode();
   writeRoute(
     next === "tasks" ? { name: "tasks", view: taskView.value } : { name: next },
   );
@@ -356,6 +524,7 @@ function goTasks() {
 
 function selectTaskView(next: TaskView) {
   taskView.value = next;
+  if (next !== "created") taskCreateRequested.value = false;
   if (!activeId.value && page.value === "tasks")
     writeRoute({ name: "tasks", view: next }, true);
 }
@@ -425,8 +594,138 @@ function openRecent(entry: LocalEntry) {
   workbench.open(entry.id);
 }
 
-function sample() {
-  workbench.add("劳务合同纠纷案", localCopy(labor));
+function toggleCreateMenu() {
+  if (createMenuOpen.value) {
+    closeCreateMenu();
+    return;
+  }
+  const rect = createButton.value?.getBoundingClientRect();
+  const width = 300;
+  const left = Math.min(
+    Math.max(8, rect?.left ?? 8),
+    Math.max(8, window.innerWidth - width - 8),
+  );
+  const top = Math.max(
+    8,
+    Math.min(rect?.bottom ?? 44, window.innerHeight - 240),
+  );
+  createMenuStyle.value = {
+    left: `${left}px`,
+    top: `${top + 6}px`,
+    width: `${width}px`,
+  };
+  createMenuOpen.value = true;
+  closeRowMenu();
+}
+
+function closeCreateMenu() {
+  createMenuOpen.value = false;
+}
+
+function startCreateDocument() {
+  closeCreateMenu();
+  dialog.value = "new-document";
+  if (token.value) void workbench.refresh();
+}
+
+function chooseImportFiles() {
+  closeCreateMenu();
+  dialog.value = null;
+  fileInput.value?.click();
+}
+
+function startDeriveDialog() {
+  closeCreateMenu();
+  docDeriveSourceId.value = personalDocuments.value[0]?.id ?? "";
+  docDeriveTitleTouched.value = false;
+  initDeriveNotation();
+  docDeriveTitle.value = docDeriveSuggestedTitle.value;
+  dialog.value = "derive";
+}
+
+function initDeriveNotation() {
+  const source = docDeriveSource.value;
+  const current = source ? JSON.stringify(source.document.notation) : "";
+  const alternative = notationChoices.value.find(
+    ({ notation }) => JSON.stringify(notation) !== current,
+  );
+  const choice = alternative ?? notationChoices.value[0];
+  docDeriveChoice.value = choice?.id ?? "__custom__";
+  docDeriveVersion.value =
+    choice?.id === "__custom__" || !choice
+      ? `local-${crypto.randomUUID().slice(0, 8)}`
+      : "";
+}
+
+function onDeriveSourceChange() {
+  docDeriveTitleTouched.value = false;
+  initDeriveNotation();
+  docDeriveTitle.value = docDeriveSuggestedTitle.value;
+}
+
+function confirmDocDerive() {
+  const source = docDeriveSource.value;
+  const notation = docDeriveSpec.value;
+  if (!source || !notation) return;
+  const created = workbench.add(
+    docDeriveTitle.value.trim() || docDeriveSuggestedTitle.value,
+    documentFromSource(source.document, notation),
+  );
+  dialog.value = null;
+  showNotice(`已基于《${source.title}》新建《${created}》`);
+}
+
+function startReuseDialog() {
+  closeCreateMenu();
+  if (token.value) void workbench.refresh();
+  const first = reuseCandidates.value[0];
+  reuseSelection.value = first?.key ?? "";
+  reuseTitleTouched.value = false;
+  reuseTitle.value = first?.title ?? "";
+  dialog.value = "reuse";
+}
+
+function onReuseSelectionChange() {
+  if (reuseTitleTouched.value) return;
+  reuseTitle.value = reuseSelected.value?.title ?? "";
+}
+
+async function confirmReuse() {
+  const candidate = reuseSelected.value;
+  if (!candidate || reuseBusy.value) return;
+  reuseBusy.value = true;
+  try {
+    let document = candidate.document;
+    if (!document && candidate.assignment) {
+      if (!token.value) throw new Error("登录后才能读取任务分派的当前文书");
+      const workspace = await workbenchApi(token.value).open(
+        candidate.assignment.id,
+      );
+      document = workspace.document;
+    }
+    if (!document) throw new Error("所选来源的文书内容暂不可读取");
+    const created = workbench.add(
+      reuseTitle.value.trim() || candidate.title,
+      localCopy(document),
+      candidate.origin,
+    );
+    dialog.value = null;
+    showNotice(`已复用《${candidate.title}》为《${created}》`);
+  } catch (failure) {
+    error(failure);
+  } finally {
+    reuseBusy.value = false;
+  }
+}
+
+function requestCreateTask() {
+  closeCreateMenu();
+  if (!token.value) {
+    pendingTask.value = { mode: "create" };
+    dialog.value = "login";
+    return;
+  }
+  openTaskCreation();
 }
 
 async function imports(event: Event) {
@@ -534,8 +833,15 @@ async function confirmDelete() {
   await workbench.remove(entry);
   if (!library.value.some((item) => item.id === id)) {
     if (detailId.value === id) detailId.value = null;
+    if (exportDocId.value === id) exportDocId.value = null;
+    selectedDocs.value = selectedDocs.value.filter((item) => item !== id);
     showNotice(`已删除《${title}》`);
   }
+}
+
+function openSingleExport(entry: LocalEntry) {
+  closeRowMenu();
+  exportDocId.value = entry.id;
 }
 
 function openDoc(entry: LocalEntry) {
@@ -548,24 +854,72 @@ function useForTask(entry: LocalEntry) {
   closeRowMenu();
   detailId.value = null;
   if (!token.value) {
+    pendingTask.value = { mode: "document", id: entry.id };
     dialog.value = "login";
     return;
   }
-  taskDraftDocument.value = entry.id;
+  openTaskCreation(entry.id);
+}
+
+function openTaskCreation(documentId?: string) {
   activeId.value = null;
   taskView.value = "created";
   page.value = "tasks";
+  exitSelectMode();
+  if (documentId) taskDraftDocument.value = documentId;
   writeRoute({ name: "tasks", view: "created" });
+  taskCreateRequested.value = true;
   void workbench.refresh();
 }
 
 function openArchiveDialog() {
-  archiveIds.value = localDocs.value.map(({ id }) => id);
+  if (!selectedDocs.value.length) return;
+  archiveIds.value = [...selectedDocs.value];
   dialog.value = "archive";
+}
+
+function startSelectMode() {
+  closeRowMenu();
+  selectMode.value = true;
+  selectedDocs.value = [];
+}
+
+function exitSelectMode() {
+  selectMode.value = false;
+  selectedDocs.value = [];
+  closeRowMenu();
+}
+
+function toggleDocSelection(id: string) {
+  const index = selectedDocs.value.indexOf(id);
+  if (index >= 0) selectedDocs.value.splice(index, 1);
+  else selectedDocs.value.push(id);
+}
+
+function clearSelectedDocs() {
+  selectedDocs.value = [];
+}
+
+function toggleAllVisible() {
+  const visible = localDocs.value.map(({ id }) => id);
+  if (!visible.length) return;
+  if (allVisibleSelected.value) {
+    selectedDocs.value = selectedDocs.value.filter(
+      (id) => !visible.includes(id),
+    );
+    return;
+  }
+  selectedDocs.value = [...new Set([...selectedDocs.value, ...visible])];
 }
 
 function onAppPointerDown(event: PointerEvent) {
   const target = event.target as HTMLElement | null;
+  if (
+    createMenuOpen.value &&
+    !target?.closest(".create-menu") &&
+    !target?.closest(".global-create")
+  )
+    closeCreateMenu();
   if (target?.closest(".row-menu") || target?.closest(".row-menu-btn")) return;
   if (rowMenu.value) closeRowMenu();
 }
@@ -585,8 +939,37 @@ async function startDeviceSession(session: ApiResult<"wechatLogin">) {
 
 function finishSignIn() {
   device.value = localStorage.getItem(`arg.device.${owner.value}`) ?? "";
+  const intent = pendingTask.value;
+  pendingTask.value = null;
   dialog.value = desktop && !device.value ? "device" : null;
+  if (intent) {
+    openTaskCreation(intent.mode === "document" ? intent.id : undefined);
+    return;
+  }
   go("tasks");
+}
+
+function cancelLogin() {
+  pendingTask.value = null;
+  dialog.value = null;
+}
+
+function closeDialog() {
+  if (archiveBusy.value) return;
+  if (dialog.value === "reuse" && reuseBusy.value) return;
+  if (dialog.value === "login") {
+    if (requestBusy.value) return;
+    cancelLogin();
+    return;
+  }
+  dialog.value = null;
+}
+
+function addTaskDocuments(
+  entries: { title: string; document: ArgumentDocument }[],
+) {
+  for (const entry of entries)
+    workbench.add(entry.title, entry.document, undefined, false);
 }
 
 function adoptCut(source: ArgumentDocument) {
@@ -675,6 +1058,8 @@ async function archive() {
     });
     download(blob, `${name.replace(/\.zip$/i, "")}.zip`);
     dialog.value = null;
+    showNotice(`已导出 ${docs.length} 份文书`);
+    exitSelectMode();
   } catch (failure) {
     error(failure);
   } finally {
@@ -834,6 +1219,10 @@ function openHistoryCopy({
 
 function keys(event: KeyboardEvent) {
   if (event.key === "Escape") {
+    if (createMenuOpen.value) {
+      createMenuOpen.value = false;
+      return;
+    }
     if (rowMenu.value) {
       rowMenu.value = null;
       return;
@@ -885,6 +1274,24 @@ const deviceSync = () => {
   );
   if (entry) void workbench.sync(entry);
 };
+watch([docDeriveSpec, docDeriveSource], () => {
+  if (dialog.value === "derive" && !docDeriveTitleTouched.value)
+    docDeriveTitle.value = docDeriveSuggestedTitle.value;
+});
+watch(reuseSelection, () => {
+  if (dialog.value === "reuse" && !reuseTitleTouched.value)
+    reuseTitle.value = reuseSelected.value?.title ?? "";
+});
+watch(reuseCandidates, (candidates) => {
+  if (dialog.value !== "reuse") return;
+  if (candidates.some(({ key }) => key === reuseSelection.value)) return;
+  reuseSelection.value = candidates[0]?.key ?? "";
+  if (!reuseTitleTouched.value) reuseTitle.value = candidates[0]?.title ?? "";
+});
+watch(personalDocuments, (documents) => {
+  const ids = new Set(documents.map(({ id }) => id));
+  selectedDocs.value = selectedDocs.value.filter((id) => ids.has(id));
+});
 let syncTimer: number | undefined;
 watch([() => active.value?.document, device], () => {
   window.clearTimeout(syncTimer);
@@ -1019,18 +1426,6 @@ onUnmounted(() => {
           }}</span>
         </div>
         <button
-          class="side-action quiet"
-          aria-label="导入文书"
-          :disabled="!initialized || importing"
-          title="导入文书"
-          @click="fileInput?.click()"
-        >
-          <AppIcon name="upload" :size="15" />
-          <span class="side-label">{{
-            importing ? "正在导入…" : "导入文书"
-          }}</span>
-        </button>
-        <button
           v-if="token"
           class="side-action quiet"
           aria-label="云端成果"
@@ -1088,6 +1483,20 @@ onUnmounted(() => {
             :size="16"
           />
         </button>
+        <button
+          ref="createButton"
+          class="global-create"
+          :class="{ active: createMenuOpen }"
+          aria-label="新建"
+          aria-haspopup="menu"
+          :aria-expanded="createMenuOpen"
+          title="新建文书或任务"
+          :disabled="!initialized || importing"
+          @click="toggleCreateMenu"
+        >
+          <AppIcon name="plus" :size="16" />
+          <span class="create-label">新建</span>
+        </button>
         <div v-if="tabs.length" class="document-tabs-wrap">
           <div role="tablist" aria-label="打开的文书" class="document-tabs">
             <div
@@ -1117,17 +1526,48 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
-          <button
-            class="tab-add"
-            aria-label="打开我的文书"
-            title="打开我的文书"
-            @click="go('library')"
-          >
-            <AppIcon name="plus" :size="15" />
-          </button>
         </div>
         <div v-else class="workspace-title">{{ pageTitle }}</div>
       </header>
+      <div
+        v-if="createMenuOpen"
+        class="context-menu create-menu"
+        role="menu"
+        aria-label="新建"
+        :style="createMenuStyle"
+        @pointerdown.stop
+      >
+        <button
+          class="create-menu-item"
+          type="button"
+          role="menuitem"
+          @click="startCreateDocument"
+        >
+          <span class="create-menu-icon">
+            <AppIcon name="file-text" :size="17" />
+          </span>
+          <span class="create-menu-copy">
+            <strong>新建文书</strong>
+            <small>导入文件、粘贴原文、派生或复用任务文书</small>
+          </span>
+          <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
+        </button>
+        <button
+          class="create-menu-item"
+          type="button"
+          role="menuitem"
+          @click="requestCreateTask"
+        >
+          <span class="create-menu-icon">
+            <AppIcon name="layers" :size="17" />
+          </span>
+          <span class="create-menu-copy">
+            <strong>新建任务</strong>
+            <small>基于已有或新增文书创建协作任务</small>
+          </span>
+          <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
+        </button>
+      </div>
       <template v-if="active">
         <div class="editor-toolbar">
           <nav class="breadcrumbs" aria-label="文书路径">
@@ -1323,22 +1763,6 @@ onUnmounted(() => {
               <span class="hero-label">ARGUMENT STUDIO</span>
               <h1>法律论证工作台</h1>
               <p>从裁判原文标出命题、构造关系，并以论证图检视说理结构。</p>
-              <div class="hero-actions">
-                <button
-                  class="primary"
-                  :disabled="!initialized || importing"
-                  @click="fileInput?.click()"
-                >
-                  <AppIcon name="upload" :size="15" />导入文书
-                </button>
-                <button :disabled="!initialized" @click="openPasteDialog">
-                  <AppIcon name="file-text" :size="15" />粘贴原文
-                </button>
-                <button class="quiet" :disabled="!initialized" @click="sample">
-                  打开劳务案样例
-                  <AppIcon name="arrow-right" :size="14" />
-                </button>
-              </div>
             </div>
             <div class="hero-graph" aria-hidden="true">
               <span class="hg-one">P4</span><span class="hg-two">P5</span
@@ -1355,7 +1779,7 @@ onUnmounted(() => {
               </button>
             </div>
             <p v-if="!recent.length" class="empty-message">
-              导入文书或打开样例后，可从这里继续工作。
+              点击左上角“新建”导入、粘贴或派生文书后，可从这里继续工作。
             </p>
             <div v-else class="list-rows">
               <button
@@ -1393,22 +1817,6 @@ onUnmounted(() => {
                 个人文书可离线编辑、整理与导出；登录后可管理云端副本。
               </p>
             </div>
-            <div class="page-actions">
-              <button
-                class="quiet"
-                :disabled="!localDocs.length"
-                @click="openArchiveDialog"
-              >
-                <AppIcon name="download" :size="15" />批量导出…
-              </button>
-              <button
-                class="primary"
-                :disabled="!initialized"
-                @click="openPasteDialog"
-              >
-                <AppIcon name="plus" :size="15" />粘贴原文
-              </button>
-            </div>
           </div>
           <div class="filter-strip">
             <div class="search-box">
@@ -1422,22 +1830,84 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="list-heading-row">
-            <h2 class="list-title">本机文书</h2>
-            <span class="list-count">{{ localDocs.length }} 份</span>
+            <div class="list-heading-main">
+              <h2 class="list-title">本机文书</h2>
+              <span class="list-count">{{ localDocs.length }} 份</span>
+            </div>
+            <button
+              v-if="localDocs.length && !selectMode"
+              class="quiet btn-sm"
+              @click="startSelectMode"
+            >
+              <AppIcon name="list-checks" :size="14" />选择
+            </button>
+            <button
+              v-else-if="selectMode"
+              class="quiet btn-sm"
+              @click="exitSelectMode"
+            >
+              完成
+            </button>
+          </div>
+          <div
+            v-if="selectMode"
+            class="library-select-bar"
+            role="toolbar"
+            aria-label="文书选择操作"
+          >
+            <span class="library-select-count"
+              >已选 {{ selectedDocs.length }} 份</span
+            >
+            <button
+              class="quiet btn-sm"
+              :disabled="!localDocs.length"
+              @click="toggleAllVisible"
+            >
+              {{ allVisibleSelected ? "取消全选" : "全选" }}
+            </button>
+            <button
+              class="quiet btn-sm"
+              :disabled="!selectedDocs.length"
+              @click="clearSelectedDocs"
+            >
+              清除
+            </button>
+            <span class="library-select-spacer"></span>
+            <button
+              class="primary btn-sm"
+              :disabled="!selectedDocs.length"
+              @click="openArchiveDialog"
+            >
+              <AppIcon name="download" :size="14" />导出所选…
+            </button>
           </div>
           <p v-if="!localDocs.length" class="empty-message">
-            当前列表没有文书。可以导入文书、粘贴原文，或打开首页样例。
+            当前列表没有文书。点击左上角“新建”，从本地文件导入、粘贴原文、派生或复用任务文书。
           </p>
           <div v-else class="list-rows">
             <div
               v-for="entry in localDocs"
               :key="entry.id"
               class="resource-row doc-row"
+              :class="{ selected: selectedDocs.includes(entry.id) }"
             >
+              <label v-if="selectMode" class="row-check" @click.stop>
+                <input
+                  type="checkbox"
+                  :checked="selectedDocs.includes(entry.id)"
+                  :aria-label="`选择 ${entry.title}`"
+                  @change="toggleDocSelection(entry.id)"
+                />
+              </label>
               <span class="resource-icon">
                 <AppIcon name="file-text" :size="16" />
               </span>
-              <button class="resource-title" @click="openDoc(entry)">
+              <button
+                class="resource-title"
+                @click="
+                  selectMode ? toggleDocSelection(entry.id) : openDoc(entry)
+                "
+              >
                 <strong>{{ entry.title }}</strong>
                 <small class="doc-meta">
                   <span>更新于 {{ formatStamp(entry.updated) }}</span>
@@ -1458,7 +1928,7 @@ onUnmounted(() => {
                   >
                 </small>
               </button>
-              <div class="row-actions">
+              <div v-if="!selectMode" class="row-actions">
                 <button
                   class="icon-btn row-menu-btn"
                   aria-label="更多操作"
@@ -1492,6 +1962,14 @@ onUnmounted(() => {
             >
               <AppIcon name="info" :size="15" class="menu-icon" />
               <span class="menu-text">查看详情</span>
+            </button>
+            <button
+              class="menu-item"
+              role="menuitem"
+              @click="openSingleExport(rowMenuEntry)"
+            >
+              <AppIcon name="download" :size="15" class="menu-icon" />
+              <span class="menu-text">导出…</span>
             </button>
             <button
               class="menu-item"
@@ -1629,9 +2107,12 @@ onUnmounted(() => {
               :documents="personalDocuments"
               :assignments="assignments"
               :initial-document="taskDraftDocument"
+              :start-open="taskCreateRequested"
               @created="workbench.refresh"
               @unauthorized="workbench.reportCloudError"
               @consumed-preset="taskDraftDocument = ''"
+              @opened="taskCreateRequested = false"
+              @add-documents="addTaskDocuments"
             />
             <CloudTaskManagement
               :key="owner"
@@ -1758,29 +2239,116 @@ onUnmounted(() => {
         <AppIcon name="x" :size="14" />
       </button>
     </div>
-    <div
-      v-if="dialog"
-      class="dialog-backdrop"
-      @click.self="
-        !archiveBusy && (dialog !== 'login' || !requestBusy) && (dialog = null)
-      "
-    >
+    <div v-if="dialog" class="dialog-backdrop" @click.self="closeDialog">
       <section
         class="dialog stack"
+        :class="{
+          'dialog-mid': ['new-document', 'derive', 'reuse'].includes(dialog),
+        }"
         role="dialog"
         aria-modal="true"
-        :aria-label="
-          {
-            paste: '粘贴原文',
-            login: '微信登录',
-            submit: '确认提交',
-            device: '设备用途',
-            archive: '批量导出',
-          }[dialog]
-        "
+        :aria-label="dialogLabel"
       >
-        <template v-if="dialog === 'paste'">
-          <h2>粘贴原文</h2>
+        <template v-if="dialog === 'new-document'">
+          <header class="dialog-head">
+            <div>
+              <h2>新建文书</h2>
+              <p class="muted small">选择素材来源，创建一份独立的个人文书。</p>
+            </div>
+            <button
+              class="icon-btn"
+              aria-label="关闭"
+              title="关闭"
+              @click="closeDialog"
+            >
+              <AppIcon name="x" :size="16" />
+            </button>
+          </header>
+          <div class="source-grid">
+            <button
+              type="button"
+              class="source-option"
+              :disabled="!initialized || importing"
+              @click="chooseImportFiles"
+            >
+              <span class="source-option-icon">
+                <AppIcon name="upload" :size="18" />
+              </span>
+              <span class="source-option-copy">
+                <strong>从本地文件导入</strong>
+                <small>PDF、Word、纯文本、JSON、ZIP</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="source-option"
+              :disabled="!initialized"
+              @click="openPasteDialog"
+            >
+              <span class="source-option-icon">
+                <AppIcon name="file-text" :size="18" />
+              </span>
+              <span class="source-option-copy">
+                <strong>从剪贴板粘贴原文</strong>
+                <small>粘贴裁判文书原文并选择适用规范</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="source-option"
+              :disabled="!personalDocuments.length"
+              @click="startDeriveDialog"
+            >
+              <span class="source-option-icon">
+                <AppIcon name="copy" :size="18" />
+              </span>
+              <span class="source-option-copy">
+                <strong>从已有文书派生</strong>
+                <small>复制原文与案例信息，选择规范版本</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="source-option"
+              :disabled="!reuseCandidates.length"
+              @click="startReuseDialog"
+            >
+              <span class="source-option-icon">
+                <AppIcon name="layers" :size="18" />
+              </span>
+              <span class="source-option-copy">
+                <strong>从任务成果复用</strong>
+                <small>从已有任务分派或已另存的成果创建独立文书</small>
+              </span>
+            </button>
+          </div>
+          <p
+            v-if="!personalDocuments.length && !reuseCandidates.length"
+            class="muted small"
+          >
+            还没有可派生的文书或任务成果，可以先从本地文件导入或粘贴原文。
+          </p>
+          <div class="dialog-actions">
+            <button type="button" @click="closeDialog">取消</button>
+          </div>
+        </template>
+        <template v-else-if="dialog === 'paste'">
+          <header class="dialog-head">
+            <div>
+              <h2>新建文书 · 粘贴原文</h2>
+              <p class="muted small">
+                适用规范在创建时绑定，之后如需其他规范请派生新文书。
+              </p>
+            </div>
+            <button
+              class="icon-btn"
+              aria-label="关闭"
+              title="关闭"
+              @click="closeDialog"
+            >
+              <AppIcon name="x" :size="16" />
+            </button>
+          </header>
           <form class="stack" @submit.prevent="create">
             <label class="field"
               >文书名称<input v-model="title" placeholder="文书标题"
@@ -1801,13 +2369,187 @@ onUnmounted(() => {
               >裁判文书原文<textarea v-model="paste" rows="8" required />
             </label>
             <div class="dialog-actions">
-              <button type="button" @click="dialog = null">取消</button
-              ><button class="primary">创建文书</button>
+              <button
+                type="button"
+                class="quiet"
+                @click="dialog = 'new-document'"
+              >
+                返回来源选择
+              </button>
+              <span class="detail-actions-spacer"></span>
+              <button type="button" @click="closeDialog">取消</button>
+              <button class="primary">创建文书</button>
+            </div>
+          </form>
+        </template>
+        <template v-else-if="dialog === 'derive'">
+          <header class="dialog-head">
+            <div>
+              <h2>新建文书 · 从已有文书派生</h2>
+              <p class="muted small">
+                新文书复制原文与案例信息，不继承命题、关系和版本历史。
+              </p>
+            </div>
+            <button
+              class="icon-btn"
+              aria-label="关闭"
+              title="关闭"
+              @click="closeDialog"
+            >
+              <AppIcon name="x" :size="16" />
+            </button>
+          </header>
+          <form class="stack" @submit.prevent="confirmDocDerive">
+            <label class="field"
+              >源文书
+              <select
+                v-model="docDeriveSourceId"
+                @change="onDeriveSourceChange"
+              >
+                <option value="" disabled>选择已有文书</option>
+                <option
+                  v-for="entry in personalDocuments"
+                  :key="entry.id"
+                  :value="entry.id"
+                >
+                  {{ entry.title }} · 规范
+                  {{ notationVersionLabel(entry.document.notation.version) }}
+                </option>
+              </select>
+            </label>
+            <label class="field"
+              >文书名称
+              <input
+                v-model="docDeriveTitle"
+                @input="docDeriveTitleTouched = true"
+                placeholder="新文书名称"
+              />
+            </label>
+            <label class="field"
+              >适用规范
+              <select v-model="docDeriveChoice">
+                <option
+                  v-for="choice in notationChoices"
+                  :key="choice.id"
+                  :value="choice.id"
+                >
+                  {{ choice.name }}
+                </option>
+                <option value="__custom__">新建自定义规范版本…</option>
+              </select>
+            </label>
+            <label v-if="docDeriveChoice === '__custom__'" class="field"
+              >新规范版本标识
+              <input v-model="docDeriveVersion" placeholder="例如 local-2026" />
+            </label>
+            <p v-if="docDeriveChoice === '__custom__'" class="muted small">
+              将沿用内置规范的定义，以新的版本标识绑定到新文书。
+            </p>
+            <p v-if="!docDeriveSpec" class="form-error" role="alert">
+              请填写规范版本标识
+            </p>
+            <p v-else-if="docDeriveSameNotation" class="muted small">
+              新文书将使用与源文书相同的规范版本，但仍是一份独立的空白标注文书。
+            </p>
+            <div class="dialog-actions">
+              <button
+                type="button"
+                class="quiet"
+                @click="dialog = 'new-document'"
+              >
+                返回来源选择
+              </button>
+              <span class="detail-actions-spacer"></span>
+              <button type="button" @click="closeDialog">取消</button>
+              <button
+                class="primary"
+                :disabled="!docDeriveSource || !docDeriveSpec"
+              >
+                创建文书
+              </button>
+            </div>
+          </form>
+        </template>
+        <template v-else-if="dialog === 'reuse'">
+          <header class="dialog-head">
+            <div>
+              <h2>新建文书 · 从任务成果复用</h2>
+              <p class="muted small">
+                复用会创建独立的个人文书，不携带他人提交、教学答案或回放。
+              </p>
+            </div>
+            <button
+              class="icon-btn"
+              aria-label="关闭"
+              title="关闭"
+              :disabled="reuseBusy"
+              @click="closeDialog"
+            >
+              <AppIcon name="x" :size="16" />
+            </button>
+          </header>
+          <form class="stack" @submit.prevent="confirmReuse">
+            <p v-if="!reuseCandidates.length" class="muted small">
+              还没有可复用的任务文书。可先在“我的任务”中打开分派，或把分派成果另存到“我的文书”。
+            </p>
+            <template v-else>
+              <label class="field"
+                >来源
+                <select
+                  v-model="reuseSelection"
+                  :disabled="reuseBusy"
+                  @change="onReuseSelectionChange"
+                >
+                  <option
+                    v-for="candidate in reuseCandidates"
+                    :key="candidate.key"
+                    :value="candidate.key"
+                  >
+                    {{ candidate.title }} · {{ candidate.subtitle }}
+                  </option>
+                </select>
+              </label>
+              <p v-if="reuseSelected" class="muted small">
+                {{ reuseSelected.subtitle }}
+              </p>
+              <label class="field"
+                >文书名称
+                <input
+                  v-model="reuseTitle"
+                  :disabled="reuseBusy"
+                  @input="reuseTitleTouched = true"
+                  placeholder="新文书名称"
+                />
+              </label>
+            </template>
+            <div class="dialog-actions">
+              <button
+                type="button"
+                class="quiet"
+                :disabled="reuseBusy"
+                @click="dialog = 'new-document'"
+              >
+                返回来源选择
+              </button>
+              <span class="detail-actions-spacer"></span>
+              <button type="button" :disabled="reuseBusy" @click="closeDialog">
+                取消
+              </button>
+              <button class="primary" :disabled="reuseBusy || !reuseSelected">
+                {{ reuseBusy ? "正在复用…" : "复用为独立文书" }}
+              </button>
             </div>
           </form>
         </template>
         <template v-else-if="dialog === 'login'">
           <h2>微信登录</h2>
+          <p v-if="pendingTask" class="muted small">
+            {{
+              pendingTask.mode === "document"
+                ? "登录后将使用所选文书进入任务创建。"
+                : "登录后将进入任务创建流程。"
+            }}
+          </p>
           <DeviceLogin
             :client="desktop ? 'electron' : 'web'"
             :busy="requestBusy"
@@ -1826,7 +2568,7 @@ onUnmounted(() => {
             </select>
           </label>
           <div class="dialog-actions">
-            <button :disabled="requestBusy" @click="dialog = null">
+            <button :disabled="requestBusy" @click="cancelLogin">
               继续本机使用</button
             ><button
               v-if="demoEnabled"
@@ -1846,7 +2588,7 @@ onUnmounted(() => {
           <h2>草稿仍有结构错误</h2>
           <p>你可以继续提交，裁定和导出成果前需要修复这些问题。</p>
           <div class="dialog-actions">
-            <button @click="dialog = null">返回编辑</button
+            <button @click="closeDialog">返回编辑</button
             ><button
               class="primary"
               @click="
@@ -1859,50 +2601,53 @@ onUnmounted(() => {
           </div>
         </template>
         <template v-else-if="dialog === 'archive'">
-          <h2>批量导出 {{ archiveDocs.length }} 份文书</h2>
+          <header class="dialog-head">
+            <div>
+              <h2>导出所选 {{ archiveDocs.length }} 份文书</h2>
+              <p class="muted small">
+                导出范围来自文书列表中的选择，可关闭后返回列表调整。
+              </p>
+            </div>
+            <button
+              class="icon-btn"
+              aria-label="关闭"
+              title="关闭"
+              :disabled="archiveBusy"
+              @click="closeDialog"
+            >
+              <AppIcon name="x" :size="16" />
+            </button>
+          </header>
           <form class="stack" @submit.prevent="archive">
             <div class="archive-pick">
               <div class="archive-pick-head">
-                <strong>选择导出文书</strong>
-                <span class="compact-actions">
-                  <button
-                    type="button"
-                    class="quiet btn-sm"
-                    :disabled="archiveBusy"
-                    @click="archiveIds = localDocs.map(({ id }) => id)"
-                  >
-                    全选
-                  </button>
-                  <button
-                    type="button"
-                    class="quiet btn-sm"
-                    :disabled="archiveBusy || !archiveIds.length"
-                    @click="archiveIds = []"
-                  >
-                    清空
-                  </button>
-                </span>
+                <strong>已选文书</strong>
+                <button
+                  type="button"
+                  class="quiet btn-sm"
+                  :disabled="archiveBusy"
+                  @click="closeDialog"
+                >
+                  返回列表调整
+                </button>
               </div>
               <div class="archive-list">
-                <label
-                  v-for="entry in localDocs"
+                <div
+                  v-for="entry in archiveDocs"
                   :key="entry.id"
-                  class="check archive-item"
+                  class="archive-item archive-item-fixed"
                 >
-                  <input
-                    v-model="archiveIds"
-                    type="checkbox"
-                    :value="entry.id"
-                    :disabled="archiveBusy"
-                  />
                   <span>{{ entry.title }}</span>
                   <small
                     >{{ entry.document.annotations.length }} 命题 ·
                     {{ entry.document.relations.length }} 关系</small
                   >
-                </label>
+                </div>
               </div>
             </div>
+            <p v-if="archiveHasErrors" class="form-error" role="alert">
+              所选文书中存在结构错误，请先打开对应文书修复后再批量导出。
+            </p>
             <label class="field"
               >压缩包名称<input
                 v-model="archiveName"
@@ -1938,14 +2683,17 @@ onUnmounted(() => {
               <button
                 type="button"
                 :disabled="archiveBusy"
-                @click="dialog = null"
+                @click="closeDialog"
               >
                 关闭
               </button>
               <button
                 class="primary"
                 :disabled="
-                  archiveBusy || !archiveFormats.length || !archiveDocs.length
+                  archiveBusy ||
+                  !archiveFormats.length ||
+                  !archiveDocs.length ||
+                  archiveHasErrors
                 "
               >
                 下载 ZIP
@@ -1953,7 +2701,7 @@ onUnmounted(() => {
             </div>
           </form>
         </template>
-        <template v-else>
+        <template v-else-if="dialog === 'device'">
           <h2>这台电脑的用途</h2>
           <p>
             当前身份
@@ -1962,7 +2710,7 @@ onUnmounted(() => {
             }}。个人设备可自动同步已分派文书的更改。个人文书需在“我的文书”中选中并确认上传。
           </p>
           <div class="dialog-actions">
-            <button @click="dialog = null">稍后选择</button
+            <button @click="closeDialog">稍后选择</button
             ><button @click="chooseDevice('shared')">公用设备</button
             ><button class="primary" @click="chooseDevice('private')">
               个人设备
@@ -1997,7 +2745,9 @@ onUnmounted(() => {
         <div>
           <dt>文书标识</dt>
           <dd>
-            <code>{{ detailEntry.id }}</code>
+            <code :title="`独立个人文书编号 ${shortDocRef(detailEntry.id)}`"
+              >独立个人文书 · {{ shortDocRef(detailEntry.id) }}</code
+            >
           </dd>
         </div>
         <div>
@@ -2041,6 +2791,9 @@ onUnmounted(() => {
           删除文书
         </button>
         <span class="detail-actions-spacer"></span>
+        <button @click="openSingleExport(detailEntry)">
+          <AppIcon name="download" :size="14" />导出…
+        </button>
         <button @click="duplicateEntry(detailEntry)">复制文书</button>
         <button v-if="token" @click="useForTask(detailEntry)">
           用该文书创建任务
@@ -2070,6 +2823,12 @@ onUnmounted(() => {
       </div>
     </section>
   </div>
+  <DocumentExportDialog
+    v-if="exportDocEntry"
+    :key="exportDocEntry.id"
+    :entry="exportDocEntry"
+    @close="exportDocId = null"
+  />
   <CloudExports
     v-if="token"
     :key="owner"
