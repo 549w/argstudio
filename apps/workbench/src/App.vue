@@ -39,6 +39,7 @@ import {
 } from "./routing";
 import { useWorkbench } from "./useWorkbench";
 import { exercisePolicy, recordExerciseEdit } from "./teachingReplay";
+import { builtinSamples, findSample, type BuiltinSample } from "./samples";
 import WorkflowLab from "./WorkflowLab.vue";
 import { groupParticipatingTasks } from "./taskParticipation";
 
@@ -172,7 +173,7 @@ const taskTitleCounts = computed(() => {
   return counts;
 });
 const personalDocuments = computed(() =>
-  library.value.filter((entry) => !entry.assignment),
+  library.value.filter((entry) => !entry.assignment && !entry.sample),
 );
 const localDocs = computed(() =>
   personalDocuments.value.filter(
@@ -182,7 +183,10 @@ const localDocs = computed(() =>
   ),
 );
 const recent = computed(() =>
-  [...library.value].sort((a, b) => b.updated - a.updated).slice(0, 5),
+  library.value
+    .filter((entry) => !entry.sample)
+    .sort((a, b) => b.updated - a.updated)
+    .slice(0, 5),
 );
 const pageTitle = computed(
   () =>
@@ -419,6 +423,7 @@ function entryCreatedAt(entry: LocalEntry) {
 function tabTooltip(id: string) {
   const entry = library.value.find((item) => item.id === id);
   if (!entry) return "";
+  if (entry.sample) return `${entry.title} · 示例文书（只读）`;
   if (entry.assignment)
     return `${entry.title} · ${entry.assignment.title} · 分派 ${entry.assignment.id}`;
   if (entry.origin)
@@ -441,7 +446,7 @@ const previewTimeLabel = computed(() => {
 });
 const canSaveVersion = computed(() => {
   const entry = active.value;
-  if (!entry || preview.value) return false;
+  if (!entry || preview.value || entry.sample) return false;
   if (!entry.assignment) return true;
   return Boolean(
     token.value && entry.assignment.actions?.save && !entry.conflict,
@@ -473,6 +478,11 @@ function applyRoute(hash: string) {
     const entry = library.value.find(({ id }) => id === route.id);
     if (entry) {
       if (activeId.value !== entry.id) workbench.open(entry.id);
+      return;
+    }
+    const sample = findSample(route.id);
+    if (sample) {
+      workbench.openSample(sample);
       return;
     }
     notice.value = "未找到该文书，可能已被移除或尚未在本机打开。";
@@ -851,6 +861,24 @@ function openDoc(entry: LocalEntry) {
   workbench.open(entry.id);
 }
 
+function openSample(sample: BuiltinSample) {
+  closeRowMenu();
+  detailId.value = null;
+  workbench.openSample(sample);
+}
+
+function copySample(sample: BuiltinSample) {
+  const created = workbench.copySample(sample);
+  showNotice(`已复制为《${created}》，可在副本中编辑`);
+}
+
+function copyActiveSample() {
+  const entry = active.value;
+  if (!entry?.sample) return;
+  const created = workbench.duplicate(entry);
+  showNotice(`已复制为《${created}》，可在副本中编辑`);
+}
+
 function useForTask(entry: LocalEntry) {
   closeRowMenu();
   detailId.value = null;
@@ -1114,7 +1142,7 @@ function closeTab(id: string) {
 }
 
 function edit(doc: ArgumentDocument, command = "编辑文书") {
-  if (preview.value) return;
+  if (preview.value || active.value?.sample) return;
   const before = active.value?.document;
   if (noticeAction.value) {
     noticeAction.value = null;
@@ -1148,6 +1176,10 @@ function travel(direction: "undo" | "redo", expectedToken?: string) {
 async function saveVersion() {
   const entry = active.value;
   if (!entry || preview.value) return;
+  if (entry.sample) {
+    showNotice("示例文书为只读样例，请先复制到我的文书");
+    return;
+  }
   if (editingDocs.value[entry.id]) {
     showNotice("请先应用或取消原文修订，再保存当前版本");
     return;
@@ -1172,6 +1204,10 @@ async function saveVersion() {
 function openVersionHistory() {
   const entry = active.value;
   if (!entry) return;
+  if (entry.sample) {
+    showNotice("示例文书为只读样例，没有本机版本历史");
+    return;
+  }
   if (editingDocs.value[entry.id]) {
     showNotice("请先应用或取消原文修订，再查看版本历史");
     return;
@@ -1598,6 +1634,7 @@ onUnmounted(() => {
               </button>
               <AppIcon name="chevron-right" :size="13" class="crumb-sep" />
               <span class="crumb-current">{{ active.title }}</span>
+              <small v-if="active.sample" class="crumb-meta">示例文书</small>
             </template>
           </nav>
           <div class="toolbar-actions">
@@ -1636,6 +1673,7 @@ onUnmounted(() => {
               <span class="btn-text">另存到我的文书</span>
             </button>
             <button
+              v-if="!active.sample"
               aria-label="保存当前版本"
               title="保存当前版本 (⌘S / Ctrl+S)"
               :disabled="!canSaveVersion || !!editingDocs[active.id]"
@@ -1645,6 +1683,7 @@ onUnmounted(() => {
               <span class="btn-text">保存当前版本</span>
             </button>
             <button
+              v-if="!active.sample"
               class="quiet"
               aria-label="版本历史"
               title="版本历史"
@@ -1725,6 +1764,18 @@ onUnmounted(() => {
             <AppIcon name="arrow-left" :size="14" />返回当前版本
           </button>
         </div>
+        <div v-if="active.sample" class="sample-banner" role="status">
+          <AppIcon name="lock" :size="15" />
+          <div class="sample-banner-copy">
+            <strong>示例文书</strong>
+            <span
+              >只读原始样例，可直接阅读、查看论证图与导出；复制到我的文书后可自由编辑。</span
+            >
+          </div>
+          <button class="primary btn-sm" @click="copyActiveSample">
+            <AppIcon name="copy" :size="14" />复制到我的文书
+          </button>
+        </div>
         <div v-if="active.origin" class="origin-note">
           来源任务 {{ active.origin.taskTitle }} · {{ active.origin.taskId }} ·
           分派 {{ active.origin.assignmentId }}
@@ -1751,7 +1802,13 @@ onUnmounted(() => {
             :doc="preview?.document ?? active.document"
             :title="active.title"
             :locked="!!active.assignment || !!practice"
-            :readonly="!!preview"
+            :readonly="!!preview || !!active.sample"
+            :readonly-hint="
+              active.sample
+                ? '示例文书为只读样例，复制到我的文书后可编辑'
+                : undefined
+            "
+            :allow-readonly-export="!!active.sample"
             :notations="notationChoices"
             @edit="edit"
             @derive="deriveFromEditor"
@@ -1887,7 +1944,7 @@ onUnmounted(() => {
             </button>
           </div>
           <p v-if="!localDocs.length" class="empty-message">
-            当前列表没有文书。点击左上角“新建”，从本地文件导入、粘贴原文、派生或复用任务文书。
+            当前列表没有文书。点击左上角“新建”，从本地文件导入、粘贴原文、派生或复用任务文书；也可从下方示例文书开始体验。
           </p>
           <div v-else class="list-rows">
             <div
@@ -1945,6 +2002,60 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
+          <section class="sample-section" aria-labelledby="sample-heading">
+            <div class="list-heading-row">
+              <div class="list-heading-main">
+                <h2 id="sample-heading" class="list-title">示例文书</h2>
+                <span class="list-count">{{ builtinSamples.length }} 份</span>
+              </div>
+            </div>
+            <p class="sample-intro">
+              内置只读样例，可直接打开体验完整标注与论证图；复制到我的文书后可自由编辑。
+            </p>
+            <div class="list-rows">
+              <div
+                v-for="sample in builtinSamples"
+                :key="sample.id"
+                class="resource-row doc-row sample-row"
+              >
+                <span class="resource-icon sample-icon">
+                  <AppIcon name="bookmark" :size="16" />
+                </span>
+                <button
+                  class="resource-title"
+                  :aria-label="`打开示例 ${sample.title}`"
+                  @click="openSample(sample)"
+                >
+                  <span class="sample-title-line">
+                    <strong>{{ sample.title }}</strong>
+                    <span class="sample-badge">示例</span>
+                  </span>
+                  <small class="sample-desc">{{ sample.description }}</small>
+                  <small class="doc-meta">
+                    <span>{{ sample.document.annotations.length }} 命题</span>
+                    <span>{{ sample.document.relations.length }} 关系</span>
+                    <span
+                      >规范
+                      {{
+                        notationVersionLabel(sample.document.notation.version)
+                      }}</span
+                    >
+                  </small>
+                </button>
+                <div class="row-actions">
+                  <button
+                    class="sample-copy-btn"
+                    :aria-label="`复制 ${sample.title} 到我的文书`"
+                    :title="`复制 ${sample.title} 到我的文书`"
+                    @click="copySample(sample)"
+                  >
+                    <AppIcon name="copy" :size="14" />
+                    <span class="btn-text">复制到我的文书</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
           <div
             v-if="rowMenu && rowMenuEntry"
             class="context-menu row-menu"
@@ -2201,7 +2312,9 @@ onUnmounted(() => {
       </div>
       <footer class="statusbar">
         <span>{{
-          localStatus || (initialized ? "工作区就绪" : "正在读取本机文书")
+          active?.sample
+            ? "示例文书 · 只读原始样例"
+            : localStatus || (initialized ? "工作区就绪" : "正在读取本机文书")
         }}</span><span v-if="active?.assignment"
           >{{ active.savedVersion ? "云端已保存" : "云端待同步"
           }}{{ active.dirty ? " · 有本机修改" : "" }}</span

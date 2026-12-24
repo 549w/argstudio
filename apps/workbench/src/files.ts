@@ -7,12 +7,8 @@ import {
   type Notation,
 } from "@arg/annotation-engine";
 import validate from "virtual:arg-document-validator";
-import guideline from "../../../packages/contracts/examples/labor.json";
 import { localCopy } from "./library";
 
-const example: unknown = guideline;
-if (!validate(example)) throw new Error("劳务案样例与文书契约不兼容");
-export const labor = example;
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 
 function clone<T>(value: T): T {

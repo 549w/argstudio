@@ -96,6 +96,8 @@ const props = defineProps<{
   title: string;
   locked: boolean;
   readonly?: boolean;
+  readonlyHint?: string;
+  allowReadonlyExport?: boolean;
   docKey: string;
   notations?: NotationChoice[];
 }>();
@@ -161,6 +163,9 @@ let editStartScroll = 0;
 let selectionFrame = 0;
 const autoPlacedRelations = new Set<string>();
 const canEdit = computed(() => !props.readonly);
+const canExport = computed(
+  () => canEdit.value || Boolean(props.allowReadonlyExport),
+);
 const names = computed(() => displayNames(props.doc));
 const annotations = computed(() => orderedAnnotations(props.doc));
 const sourcePoints = computed(() => Array.from(props.doc.source.text));
@@ -338,7 +343,7 @@ const selectionInfo = computed<{
   if (props.readonly)
     return {
       status: "unavailable",
-      reason: "只读预览不可新建命题",
+      reason: props.readonlyHint ?? "只读预览不可新建命题",
       canSetReasoning: false,
     };
   if (!selection.value)
@@ -2144,7 +2149,7 @@ async function exportFile(event: Event) {
   const select = event.target as HTMLSelectElement;
   const format = select.value;
   select.value = "";
-  if (!format || props.readonly) return;
+  if (!format || !canExport.value) return;
   if (diagnostics.value.some(({ level }) => level === "error")) {
     view.value = "diagnostics";
     emit("notice", "请修复结构错误，再导出成果");
@@ -3003,7 +3008,7 @@ onBeforeUnmount(() => {
           }}</span>
         </button>
         <select
-          :disabled="exportBusy || !canEdit"
+          :disabled="exportBusy || !canExport"
           aria-label="导出成果"
           @change="exportFile"
         >

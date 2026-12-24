@@ -21,6 +21,8 @@ Vite 默认代理到本机 4310 端口。用 [.env.example](.env.example) 配置
 
 开发服务器提供固定演示身份。需要桌面或静态联调包时，运行 `pnpm --filter @arg/workbench build --mode arg-demo`。普通发布包使用 `pnpm --filter @arg/workbench build`，其中没有演示登录入口。
 
+「我的文书」页提供独立的「示例文书」区域，内置劳务合同纠纷案只读样例。样例来自 [共享契约样例](../../packages/contracts/examples/labor.json)并随生产构建打包，未登录和登录用户都可以直接打开阅读、查看论证图、诊断与规范、切换理由/全文及导出。样例本身不可编辑；「复制到我的文书」复用本地文书复制与持久化机制生成独立副本，后续修改只影响副本，不会写入示例数据或创建云端、任务关系。
+
 ## 连接真实服务 · 契约 0.11.0
 
 在隔离 PostgreSQL 空库运行[第二阶段种子与隔离 Nest](../server/phase-two.md#两端共用一套数据)。已有后端恢复实例可直接用该实例对照历史。另开 PowerShell，从仓库根目录运行以下命令。
@@ -73,6 +75,7 @@ pnpm test apps/workbench/tests/cloud-writes.test.js
 - [ArgumentCanvas.vue](src/ArgumentCanvas.vue) 和 [diagram.ts](src/diagram.ts) 是 X6 图元、位置、排版与导出的入口。画布渲染从文书推导。
 - [style.css](src/style.css) 的根变量控制主题颜色、边线、间距和圆角。三栏分隔线与画布节点布局独立。
 - [api.ts](src/api.ts) 使用公共契约类型，[useWorkbench.ts](src/useWorkbench.ts) 管理标签、操作历史、本机保存和请求补偿，[WorkflowLab.vue](src/WorkflowLab.vue) 承载本机科研和教学设置演练。
+- [samples.ts](src/samples.ts) 管理内置示例目录、契约校验、冻结原始样例与独立只读视图；[App.vue](src/App.vue) 渲染示例区域、只读提示和复制入口。
 - 劳务案 JSON 移到 [共享契约样例](../../packages/contracts/examples/labor.json)，工作台、Mock 和契约测试共用这一份。没有修改 OpenAPI 或文书 Schema。
 
 ## 本地验收记录

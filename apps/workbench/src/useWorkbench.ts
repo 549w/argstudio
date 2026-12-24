@@ -22,6 +22,7 @@ import {
 } from "./library";
 import type { Assignment } from "./taskParticipation";
 import { recordCheckpoint } from "./cloudRecording";
+import { sampleEntry, type BuiltinSample } from "./samples";
 import {
   clearSessionToken,
   loadSessionToken,
@@ -255,7 +256,27 @@ export function useWorkbench() {
     return add(title, localCopy(entry.document), origin, openEntry);
   }
 
+  function openSample(sample: BuiltinSample) {
+    let entry = library.value.find(({ id }) => id === sample.id);
+    if (!entry) {
+      entry = sampleEntry(sample);
+      library.value.unshift(entry);
+    }
+    open(entry.id);
+    return entry;
+  }
+
+  function copySample(sample: BuiltinSample, openEntry = true) {
+    const entry =
+      library.value.find(({ id }) => id === sample.id) ?? sampleEntry(sample);
+    return duplicate(entry, `${sample.title}（副本）`, openEntry);
+  }
+
   function remove(entry: LocalEntry) {
+    if (entry.sample) {
+      notice.value = "示例文书为只读样例，不能删除";
+      return Promise.resolve();
+    }
     if (entry.assignment) {
       notice.value = "分派工作副本由任务管理，不能在个人文书中删除";
       return Promise.resolve();
@@ -313,7 +334,7 @@ export function useWorkbench() {
   }
 
   function checkpoint(entry: LocalEntry) {
-    if (entry.assignment) return;
+    if (entry.assignment || entry.sample) return;
     entry.checkpoints ??= [];
     const now = Date.now();
     const current = entry.checkpoints.find(
@@ -357,7 +378,7 @@ export function useWorkbench() {
 
   function edit(doc: ArgumentDocument, label = "编辑文书") {
     const entry = active.value;
-    if (!entry) return;
+    if (!entry || entry.sample) return;
     if (!histories.has(entry.id))
       histories.set(entry.id, { undo: [], redo: [] });
     const stack = histories.get(entry.id)!;
@@ -846,6 +867,8 @@ export function useWorkbench() {
     close,
     add,
     duplicate,
+    openSample,
+    copySample,
     remove,
     checkpoint,
     edit,

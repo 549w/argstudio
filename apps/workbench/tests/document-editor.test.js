@@ -52,13 +52,14 @@ function documentWith(reasoningSpan = [4, 8], annotations) {
   };
 }
 
-function mountEditor(doc) {
+function mountEditor(doc, extra = {}) {
   const props = reactive({
     doc,
     title: "测试文书",
     locked: false,
     docKey: "doc-test",
     notations: [],
+    ...extra,
   });
   const edits = [];
   const notices = [];
@@ -173,6 +174,29 @@ it("does not render a divider when the reasoning span is unset", async () => {
   await nextTick();
   expect(root.querySelector(".context-label")).toBeNull();
   expect(root.querySelector(".document-paper").textContent).toContain(text);
+});
+
+it("allows export from a read-only sample while keeping editing disabled", async () => {
+  mountEditor(documentWith(), {
+    readonly: true,
+    allowReadonlyExport: true,
+    readonlyHint: "示例文书为只读样例，复制到我的文书后可编辑",
+  });
+  const exportSelect = root.querySelector('select[aria-label="导出成果"]');
+  expect(exportSelect.disabled).toBe(false);
+  expect(root.querySelector(".list-action-bar button").disabled).toBe(true);
+  expect(root.querySelector(".list-hint").textContent).toContain(
+    "示例文书为只读样例",
+  );
+  expect(buttonByText("修订原文")).toBeUndefined();
+  expect(root.querySelector(".source-toolbar button")).toBeNull();
+});
+
+it("keeps export disabled for read-only previews unless explicitly allowed", () => {
+  mountEditor(documentWith(), { readonly: true });
+  expect(root.querySelector('select[aria-label="导出成果"]').disabled).toBe(
+    true,
+  );
 });
 
 it("keeps full text mode, scroll and selection when setting the reasoning span", async () => {

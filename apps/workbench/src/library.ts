@@ -33,6 +33,7 @@ export type LocalEntry = {
   conflict?: ArgumentDocument;
   checkpoints?: LocalCheckpoint[];
   storageRevision?: string;
+  sample?: boolean;
 };
 
 export type DesktopHost = {
