@@ -57,6 +57,7 @@ import {
   wechatLogin,
   readSubscription,
   updateSubscription,
+  openAssignment,
   openNotice,
   markNoticeRead,
   listNotifications,
@@ -3407,6 +3408,155 @@ pg(
       t.id,
     ]);
     expect(await call(path)).toEqual([]);
+  },
+);
+
+pg(
+  "first acceptance notifies the task owner once and stays private",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const accepted = async (actor: string) =>
+      (await call("/notifications", actor)).filter(
+        (n: { kind: string }) => n.kind === "accepted",
+      );
+    expect(await accepted("teacher")).toEqual([]);
+    await call("/invitations/demo/accept", "demo-student", {});
+    const notices = await accepted("teacher");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: "accepted",
+      taskId: "t1",
+      assignmentId: null,
+      invitationId: null,
+      read: false,
+    });
+    await call("/invitations/demo/accept", "demo-student", {});
+    expect(await accepted("teacher")).toHaveLength(1);
+    await call("/notifications/" + notices[0].id, "other", undefined, 403);
+    await call(
+      "/notifications/" + notices[0].id + "/read",
+      "demo-student",
+      {},
+      403,
+    );
+    await call("/notifications/" + notices[0].id + "/read", "teacher", {});
+    expect(
+      await call("/notifications/" + notices[0].id, "teacher"),
+    ).toMatchObject({ read: true });
+    const task = await call("/tasks", "teacher", {
+      title: "群邀请接受通知",
+      materials: [{ from: { document: sample } }],
+      targets: [{ duty: "annotator" }],
+    });
+    await call(
+      "/invitations/" + task.invitations[0].id + "/accept",
+      "other",
+      {},
+    );
+    expect(
+      (await accepted("teacher")).filter(
+        (n: { taskId: string }) => n.taskId === task.id,
+      ),
+    ).toHaveLength(1);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from notices where kind='accepted'",
+        )
+      ).rows[0].n,
+    ).toBe(2);
+  },
+);
+
+pg(
+  "workbench creates a task from a cloud document and both ends share one assignment",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("VITE_ARG_API_BASE_URL", url);
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const api = assignmentApi(login.token);
+    const created = await api.createDocument({
+      operationId: "cloud-doc-1",
+      document: sample as unknown as Doc,
+    });
+    expect(
+      (await api.documents()).map(({ id, head }) => ({ id, head })),
+    ).toContainEqual({ id: created.documentId, head: created.versionId });
+    const read = await api.document(created.documentId);
+    expect(read.document).toEqual(created);
+    expect(read.history).toHaveLength(1);
+    const task = await api.publishTask({
+      title: "跨端云文书任务",
+      materials: [
+        { from: { library: created.documentId, version: created.versionId } },
+      ],
+    });
+    const [invite] = await api.allocateInvitations(task.id, {
+      items: task.items,
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    if (!invite) throw new Error("missing invitation");
+    expect(await api.shareableInvitations(task.id)).toEqual([
+      expect.objectContaining({ id: invite.id, actor: login.id }),
+    ]);
+    const accepted = await acceptWithRecheck(client, invite.id);
+    if (accepted.kind !== "accepted") throw accepted.error;
+    const assignment = accepted.invitation.assignments[0]!;
+    expect(await api.tasks()).toContainEqual(
+      expect.objectContaining({
+        id: task.id,
+        created: true,
+        participating: true,
+        canManage: true,
+      }),
+    );
+    expect(await api.list()).toMatchObject([{ id: assignment.id }]);
+    const workspace = await api.open(assignment.id);
+    expect(workspace.document.documentId).toBe(created.documentId);
+    const saved = await api.save(assignment.id, {
+      operationId: "workbench-save-1",
+      document: workspace.document,
+    });
+    const receipt = await api.submit(assignment.id, {
+      operationId: "workbench-submit-1",
+      versionId: saved.document.versionId,
+    });
+    expect(receipt).toMatchObject({
+      assignmentId: assignment.id,
+      versionId: saved.document.versionId,
+    });
+    const mobile = await openAssignment(client, assignment.id);
+    expect(mobile.assignment).toMatchObject({
+      id: assignment.id,
+      versionId: saved.document.versionId,
+      submittedVersionId: saved.document.versionId,
+    });
+    const notices = await listNotifications(client);
+    expect(notices.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining(["assigned", "accepted", "submitted"]),
+    );
+    const assigned = notices.find(({ kind }) => kind === "assigned")!;
+    await markNoticeRead(client, assigned.id);
+    expect((await openNotice(client, assigned.id)).read).toBe(true);
+    await call("/assignments/" + assignment.id, "other", undefined, 403);
+    await api.logout();
+    await expect(api.myIdentity()).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHENTICATED",
+    });
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from submissions where copy=$1",
+          [assignment.id],
+        )
+      ).rows[0].n,
+    ).toBe(1);
   },
 );
 

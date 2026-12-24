@@ -374,6 +374,7 @@ const navSection = computed<WorkbenchPage | null>(() => {
   return page.value;
 });
 const notificationLabels: Record<string, string> = {
+  accepted: "有成员接受任务",
   invited: "任务邀请",
   assigned: "文书已分派",
   submitted: "有新提交",
@@ -1310,9 +1311,13 @@ watch([notice, noticeAction], ([text, action]) => {
 });
 onMounted(() => {
   void workbench
-    .load("local")
+    .restore()
     .then(() => {
       readyForRouting.value = true;
+      if (token.value) {
+        device.value = localStorage.getItem(`arg.device.${owner.value}`) ?? "";
+        if (desktop && !device.value && !dialog.value) dialog.value = "device";
+      }
       applyRoute(location.hash);
     })
     .catch(error);

@@ -9,6 +9,7 @@ import {
 import { loginWithWechat, logout } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
+import { clearToken } from "../../services/session";
 import {
   describeError,
   describeInvitationFailure,
@@ -78,6 +79,7 @@ Page({
       const unauth =
         error instanceof ApiError && error.code === "UNAUTHENTICATED";
       const needsLogin = unauth && env.mockToken === null;
+      if (needsLogin) clearToken();
       this.setData({
         identity: needsLogin
           ? "未登录，请先用微信登录。"

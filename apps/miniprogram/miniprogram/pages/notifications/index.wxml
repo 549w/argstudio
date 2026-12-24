@@ -32,6 +32,30 @@
     <t-loading theme="circular" size="40rpx" text="正在加载…" />
   </view>
 
+  <block wx:if="{{state === 'login'}}">
+    <view class="card">
+      <view class="card-head">
+        <view class="card-title">请先完成微信登录</view>
+      </view>
+      <view class="card-pad">
+        <view class="note">
+          登录状态已失效。重新微信登录后会按当前账号权限读取站内通知。
+        </view>
+        <view class="notice-error" wx:if="{{errorText}}">{{errorText}}</view>
+        <view class="card-action">
+          <t-button theme="primary" block bind:tap="loginAndReload">
+            微信登录后继续
+          </t-button>
+        </view>
+        <view class="card-action">
+          <t-button variant="text" block bind:tap="openHome">
+            返回首页
+          </t-button>
+        </view>
+      </view>
+    </view>
+  </block>
+
   <block wx:if="{{state === 'failed'}}">
     <view class="notice-error">{{errorText}}</view>
     <view class="actions">

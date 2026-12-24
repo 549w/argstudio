@@ -2,6 +2,7 @@ import { decideDeviceLogin, inspectDeviceLogin } from "../../services/api";
 import { loginWithWechat } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
+import { clearToken } from "../../services/session";
 import {
   describeDeviceError,
   describeLoginError,
@@ -90,6 +91,7 @@ Page({
         error.code === "UNAUTHENTICATED" &&
         env.mockToken === null
       ) {
+        clearToken();
         this.resetDevice();
         this.setData({ state: "login" });
         return;
@@ -156,6 +158,7 @@ Page({
         error.code === "UNAUTHENTICATED" &&
         env.mockToken === null
       ) {
+        clearToken();
         this.resetDevice();
         this.setData({ state: "login" });
         return;

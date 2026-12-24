@@ -123,6 +123,66 @@ it("recovers the original V8 receipt using its historical operation ID", async (
   );
 });
 
+it("keeps a device session across reload and drops it on logout or expiry", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+    removeItem: (key: string) => void storage.delete(key),
+  });
+  const readLibrary = vi.fn(async () => "[]");
+  vi.stubGlobal("window", {
+    argDesktop: {
+      readLibrary,
+      writeLibrary: vi.fn(async () => undefined),
+    },
+  });
+  const server = { expire: false };
+  const send = vi.fn(async (url: string, init: RequestInit) => {
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      `Bearer ${session.token}`,
+    );
+    if (server.expire)
+      return Response.json({ code: "UNAUTHENTICATED" }, { status: 401 });
+    switch (url) {
+      case "/api/me":
+        return Response.json({ id: session.id });
+      case "/api/tasks":
+      case "/api/assignments":
+        return Response.json([]);
+      case "/api/sessions/logout":
+        return Response.json({ ok: true });
+      default:
+        throw new Error(`Unexpected request ${url}`);
+    }
+  });
+  vi.stubGlobal("fetch", send);
+
+  const first = useWorkbench();
+  await first.load("local");
+  await first.signInDevice(session);
+  expect(storage.get("arg.session.token")).toBe(session.token);
+
+  const restored = useWorkbench();
+  await restored.restore();
+  expect(restored.owner.value).toBe(session.id);
+  expect(restored.token.value).toBe(session.token);
+  await restored.signOut();
+  expect(storage.has("arg.session.token")).toBe(false);
+  expect(restored.token.value).toBe("");
+  expect(restored.owner.value).toBe("local");
+
+  storage.set("arg.session.token", session.token);
+  server.expire = true;
+  readLibrary.mockClear();
+  const expired = useWorkbench();
+  await expired.restore();
+  expect(storage.has("arg.session.token")).toBe(false);
+  expect(expired.token.value).toBe("");
+  expect(expired.owner.value).toBe("local");
+  expect(readLibrary).toHaveBeenCalledWith("local");
+});
+
 it("does not request a receipt for an old submission with no operation ID", async () => {
   const send = vi.fn();
   vi.stubGlobal("fetch", send);

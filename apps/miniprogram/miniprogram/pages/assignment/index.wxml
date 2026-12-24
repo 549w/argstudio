@@ -4,6 +4,23 @@
     <t-loading theme="circular" size="40rpx" text="正在读取任务进度…" />
   </view>
 
+  <block wx:if="{{state === 'login'}}">
+    <view class="head-card">
+      <view class="eyebrow">任务进度</view>
+      <view class="page-title">请先完成微信登录</view>
+    </view>
+    <view class="note">
+      登录状态已失效。重新微信登录后会按当前账号权限刷新这份任务。
+    </view>
+    <view class="notice-error" wx:if="{{errorText}}">{{errorText}}</view>
+    <view class="actions">
+      <t-button theme="primary" block bind:tap="loginAndReload">
+        微信登录后继续
+      </t-button>
+      <t-button variant="text" block bind:tap="openHome">返回首页</t-button>
+    </view>
+  </block>
+
   <block wx:if="{{state === 'failed'}}">
     <view class="head-card">
       <view class="eyebrow">任务进度</view>

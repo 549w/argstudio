@@ -353,6 +353,7 @@ export function describeProgress(workspace: Workspace): ProgressView {
 }
 
 const NOTICE_KIND_TEXT: Record<string, string> = {
+  accepted: "成员已接受",
   assigned: "新任务",
   submitted: "已提交",
   "review-ready": "可复核",

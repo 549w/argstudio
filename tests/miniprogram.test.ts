@@ -1673,6 +1673,90 @@ test("assignments page lists waiting tasks separately from assignments", async (
   ]);
 });
 
+test("expired session pages clear the stale token and offer WeChat login", async ({
+  onTestFinished,
+}) => {
+  const stub = stubWx(onTestFinished);
+  let loginCalls = 0;
+  const notice = {
+    id: "n1",
+    kind: "accepted",
+    taskId: "t1",
+    assignmentId: null,
+    invitationId: null,
+    read: false,
+    createdAt: "2026-01-01T00:00:00Z",
+  };
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    if (req.method === "POST" && path === "/sessions/wechat") {
+      loginCalls += 1;
+      expect(req.body).toEqual({ code: "wx-code-page" });
+      return { status: 200, body: { token: "tok-fresh", id: "demo-student" } };
+    }
+    if (req.token !== "tok-fresh")
+      return { status: 401, body: { code: "UNAUTHENTICATED" } };
+    if (req.method === "GET" && path === "/assignments/d1")
+      return {
+        status: 200,
+        body: {
+          assignment: assignmentFixture({
+            id: "d1",
+            taskId: "t4",
+            taskDocumentId: "td4",
+          }),
+          document: {},
+        },
+      };
+    if (req.method === "GET" && path === "/subscriptions/config")
+      return { status: 200, body: { templateId: null, field: null } };
+    if (req.method === "GET" && path === "/tasks")
+      return { status: 200, body: [] };
+    if (req.method === "GET" && path === "/assignments")
+      return { status: 200, body: [assignmentFixture()] };
+    if (req.method === "GET" && path === "/notifications")
+      return { status: 200, body: [notice] };
+    if (req.method === "GET" && path === "/subscriptions")
+      return { status: 200, body: { allowed: false } };
+    return { status: 404, body: { code: "NOT_FOUND" } };
+  });
+
+  session.setToken("expired-token");
+  const detail = await getPage("assignment");
+  await callPage(detail, "onLoad", { id: "d1" });
+  await callPage(detail, "load");
+  expect(detail.data).toMatchObject({ state: "login", progress: null });
+  expect(session.getToken()).toBeNull();
+  await callPage(detail, "loginAndReload");
+  expect(detail.data).toMatchObject({ state: "ready" });
+  expect(detail.data.progress).toMatchObject({ assignmentId: "d1" });
+  expect(session.getToken()).toBe("tok-fresh");
+
+  session.setToken("expired-token");
+  const list = await getPage("assignments");
+  await callPage(list, "load");
+  expect(list.data).toMatchObject({ state: "login", items: [] });
+  expect(session.getToken()).toBeNull();
+  await callPage(list, "loginAndReload");
+  expect(list.data.state).toBe("ready");
+  expect((list.data.items as unknown[]).length).toBe(1);
+
+  session.setToken("expired-token");
+  const notices = await getPage("notifications");
+  await callPage(notices, "load");
+  expect(notices.data).toMatchObject({ state: "login", items: [] });
+  expect(session.getToken()).toBeNull();
+  await callPage(notices, "loginAndReload");
+  expect(notices.data.state).toBe("ready");
+  expect(notices.data.items).toMatchObject([{ id: "n1", title: "成员已接受" }]);
+  await waitUntil(
+    "等待提醒配置加载完成",
+    () => notices.data.reminderBusy === false,
+  );
+  expect(loginCalls).toBe(3);
+  expect(stub.navigations).toEqual([]);
+});
+
 test("private cards bind encrypted evidence to the current invitation and never reshare it", async ({
   onTestFinished,
 }) => {

@@ -4,10 +4,13 @@ import {
   updateSubscription,
 } from "../../services/api";
 import { ApiError } from "../../services/client";
-import { client } from "../../services/env";
+import { client, env } from "../../services/env";
+import { loginWithWechat } from "../../services/auth";
+import { clearToken } from "../../services/session";
 import { requestReminder } from "../../services/wechat";
 import {
   describeError,
+  describeLoginError,
   describeProgress,
   type ProgressView,
 } from "../../services/view";
@@ -17,7 +20,7 @@ let requestSeq = 0;
 Page({
   data: {
     id: "",
-    state: "loading" as "loading" | "ready" | "failed",
+    state: "loading" as "loading" | "logging" | "ready" | "login" | "failed",
     progress: null as ProgressView | null,
     errorText: "",
     templateId: "",
@@ -37,7 +40,7 @@ Page({
     this.setData({ id });
   },
   onShow() {
-    if (this.data.id) void this.load();
+    if (this.data.id && this.data.state !== "logging") void this.load();
   },
   async load() {
     if (!this.data.id) return;
@@ -58,6 +61,23 @@ Page({
       if (seq !== requestSeq || client.getToken() !== token) return;
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
+      if (
+        error instanceof ApiError &&
+        error.code === "UNAUTHENTICATED" &&
+        env.mockToken === null
+      ) {
+        clearToken();
+        this.setData({
+          state: "login",
+          progress: null,
+          templateId: "",
+          subscribed: false,
+          subscribeBusy: false,
+          subscribeHint: "",
+          errorText: "",
+        });
+        return;
+      }
       const forbidden = error instanceof ApiError && error.code === "FORBIDDEN";
       this.setData({
         state: "failed",
@@ -142,6 +162,23 @@ Page({
       }
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
+      if (
+        error instanceof ApiError &&
+        error.code === "UNAUTHENTICATED" &&
+        env.mockToken === null
+      ) {
+        clearToken();
+        this.setData({
+          state: "login",
+          progress: null,
+          templateId: "",
+          subscribed: false,
+          subscribeBusy: false,
+          subscribeHint: "",
+          errorText: "",
+        });
+        return;
+      }
       if (error instanceof ApiError && error.code === "FORBIDDEN") {
         this.setData({
           state: "failed",
@@ -168,7 +205,24 @@ Page({
       });
     }
   },
+  async loginAndReload() {
+    if (this.data.state !== "login") return;
+    const seq = ++requestSeq;
+    this.setData({ state: "logging", errorText: "" });
+    try {
+      await loginWithWechat(client);
+    } catch (error) {
+      if (seq !== requestSeq) return;
+      this.setData({ state: "login", errorText: describeLoginError(error) });
+      return;
+    }
+    if (seq !== requestSeq) return;
+    await this.load();
+  },
   openAssignments() {
     wx.navigateTo({ url: "/pages/assignments/index" });
+  },
+  openHome() {
+    wx.reLaunch?.({ url: "/pages/index/index" });
   },
 });

@@ -32,6 +32,26 @@ type History = { undo: HistoryEntry[]; redo: HistoryEntry[] };
 
 class SubmissionBlocked extends Error {}
 
+const SESSION_KEY = "arg.session.token";
+function rememberedSession() {
+  try {
+    return typeof sessionStorage === "undefined"
+      ? ""
+      : (sessionStorage.getItem(SESSION_KEY) ?? "");
+  } catch {
+    return "";
+  }
+}
+function rememberSession(value: string) {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    if (value) sessionStorage.setItem(SESSION_KEY, value);
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Storage may be unavailable; the in-memory session still works.
+  }
+}
+
 export function useWorkbench() {
   const library = ref<LocalEntry[]>([]);
   const owner = ref("local");
@@ -440,19 +460,26 @@ export function useWorkbench() {
   }
 
   let deviceSession = false;
-  function connect(credential: string, expectedId?: string) {
+  function connect(credential: string, expectedId?: string, remember = false) {
     return run(async () => {
-      const api = assignmentApi(credential);
-      const [identity, remote] = await Promise.all([
-        api.myIdentity(),
-        readCloudTasks(credential),
-      ]);
-      if (expectedId !== undefined && identity.id !== expectedId)
-        throw new Error("设备会话身份不一致，请重新发起微信确认");
-      await load(identity.id);
-      applyCloudTasks(remote);
-      deviceSession = expectedId !== undefined;
-      token.value = credential;
+      try {
+        const api = assignmentApi(credential);
+        const [identity, remote] = await Promise.all([
+          api.myIdentity(),
+          readCloudTasks(credential),
+        ]);
+        if (expectedId !== undefined && identity.id !== expectedId)
+          throw new Error("设备会话身份不一致，请重新发起微信确认");
+        await load(identity.id);
+        applyCloudTasks(remote);
+        deviceSession = expectedId !== undefined || remember;
+        token.value = credential;
+        if (remember) rememberSession(credential);
+      } catch (failure) {
+        if (remember && failure instanceof ApiError && failure.status === 401)
+          rememberSession("");
+        throw failure;
+      }
     });
   }
 
@@ -461,12 +488,24 @@ export function useWorkbench() {
   }
 
   function signInDevice(session: ApiResult<"wechatLogin">) {
-    return connect(session.token, session.id);
+    return connect(session.token, session.id, true);
+  }
+
+  async function restore() {
+    const saved = rememberedSession();
+    if (saved) {
+      await connect(saved, undefined, true);
+      if (token.value === saved) return;
+      if (owner.value !== "local" || !initialized.value) await load("local");
+      return;
+    }
+    await load("local");
   }
 
   async function leaveSession() {
     deviceSession = false;
     token.value = "";
+    rememberSession("");
     assignments.value = [];
     cloudTasks.value = [];
     try {
@@ -828,6 +867,7 @@ export function useWorkbench() {
     travel,
     signInDemo,
     signInDevice,
+    restore,
     signOut,
     refresh,
     openAssignment,

@@ -309,6 +309,7 @@ async function preview(
       user,
     ]);
     if (item) await allocate(db, item, [{ actor: user, invite: i }]);
+    await notify(db, i.task, i.owner_id, "accepted");
   }
   const accepted = !!prior || accept;
   const assignments = accepted ? await list(db, user, i.id) : [];

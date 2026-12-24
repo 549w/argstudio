@@ -7,6 +7,7 @@ import { privateProof } from "../../services/wechat";
 import { loginWithWechat } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
+import { clearToken } from "../../services/session";
 import {
   describeAssignmentChoice,
   describeError,
@@ -119,6 +120,7 @@ Page({
         error.code === "UNAUTHENTICATED" &&
         env.mockToken === null
       ) {
+        clearToken();
         this.setData({
           state: "login",
           showPrimary: false,
@@ -169,6 +171,7 @@ Page({
     if (seq !== requestSeq || client.getToken() !== token) return;
     if (result.kind === "rejected") {
       if (result.error.code === "UNAUTHENTICATED" && env.mockToken === null) {
+        clearToken();
         this.setData({
           state: "login",
           view: null,

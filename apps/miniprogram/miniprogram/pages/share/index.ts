@@ -5,6 +5,7 @@ import {
 import { loginWithWechat } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client, env } from "../../services/env";
+import { clearToken } from "../../services/session";
 import { clearPrivateShare, preparePrivateShare } from "../../services/wechat";
 import {
   describeLoginError,
@@ -130,6 +131,7 @@ Page({
   },
   async handlePrepareAuthError(error: ApiError) {
     const login = error.code === "UNAUTHENTICATED" && env.mockToken === null;
+    if (login) clearToken();
     this.setData({
       state: login ? "login" : "failed",
       items: [],
@@ -181,6 +183,7 @@ Page({
         error.code === "UNAUTHENTICATED" &&
         env.mockToken === null
       ) {
+        clearToken();
         this.setData({ state: "login", items: [] });
         return;
       }
