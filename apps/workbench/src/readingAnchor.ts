@@ -177,6 +177,36 @@ export function applyReadingAnchor(
   container.scrollTop += top - area.top - anchor.screenY;
 }
 
+export function selectSourceRange(
+  container: HTMLElement,
+  [start, end]: [number, number],
+) {
+  if (start >= end) return false;
+  const blocks = sourceBlocks(container);
+  let fromBlock: HTMLElement | undefined;
+  let toBlock: HTMLElement | undefined;
+  for (const block of blocks) {
+    const base = Number(block.dataset.from ?? 0);
+    const length = Array.from(block.textContent ?? "").length;
+    if (!fromBlock && start >= base && start < base + length) fromBlock = block;
+    if (end > base && end <= base + length) toBlock = block;
+  }
+  if (!fromBlock || !toBlock) return false;
+  const fromPoint = offsetPoint(
+    fromBlock,
+    start - Number(fromBlock.dataset.from ?? 0),
+  );
+  const toPoint = offsetPoint(toBlock, end - Number(toBlock.dataset.from ?? 0));
+  const selection = window.getSelection();
+  if (!fromPoint || !toPoint || !selection) return false;
+  const range = document.createRange();
+  range.setStart(fromPoint.node, fromPoint.offset);
+  range.setEnd(toPoint.node, toPoint.offset);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return true;
+}
+
 export function visibleSelectionRect(
   container: HTMLElement,
 ): SelectionRect | null {

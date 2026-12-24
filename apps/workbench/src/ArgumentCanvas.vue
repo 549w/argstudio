@@ -11,6 +11,14 @@ import {
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import AppIcon from "./AppIcon.vue";
 import {
+  AMBIGUOUS_WAIT_MS,
+  clampCanvasScale,
+  createWheelEngine,
+  type WheelAction,
+  type WheelMode,
+  type WheelResult,
+} from "./canvasInput";
+import {
   argumentComponent,
   diagram,
   ink,
@@ -46,6 +54,10 @@ const readableLimited = ref(false);
 const legendOpen = ref(false);
 const mode = ref<"select" | "pan">("select");
 const spaceHeld = ref(false);
+const wheelMode = ref<WheelMode>("auto");
+const wheelEngine = createWheelEngine();
+let wheelTimer: number | undefined;
+let wheelTarget: HTMLElement | undefined;
 const marquee = ref<{
   left: number;
   top: number;
@@ -368,6 +380,52 @@ function resetZoom() {
   zoom.value = Math.round((graph?.scale().sx ?? 1) * 100);
 }
 
+function applyWheelAction(action: WheelAction) {
+  if (!graph) return;
+  if (action.kind === "pan") {
+    graph.translateBy(action.dx, action.dy);
+    return;
+  }
+  const current = graph.zoom();
+  const next = clampCanvasScale(current * action.factor);
+  if (Math.abs(next - current) < 0.0005) return;
+  const center = graph.clientToGraph(action.clientX, action.clientY);
+  readableLimited.value = false;
+  graph.zoomTo(next, { center });
+}
+
+function applyWheelResult(result: WheelResult) {
+  for (const action of result.actions) applyWheelAction(action);
+  if (result.pending) {
+    if (wheelTimer === undefined)
+      wheelTimer = window.setTimeout(() => {
+        wheelTimer = undefined;
+        applyWheelResult(wheelEngine.flushPending());
+      }, AMBIGUOUS_WAIT_MS);
+    return;
+  }
+  if (wheelTimer !== undefined) {
+    window.clearTimeout(wheelTimer);
+    wheelTimer = undefined;
+  }
+}
+
+function onCanvasWheel(event: WheelEvent) {
+  event.preventDefault();
+  applyWheelResult(
+    wheelEngine.push({
+      deltaX: event.deltaX,
+      deltaY: event.deltaY,
+      deltaMode: event.deltaMode,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      timeStamp: performance.now(),
+    }),
+  );
+}
+
 function center(id: string) {
   if (!graph || !holder.value) return;
   const cell = graph.getCellById(id);
@@ -552,10 +610,7 @@ onMounted(() => {
       eventTypes: ["leftMouseDown"],
     },
     mousewheel: {
-      enabled: true,
-      modifiers: ["ctrl", "meta"],
-      minScale: 0.2,
-      maxScale: 3,
+      enabled: false,
     },
     background: { color: "#faf9f6" },
     grid: {
@@ -719,11 +774,20 @@ onMounted(() => {
   });
   resize.observe(holder.value);
   syncPanning();
+  wheelTarget = holder.value;
+  wheelTarget.addEventListener("wheel", onCanvasWheel, { passive: false });
   window.addEventListener("keydown", onSpaceDown);
   window.addEventListener("keyup", onSpaceUp);
   window.addEventListener("blur", onWindowBlur);
   draw();
   requestAnimationFrame(applyInitialView);
+});
+watch(wheelMode, (next) => {
+  if (wheelTimer !== undefined) {
+    window.clearTimeout(wheelTimer);
+    wheelTimer = undefined;
+  }
+  wheelEngine.setMode(next);
 });
 watch(
   () => props.doc,
@@ -746,6 +810,8 @@ watch(() => [props.selected, props.selectedIds?.join("\u0000")], highlight);
 watch(() => props.readonly, draw);
 onBeforeUnmount(() => {
   resize?.disconnect();
+  if (wheelTimer !== undefined) window.clearTimeout(wheelTimer);
+  wheelTarget?.removeEventListener("wheel", onCanvasWheel);
   window.removeEventListener("mousemove", moveMarquee, true);
   window.removeEventListener("mouseup", finishMarquee, true);
   window.removeEventListener("keydown", onSpaceDown);
@@ -794,6 +860,17 @@ defineExpose({
       >
         <AppIcon name="hand" :size="13" /><span>平移</span>
       </button>
+      <span class="canvas-mode-sep" aria-hidden="true"></span>
+      <select
+        v-model="wheelMode"
+        class="canvas-wheel-mode"
+        aria-label="滚轮输入模式"
+        title="自动：鼠标滚轮缩放，触控板双指滑动平移、捏合缩放；可手动指定设备"
+      >
+        <option value="auto">自动</option>
+        <option value="mouse">鼠标</option>
+        <option value="trackpad">触控板</option>
+      </select>
     </div>
     <div
       v-if="marquee"

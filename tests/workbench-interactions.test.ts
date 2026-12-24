@@ -251,6 +251,36 @@ it("keeps command labels across undo, redo and stale redo tokens", async () => {
   expect(workbench.active.value?.document.layout.p1).toEqual([10, 20]);
 });
 
+it("keeps reasoning span edits in the existing undo and redo history", async () => {
+  let disk = "[]";
+  vi.stubGlobal("window", {
+    argDesktop: {
+      readLibrary: async () => disk,
+      writeLibrary: async (_owner: string, content: string) => {
+        disk = content;
+      },
+    },
+  });
+  const workbench = useWorkbench();
+  await workbench.load("owner");
+  workbench.add("文书", base);
+  const adjusted: ArgumentDocument = {
+    ...workbench.active.value!.document,
+    source: {
+      ...workbench.active.value!.document.source,
+      reasoningSpan: [0, 2],
+    },
+  };
+  workbench.edit(adjusted, "调整理由范围");
+  expect(workbench.active.value?.document.source.reasoningSpan).toEqual([0, 2]);
+  const undone = workbench.travel("undo");
+  expect(undone).toMatchObject({ label: "调整理由范围" });
+  expect(workbench.active.value?.document.source.reasoningSpan).toEqual([0, 5]);
+  const redone = workbench.travel("redo", undone!.token);
+  expect(redone).toMatchObject({ label: "调整理由范围" });
+  expect(workbench.active.value?.document.source.reasoningSpan).toEqual([0, 2]);
+});
+
 it("places a new relation close to its operands without covering nearby nodes", () => {
   const closeDoc: ArgumentDocument = {
     ...base,

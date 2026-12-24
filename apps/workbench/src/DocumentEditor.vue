@@ -43,6 +43,7 @@ import {
 import {
   applyReadingAnchor,
   captureReadingAnchor,
+  selectSourceRange,
   sourceOffsetForNode,
   visibleSelectionRect,
   type ReadingAnchor,
@@ -171,6 +172,9 @@ const contextPrefix = computed(() =>
 );
 const contextSuffix = computed(() =>
   sourcePoints.value.slice(reasoningSpan.value[1]).join(""),
+);
+const hasReasoningRange = computed(
+  () => reasoningSpan.value[1] > reasoningSpan.value[0],
 );
 
 const sourceRuns = computed(() => {
@@ -1063,16 +1067,21 @@ function addAnnotation() {
 
 function setReasoning() {
   if (!selection.value || props.locked || !canEdit.value) return;
-  const span = selection.value;
+  const span: Span = [selection.value[0], selection.value[1]];
+  if (span[0] === reasoningSpan.value[0] && span[1] === reasoningSpan.value[1])
+    return;
+  const scrollTop = paper.value?.scrollTop ?? 0;
   emit(
     "edit",
     { ...props.doc, source: { ...props.doc.source, reasoningSpan: span } },
     "调整理由范围",
   );
-  fullText.value = false;
-  clearSourceSelection();
+  emit("notice", "已更新理由范围");
   void nextTick(() => {
-    if (paper.value) paper.value.scrollTop = 0;
+    if (!paper.value) return;
+    paper.value.scrollTop = scrollTop;
+    if (selectSourceRange(paper.value, span)) syncSelectionFromDOM();
+    else clearSourceSelection();
   });
 }
 
@@ -2719,7 +2728,6 @@ onBeforeUnmount(() => {
           {{ doc.metadata.caseNumber }}
         </div>
         <template v-if="fullText && contextPrefix">
-          <div class="context-label">理由前原文</div>
           <div
             v-if="editing"
             ref="prefixEl"
@@ -2742,6 +2750,14 @@ onBeforeUnmount(() => {
             aria-label="理由前原文"
             v-text="contextPrefix"
           ></div>
+          <div
+            v-if="hasReasoningRange"
+            class="context-label context-label-reasoning"
+            role="separator"
+            aria-label="裁判理由开始"
+          >
+            裁判理由
+          </div>
         </template>
         <div
           v-if="editing"
@@ -2787,7 +2803,14 @@ onBeforeUnmount(() => {
           >
         </div>
         <template v-if="fullText && contextSuffix">
-          <div class="context-label context-label-after">理由后原文</div>
+          <div
+            v-if="hasReasoningRange"
+            class="context-label context-label-after"
+            role="separator"
+            aria-label="理由后原文区域"
+          >
+            理由后原文
+          </div>
           <div
             v-if="editing"
             ref="suffixEl"
