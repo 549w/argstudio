@@ -16,7 +16,16 @@ export function wechatFixture(onTestFinished: (fn: () => void) => void) {
   const original = globalThis.fetch;
   const key = randomBytes(16);
   let count = 0;
-  const hooks: { duringIssue?: () => Promise<void> } = {};
+  const codes: Array<{
+    scene: string;
+    page: string;
+    envVersion: string;
+    checkPath: boolean;
+  }> = [];
+  const hooks: {
+    duringIssue?: () => Promise<void>;
+    codeError?: number | "throw";
+  } = {};
   vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
     const url = new URL(input);
     if (url.hostname === "127.0.0.1") return original(input, options);
@@ -30,10 +39,27 @@ export function wechatFixture(onTestFinished: (fn: () => void) => void) {
       });
     }
     if (
-      url.pathname !== "/cgi-bin/message/wxopen/activityid/create" ||
-      url.searchParams.get("access_token") !== "test-only"
-    )
-      throw Error("unknown adapter");
+      url.pathname === "/wxa/getwxacodeunlimit" ||
+      url.pathname === "/cgi-bin/message/wxopen/activityid/create"
+    ) {
+      if (url.searchParams.get("access_token") !== "test-only")
+        throw Error("unknown adapter");
+    } else throw Error("unknown adapter");
+    if (url.pathname === "/wxa/getwxacodeunlimit") {
+      const body = JSON.parse(String(options.body));
+      codes.push({
+        scene: body.scene,
+        page: body.page,
+        envVersion: body.env_version,
+        checkPath: body.check_path,
+      });
+      if (hooks.codeError === "throw") throw Error("code network failure");
+      if (typeof hooks.codeError === "number")
+        return Response.json({ errcode: hooks.codeError, errmsg: "fixture" });
+      return new Response(Buffer.from("mini-code"), {
+        headers: { "Content-Type": "image/png" },
+      });
+    }
     const activity_id = "private-" + ++count;
     await hooks.duringIssue?.();
     return Response.json({
@@ -57,6 +83,7 @@ export function wechatFixture(onTestFinished: (fn: () => void) => void) {
     proof,
     key,
     hooks,
+    codes,
     get count() {
       return count;
     },

@@ -1,19 +1,48 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { digest, requireThat, type Db } from "./db.ts";
-import { get, post, type Context } from "./http.ts";
-import { issueSession, deviceLab } from "./identity.ts";
+import { get, OutsideTransaction, post, type Context } from "./http.ts";
+import { deviceLoginMode, issueSession } from "./identity.ts";
+import { createDeviceCode } from "./wechat-code.ts";
 
-// DD-026 candidate only. Do not enable this route for a deployed database
-// or for a listener reachable outside the local integration environment.
-async function isolated(db: Db) {
-  requireThat(
-    deviceLab() &&
+async function allowed(db: Db) {
+  const mode = deviceLoginMode();
+  requireThat(mode !== "off", 503, "PROVIDER_UNAVAILABLE");
+  if (mode === "isolated") {
+    requireThat(
       (await db.query("select current_database() as name")).rows[0].name ===
         "arg_test",
-    503,
-    "PROVIDER_UNAVAILABLE",
-  );
+      503,
+      "PROVIDER_UNAVAILABLE",
+    );
+    return;
+  }
+  requireThat(process.env.WECHAT_APP_ID?.trim(), 503, "PROVIDER_UNAVAILABLE");
+}
+
+function currentApp() {
+  return process.env.WECHAT_APP_ID?.trim() || null;
+}
+
+async function liveWechatActor(db: Db, session: string, lock?: "share") {
+  const row = (
+    await db.query(
+      lock === "share"
+        ? `select s.actor from sessions s
+           join people p on p.id=s.actor
+           join wechat_issuer w on w.app=split_part(p.wechat,':',1)
+           where s.digest=$1 and s.channel='wechat' and s.expires>clock_timestamp()
+             and w.app not in ('','lab') and ($2::text is null or w.app=$2)
+           for share of s`
+        : `select s.actor from sessions s
+           join people p on p.id=s.actor
+           join wechat_issuer w on w.app=split_part(p.wechat,':',1)
+           where s.digest=$1 and s.channel='wechat' and s.expires>clock_timestamp()
+             and w.app not in ('','lab') and ($2::text is null or w.app=$2)`,
+      [session, currentApp()],
+    )
+  ).rows[0];
+  return row?.actor as string | undefined;
 }
 
 const credentials = z.strictObject({
@@ -23,16 +52,9 @@ const credentials = z.strictObject({
 type Credentials = z.infer<typeof credentials>;
 
 async function pendingPhone({ db, params, token }: Context) {
-  await isolated(db);
+  await allowed(db);
   const phone = digest(token);
-  requireThat(
-    (
-      await db.query(
-        "select 1 from sessions s join people p on p.id=s.actor join wechat_issuer w on w.app=split_part(p.wechat,':',1) where s.digest=$1 and s.channel='wechat' and w.app<>'' and s.expires>clock_timestamp()",
-        [phone],
-      )
-    ).rowCount,
-  );
+  requireThat(await liveWechatActor(db, phone));
   const request = (
     await db.query(
       'select client,code,expires as "expiresAt" from device_logins where id=$1 and phone is null and expires>clock_timestamp() for update',
@@ -44,7 +66,7 @@ async function pendingPhone({ db, params, token }: Context) {
 }
 
 async function claim(db: Db, body: Credentials) {
-  await isolated(db);
+  await allowed(db);
   const row = (
     await db.query(
       "select phone from device_logins where id=$1 and secret=$2 and expires>clock_timestamp() for update",
@@ -61,24 +83,33 @@ export const deviceLogin = [
     "startDeviceLogin",
     z.strictObject({ client: z.enum(["web", "electron"]) }),
     async ({ db }, { client }) => {
-      await isolated(db);
+      await allowed(db);
       const requestId = randomBytes(16).toString("hex");
       const pollToken = randomBytes(32).toString("hex");
       const code = String(randomInt(1000000)).padStart(6, "0");
-      await db.query("delete from device_logins where expires<=now()");
-      const row = (
-        await db.query(
-          "insert into device_logins(id,secret,client,code,expires) values($1,$2,$3,$4,clock_timestamp()+interval '2 minutes') returning expires",
-          [requestId, digest(pollToken), client, code],
-        )
-      ).rows[0];
-      return {
-        requestId,
-        pollToken,
-        client,
-        code,
-        expiresAt: row.expires.toISOString(),
-      };
+      return new OutsideTransaction(
+        "",
+        () => createDeviceCode(requestId),
+        async (fresh, qrImage) => {
+          requireThat(qrImage, 503, "PROVIDER_UNAVAILABLE");
+          await allowed(fresh);
+          await fresh.query("delete from device_logins where expires<=now()");
+          const row = (
+            await fresh.query(
+              "insert into device_logins(id,secret,client,code,expires) values($1,$2,$3,$4,clock_timestamp()+interval '2 minutes') returning expires",
+              [requestId, digest(pollToken), client, code],
+            )
+          ).rows[0];
+          return {
+            requestId,
+            pollToken,
+            client,
+            code,
+            expiresAt: row.expires.toISOString(),
+            qrImage,
+          };
+        },
+      );
     },
   ),
   get(
@@ -124,13 +155,8 @@ export const deviceLogin = [
       if (!phone) return { status: "pending" };
       // Lock the source session until consumption commits. Concurrent logout
       // either invalidates the request or follows a completed exchange.
-      const source = (
-        await db.query(
-          "select actor from sessions where digest=$1 and channel='wechat' and expires>clock_timestamp() for share",
-          [phone],
-        )
-      ).rows[0];
-      requireThat(source, 410, "UNAVAILABLE");
+      const actor = await liveWechatActor(db, phone, "share");
+      requireThat(actor, 410, "UNAVAILABLE");
       const consumed = await db.query(
         "delete from device_logins where id=$1 and expires>clock_timestamp()",
         [body.requestId],
@@ -138,7 +164,7 @@ export const deviceLogin = [
       requireThat(consumed.rowCount, 410, "UNAVAILABLE");
       return {
         status: "approved",
-        session: await issueSession(db, source.actor),
+        session: await issueSession(db, actor),
       };
     },
   ),

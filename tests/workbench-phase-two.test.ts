@@ -183,6 +183,62 @@ it("keeps a device session across reload and drops it on logout or expiry", asyn
   expect(readLibrary).toHaveBeenCalledWith("local");
 });
 
+it("stores an Electron session through the encrypted desktop bridge", async () => {
+  vi.stubGlobal("sessionStorage", undefined);
+  const calls: string[] = [];
+  let stored: string | null = null;
+  const readLibrary = vi.fn(async () => "[]");
+  vi.stubGlobal("window", {
+    argDesktop: {
+      readLibrary,
+      writeLibrary: vi.fn(async () => undefined),
+      readSession: vi.fn(async () => {
+        calls.push("read");
+        return stored;
+      }),
+      writeSession: vi.fn(async (token: string) => {
+        calls.push("write");
+        stored = token;
+        return true;
+      }),
+      clearSession: vi.fn(async () => {
+        calls.push("clear");
+        stored = null;
+      }),
+    },
+  });
+  const send = vi.fn(async (url: string) => {
+    switch (url) {
+      case "/api/me":
+        return Response.json({ id: session.id });
+      case "/api/tasks":
+      case "/api/assignments":
+        return Response.json([]);
+      case "/api/sessions/logout":
+        return Response.json({ ok: true });
+      default:
+        throw new Error(`Unexpected request ${url}`);
+    }
+  });
+  vi.stubGlobal("fetch", send);
+
+  const first = useWorkbench();
+  await first.signInDevice(session);
+  expect(stored).toBe(session.token);
+  expect(calls).toContain("write");
+
+  const restored = useWorkbench();
+  await restored.restore();
+  expect(restored.owner.value).toBe(session.id);
+  expect(restored.token.value).toBe(session.token);
+  expect(calls).toContain("read");
+
+  await restored.signOut();
+  expect(stored).toBeNull();
+  expect(calls).toContain("clear");
+  expect(restored.token.value).toBe("");
+});
+
 it("does not request a receipt for an old submission with no operation ID", async () => {
   const send = vi.fn();
   vi.stubGlobal("fetch", send);

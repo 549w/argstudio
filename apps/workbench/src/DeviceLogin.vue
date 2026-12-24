@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from "vue";
-import qrcode from "qrcode-generator";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 
 type Session = Extract<
@@ -91,13 +90,16 @@ async function start() {
       return;
     }
     credentials = proof;
-    const code = qrcode(0, "M");
-    code.addData(value.requestId);
-    code.make();
+    if (!value.qrImage.startsWith("data:image/")) {
+      clear();
+      void api.cancelDeviceLogin(proof).catch(() => {});
+      message.value = "登录小程序码生成失败，请重新发起。";
+      return;
+    }
     request.value = {
       code: value.code,
       expiresAt: value.expiresAt,
-      image: code.createDataURL(5),
+      image: value.qrImage,
     };
     later(current);
   } catch (error) {
@@ -121,13 +123,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="stack">
-    <p>用 ARG 微信小程序扫描，核对设备和六位数字后确认。</p>
+    <p>用微信“扫一扫”打开 ARG 小程序，核对电脑上的设备类型和六位数字后确认。</p>
     <div v-if="request" class="stack">
       <img
         :src="request.image"
         width="180"
         height="180"
-        alt="电脑登录请求二维码"
+        alt="ARG 登录小程序码"
       />
       <strong>核对码 {{ request.code }}</strong>
       <small

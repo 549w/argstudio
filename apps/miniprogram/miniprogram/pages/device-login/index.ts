@@ -13,6 +13,16 @@ import {
 type State =
   "loading" | "logging" | "ready" | "deciding" | "login" | "done" | "failed";
 
+function readRequestId(query: Record<string, string | undefined>) {
+  const raw = query.scene || query.requestId || query.id;
+  if (typeof raw !== "string" || !raw) return "";
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 let requestSeq = 0;
 
 Page({
@@ -28,7 +38,7 @@ Page({
     canRetry: true,
   },
   onLoad(query: Record<string, string | undefined>) {
-    const requestId = query.requestId || query.id;
+    const requestId = readRequestId(query);
     if (!requestId) {
       this.setData({
         state: "failed",

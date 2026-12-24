@@ -1608,6 +1608,7 @@ export interface operations {
                         client: "web" | "electron";
                         code: string;
                         expiresAt: string;
+                        qrImage: string;
                     };
                 };
             };

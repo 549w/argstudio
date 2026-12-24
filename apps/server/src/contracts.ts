@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.10.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.11.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -300,6 +300,7 @@ const responses: Record<string, unknown> = {
     client: { type: "string", enum: ["web", "electron"] },
     code: str,
     expiresAt: str,
+    qrImage: str,
   }),
   inspectDeviceLogin: shape({
     client: { type: "string", enum: ["web", "electron"] },

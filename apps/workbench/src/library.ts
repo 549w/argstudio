@@ -38,6 +38,9 @@ export type LocalEntry = {
 export type DesktopHost = {
   readLibrary(owner: string): Promise<string | null>;
   writeLibrary(owner: string, content: string): Promise<void>;
+  readSession?: () => Promise<string | null>;
+  writeSession?: (token: string) => Promise<boolean>;
+  clearSession?: () => Promise<void>;
 };
 
 declare global {

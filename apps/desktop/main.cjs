@@ -1,6 +1,13 @@
 /* global require, __dirname, process, URL, Response, Headers, Buffer */
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, ipcMain, net, protocol } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  net,
+  protocol,
+  safeStorage,
+} = require("electron");
 const { createHash, randomUUID } = require("node:crypto");
 const { mkdir, readFile, rename, rm, writeFile } = require("node:fs/promises");
 const {
@@ -70,6 +77,51 @@ ipcMain.handle("arg:write-library", async (event, owner, content) => {
   } finally {
     await rm(temp, { force: true });
   }
+});
+
+function sessionPath(event) {
+  if (!event.senderFrame?.url.startsWith(origin + "/"))
+    throw new Error("Invalid session request");
+  return join(app.getPath("userData"), "session.bin");
+}
+
+ipcMain.handle("arg:read-session", async (event) => {
+  const path = sessionPath(event);
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    return safeStorage.decryptString(await readFile(path));
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle("arg:write-session", async (event, token) => {
+  const path = sessionPath(event);
+  if (
+    typeof token !== "string" ||
+    token.length < 16 ||
+    token.length > 512 ||
+    !safeStorage.isEncryptionAvailable()
+  )
+    return false;
+  const directory = app.getPath("userData");
+  await mkdir(directory, { recursive: true });
+  const temp = join(directory, randomUUID() + ".tmp");
+  try {
+    await writeFile(temp, safeStorage.encryptString(token), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await rename(temp, path);
+    return true;
+  } finally {
+    await rm(temp, { force: true });
+  }
+});
+
+ipcMain.handle("arg:clear-session", async (event) => {
+  const path = sessionPath(event);
+  await rm(path, { force: true });
 });
 
 function openWindow() {

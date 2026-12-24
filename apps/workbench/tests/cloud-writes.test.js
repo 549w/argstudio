@@ -451,7 +451,12 @@ it("does not connect a late approval after cancellation and revokes its session"
   const proof = { requestId: "synthetic-request", pollToken: "poll-proof" };
   vi.stubGlobal("fetch", async (url, init) => {
     if (url.endsWith("/sessions/device"))
-      return response({ ...proof, code: "123456", expiresAt: "2099-01-01" });
+      return response({
+        ...proof,
+        code: "123456",
+        expiresAt: "2099-01-01",
+        qrImage: "data:image/png;base64,AAAA",
+      });
     if (url.endsWith("/device/poll"))
       return new Promise((resolve) => {
         approve = resolve;
@@ -463,6 +468,13 @@ it("does not connect a late approval after cancellation and revokes its session"
   });
   mount(DeviceLogin, { client: "electron", busy: false, connect });
   button("发起微信确认").click();
+  await vi.waitFor(
+    () =>
+      expect(
+        root.querySelector('img[alt="ARG 登录小程序码"]')?.getAttribute("src"),
+      ).toBe("data:image/png;base64,AAAA"),
+    { timeout: 2500 },
+  );
   await vi.waitFor(() => expect(approve).toBeTypeOf("function"), {
     timeout: 2500,
   });

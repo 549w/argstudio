@@ -2348,6 +2348,19 @@ test("device login page shows leading-zero code and only submits an explicit dec
   expect(posts[1]).toEqual({ decision: "reject" });
   expect(second.data).toMatchObject({ state: "done", decision: "reject" });
 
+  const scanned = await getPage("deviceLogin");
+  await callPage(scanned, "onLoad", { scene: encodeURIComponent("req-1") });
+  expect(scanned.data).toMatchObject({
+    state: "loading",
+    requestId: "req-1",
+  });
+  await callPage(scanned, "load");
+  expect(scanned.data).toMatchObject({
+    state: "ready",
+    requestId: "req-1",
+    code: "000042",
+  });
+
   const missing = await getPage("deviceLogin");
   await callPage(missing, "onLoad", {});
   expect(missing.data).toMatchObject({

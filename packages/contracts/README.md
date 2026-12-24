@@ -1,5 +1,12 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.11.0**　正式采用“小程序扫码确认电脑登录”，仍使用迁移 018；文书 Schema 与既有权限边界不变。
+
+- 负责人已确定电脑端不采用微信开放平台网站应用 OAuth，也不要求 UnionID。`POST /sessions/device` 的响应新增 `qrImage`（`data:image/...;base64,...`）：服务端调用微信 `getwxacodeunlimit` 生成可直接被微信扫一扫打开 `pages/device-login/index` 的小程序码，`scene` 为一次性 `requestId`；不再返回仅编码 requestId 的普通二维码。
+- 服务端需配置 `WECHAT_APP_ID`、`WECHAT_APP_SECRET` 与微信令牌（`WECHAT_TOKEN_AUTO=on` 或 `WECHAT_ACCESS_TOKEN`），并用 `WECHAT_DEVICE_LOGIN=on` 正式启用（默认 `off`；`isolated` 仅本机 `arg_test` 联调）。小程序须已完成微信认证，`pages/device-login/index` 须存在于目标版本；否则平台拒绝生成小程序码（如 85412/41030），接口返回 503 `PROVIDER_UNAVAILABLE` 且不创建登录请求，不回退普通二维码。体验版/开发版可用 `WECHAT_DEVICE_CODE_ENV=trial|develop`，默认 `release`。
+- 生产 `GET /me` 等接口接受绑定当前 `WECHAT_APP_ID` 已核验微信用户的 `device` 会话；关闭 `WECHAT_DEVICE_LOGIN` 后既有 device 会话立即 401。确认人须持有同一应用的有效微信会话，服务端不接收客户端声明的用户 ID。`pollToken` 仍只留电脑内存。
+- 小程序通过 `onLoad` 的 `query.scene`（`decodeURIComponent`）取得 `requestId`。Web 端会话令牌保存在 `sessionStorage`（关闭标签页清除）；Electron 经系统安全存储加密持久化，安全存储不可用时只保留内存会话。退出或 401 后清除。
+
 **契约 0.10.0**　增量补充工作台三项接口，迁移 018；文书 Schema 与既有字段不变，旧客户端可继续使用。
 
 - 学生用 GET `/assignments/{id}/events` 读取本人录制事件与下一序号 `{events, nextSeq}`，用于跨设备续录。事件结构 `Event` 在契约中显式定义，`replay.events` 同样引用。仅该分派的学生参与者可读，其他角色 403。
@@ -10,9 +17,9 @@
 
 ## 0.8.0 电脑确认候选流程与分享入口
 
-DD-026 尚待平台验证。仅在隔离库试用本人确认，正式环境和普通 Mock 对发起请求返回 503。路径中的 `{id}` 替换为当次 requestId。以下 1、3、4 的电脑请求均不带手机令牌。
+0.8.0 为候选流程，0.11.0 起已确认为正式路线（见文首），生产由 `WECHAT_DEVICE_LOGIN=on` 启用。路径中的 `{id}` 替换为当次 requestId。以下 1、3、4 的电脑请求均不带手机令牌。
 
-1. 电脑 POST `/sessions/device`，传 `{"client":"web"}` 或 `{"client":"electron"}`。展示用途、六位 code（保留前导零）和两分钟期限。二维码仅传 requestId。pollToken 仅留电脑内存，禁止进入链接、日志或二维码。
+1. 电脑 POST `/sessions/device`，传 `{"client":"web"}` 或 `{"client":"electron"}`。展示用途、六位 code（保留前导零）、两分钟期限与服务端生成的小程序码 `qrImage`。pollToken 仅留电脑内存，禁止进入链接、日志或二维码。
 2. 小程序先用微信换码得到本端会话，GET `/sessions/device/{id}`。请用户核对设备类型及两边数字，明确操作后 POST `/sessions/device/{id}/decision`，传 `{"decision":"approve"}` 或 `{"decision":"reject"}`。不传用户 ID。未登录 401，非微信会话 403。
 3. 电脑 POST `/sessions/device/poll`，传 `{requestId,pollToken}`。pending 时短暂等待，approved 时取得独立的 session。用两端各自的 GET `/me` 比较 id。单端退出 POST `/sessions/logout`，另一端已签发的会话继续有效。
 4. 用户取消时用相同请求体 POST `/sessions/device/cancel`。拒绝、取消、到期、消费过的请求、消费前手机退出及不匹配的轮询凭据统一按 410 结束。成功回包丢失需重新发起。关停时显示暂不可用，不切换到演示账号。
@@ -94,7 +101,7 @@ curl -H "$auth" "$url/assignments/a1"
 
 - 会话过期或微信登录码无效返回 401 UNAUTHENTICATED。保留邀请定位，重新取得微信登录码，登录后再次预览，等用户主动确认。
 - 微信暂时无法核验、缺少核验适配或身份来源有冲突返回 503 PROVIDER_UNAVAILABLE。提示稍后重新核验，保留入口，禁止退化为公开接受。错身份或无权返回 403 FORBIDDEN。过期、撤销或不存在的邀请返回 410 UNAVAILABLE。
-- [脱敏请求和响应](examples/handoff.json) 中的固定代码和令牌只用于 Mock。Mock 识别 demo-code 和 unverified，正式服务不接受测试身份。电脑端微信登录方式尚待核验，当前跨设备测试使用同一微信应用身份的核验替身。
+- [脱敏请求和响应](examples/handoff.json) 中的固定代码和令牌只用于 Mock。Mock 识别 demo-code 和 unverified，正式服务不接受测试身份。电脑端采用“小程序扫码确认设备”正式路线（契约 0.11.0）：服务端生成打开 ARG 小程序确认页的小程序码，手机上需已用微信登录并明确同意。
 
 ## 邀请、分派与恢复
 

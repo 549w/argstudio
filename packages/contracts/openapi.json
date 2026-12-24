@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "paths": {
     "/sessions/wechat": {
@@ -161,6 +161,9 @@
                     },
                     "expiresAt": {
                       "type": "string"
+                    },
+                    "qrImage": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -168,7 +171,8 @@
                     "pollToken",
                     "client",
                     "code",
-                    "expiresAt"
+                    "expiresAt",
+                    "qrImage"
                   ]
                 }
               }

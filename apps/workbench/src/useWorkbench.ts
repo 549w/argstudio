@@ -22,6 +22,11 @@ import {
 } from "./library";
 import type { Assignment } from "./taskParticipation";
 import { recordCheckpoint } from "./cloudRecording";
+import {
+  clearSessionToken,
+  loadSessionToken,
+  saveSessionToken,
+} from "./sessionStore";
 
 type HistoryEntry = {
   document: ArgumentDocument;
@@ -31,26 +36,6 @@ type HistoryEntry = {
 type History = { undo: HistoryEntry[]; redo: HistoryEntry[] };
 
 class SubmissionBlocked extends Error {}
-
-const SESSION_KEY = "arg.session.token";
-function rememberedSession() {
-  try {
-    return typeof sessionStorage === "undefined"
-      ? ""
-      : (sessionStorage.getItem(SESSION_KEY) ?? "");
-  } catch {
-    return "";
-  }
-}
-function rememberSession(value: string) {
-  try {
-    if (typeof sessionStorage === "undefined") return;
-    if (value) sessionStorage.setItem(SESSION_KEY, value);
-    else sessionStorage.removeItem(SESSION_KEY);
-  } catch {
-    // Storage may be unavailable; the in-memory session still works.
-  }
-}
 
 export function useWorkbench() {
   const library = ref<LocalEntry[]>([]);
@@ -474,10 +459,10 @@ export function useWorkbench() {
         applyCloudTasks(remote);
         deviceSession = expectedId !== undefined || remember;
         token.value = credential;
-        if (remember) rememberSession(credential);
+        if (remember) await saveSessionToken(credential);
       } catch (failure) {
         if (remember && failure instanceof ApiError && failure.status === 401)
-          rememberSession("");
+          await clearSessionToken();
         throw failure;
       }
     });
@@ -492,7 +477,7 @@ export function useWorkbench() {
   }
 
   async function restore() {
-    const saved = rememberedSession();
+    const saved = await loadSessionToken();
     if (saved) {
       await connect(saved, undefined, true);
       if (token.value === saved) return;
@@ -505,7 +490,7 @@ export function useWorkbench() {
   async function leaveSession() {
     deviceSession = false;
     token.value = "";
-    rememberSession("");
+    await clearSessionToken();
     assignments.value = [];
     cloudTasks.value = [];
     try {

@@ -3274,19 +3274,27 @@ pg.each([true, false])(
 pg(
   "device login requires live WeChat consent and consumes once under concurrent polling",
   async ({ onTestFinished }) => {
+    const platform = wechatFixture(onTestFinished);
     const { call, close, pool } = await setup({
       wechat: async (code) => ({ app: "mini", openid: code }),
     });
     onTestFinished(close);
-    onTestFinished(() => {
-      vi.unstubAllEnvs();
-    });
     vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
     const first = await call("/sessions/wechat", "", { code: "first" });
     const second = await call("/sessions/wechat", "", { code: "second" });
     const root = "/sessions/device";
     const start = () => call(root, "", { client: "electron" });
-    const { requestId, pollToken, client, code, expiresAt } = await start();
+    const { requestId, pollToken, client, code, expiresAt, qrImage } =
+      await start();
+    expect(qrImage).toBe(
+      "data:image/png;base64," + Buffer.from("mini-code").toString("base64"),
+    );
+    expect(platform.codes.at(-1)).toEqual({
+      scene: requestId,
+      page: "pages/device-login/index",
+      envVersion: "release",
+      checkPath: true,
+    });
     const secret = { requestId, pollToken };
     const path = root + "/" + requestId;
     const decision = path + "/decision";
@@ -3352,6 +3360,111 @@ pg(
     ]);
     vi.stubEnv("WECHAT_APP_ID", "lab");
     await call("/me", second.token, undefined, 401);
+  },
+);
+
+pg(
+  "production device login issues and verifies an independent device session",
+  async ({ onTestFinished }) => {
+    const platform = wechatFixture(onTestFinished);
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "on");
+    const root = "/sessions/device";
+    const phoneLogin = await call("/sessions/wechat", "", { code: "first" });
+    const live = await call(root, "", { client: "web" });
+    expect(live.qrImage.startsWith("data:image/png;base64,")).toBe(true);
+    expect(platform.codes.at(-1)).toEqual({
+      scene: live.requestId,
+      page: "pages/device-login/index",
+      envVersion: "release",
+      checkPath: true,
+    });
+    expect(await call(root + "/" + live.requestId, phoneLogin.token)).toEqual({
+      client: "web",
+      code: live.code,
+      expiresAt: live.expiresAt,
+    });
+    await call(root + "/" + live.requestId + "/decision", phoneLogin.token, {
+      decision: "approve",
+    });
+    const polled = await call(root + "/poll", "", {
+      requestId: live.requestId,
+      pollToken: live.pollToken,
+    });
+    const device = polled.session;
+    expect(device.id).toBe(phoneLogin.id);
+    expect(device.token).not.toBe(phoneLogin.token);
+    expect(
+      (
+        await pool.query("select channel from sessions where digest=$1", [
+          digest(device.token),
+        ])
+      ).rows[0].channel,
+    ).toBe("device");
+    expect(await call("/me", device.token)).toEqual(
+      await call("/me", phoneLogin.token),
+    );
+    expect(await call("/tasks", device.token)).toEqual([]);
+    const second = await call(root, "", { client: "electron" });
+    await call(
+      root + "/" + second.requestId + "/decision",
+      device.token,
+      { decision: "approve" },
+      403,
+    );
+    vi.stubEnv("WECHAT_APP_ID", "other-mini");
+    await call("/me", device.token, undefined, 401);
+    vi.stubEnv("WECHAT_APP_ID", "mini");
+    expect((await call("/me", device.token)).id).toBe(phoneLogin.id);
+    await call("/sessions/logout", phoneLogin.token, {});
+    expect((await call("/me", device.token)).id).toBe(phoneLogin.id);
+    await call("/sessions/logout", device.token, {});
+    await call("/me", device.token, undefined, 401);
+
+    platform.hooks.codeError = 85412;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rowsBefore = (
+      await pool.query("select count(*)::int n from device_logins")
+    ).rows[0].n;
+    await call(root, "", { client: "web" }, 503);
+    expect(
+      (await pool.query("select count(*)::int n from device_logins")).rows[0].n,
+    ).toBe(rowsBefore);
+    expect(JSON.stringify(warn.mock.calls)).toContain("85412");
+    warn.mockRestore();
+    delete platform.hooks.codeError;
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+    await call(root, "", { client: "web" }, 503);
+    vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+    vi.stubEnv("WECHAT_DEVICE_CODE_ENV", "trial");
+    const trial = await call(root, "", { client: "web" });
+    expect(platform.codes.at(-1)).toEqual({
+      scene: trial.requestId,
+      page: "pages/device-login/index",
+      envVersion: "trial",
+      checkPath: false,
+    });
+    vi.stubEnv("WECHAT_DEVICE_CODE_ENV", "release");
+
+    const again = await call("/sessions/wechat", "", { code: "first" });
+    const next = await call(root, "", { client: "electron" });
+    await call(root + "/" + next.requestId + "/decision", again.token, {
+      decision: "approve",
+    });
+    const secondDevice = (
+      await call(root + "/poll", "", {
+        requestId: next.requestId,
+        pollToken: next.pollToken,
+      })
+    ).session;
+    expect((await call("/me", secondDevice.token)).id).toBe(again.id);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "off");
+    await call("/me", secondDevice.token, undefined, 401);
+    await call(root, "", { client: "web" }, 503);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "on");
+    expect((await call("/me", secondDevice.token)).id).toBe(again.id);
   },
 );
 

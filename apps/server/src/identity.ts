@@ -12,13 +12,21 @@ export async function clearExpiredKeys(pool: Pool) {
 export function deviceLab() {
   const env = process.env;
   return (
-    env.WECHAT_DEVICE_LOGIN === "isolated" &&
     env.NODE_ENV !== "production" &&
     env.ARG_TEST_PG === "1" &&
     env.PGDATABASE === "arg_test" &&
     ["127.0.0.1", "localhost"].includes(env.PGHOST ?? "") &&
     ["127.0.0.1", "localhost"].includes(env.HOST ?? "127.0.0.1")
   );
+}
+export function deviceLoginMode(): "off" | "isolated" | "on" {
+  const value = process.env.WECHAT_DEVICE_LOGIN?.trim();
+  if (value === "on") return "on";
+  if (value === "isolated" && deviceLab()) return "isolated";
+  return "off";
+}
+export function deviceLoginEnabled() {
+  return deviceLoginMode() !== "off";
 }
 export async function identify(
   db: Db,
@@ -29,7 +37,7 @@ export async function identify(
   // Restoring a lab database must never turn simulated phone sessions into production ones.
   const query = `select s.actor,s.channel from sessions s
     where s.digest=$1 and s.expires>now()
-    and ($2::text is null or (s.channel='wechat' and exists (
+    and ($2::text is null or (s.channel in ('wechat','device') and exists (
       select 1 from people p join wechat_issuer w on w.app=split_part(p.wechat,':',1)
       where p.id=s.actor and w.app=$2 and w.app not in ('','lab')
     )))`;
@@ -40,7 +48,7 @@ export async function identify(
     ])
   ).rows[0];
   requireThat(
-    token && s && (s.channel !== "device" || deviceLab()),
+    token && s && (s.channel !== "device" || deviceLoginEnabled()),
     401,
     "UNAUTHENTICATED",
   );

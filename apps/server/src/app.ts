@@ -54,11 +54,8 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
         if (!(action instanceof OutsideTransaction)) return action;
         const result = await action.perform();
         const completed = await transaction(pool, async (db) => {
-          requireThat(
-            (await identify(db, token)) === action.actor,
-            401,
-            "UNAUTHENTICATED",
-          );
+          const actor = isPublic(route.name) ? "" : await identify(db, token);
+          requireThat(actor === action.actor, 401, "UNAUTHENTICATED");
           return action.finish(db, result);
         });
         // A failed job must commit its status before the HTTP error is raised.
