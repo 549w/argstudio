@@ -104,10 +104,13 @@ const view = ref<
 >("elements");
 const selected = ref<string | null>(null);
 const multiSelected = ref<string[]>([]);
-const listMulti = ref<"elements" | "relations" | null>(null);
+const multiMode = ref(false);
+const canvasMode = ref<"select" | "pan">("select");
 const paper = ref<HTMLElement>();
 const reading = ref<HTMLElement>();
 const editingEl = ref<HTMLElement>();
+const prefixEl = ref<HTMLElement>();
+const suffixEl = ref<HTMLElement>();
 const graph = ref<InstanceType<typeof ArgumentCanvas>>();
 const fullText = ref(false);
 const selection = ref<Span | null>(null);
@@ -115,6 +118,8 @@ const selectionRect = ref<SelectionRect | null>(null);
 const overlapChoices = ref<string[]>([]);
 const editing = ref(false);
 const sourceText = ref("");
+const prefixText = ref("");
+const suffixText = ref("");
 const originalText = ref("");
 const editConfirmCancel = ref(false);
 const layoutBusy = ref(false);
@@ -131,6 +136,7 @@ const relationComposer = ref<{
 } | null>(null);
 const deriveOpen = ref(false);
 const deriveTitle = ref("");
+const deriveTitleTouched = ref(false);
 const deriveChoice = ref("");
 const deriveVersion = ref("");
 const menuEl = ref<HTMLElement>();
@@ -252,6 +258,14 @@ const selectionSummaryText = computed(() => {
   }`;
 });
 const fields = computed(() => metadataFields[props.doc.metadata.kind] ?? {});
+const markTones = computed(() => {
+  const tones = new Map<string, number>();
+  annotations.value.forEach((item, index) => tones.set(item.id, index % 6));
+  return tones;
+});
+function toneFor(id: string) {
+  return markTones.value.get(id) ?? 0;
+}
 const notationLocked = computed(() => isNotationLocked(props.doc));
 const notationChoices = computed(() => props.notations ?? []);
 const deriveNotationSpec = computed<ArgumentDocument["notation"] | null>(() => {
@@ -275,6 +289,23 @@ const deriveSameNotation = computed(
     JSON.stringify(deriveNotationSpec.value) ===
       JSON.stringify(props.doc.notation),
 );
+const deriveNotationLabel = computed(() => {
+  const notation = deriveNotationSpec.value;
+  if (!notation) return "";
+  const version = notationVersionLabel(notation.version);
+  const choice = notationChoices.value.find(
+    ({ notation: candidate }) =>
+      JSON.stringify(candidate) === JSON.stringify(notation),
+  );
+  return choice && choice.id !== "builtin:default"
+    ? choice.name
+    : `规范 ${version}`;
+});
+const deriveSuggestedTitle = computed(() => {
+  const suffix = deriveNotationLabel.value;
+  if (!suffix) return `${props.title} · 新规范`;
+  return `${props.title} · ${suffix}`;
+});
 
 const selectionInfo = computed<{
   status: "none" | "valid" | "empty" | "outside" | "unavailable";
@@ -336,8 +367,14 @@ const selectionToolbarStyle = computed(() => {
   return { left: `${left}px`, top: `${top}px` };
 });
 
+const editedFullText = computed(
+  () =>
+    (fullText.value ? prefixText.value : contextPrefix.value) +
+    sourceText.value +
+    (fullText.value ? suffixText.value : contextSuffix.value),
+);
 const editImpact = computed(() =>
-  editing.value ? revisionImpact(props.doc, sourceText.value) : null,
+  editing.value ? revisionImpact(props.doc, editedFullText.value) : null,
 );
 const editImpactText = computed(() =>
   editImpact.value ? describeRevisionImpact(editImpact.value) : "",
@@ -460,6 +497,12 @@ const menuItems = computed<MenuItem[]>(() => {
     const items: MenuItem[] = [];
     if (!props.readonly)
       items.push({
+        label: "新建关系…",
+        icon: "plus",
+        action: () => openBlankRelation(),
+      });
+    if (!props.readonly)
+      items.push({
         label: "自动排版",
         icon: "sparkle",
         disabled: layoutBusy.value,
@@ -522,7 +565,7 @@ const menuItems = computed<MenuItem[]>(() => {
           action: () => openLabelEditor(id, x, y),
         },
         {
-          label: "建立关系…",
+          label: "新建关系…",
           icon: "link",
           action: () => openRelationComposer("S", [id]),
         },
@@ -646,7 +689,7 @@ function clearObjectSelection() {
 function clearAllSelection() {
   clearObjectSelection();
   clearSourceSelection();
-  listMulti.value = null;
+  multiMode.value = false;
   closeMenu();
   closeQuickEditor();
 }
@@ -742,7 +785,8 @@ function onGlobalPointerDown(event: PointerEvent) {
     target.closest(".context-menu") ||
     target.closest(".quick-editor") ||
     target.closest(".selection-toolbar") ||
-    target.closest(".source-toolbar")
+    target.closest(".source-toolbar") ||
+    target.closest(".list-action-bar")
   )
     return;
   closeMenu();
@@ -861,11 +905,11 @@ function select(
   from: "source" | "list" | "graph" | "diagnostic",
   additive = false,
 ) {
-  if (from !== "list" && listMulti.value) listMulti.value = null;
   if (additive) {
     toggleMultiSelection(id);
     return;
   }
+  if (from !== "list" && multiMode.value) multiMode.value = false;
   overlapChoices.value = [];
   selected.value = id;
   multiSelected.value = [id];
@@ -882,26 +926,22 @@ function select(
 function switchView(
   next: "elements" | "relations" | "diagnostics" | "metadata" | "notation",
 ) {
-  if (next !== view.value) listMulti.value = null;
   view.value = next;
 }
 
 function startListMulti() {
   if (!canEdit.value) return;
   if (view.value !== "elements" && view.value !== "relations") return;
-  const scope = view.value;
-  listMulti.value = scope;
-  const inScope =
-    scope === "elements" ? annotationIds.value : relationIds.value;
-  const kept = multiSelected.value.filter((id) => inScope.has(id));
-  multiSelected.value = kept;
-  selected.value = kept.at(-1) ?? null;
+  multiMode.value = true;
+  if (!multiSelected.value.length && selected.value)
+    multiSelected.value = [selected.value];
+  selected.value = multiSelected.value.at(-1) ?? null;
   closeSelectionOverlays();
 }
 
 function exitListMulti() {
-  if (!listMulti.value) return;
-  listMulti.value = null;
+  if (!multiMode.value) return;
+  multiMode.value = false;
   const primary =
     selected.value && multiSelected.value.includes(selected.value)
       ? selected.value
@@ -911,11 +951,18 @@ function exitListMulti() {
 }
 
 function onListRowClick(id: string) {
-  if (listMulti.value) {
+  if (multiMode.value) {
     toggleMultiSelection(id);
     return;
   }
   select(id, "list");
+}
+
+function clearSelectionInMultiMode() {
+  selected.value = null;
+  multiSelected.value = [];
+  overlapChoices.value = [];
+  closeSelectionOverlays();
 }
 
 function toggleMultiSelection(id: string) {
@@ -1079,6 +1126,32 @@ function readEditableText() {
   return normalizeSourceText(el.innerText ?? el.textContent ?? "");
 }
 
+function editableCaretOffset(el: HTMLElement, fallback: number) {
+  const chosen = window.getSelection();
+  if (!chosen?.rangeCount) return fallback;
+  const range = chosen.getRangeAt(0);
+  if (!el.contains(range.startContainer)) return fallback;
+  try {
+    const before = document.createRange();
+    before.selectNodeContents(el);
+    before.setEnd(range.startContainer, range.startOffset);
+    return Array.from(before.toString()).length;
+  } catch {
+    return fallback;
+  }
+}
+
+function onEditableInput() {
+  if (prefixEl.value)
+    prefixText.value = normalizeSourceText(
+      prefixEl.value.innerText ?? prefixEl.value.textContent ?? "",
+    );
+  if (suffixEl.value)
+    suffixText.value = normalizeSourceText(
+      suffixEl.value.innerText ?? suffixEl.value.textContent ?? "",
+    );
+}
+
 function scrollEditCaretToAnchor(
   el: HTMLElement,
   container: HTMLElement,
@@ -1111,34 +1184,69 @@ function startEdit() {
   editStartAnchor = paper.value ? captureReadingAnchor(paper.value) : null;
   editStartScroll = paper.value?.scrollTop ?? 0;
   originalText.value = props.doc.source.text;
-  sourceText.value = props.doc.source.text;
+  const text = sourcePoints.value.slice(...reasoningSpan.value).join("");
+  sourceText.value = text;
+  prefixText.value = contextPrefix.value;
+  suffixText.value = contextSuffix.value;
   editConfirmCancel.value = false;
   editing.value = true;
   void nextTick(() => {
     const el = editingEl.value;
     if (!el) return;
-    el.textContent = props.doc.source.text;
-    el.focus({ preventScroll: true });
-    const point = Math.min(
-      editStartAnchor?.offset ?? 0,
-      Array.from(props.doc.source.text).length,
-    );
-    placeCaret(el, point);
-    if (paper.value) {
-      if (editStartAnchor)
-        scrollEditCaretToAnchor(
-          el,
-          paper.value,
-          point,
-          editStartAnchor.screenY,
-        );
-      else paper.value.scrollTop = editStartScroll;
+    el.textContent = text;
+    if (prefixEl.value) prefixEl.value.textContent = contextPrefix.value;
+    if (suffixEl.value) suffixEl.value.textContent = contextSuffix.value;
+    const [reasonStart, reasonEnd] = reasoningSpan.value;
+    let targetEl: HTMLElement = el;
+    let local = 0;
+    let anchored = false;
+    const prefixAnchor =
+      fullText.value &&
+      editStartAnchor?.blockFrom === 0 &&
+      contextPrefix.value &&
+      editStartAnchor.offset <= reasonStart;
+    const suffixAnchor =
+      fullText.value &&
+      editStartAnchor?.blockFrom === reasonEnd &&
+      contextSuffix.value;
+    if (prefixAnchor && prefixEl.value) {
+      targetEl = prefixEl.value;
+      local = Math.min(
+        editStartAnchor!.offset,
+        Array.from(contextPrefix.value).length,
+      );
+      anchored = true;
+    } else if (suffixAnchor && suffixEl.value) {
+      targetEl = suffixEl.value;
+      local = Math.min(
+        Math.max(0, editStartAnchor!.offset - reasonEnd),
+        Array.from(contextSuffix.value).length,
+      );
+      anchored = true;
+    } else if (editStartAnchor) {
+      local = Math.min(
+        Math.max(0, editStartAnchor.offset - reasonStart),
+        Array.from(text).length,
+      );
+      anchored = true;
     }
+    targetEl.focus({ preventScroll: true });
+    placeCaret(targetEl, local);
+    if (!paper.value) return;
+    if (editStartAnchor && anchored)
+      scrollEditCaretToAnchor(
+        targetEl,
+        paper.value,
+        local,
+        editStartAnchor.screenY,
+      );
+    else paper.value.scrollTop = editStartScroll;
   });
 }
 
 function onEditInput() {
   sourceText.value = readEditableText();
+  onEditableInput();
   editConfirmCancel.value = false;
 }
 
@@ -1167,10 +1275,19 @@ function pastePlain(event: ClipboardEvent) {
 function onEditKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
   const mod = event.metaKey || event.ctrlKey;
-  if (mod && event.key.toLowerCase() === "s") {
+  const key = event.key.toLowerCase();
+  if (mod && key === "s") {
     event.preventDefault();
     event.stopPropagation();
     applyText();
+    return;
+  }
+  if (mod && (key === "z" || key === "y")) {
+    event.preventDefault();
+    event.stopPropagation();
+    const redo = key === "y" || event.shiftKey;
+    document.execCommand(redo ? "redo" : "undo");
+    onEditInput();
     return;
   }
   if (event.key === "Escape") {
@@ -1180,32 +1297,111 @@ function onEditKeydown(event: KeyboardEvent) {
   }
 }
 
-function exitEdit(scroll = editStartScroll) {
+function exitEdit(
+  anchor: ReadingAnchor | null = editStartAnchor,
+  scroll = editStartScroll,
+) {
   editing.value = false;
   editConfirmCancel.value = false;
   originalText.value = "";
   sourceText.value = "";
+  prefixText.value = "";
+  suffixText.value = "";
   void nextTick(() => {
-    if (paper.value) paper.value.scrollTop = scroll;
-    reading.value?.focus({ preventScroll: true });
+    window.requestAnimationFrame(() => {
+      if (paper.value) {
+        if (anchor) applyReadingAnchor(paper.value, anchor);
+        else paper.value.scrollTop = scroll;
+      }
+      reading.value?.focus({ preventScroll: true });
+    });
   });
+}
+
+function caretRegion(el: HTMLElement, fallback: number) {
+  const anchorNode = window.getSelection()?.anchorNode ?? null;
+  if (
+    prefixEl.value &&
+    (prefixEl.value.contains(document.activeElement) ||
+      (anchorNode && prefixEl.value.contains(anchorNode)))
+  ) {
+    return {
+      region: "prefix" as const,
+      local: editableCaretOffset(prefixEl.value, 0),
+    };
+  }
+  if (
+    suffixEl.value &&
+    (suffixEl.value.contains(document.activeElement) ||
+      (anchorNode && suffixEl.value.contains(anchorNode)))
+  ) {
+    return {
+      region: "suffix" as const,
+      local: editableCaretOffset(suffixEl.value, 0),
+    };
+  }
+  return {
+    region: "reasoning" as const,
+    local: editableCaretOffset(el, fallback),
+  };
 }
 
 function applyText() {
   if (!editing.value) return;
-  const nextText = readEditableText();
+  const nextReasoning = readEditableText();
+  onEditableInput();
+  const nextPrefix = fullText.value ? prefixText.value : contextPrefix.value;
+  const nextSuffix = fullText.value ? suffixText.value : contextSuffix.value;
+  const nextText = nextPrefix + nextReasoning + nextSuffix;
   if (nextText === originalText.value) {
     exitEdit();
     return;
   }
+  const reasonStart = reasoningSpan.value[0];
+  const caret = editingEl.value
+    ? caretRegion(
+        editingEl.value,
+        editStartAnchor ? Math.max(0, editStartAnchor.offset - reasonStart) : 0,
+      )
+    : { region: "reasoning" as const, local: 0 };
   try {
-    const next = reviseTextTo(props.doc, nextText, crypto.randomUUID());
+    let next = reviseTextTo(props.doc, nextText, crypto.randomUUID());
+    const nextPrefixLength = Array.from(nextPrefix).length;
+    const nextReasoningLength = Array.from(nextReasoning).length;
+    if (nextReasoningLength > 0) {
+      next = {
+        ...next,
+        source: {
+          ...next.source,
+          reasoningSpan: [
+            nextPrefixLength,
+            nextPrefixLength + nextReasoningLength,
+          ],
+        },
+      };
+    }
+    const [nextStart, nextEnd] = next.source.reasoningSpan;
+    const nextLength = Array.from(next.source.text).length;
+    const anchor =
+      caret.region === "prefix"
+        ? {
+            offset: Math.min(caret.local, nextStart),
+            screenY: editStartAnchor?.screenY ?? 0,
+          }
+        : caret.region === "suffix"
+          ? {
+              offset: nextEnd + Math.min(caret.local, nextLength - nextEnd),
+              screenY: editStartAnchor?.screenY ?? 0,
+            }
+          : {
+              offset: nextStart + Math.min(caret.local, nextReasoningLength),
+              screenY: editStartAnchor?.screenY ?? 0,
+            };
     if (next !== props.doc) {
       emit("edit", next, "修改原文");
       emit("undoNotice", "已应用原文修订");
     }
-    const scroll = paper.value?.scrollTop ?? editStartScroll;
-    exitEdit(scroll);
+    exitEdit(anchor);
   } catch (error) {
     report(error);
   }
@@ -1213,7 +1409,9 @@ function applyText() {
 
 function cancelEdit() {
   if (!editing.value) return;
-  if (readEditableText() !== originalText.value && !editConfirmCancel.value) {
+  onEditableInput();
+  const nextText = editedFullText.value;
+  if (nextText !== originalText.value && !editConfirmCancel.value) {
     editConfirmCancel.value = true;
     return;
   }
@@ -1332,7 +1530,7 @@ function createRelation(
   selected.value = id;
   multiSelected.value = [id];
   view.value = "relations";
-  listMulti.value = null;
+  multiMode.value = false;
   overlapChoices.value = [];
   emit("undoNotice", options.notice ?? `已新建关系 ${expressionLabel}`);
   if (options.edit && options.point)
@@ -1504,7 +1702,7 @@ function openLabelEditor(id: string, x: number, y: number) {
   closeMenu();
   selectForEdit(id);
   view.value = "elements";
-  listMulti.value = null;
+  multiMode.value = false;
   selection.value = null;
   selectionRect.value = null;
   quickEditor.value = { type: "label", id, x, y };
@@ -1515,7 +1713,7 @@ function openRelationEditor(id: string, x: number, y: number) {
   closeMenu();
   selectForEdit(id);
   view.value = "relations";
-  listMulti.value = null;
+  multiMode.value = false;
   selection.value = null;
   selectionRect.value = null;
   quickEditor.value = { type: "relation", id, x, y };
@@ -1526,7 +1724,7 @@ function onCanvasSelect(id: string, additive: boolean) {
 }
 
 function onCanvasSelectRange(ids: string[], additive: boolean) {
-  listMulti.value = null;
+  multiMode.value = false;
   closeSelectionOverlays();
   overlapChoices.value = [];
   if (!ids.length) {
@@ -1540,13 +1738,13 @@ function onCanvasSelectRange(ids: string[], additive: boolean) {
 }
 
 function onCanvasClear() {
-  listMulti.value = null;
+  multiMode.value = false;
   clearObjectSelection();
   closeSelectionOverlays();
 }
 
 function onCanvasContextMenu(target: CanvasMenuTarget) {
-  if (listMulti.value) listMulti.value = null;
+  if (multiMode.value) multiMode.value = false;
   if (target.target === "blank") {
     openMenuAt({ kind: "blank", source: "canvas", x: target.x, y: target.y });
     return;
@@ -1595,7 +1793,7 @@ function openListMenu(event: Event, id: string) {
   const rect = element.getBoundingClientRect();
   const x = mouse.clientX || rect.right - 8;
   const y = mouse.clientY || rect.bottom;
-  if (listMulti.value) {
+  if (multiMode.value) {
     if (!multiSelected.value.includes(id)) toggleMultiSelection(id);
     else if (selected.value !== id) selected.value = id;
   } else if (!multiSelected.value.includes(id)) {
@@ -1767,9 +1965,12 @@ function openDerive() {
   const alternative = notationChoices.value.find(
     ({ notation }) => JSON.stringify(notation) !== current,
   );
-  deriveTitle.value = `${props.title}（新规范）`;
   deriveChoice.value = alternative?.id ?? "__custom__";
-  deriveVersion.value = `local-${crypto.randomUUID().slice(0, 8)}`;
+  deriveVersion.value = alternative
+    ? ""
+    : `local-${crypto.randomUUID().slice(0, 8)}`;
+  deriveTitleTouched.value = false;
+  deriveTitle.value = deriveSuggestedTitle.value;
   deriveOpen.value = true;
 }
 
@@ -1777,11 +1978,16 @@ function confirmDerive() {
   const notation = deriveNotationSpec.value;
   if (!notation || deriveSameNotation.value) return;
   emit("derive", {
-    title: deriveTitle.value.trim() || `${props.title}（新规范）`,
+    title: deriveTitle.value.trim() || deriveSuggestedTitle.value,
     document: documentFromSource(props.doc, notation),
   });
   deriveOpen.value = false;
 }
+
+watch(deriveNotationSpec, () => {
+  if (deriveOpen.value && !deriveTitleTouched.value)
+    deriveTitle.value = deriveSuggestedTitle.value;
+});
 
 async function exportFile(event: Event) {
   const select = event.target as HTMLSelectElement;
@@ -1933,21 +2139,23 @@ onBeforeUnmount(() => {
           v-if="
             canEdit &&
             (view === 'elements' || view === 'relations') &&
-            !listMulti
+            !multiMode
           "
-          class="quiet btn-sm"
-          title="多选当前列表对象"
+          class="quiet btn-sm multi-entry"
+          title="进入多选模式，可跨命题与关系选择"
           @click="startListMulti"
         >
-          <AppIcon name="check" :size="13" />
+          <AppIcon name="list-checks" :size="14" />
           <span class="btn-text">多选</span>
         </button>
         <button
-          v-else-if="listMulti"
-          class="quiet btn-sm"
-          title="退出多选"
+          v-else-if="multiMode"
+          class="btn-sm multi-entry active"
+          title="完成多选"
+          :aria-pressed="true"
           @click="exitListMulti"
         >
+          <AppIcon name="check" :size="13" />
           完成
         </button>
       </div>
@@ -1983,44 +2191,86 @@ onBeforeUnmount(() => {
           规范
         </button>
       </nav>
-      <div v-if="listMulti" class="multi-bar" aria-label="多选操作">
-        <div class="multi-chips">
-          <span class="multi-count">已选 {{ multiSelected.length }} 项</span>
-          <span v-for="id in multiSelected" :key="id" class="multi-chip">{{
-            names.get(id) ?? id
-          }}</span>
+      <div
+        v-if="multiMode && (view === 'elements' || view === 'relations')"
+        class="multi-bar"
+        aria-label="多选操作"
+      >
+        <div class="multi-summary" aria-live="polite">
+          <span class="multi-count">{{ selectionSummaryText }}</span>
+          <div class="multi-chips">
+            <span
+              v-for="id in multiSelected"
+              :key="id"
+              class="multi-chip"
+              :class="{
+                relation: relationIds.has(id),
+                [`tone-${toneFor(id)}`]: annotationIds.has(id),
+              }"
+              >{{ names.get(id) ?? id }}</span
+            >
+            <span v-if="!multiSelected.length" class="multi-hint"
+              >点击列表行或复选框选择命题与关系，可跨标签页保留</span
+            >
+            <span v-else class="multi-hint">切换标签页保留所选</span>
+          </div>
         </div>
         <div class="compact-actions">
           <button
-            v-if="canEdit && composeKinds.length"
             class="primary btn-sm"
+            :disabled="!canEdit || !composeKinds.length"
             @click="startCompose($event)"
           >
-            创建关系…
+            <AppIcon name="plus" :size="13" />用所选新建关系…
           </button>
           <button
-            v-if="canEdit && multiSelected.length"
             class="quiet btn-sm danger"
+            :disabled="!canEdit || !multiSelected.length"
             @click="deleteSelected"
           >
             删除选中
           </button>
           <button
-            v-if="multiSelected.length"
             class="quiet btn-sm"
-            @click="clearObjectSelection"
+            :disabled="!multiSelected.length"
+            @click="clearSelectionInMultiMode"
           >
             清除选择
           </button>
         </div>
       </div>
+      <div
+        v-else-if="view === 'elements' && !multiMode"
+        class="list-action-bar"
+      >
+        <button
+          class="primary btn-sm"
+          :disabled="selectionInfo.status !== 'valid'"
+          :title="selectionInfo.reason"
+          @pointerdown.prevent
+          @click="addAnnotation"
+        >
+          <AppIcon name="plus" :size="14" />新建命题
+        </button>
+        <span class="list-hint inline">{{ selectionInfo.reason }}</span>
+      </div>
+      <div
+        v-else-if="view === 'relations' && !multiMode"
+        class="list-action-bar"
+      >
+        <button
+          class="primary btn-sm"
+          :disabled="!canEdit"
+          @click="openBlankRelation"
+        >
+          <AppIcon name="plus" :size="14" />新建关系
+        </button>
+        <span class="list-hint inline">从画布连接节点，或在此选择操作数</span>
+      </div>
       <div class="pane-body">
         <template v-if="view === 'elements'">
           <p v-if="!annotations.length" class="muted empty-message">
-            在原文中选中文字，再点“新建命题”。
-          </p>
-          <p v-else-if="listMulti === 'elements'" class="list-hint">
-            点击行或复选框切换选择，可创建关系、批量修改命题标签或删除
+            在原文中选中文字后，点击“新建命题”。
           </p>
           <div
             v-for="item in annotations"
@@ -2030,10 +2280,11 @@ onBeforeUnmount(() => {
             :class="{
               active: multiSelected.includes(item.id),
               multi: multiSelected.includes(item.id) && selected !== item.id,
+              [`tone-${toneFor(item.id)}`]: true,
             }"
           >
             <button
-              v-if="listMulti === 'elements'"
+              v-if="multiMode"
               class="row-multi-toggle"
               :class="{ selected: multiSelected.includes(item.id) }"
               :aria-pressed="multiSelected.includes(item.id)"
@@ -2076,19 +2327,8 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else-if="view === 'relations'">
-          <div v-if="!listMulti" class="compact-actions relation-create">
-            <button :disabled="!canEdit" @click="openBlankRelation">
-              <AppIcon name="plus" :size="14" />新建关系
-            </button>
-            <span class="list-hint inline">
-              从节点右侧连接点拖到另一对象，或在这里新建关系
-            </span>
-          </div>
           <p v-if="!doc.relations.length" class="muted empty-message">
-            在画布中从节点右侧的连接点拖到另一个对象，或在这里新建关系；在列表中多选后也可创建关系。
-          </p>
-          <p v-else-if="listMulti === 'relations'" class="list-hint">
-            点击行或复选框切换选择，可创建嵌套关系或批量删除
+            从画布节点的连接点拖到另一对象，或点击“新建关系”。
           </p>
           <div
             v-for="item in doc.relations"
@@ -2101,7 +2341,7 @@ onBeforeUnmount(() => {
             }"
           >
             <button
-              v-if="listMulti === 'relations'"
+              v-if="multiMode"
               class="row-multi-toggle"
               :class="{ selected: multiSelected.includes(item.id) }"
               :aria-pressed="multiSelected.includes(item.id)"
@@ -2349,27 +2589,34 @@ onBeforeUnmount(() => {
             <div class="inspector-heading">
               <strong>{{ selectionSummaryText }}</strong>
             </div>
-            <div class="multi-chips">
-              <span v-for="id in multiSelected" :key="id" class="multi-chip">{{
-                names.get(id) ?? id
-              }}</span>
+            <div v-if="!multiMode" class="multi-chips">
+              <span
+                v-for="id in multiSelected"
+                :key="id"
+                class="multi-chip"
+                :class="{
+                  relation: relationIds.has(id),
+                  [`tone-${toneFor(id)}`]: annotationIds.has(id),
+                }"
+                >{{ names.get(id) ?? id }}</span
+              >
             </div>
-            <div class="compact-actions">
+            <div v-if="!multiMode" class="compact-actions">
               <button
                 v-if="canEdit && composeKinds.length"
                 class="primary btn-sm"
                 @click="startCompose($event)"
               >
-                创建关系…
+                用所选新建关系…
               </button>
               <button
                 v-if="canEdit"
                 class="quiet btn-sm danger"
                 @click="deleteSelected"
               >
-                批量删除
+                删除选中
               </button>
-              <button class="quiet btn-sm" @click="clearObjectSelection">
+              <button class="quiet btn-sm" @click="clearSelectionInMultiMode">
                 清除选择
               </button>
             </div>
@@ -2436,18 +2683,12 @@ onBeforeUnmount(() => {
           </span>
         </template>
         <template v-else>
-          <button
-            class="primary"
-            :disabled="selectionInfo.status !== 'valid'"
-            :title="selectionInfo.reason"
-            @pointerdown.prevent
-            @click="addAnnotation"
+          <span
+            v-if="selectionInfo.status !== 'none'"
+            class="selection-status"
+            :class="selectionInfo.status"
+            >{{ selectionInfo.reason }}</span
           >
-            <AppIcon name="plus" :size="14" />新建命题
-          </button>
-          <span class="selection-status" :class="selectionInfo.status">{{
-            selectionInfo.reason
-          }}</span>
           <button
             v-if="!locked && canEdit"
             class="quiet"
@@ -2477,77 +2718,113 @@ onBeforeUnmount(() => {
         <div v-if="doc.metadata.caseNumber" class="case-number">
           {{ doc.metadata.caseNumber }}
         </div>
-        <template v-if="editing">
+        <template v-if="fullText && contextPrefix">
+          <div class="context-label">理由前原文</div>
           <div
-            ref="editingEl"
-            class="source-text source-editable reasoning-block"
+            v-if="editing"
+            ref="prefixEl"
+            class="source-context source-context-editable"
             contenteditable="plaintext-only"
             role="textbox"
             aria-multiline="true"
-            aria-label="修订原文"
+            aria-label="修订理由前原文"
             spellcheck="false"
+            :data-from="0"
             @input="onEditInput"
             @paste="pastePlain"
             @keydown="onEditKeydown"
             @drop.prevent
           ></div>
-        </template>
-        <template v-else>
-          <template v-if="fullText && contextPrefix">
-            <div class="context-label">理由前原文</div>
-            <div class="source-context" :data-from="0" aria-label="理由前原文">
-              {{ contextPrefix }}
-            </div>
-          </template>
           <div
-            ref="reading"
-            class="source-text reasoning-block"
-            tabindex="0"
-            @pointerup="captureSelectionFromReading"
-            @keyup="captureSelectionFromReading"
-          >
-            <span
-              v-for="run in sourceRuns"
-              :key="run.from"
-              :data-marks="JSON.stringify(run.ids)"
-              :data-number="
-                run.starting.map((id) => names.get(id)).join(' · ') || undefined
-              "
-              :data-from="run.from"
-              :class="{
+            v-else
+            class="source-context"
+            :data-from="0"
+            aria-label="理由前原文"
+            v-text="contextPrefix"
+          ></div>
+        </template>
+        <div
+          v-if="editing"
+          ref="editingEl"
+          class="source-text source-editable reasoning-block"
+          contenteditable="plaintext-only"
+          role="textbox"
+          aria-multiline="true"
+          aria-label="修订原文"
+          spellcheck="false"
+          :data-from="reasoningSpan[0]"
+          @input="onEditInput"
+          @paste="pastePlain"
+          @keydown="onEditKeydown"
+          @drop.prevent
+        ></div>
+        <div
+          v-else
+          ref="reading"
+          class="source-text reasoning-block"
+          tabindex="0"
+          @pointerup="captureSelectionFromReading"
+          @keyup="captureSelectionFromReading"
+        >
+          <span
+            v-for="run in sourceRuns"
+            :key="run.from"
+            :data-marks="JSON.stringify(run.ids)"
+            :data-number="
+              run.starting.map((id) => names.get(id)).join(' · ') || undefined
+            "
+            :data-from="run.from"
+            :class="[
+              run.ids.length ? `tone-${toneFor(run.ids[0] ?? '')}` : '',
+              {
                 marked: run.ids.length,
                 overlap: run.ids.length > 1,
                 focused: run.ids.some((id) => activeMarkIds.has(id)),
-              }"
-              @click="chooseSourceMark(run.ids)"
-              >{{ run.text }}</span
-            >
-          </div>
-          <template v-if="fullText && contextSuffix">
-            <div class="context-label context-label-after">理由后原文</div>
-            <div
-              class="source-context"
-              :data-from="reasoningSpan[1]"
-              aria-label="理由后原文"
-            >
-              {{ contextSuffix }}
-            </div>
-          </template>
-          <div
-            v-if="overlapChoices.length"
-            class="compact-actions overlap-choices"
-            aria-label="重叠命题选择"
+              },
+            ]"
+            @click="chooseSourceMark(run.ids)"
+            >{{ run.text }}</span
           >
-            <span>选择重叠命题</span>
-            <button
-              v-for="id in overlapChoices"
-              :key="id"
-              @click="select(id, 'source')"
-            >
-              {{ names.get(id) }}
-            </button>
-          </div>
+        </div>
+        <template v-if="fullText && contextSuffix">
+          <div class="context-label context-label-after">理由后原文</div>
+          <div
+            v-if="editing"
+            ref="suffixEl"
+            class="source-context source-context-editable"
+            contenteditable="plaintext-only"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="修订理由后原文"
+            spellcheck="false"
+            :data-from="reasoningSpan[1]"
+            @input="onEditInput"
+            @paste="pastePlain"
+            @keydown="onEditKeydown"
+            @drop.prevent
+          ></div>
+          <div
+            v-else
+            class="source-context"
+            :data-from="reasoningSpan[1]"
+            aria-label="理由后原文"
+            v-text="contextSuffix"
+          ></div>
         </template>
+        <div
+          v-if="!editing && overlapChoices.length"
+          class="compact-actions overlap-choices"
+          aria-label="重叠命题选择"
+        >
+          <span>选择重叠命题</span>
+          <button
+            v-for="id in overlapChoices"
+            :key="id"
+            @click="select(id, 'source')"
+          >
+            {{ names.get(id) }}
+          </button>
+        </div>
       </article>
     </section>
     <button
@@ -2597,16 +2874,21 @@ onBeforeUnmount(() => {
         @connect="onCanvasConnect"
         @contextmenu="onCanvasContextMenu"
         @edit="onCanvasEdit"
+        @mode-change="canvasMode = $event"
       />
       <div
-        v-if="!readonly && multiSelected.length < 2"
+        v-if="multiSelected.length < 2"
         class="canvas-tip"
         aria-hidden="true"
       >
-        拖空白框选 · ⌘/Ctrl 点击多选 · 空格拖拽平移 · 右侧 + 建立关系
+        {{
+          canvasMode === "pan"
+            ? "平移模式 · 拖动移动画布 · 切回选择后可标注"
+            : "选择模式 · 拖空白框选 · ⌘/Ctrl 点击多选 · 按住空格平移"
+        }}
       </div>
       <div
-        v-if="multiSelected.length >= 2 && !readonly"
+        v-if="multiSelected.length >= 2 && !readonly && !multiMode"
         class="canvas-multi-bar"
         role="toolbar"
         aria-label="画布多选操作"
@@ -2617,7 +2899,7 @@ onBeforeUnmount(() => {
           class="btn-sm"
           @click="startCompose($event)"
         >
-          创建关系…
+          用所选新建关系…
         </button>
         <button class="quiet btn-sm danger" @click="deleteSelected">
           删除选中
@@ -3051,7 +3333,7 @@ onBeforeUnmount(() => {
         </header>
         <label class="field"
           >文书名称
-          <input v-model="deriveTitle" />
+          <input v-model="deriveTitle" @input="deriveTitleTouched = true" />
         </label>
         <label class="field"
           >适用规范

@@ -1,4 +1,8 @@
-export type ReadingAnchor = { offset: number; screenY: number };
+export type ReadingAnchor = {
+  offset: number;
+  screenY: number;
+  blockFrom?: number;
+};
 
 export type SelectionRect = {
   top: number;
@@ -126,13 +130,22 @@ export function captureReadingAnchor(
   for (const block of sourceBlocks(container)) {
     const rect = block.getBoundingClientRect();
     if (rect.bottom <= area.top + 2) continue;
+    const blockFrom = Number(block.dataset.from ?? 0);
     const x = Math.min(area.right - 18, rect.left + 8);
     const y = Math.min(rect.bottom - 2, Math.max(area.top + 4, rect.top + 6));
     const caret = caretOffsetAt(container, x, y);
-    if (caret) return { offset: caret.offset, screenY: caret.top - area.top };
+    if (caret) {
+      const atBlockStart = caret.offset <= blockFrom;
+      return {
+        offset: atBlockStart ? blockFrom : caret.offset,
+        screenY: atBlockStart ? rect.top - area.top : caret.top - area.top,
+        blockFrom,
+      };
+    }
     return {
-      offset: Number(block.dataset.from ?? 0),
+      offset: blockFrom,
       screenY: rect.top - area.top,
+      blockFrom,
     };
   }
   return { offset: 0, screenY: 0 };

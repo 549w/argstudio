@@ -24,8 +24,22 @@ export const ENVS: Record<Env["name"], Env> = {
   },
 };
 
-// 本机 Mock 调试保持 mock；真机预览或测试服务构建改为 test
-const ACTIVE_ENV: Env["name"] = "mock";
+function detectEnv(): Env["name"] {
+  try {
+    if (typeof wx === "undefined") return "mock";
+    const version = wx.getAccountInfoSync?.().miniProgram?.envVersion;
+    const platform = wx.getSystemInfoSync?.().platform;
+    if (version === "trial" || version === "release") return "test";
+    if (version === "develop" && platform && platform !== "devtools")
+      return "test";
+  } catch {
+    // Fall back to local mock when the host cannot report its version.
+  }
+  return "mock";
+}
+
+// 开发者工具模拟器使用本机 Mock；真机预览、体验版和正式版连接测试服务并使用真实微信会话。
+const ACTIVE_ENV: Env["name"] = detectEnv();
 
 export const env: Env = ENVS[ACTIVE_ENV];
 

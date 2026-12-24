@@ -23,6 +23,15 @@ export const icons: Record<string, string> = {
   "pen-line":
     '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7.5 18.5l-4 1 1-4Z"/>',
   check: '<path d="m20 6.5-10.5 11L4 12"/>',
+  "list-checks":
+    '<path d="M9 6h12M9 12h12M9 18h12"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
+  "mouse-pointer":
+    '<path d="M5 3.5 18.5 11l-5.9 1.7L10 18.5Z"/><path d="m13 13 4.5 5.5"/>',
+  hand: '<path d="M8.5 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M11.5 10V4.5a1.5 1.5 0 0 1 3 0V10"/><path d="M14.5 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17.5 12V9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.7a6 6 0 0 1-4.6-2.2L4 14.2a1.6 1.6 0 0 1 2.4-2.1l2.1 2.2"/><path d="M8.5 11V8.5a1.5 1.5 0 0 1 3 0"/>',
+  "log-in":
+    '<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="m10 16 4-4-4-4"/><path d="M14 12H4"/>',
+  "panel-left-close":
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m16 9-3 3 3 3"/>',
   "check-circle":
     '<circle cx="12" cy="12" r="9"/><path d="m8.2 12.3 2.6 2.6 5-5.6"/>',
   "alert-triangle":

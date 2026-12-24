@@ -6,6 +6,7 @@ export type TaskOrigin = {
   taskId: string;
   taskTitle: string;
   assignmentId: string;
+  inviter?: string;
 };
 
 export type CheckpointTag =
@@ -265,10 +266,49 @@ export async function updateAssignmentEntry(
   return entry;
 }
 
+export async function deleteLibraryEntry(owner: string, id: string) {
+  if (window.argDesktop) {
+    const entries = decodeLibrary(await window.argDesktop.readLibrary(owner));
+    await window.argDesktop.writeLibrary(
+      owner,
+      JSON.stringify(entries.filter((entry) => entry.id !== id)),
+    );
+    return;
+  }
+  const db = await browserLibrary();
+  const transaction = db.transaction("documents", "readwrite");
+  const done = completed(transaction);
+  try {
+    transaction.objectStore("documents").delete([owner, id]);
+    await done;
+  } catch (error) {
+    try {
+      transaction.abort();
+    } catch {
+      /* Already finished. */
+    }
+    await done.catch(() => undefined);
+    throw error;
+  }
+}
+
 export function localCopy(document: ArgumentDocument): ArgumentDocument {
   return {
     ...(JSON.parse(JSON.stringify(document)) as ArgumentDocument),
     documentId: crypto.randomUUID(),
     versionId: crypto.randomUUID(),
   };
+}
+
+export function uniqueTitle(title: string, existing: Iterable<string>) {
+  const used = new Set(
+    [...existing].map((name) => name.trim()).filter(Boolean),
+  );
+  const base = title.trim() || "未命名文书";
+  if (!used.has(base)) return base;
+  const numbered = /^(.*)（(\d+)）$/.exec(base);
+  const stem = numbered ? numbered[1]! : base;
+  let next = numbered ? Number(numbered[2]) + 1 : 2;
+  while (used.has(`${stem}（${next}）`)) next++;
+  return `${stem}（${next}）`;
 }

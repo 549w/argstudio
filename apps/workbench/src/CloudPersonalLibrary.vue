@@ -97,6 +97,17 @@ function upload() {
   });
 }
 
+function cloudOrigin(origin: unknown) {
+  if (!origin || typeof origin !== "object") return "";
+  const item = origin as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof item.task === "string") parts.push(`来源任务 ${item.task}`);
+  if (typeof item.assignment === "string")
+    parts.push(`分派 ${item.assignment}`);
+  if (typeof item.inviter === "string") parts.push(`分派者 ${item.inviter}`);
+  return parts.join(" · ");
+}
+
 function openCopy(id: string) {
   return run(async () => {
     const { document } = await api.document(id);
@@ -137,9 +148,15 @@ function openCopy(id: string) {
       </button>
     </form>
     <p v-if="rows && !rows.length">当前账号没有个人云端文书。</p>
-    <ul v-else-if="rows">
-      <li v-for="row in rows" :key="row.id">
-        {{ row.metadata.title || row.id }} · 版本 {{ row.head }}
+    <ul v-else-if="rows" class="cloud-list">
+      <li v-for="row in rows" :key="row.id" class="cloud-row">
+        <div class="cloud-main">
+          <strong>{{ row.metadata.title || row.id }}</strong>
+          <small>标识 {{ row.id }} · 版本 {{ row.head }}</small>
+          <small v-if="cloudOrigin(row.origin)">{{
+            cloudOrigin(row.origin)
+          }}</small>
+        </div>
         <button :disabled="busy" @click="openCopy(row.id)">
           另存为本机副本
         </button>

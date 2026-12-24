@@ -205,6 +205,8 @@ export function workbenchApi(token: string) {
       request<ApiResult<"listNotifications">>("/notifications"),
     notification: (id: string) =>
       request<Schema["Notification"]>(`/notifications/${segment(id)}`),
+    markNotificationRead: (id: string) =>
+      request<ApiResult<"markRead">>(`/notifications/${segment(id)}/read`, {}),
     workflow: (id: string) =>
       request<ApiResult<"assignmentWorkflow">>(route(id) + "/workflow"),
     final: (id: string) =>

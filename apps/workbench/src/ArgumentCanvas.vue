@@ -38,11 +38,14 @@ const emit = defineEmits<{
   connect: [source: string, target: string, point: { x: number; y: number }];
   contextmenu: [menu: CanvasMenuTarget];
   edit: [target: { target: "node" | "edge"; id: string; x: number; y: number }];
+  modeChange: [mode: "select" | "pan"];
 }>();
 const holder = ref<HTMLDivElement>();
 const zoom = ref(100);
 const readableLimited = ref(false);
 const legendOpen = ref(false);
+const mode = ref<"select" | "pan">("select");
+const spaceHeld = ref(false);
 const marquee = ref<{
   left: number;
   top: number;
@@ -55,6 +58,50 @@ let resize: ResizeObserver | undefined;
 let initialViewApplied = false;
 let marqueeStart:
   { x: number; y: number; additive: boolean; active: boolean } | undefined;
+
+function panRequested() {
+  return mode.value === "pan" || spaceHeld.value;
+}
+
+function syncPanning() {
+  if (!graph) return;
+  const panning = graph.options.panning as { modifiers?: string[] };
+  panning.modifiers = mode.value === "pan" ? [] : ["space"];
+  (
+    graph.panning as unknown as { updateClassName?: () => void }
+  ).updateClassName?.();
+}
+
+function setMode(next: "select" | "pan") {
+  if (mode.value === next) return;
+  mode.value = next;
+  emit("modeChange", next);
+  syncPanning();
+}
+
+function isTypingTarget(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false;
+  return Boolean(
+    target.closest(
+      "input, textarea, select, button, a, [contenteditable], [role='button'], .dialog-backdrop",
+    ),
+  );
+}
+
+function onSpaceDown(event: KeyboardEvent) {
+  if (event.code !== "Space" && event.key !== " ") return;
+  if (event.isComposing || event.repeat) return;
+  if (isTypingTarget(event.target)) return;
+  spaceHeld.value = true;
+}
+
+function onSpaceUp(event: KeyboardEvent) {
+  if (event.code === "Space" || event.key === " ") spaceHeld.value = false;
+}
+
+function onWindowBlur() {
+  spaceHeld.value = false;
+}
 
 const hasContent = computed(
   () => props.doc.annotations.length > 0 || props.doc.relations.length > 0,
@@ -530,9 +577,15 @@ onMounted(() => {
       connectionPoint: "boundary",
       router: "normal",
       connector: "normal",
+      validateMagnet() {
+        return !panRequested();
+      },
       validateConnection({ sourceCell, targetCell }) {
         return Boolean(
-          sourceCell && targetCell && sourceCell.id !== targetCell.id,
+          !panRequested() &&
+          sourceCell &&
+          targetCell &&
+          sourceCell.id !== targetCell.id,
         );
       },
     },
@@ -552,17 +605,19 @@ onMounted(() => {
       },
     },
     interacting: () => ({
-      nodeMovable: !props.readonly,
+      nodeMovable: !props.readonly && !panRequested(),
       edgeMovable: false,
       arrowheadMovable: false,
       edgeLabelMovable: false,
     }),
   });
   graph.use(new Export());
-  graph.on("node:click", ({ node, e }) =>
-    selectCell(node, Boolean(e.metaKey || e.ctrlKey)),
-  );
+  graph.on("node:click", ({ node, e }) => {
+    if (panRequested()) return;
+    selectCell(node, Boolean(e.metaKey || e.ctrlKey));
+  });
   graph.on("node:dblclick", ({ node, e }) => {
+    if (panRequested()) return;
     e?.preventDefault?.();
     emit("edit", { target: "node", id: node.id, x: e.clientX, y: e.clientY });
   });
@@ -575,10 +630,12 @@ onMounted(() => {
       y: e.clientY,
     });
   });
-  graph.on("edge:click", ({ edge, e }) =>
-    selectCell(edge, Boolean(e.metaKey || e.ctrlKey)),
-  );
+  graph.on("edge:click", ({ edge, e }) => {
+    if (panRequested()) return;
+    selectCell(edge, Boolean(e.metaKey || e.ctrlKey));
+  });
   graph.on("edge:dblclick", ({ edge, e }) => {
+    if (panRequested()) return;
     const relation = edge.getData() as string | undefined;
     if (!relation) return;
     e?.preventDefault?.();
@@ -600,7 +657,9 @@ onMounted(() => {
       y: e.clientY,
     });
   });
-  graph.on("blank:click", () => emit("clear"));
+  graph.on("blank:click", () => {
+    if (!panRequested()) emit("clear");
+  });
   graph.on("blank:mousedown", ({ e }) => {
     const event = e as unknown as {
       button?: number;
@@ -612,7 +671,13 @@ onMounted(() => {
       clientY: number;
       preventDefault?: () => void;
     };
-    if (event.button !== 0 || event.spaceKey) return;
+    if (
+      mode.value !== "select" ||
+      panRequested() ||
+      event.button !== 0 ||
+      event.spaceKey
+    )
+      return;
     event.preventDefault?.();
     marqueeStart = {
       x: event.clientX,
@@ -633,7 +698,7 @@ onMounted(() => {
     emit("move", node.id, Math.round(x), Math.round(y));
   });
   graph.on("edge:connected", ({ edge, isNew, e }) => {
-    if (!isNew) return;
+    if (!isNew || panRequested()) return;
     const source = edge.getSourceCellId();
     const target = edge.getTargetCellId();
     const point = {
@@ -653,6 +718,10 @@ onMounted(() => {
       graph?.resize(entry.contentRect.width, entry.contentRect.height);
   });
   resize.observe(holder.value);
+  syncPanning();
+  window.addEventListener("keydown", onSpaceDown);
+  window.addEventListener("keyup", onSpaceUp);
+  window.addEventListener("blur", onWindowBlur);
   draw();
   requestAnimationFrame(applyInitialView);
 });
@@ -679,6 +748,9 @@ onBeforeUnmount(() => {
   resize?.disconnect();
   window.removeEventListener("mousemove", moveMarquee, true);
   window.removeEventListener("mouseup", finishMarquee, true);
+  window.removeEventListener("keydown", onSpaceDown);
+  window.removeEventListener("keyup", onSpaceUp);
+  window.removeEventListener("blur", onWindowBlur);
   graph?.dispose();
   graph = undefined;
 });
@@ -694,8 +766,35 @@ defineExpose({
 </script>
 
 <template>
-  <div class="canvas-view" :class="{ readonly: readonly }">
+  <div
+    class="canvas-view"
+    :class="{
+      readonly: readonly,
+      'pan-mode': mode === 'pan',
+      'pan-ready': panRequested(),
+    }"
+  >
     <div ref="holder" class="canvas-surface" aria-label="论证图画布"></div>
+    <div class="canvas-mode-bar" role="toolbar" aria-label="画布操作模式">
+      <button
+        class="canvas-mode-btn"
+        :class="{ active: mode === 'select' }"
+        :aria-pressed="mode === 'select'"
+        title="选择模式：点击或框选对象"
+        @click="setMode('select')"
+      >
+        <AppIcon name="mouse-pointer" :size="13" /><span>选择</span>
+      </button>
+      <button
+        class="canvas-mode-btn"
+        :class="{ active: mode === 'pan' }"
+        :aria-pressed="mode === 'pan'"
+        title="平移模式：拖动移动画布（选择模式下可按住空格临时平移）"
+        @click="setMode('pan')"
+      >
+        <AppIcon name="hand" :size="13" /><span>平移</span>
+      </button>
+    </div>
     <div
       v-if="marquee"
       class="canvas-marquee"

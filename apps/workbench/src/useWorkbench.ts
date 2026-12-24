@@ -8,6 +8,7 @@ import {
   isDefiniteSubmissionRejection,
 } from "./api";
 import {
+  deleteLibraryEntry,
   loadLibrary,
   persistEntry,
   preserveAssignmentDraft,
@@ -15,6 +16,7 @@ import {
   sameDocument,
   updateAssignmentEntry,
   localCopy,
+  uniqueTitle,
   type LocalEntry,
   type TaskOrigin,
 } from "./library";
@@ -206,31 +208,62 @@ export function useWorkbench() {
         tabs.value[Math.min(index, tabs.value.length - 1)] ?? null;
   }
 
-  function add(title: string, doc: ArgumentDocument, origin?: TaskOrigin) {
+  function add(
+    title: string,
+    doc: ArgumentDocument,
+    origin?: TaskOrigin,
+    openEntry = true,
+  ) {
     const id = doc.documentId;
     const now = Date.now();
+    const actualTitle = uniqueTitle(
+      title,
+      library.value.map((entry) => entry.title),
+    );
     library.value.unshift({
       id,
-      title,
+      title: actualTitle,
       document: doc,
       origin,
       updated: now,
       checkpoints: [{ time: now, document: doc, tags: ["initial"] }],
     });
-    open(id);
+    if (openEntry) open(id);
     void persist(library.value[0]!).catch(() => undefined);
+    return actualTitle;
   }
 
-  function duplicate(entry: LocalEntry, title = entry.title + "（副本）") {
+  function duplicate(
+    entry: LocalEntry,
+    title = entry.title + "（副本）",
+    openEntry = true,
+  ) {
     const assignment = entry.assignment;
     const origin = assignment
       ? {
           taskId: assignment.taskId,
           taskTitle: assignment.title,
           assignmentId: assignment.id,
+          ...(assignment.inviter ? { inviter: assignment.inviter } : {}),
         }
       : entry.origin;
-    add(title, localCopy(entry.document), origin);
+    return add(title, localCopy(entry.document), origin, openEntry);
+  }
+
+  function remove(entry: LocalEntry) {
+    if (entry.assignment) {
+      notice.value = "分派工作副本由任务管理，不能在个人文书中删除";
+      return Promise.resolve();
+    }
+    const account = owner.value;
+    const id = entry.id;
+    return queueWrite(account, async () => {
+      await deleteLibraryEntry(account, id);
+      if (account !== owner.value) return;
+      library.value = library.value.filter((item) => item.id !== id);
+      histories.delete(id);
+      close(id);
+    }).catch(() => undefined);
   }
 
   const AUTO_VERSION_WINDOW = 60_000;
@@ -789,6 +822,7 @@ export function useWorkbench() {
     close,
     add,
     duplicate,
+    remove,
     checkpoint,
     edit,
     travel,

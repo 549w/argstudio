@@ -16,6 +16,7 @@ import {
 } from "../apps/workbench/src/versionHistory";
 import { diagram, placeRelationNode } from "../apps/workbench/src/diagram";
 import { documentFromSource } from "../apps/workbench/src/files";
+import { uniqueTitle } from "../apps/workbench/src/library";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -306,6 +307,54 @@ it("uses the geometric center for multiple operands and avoids a blocked midpoin
       box.y + box.height > shape.y;
     expect(overlaps).toBe(false);
   }
+});
+
+it("disambiguates same-named documents while keeping independent identities", async () => {
+  expect(uniqueTitle("劳务案", [])).toBe("劳务案");
+  expect(uniqueTitle("劳务案", ["劳务案"])).toBe("劳务案（2）");
+  expect(uniqueTitle("劳务案", ["劳务案", "劳务案（2）"])).toBe("劳务案（3）");
+  expect(uniqueTitle("劳务案（2）", ["劳务案", "劳务案（2）"])).toBe(
+    "劳务案（3）",
+  );
+  expect(uniqueTitle("   ", [])).toBe("未命名文书");
+  let disk = "[]";
+  vi.stubGlobal("window", {
+    argDesktop: {
+      readLibrary: async () => disk,
+      writeLibrary: async (_owner: string, content: string) => {
+        disk = content;
+      },
+    },
+  });
+  const workbench = useWorkbench();
+  await workbench.load("owner");
+  const custom = {
+    ...structuredClone(defaultNotation),
+    version: "local-2026",
+  };
+  const first = documentFromSource(base, custom);
+  const second = documentFromSource(base, custom);
+  const firstTitle = workbench.add("劳务案 · 规范 local-2026", first);
+  const secondTitle = workbench.add("劳务案 · 规范 local-2026", second);
+  expect(firstTitle).toBe("劳务案 · 规范 local-2026");
+  expect(secondTitle).toBe("劳务案 · 规范 local-2026（2）");
+  expect(workbench.library.value).toHaveLength(2);
+  expect(workbench.library.value[0]?.id).not.toBe(
+    workbench.library.value[1]?.id,
+  );
+  expect(first.documentId).not.toBe(second.documentId);
+  expect(workbench.library.value[0]?.document.notation.version).toBe(
+    "local-2026",
+  );
+  await vi.waitFor(() => expect(JSON.parse(disk)).toHaveLength(2));
+  const removedId = workbench.library.value[0]!.id;
+  await workbench.remove(workbench.library.value[0]!);
+  expect(workbench.library.value).toHaveLength(1);
+  await vi.waitFor(() =>
+    expect(
+      (JSON.parse(disk) as { id: string }[]).some(({ id }) => id === removedId),
+    ).toBe(false),
+  );
 });
 
 it("derives an independent empty document bound to the chosen notation", () => {

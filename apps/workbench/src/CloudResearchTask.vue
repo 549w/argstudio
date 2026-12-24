@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import type { LocalEntry } from "./library";
 import type { Assignment } from "./taskParticipation";
@@ -8,8 +8,13 @@ const props = defineProps<{
   token: string;
   documents: LocalEntry[];
   assignments: Assignment[];
+  initialDocument?: string;
 }>();
-const emit = defineEmits<{ unauthorized: [failure: ApiError]; created: [] }>();
+const emit = defineEmits<{
+  unauthorized: [failure: ApiError];
+  created: [];
+  consumedPreset: [];
+}>();
 const api = workbenchApi(props.token);
 type Material = ApiBody<"publishTask">["materials"][number];
 const cloud = ref<ApiResult<"listDocuments">>([]);
@@ -56,12 +61,22 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-function start() {
+function start(preset?: string) {
   open.value = true;
+  if (preset) selected.value = ["local:" + preset];
   return run(async () => {
     cloud.value = await api.documents();
   });
 }
+
+onMounted(() => {
+  if (!props.initialDocument) return;
+  const key = "local:" + props.initialDocument;
+  if (props.documents.some(({ id }) => "local:" + id === key)) {
+    void start(props.initialDocument);
+    emit("consumedPreset");
+  }
+});
 
 function publish() {
   return run(async () => {
@@ -109,7 +124,7 @@ function publish() {
         从本机文书、云端版本或已有分派创建科研任务，再在任务管理中分派与推进。
       </p>
     </div>
-    <button v-if="!open" :disabled="busy" @click="start">创建科研任务</button>
+    <button v-if="!open" :disabled="busy" @click="start()">创建科研任务</button>
     <form v-else class="inset stack" @submit.prevent="publish">
       <label
         >科研任务名称 <input v-model="title" maxlength="200" required

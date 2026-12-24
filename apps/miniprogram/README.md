@@ -53,7 +53,7 @@ pnpm check
 2. 微信开发者工具导入 `apps/miniprogram`，点“工具 → 构建 npm”。命令行需先在工具中打开“设置 → 安全设置 → 服务端口”，再运行 `cli build-npm --project <apps/miniprogram 的绝对路径>`。
 3. 详情 → 本地设置勾选“不校验合法域名”（仅 Mock 调试需要）。模拟器中编译即可打开欢迎页。
 
-环境切换在 `miniprogram/services/env.ts`：`ACTIVE_ENV` 默认为 `"mock"`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试）。真机预览或测试服务构建改为 `"test"`，使用 `ENVS.test` 的 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求会带本人微信登录会话令牌，不保留模拟身份；本地 Mock 配置保持不变。
+环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）或无法读取宿主版本时使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试）。真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌，不保留模拟身份。
 
 ## 测试数据与复现路径
 
