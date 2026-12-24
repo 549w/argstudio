@@ -2,6 +2,7 @@
 import { Export, Graph } from "@antv/x6";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
+import AppIcon from "./AppIcon.vue";
 import { argumentComponent, diagram, ink, kindFill } from "./diagram";
 import { graphImageBlob } from "./graphImage";
 
@@ -209,12 +210,12 @@ onMounted(() => {
       minScale: 0.15,
       maxScale: 3,
     },
-    background: { color: "#fafbfe" },
+    background: { color: "#faf9f6" },
     grid: {
       size: 20,
       visible: true,
       type: "dot",
-      args: { color: "#d7dfec", thickness: 1 },
+      args: { color: "#e1ded6", thickness: 1 },
     },
     connecting: {
       allowBlank: false,
@@ -285,12 +286,42 @@ defineExpose({ saveImage, center });
     >
       标记文字后在这里构造论证图
     </div>
-    <div class="canvas-controls">
-      <button aria-label="缩小" @click="graph?.zoom(-0.12)">−</button>
-      <span>{{ zoom }}%</span>
-      <button aria-label="放大" @click="graph?.zoom(0.12)">＋</button>
-      <button @click="fit">适应窗口</button>
-      <button :disabled="!selected" @click="focusArgument">定位分论证</button>
+    <div class="canvas-controls" aria-label="画布缩放">
+      <button
+        class="canvas-btn"
+        aria-label="缩小"
+        title="缩小"
+        @click="graph?.zoom(-0.12)"
+      >
+        <AppIcon name="minus" :size="14" />
+      </button>
+      <span class="canvas-zoom">{{ zoom }}%</span>
+      <button
+        class="canvas-btn"
+        aria-label="放大"
+        title="放大"
+        @click="graph?.zoom(0.12)"
+      >
+        <AppIcon name="plus" :size="14" />
+      </button>
+      <span class="v-divider"></span>
+      <button
+        class="canvas-btn"
+        aria-label="适应窗口"
+        title="适应窗口"
+        @click="fit"
+      >
+        <AppIcon name="maximize" :size="14" />
+      </button>
+      <button
+        class="canvas-btn"
+        aria-label="定位分论证"
+        title="定位分论证"
+        :disabled="!selected"
+        @click="focusArgument"
+      >
+        <AppIcon name="crosshair" :size="14" />
+      </button>
     </div>
   </div>
 </template>

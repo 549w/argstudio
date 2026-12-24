@@ -7,6 +7,7 @@ import { agreementText } from "./cloudRules";
 import { compareVersions } from "./review";
 import { readFile } from "./files";
 import { localCopy } from "./library";
+import AppIcon from "./AppIcon.vue";
 import ReplayPanel from "./ReplayPanel.vue";
 import TaskRoster from "./TaskRoster.vue";
 
@@ -316,8 +317,10 @@ function decide(kind: string) {
         class="resource-row"
         @click="focused = entry.id"
       >
-        <span class="resource-icon">☷</span
-        ><span
+        <span class="resource-icon">
+          <AppIcon name="layers" :size="16" />
+        </span>
+        <span
           ><strong>{{ entry.title }}</strong
           ><small>本机 · {{ entry.sources.length }} 份文书</small></span
         >

@@ -102,7 +102,13 @@ function publish() {
 </script>
 
 <template>
-  <section class="stack">
+  <section class="panel stack">
+    <div>
+      <h2>科研任务</h2>
+      <p class="panel-desc">
+        从本机文书、云端版本或已有分派创建科研任务，再在任务管理中分派与推进。
+      </p>
+    </div>
     <button v-if="!open" :disabled="busy" @click="start">创建科研任务</button>
     <form v-else class="inset stack" @submit.prevent="publish">
       <label

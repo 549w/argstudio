@@ -368,8 +368,13 @@ onMounted(() =>
 </script>
 
 <template>
-  <section class="stack">
-    <h2>云端教学</h2>
+  <section class="panel stack">
+    <div>
+      <h2>云端教学</h2>
+      <p class="panel-desc">
+        创建教学任务、核对名单与学情，查看评价历史、反馈策略与编辑回放。
+      </p>
+    </div>
     <button :disabled="pending" @click="startPractice()">创建教学任务</button>
     <ul v-if="tasks.some((task) => task.canManage && !task.teaching)">
       <li

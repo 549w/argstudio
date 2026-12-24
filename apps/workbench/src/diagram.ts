@@ -87,11 +87,11 @@ export function argumentComponent(links: Link[], start: string) {
 export const ink = "#26334a";
 export const kindFill: Record<string, string> = {
   P: "#ffffff",
-  J: "#eef2ff",
-  M: "#ffffff",
-  S: "#dbeafe",
-  A: "#fff0ed",
-  I: "#f0ecf9",
+  J: "#f1f0ed",
+  M: "#e8f3f0",
+  S: "#e8f0fa",
+  A: "#faece8",
+  I: "#f1eef8",
 };
 
 export async function automaticLayout(

@@ -14,6 +14,7 @@ import {
   type Span,
 } from "@arg/annotation-engine";
 import ArgumentCanvas from "./ArgumentCanvas.vue";
+import AppIcon from "./AppIcon.vue";
 import { automaticLayout } from "./diagram";
 import { download, exportSpreadsheet, metadataFields } from "./files";
 
@@ -377,13 +378,15 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
   >
     <section class="pane element-pane" aria-label="标注与关系">
       <div class="pane-heading">
-        <h2>标注与关系</h2>
+        <h2>标注与要素</h2>
         <button
           class="quiet danger"
+          title="删除选中"
           :disabled="!selected"
           @click="deleteSelected"
         >
-          删除选中
+          <AppIcon name="trash" :size="14" />
+          <span class="btn-text">删除选中</span>
         </button>
       </div>
       <nav class="editor-tabs" aria-label="编辑面板">
@@ -614,17 +617,34 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
       @pointerdown="resizePanel($event, 'first')"
     ></button>
     <section class="pane source-pane" aria-label="裁判原文">
-      <div class="pane-heading">
+      <div class="pane-heading source-heading">
         <h2>裁判原文</h2>
-        <button
-          class="quiet"
-          @click="
-            fullText = !fullText;
-            selection = null;
-          "
-        >
-          {{ fullText ? "只看理由" : "查看全文" }}
-        </button>
+        <div class="segmented" role="tablist" aria-label="阅读范围">
+          <button
+            role="tab"
+            :aria-selected="!fullText"
+            :class="{ active: !fullText }"
+            title="只看裁判理由"
+            @click="
+              fullText = false;
+              selection = null;
+            "
+          >
+            理由
+          </button>
+          <button
+            role="tab"
+            :aria-selected="fullText"
+            :class="{ active: fullText }"
+            title="查看全文"
+            @click="
+              fullText = true;
+              selection = null;
+            "
+          >
+            全文
+          </button>
+        </div>
       </div>
       <div class="source-toolbar">
         <button
@@ -633,10 +653,10 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
           @pointerdown.prevent
           @click="addAnnotation"
         >
-          ＋ 新建标记
+          <AppIcon name="plus" :size="14" />新建标记
         </button>
         <button v-if="!locked && !editText" class="quiet" @click="startEdit">
-          修订原文
+          <AppIcon name="pen-line" :size="14" />修订原文
         </button>
         <button
           v-if="!locked && fullText"
@@ -707,8 +727,16 @@ function resizePanel(event: PointerEvent, panel: "first" | "second") {
     <section class="pane diagram-pane" aria-label="论证图">
       <div class="pane-heading">
         <h2>论证图</h2>
-        <button class="quiet" :disabled="layoutBusy" @click="arrange">
-          {{ layoutBusy ? "正在排版…" : "自动排版" }}
+        <button
+          class="quiet"
+          title="自动排版"
+          :disabled="layoutBusy"
+          @click="arrange"
+        >
+          <AppIcon name="sparkle" :size="14" />
+          <span class="btn-text">{{
+            layoutBusy ? "正在排版…" : "自动排版"
+          }}</span>
         </button>
         <select
           :disabled="exportBusy"

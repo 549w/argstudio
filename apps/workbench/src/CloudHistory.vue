@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
+import AppIcon from "./AppIcon.vue";
 import type { Assignment } from "./taskParticipation";
 
 const props = defineProps<{ token: string; assignment: Assignment }>();
@@ -60,14 +61,26 @@ onMounted(refresh);
       role="dialog"
       aria-modal="true"
       aria-label="云端提交历史"
-      class="dialog stack"
+      class="dialog dialog-mid stack"
     >
-      <h2>云端提交历史</h2>
+      <header class="dialog-head">
+        <h2>云端提交历史</h2>
+        <button
+          class="icon-btn"
+          aria-label="关闭"
+          title="关闭"
+          @click="emit('close')"
+        >
+          <AppIcon name="x" :size="16" />
+        </button>
+      </header>
       <p v-if="status">
         当前保存 {{ status.versionId }} · 本阶段已交
         {{ status.submittedVersionId ?? "无" }}
       </p>
-      <button :disabled="busy" @click="refresh">刷新提交历史</button>
+      <button :disabled="busy" @click="refresh">
+        <AppIcon name="rotate-ccw" :size="14" />刷新提交历史
+      </button>
       <p v-if="history && !history.submissions.length">暂无提交。</p>
       <section v-for="row in history?.submissions" :key="row.id" class="inset">
         <p>{{ row.stage }} · {{ new Date(row.created).toLocaleString() }}</p>

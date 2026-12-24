@@ -4,6 +4,7 @@ import { nextTick, ref, watch } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import ArgumentCanvas from "./ArgumentCanvas.vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
+import AppIcon from "./AppIcon.vue";
 import { download } from "./files";
 import type { Assignment } from "./taskParticipation";
 
@@ -242,12 +243,23 @@ function reimport(event: Event) {
 <template>
   <div v-if="open" class="dialog-backdrop" @click.self="!busy && emit('close')">
     <section
-      class="dialog stack"
+      class="dialog dialog-wide stack"
       role="dialog"
       aria-modal="true"
       aria-label="云端成果"
     >
-      <h2>云端成果</h2>
+      <header class="dialog-head">
+        <h2>云端成果</h2>
+        <button
+          class="icon-btn"
+          aria-label="关闭"
+          title="关闭"
+          :disabled="busy"
+          @click="emit('close')"
+        >
+          <AppIcon name="x" :size="16" />
+        </button>
+      </header>
       <label
         >成果来源
         <select v-model="source" :disabled="busy" @change="loadHistory">

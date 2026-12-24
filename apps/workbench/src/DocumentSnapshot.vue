@@ -43,6 +43,12 @@ const names = computed(() => displayNames(props.document));
 .snapshot-text {
   max-height: 16rem;
   overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: #fff;
+  font-family: var(--font-serif);
+  line-height: 1.8;
   white-space: pre-wrap;
 }
 </style>

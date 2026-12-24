@@ -77,7 +77,7 @@ function openWindow() {
     width: 1460,
     height: 920,
     minWidth: 1000,
-    backgroundColor: "#f6f7fb",
+    backgroundColor: "#f2f1ed",
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),

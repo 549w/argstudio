@@ -8,6 +8,7 @@ import {
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
+import AppIcon from "./AppIcon.vue";
 import { useCloudWrite } from "./cloudWrite";
 import DocumentSnapshot from "./DocumentSnapshot.vue";
 import CloudStudentFeedback from "./CloudStudentFeedback.vue";
@@ -268,15 +269,30 @@ onMounted(refresh);
 <template>
   <div class="dialog-backdrop" @click.self="!busy && emit('close')">
     <section
-      class="dialog stack"
+      class="dialog dialog-wide stack"
       role="dialog"
       aria-modal="true"
       aria-label="云端工作流"
     >
-      <h2>
-        {{ assignment.actions?.compare ? "裁定与证据" : "阶段反馈与定稿" }}
-      </h2>
-      <button :disabled="busy" @click="refresh">刷新工作流</button>
+      <header class="dialog-head">
+        <h2>
+          {{ assignment.actions?.compare ? "裁定与证据" : "阶段反馈与定稿" }}
+        </h2>
+        <button
+          class="icon-btn"
+          aria-label="关闭"
+          title="关闭"
+          :disabled="busy"
+          @click="emit('close')"
+        >
+          <AppIcon name="x" :size="16" />
+        </button>
+      </header>
+      <div class="compact-actions">
+        <button :disabled="busy" @click="refresh">
+          <AppIcon name="rotate-ccw" :size="14" />刷新工作流
+        </button>
+      </div>
       <CloudStudentFeedback
         v-if="teaching && assignment.role === 'student'"
         :token="token"

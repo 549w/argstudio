@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
+import AppIcon from "./AppIcon.vue";
 import { localCopy, type LocalEntry } from "./library";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { useCloudWrite } from "./cloudWrite";
@@ -110,10 +111,15 @@ function openCopy(id: string) {
 </script>
 
 <template>
-  <section class="stack">
-    <h2>个人云端文书</h2>
-    <button :disabled="busy" @click="run(() => write.read(load))">
-      读取个人云端文书
+  <section class="panel stack">
+    <div>
+      <h2>个人云端文书</h2>
+      <p class="panel-desc">
+        上传本机文书为独立云端副本，或读取个人云端文书另存为本机副本。
+      </p>
+    </div>
+    <button class="quiet" :disabled="busy" @click="run(() => write.read(load))">
+      <AppIcon name="rotate-ccw" :size="14" />读取个人云端文书
     </button>
     <form v-if="documents.length" class="inset stack" @submit.prevent="upload">
       <label
