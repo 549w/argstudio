@@ -2326,6 +2326,13 @@ onUnmounted(() => {
             重试录制
           </button>
         </span>
+        <a
+          class="statusbar-beian"
+          href="https://beian.miit.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >苏ICP备2026015844号</a
+        >
       </footer>
     </div>
     <input
