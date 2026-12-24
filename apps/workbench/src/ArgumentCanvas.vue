@@ -15,7 +15,6 @@ import {
   clampCanvasScale,
   createWheelEngine,
   type WheelAction,
-  type WheelMode,
   type WheelResult,
 } from "./canvasInput";
 import {
@@ -54,7 +53,6 @@ const readableLimited = ref(false);
 const legendOpen = ref(false);
 const mode = ref<"select" | "pan">("select");
 const spaceHeld = ref(false);
-const wheelMode = ref<WheelMode>("auto");
 const wheelEngine = createWheelEngine();
 let wheelTimer: number | undefined;
 let wheelTarget: HTMLElement | undefined;
@@ -82,6 +80,12 @@ function syncPanning() {
   (
     graph.panning as unknown as { updateClassName?: () => void }
   ).updateClassName?.();
+}
+
+// Pan mode only changes what dragging empty canvas does; node and relation
+// interactions stay available unless Space temporarily requests panning.
+function nodeInteractionBlocked() {
+  return spaceHeld.value;
 }
 
 function setMode(next: "select" | "pan") {
@@ -633,11 +637,11 @@ onMounted(() => {
       router: "normal",
       connector: "normal",
       validateMagnet() {
-        return !panRequested();
+        return !nodeInteractionBlocked();
       },
       validateConnection({ sourceCell, targetCell }) {
         return Boolean(
-          !panRequested() &&
+          !nodeInteractionBlocked() &&
           sourceCell &&
           targetCell &&
           sourceCell.id !== targetCell.id,
@@ -660,7 +664,7 @@ onMounted(() => {
       },
     },
     interacting: () => ({
-      nodeMovable: !props.readonly && !panRequested(),
+      nodeMovable: !props.readonly && !nodeInteractionBlocked(),
       edgeMovable: false,
       arrowheadMovable: false,
       edgeLabelMovable: false,
@@ -668,11 +672,11 @@ onMounted(() => {
   });
   graph.use(new Export());
   graph.on("node:click", ({ node, e }) => {
-    if (panRequested()) return;
+    if (nodeInteractionBlocked()) return;
     selectCell(node, Boolean(e.metaKey || e.ctrlKey));
   });
   graph.on("node:dblclick", ({ node, e }) => {
-    if (panRequested()) return;
+    if (nodeInteractionBlocked()) return;
     e?.preventDefault?.();
     emit("edit", { target: "node", id: node.id, x: e.clientX, y: e.clientY });
   });
@@ -686,11 +690,11 @@ onMounted(() => {
     });
   });
   graph.on("edge:click", ({ edge, e }) => {
-    if (panRequested()) return;
+    if (nodeInteractionBlocked()) return;
     selectCell(edge, Boolean(e.metaKey || e.ctrlKey));
   });
   graph.on("edge:dblclick", ({ edge, e }) => {
-    if (panRequested()) return;
+    if (nodeInteractionBlocked()) return;
     const relation = edge.getData() as string | undefined;
     if (!relation) return;
     e?.preventDefault?.();
@@ -713,7 +717,7 @@ onMounted(() => {
     });
   });
   graph.on("blank:click", () => {
-    if (!panRequested()) emit("clear");
+    if (!nodeInteractionBlocked()) emit("clear");
   });
   graph.on("blank:mousedown", ({ e }) => {
     const event = e as unknown as {
@@ -728,7 +732,7 @@ onMounted(() => {
     };
     if (
       mode.value !== "select" ||
-      panRequested() ||
+      nodeInteractionBlocked() ||
       event.button !== 0 ||
       event.spaceKey
     )
@@ -753,7 +757,7 @@ onMounted(() => {
     emit("move", node.id, Math.round(x), Math.round(y));
   });
   graph.on("edge:connected", ({ edge, isNew, e }) => {
-    if (!isNew || panRequested()) return;
+    if (!isNew || nodeInteractionBlocked()) return;
     const source = edge.getSourceCellId();
     const target = edge.getTargetCellId();
     const point = {
@@ -781,13 +785,6 @@ onMounted(() => {
   window.addEventListener("blur", onWindowBlur);
   draw();
   requestAnimationFrame(applyInitialView);
-});
-watch(wheelMode, (next) => {
-  if (wheelTimer !== undefined) {
-    window.clearTimeout(wheelTimer);
-    wheelTimer = undefined;
-  }
-  wheelEngine.setMode(next);
 });
 watch(
   () => props.doc,
@@ -855,22 +852,11 @@ defineExpose({
         class="canvas-mode-btn"
         :class="{ active: mode === 'pan' }"
         :aria-pressed="mode === 'pan'"
-        title="平移模式：拖动移动画布（选择模式下可按住空格临时平移）"
+        title="平移模式：拖动空白处平移画布（选择模式下可按住空格临时平移）"
         @click="setMode('pan')"
       >
         <AppIcon name="hand" :size="13" /><span>平移</span>
       </button>
-      <span class="canvas-mode-sep" aria-hidden="true"></span>
-      <select
-        v-model="wheelMode"
-        class="canvas-wheel-mode"
-        aria-label="滚轮输入模式"
-        title="自动：鼠标滚轮缩放，触控板双指滑动平移、捏合缩放；可手动指定设备"
-      >
-        <option value="auto">自动</option>
-        <option value="mouse">鼠标</option>
-        <option value="trackpad">触控板</option>
-      </select>
     </div>
     <div
       v-if="marquee"

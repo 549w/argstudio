@@ -1,5 +1,3 @@
-export type WheelMode = "auto" | "mouse" | "trackpad";
-
 export type WheelSample = {
   deltaX: number;
   deltaY: number;
@@ -26,7 +24,7 @@ export const WHEEL_ZOOM_SENSITIVITY = 0.0008;
 export const PINCH_ZOOM_SENSITIVITY = 0.006;
 export const MAX_WHEEL_EXPONENT = 0.2;
 export const WHEEL_NOTCH_THRESHOLD = 40;
-export const GESTURE_GAP_MS = 180;
+export const GESTURE_GAP_MS = 48;
 export const CONTINUOUS_GAP_MS = 20;
 export const AMBIGUOUS_WAIT_MS = 40;
 
@@ -64,18 +62,12 @@ export function wheelZoomFactor(
   return Math.exp(exponent);
 }
 
-function classify(sample: WheelSample, mode: WheelMode): WheelIntent {
+// WheelEvent does not expose the pointing device. Classify by gesture shape:
+// pinch modifiers and line/page notches zoom; horizontal, fractional or small
+// pixel deltas pan; large integer vertical deltas wait briefly for continuity.
+function classify(sample: WheelSample): WheelIntent {
   if (sample.ctrlKey || sample.metaKey)
     return { kind: "zoom", source: "pinch" };
-  if (mode === "trackpad")
-    return sample.deltaX !== 0 || sample.deltaY !== 0
-      ? { kind: "pan" }
-      : { kind: "none" };
-  if (mode === "mouse") {
-    if (sample.deltaY !== 0) return { kind: "zoom", source: "wheel" };
-    return sample.deltaX !== 0 ? { kind: "pan" } : { kind: "none" };
-  }
-  // Line/page deltas are wheel notches; pixel deltas still need context.
   if (sample.deltaMode !== 0) return { kind: "zoom", source: "wheel" };
   if (sample.deltaX !== 0) return { kind: "pan" };
   if (!Number.isFinite(sample.deltaY) || sample.deltaY === 0)
@@ -115,8 +107,7 @@ function collect(actions: Array<WheelAction | null>) {
   return actions.filter((action): action is WheelAction => action !== null);
 }
 
-export function createWheelEngine(initialMode: WheelMode = "auto") {
-  let mode = initialMode;
+export function createWheelEngine() {
   let lastKind: "zoom" | "pan" | null = null;
   let lastTime = Number.NEGATIVE_INFINITY;
   let pending: WheelSample | null = null;
@@ -133,7 +124,7 @@ export function createWheelEngine(initialMode: WheelMode = "auto") {
   }
 
   function push(sample: WheelSample): WheelResult {
-    const intent = classify(sample, mode);
+    const intent = classify(sample);
     if (pending) {
       const previous = pending;
       pending = null;
@@ -229,9 +220,5 @@ export function createWheelEngine(initialMode: WheelMode = "auto") {
     push,
     flushPending,
     reset,
-    setMode(next: WheelMode) {
-      mode = next;
-      reset();
-    },
   };
 }

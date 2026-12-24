@@ -147,10 +147,10 @@ describe("canvas wheel input", () => {
   it("keeps momentum large deltas inside an active pan gesture", () => {
     const engine = createWheelEngine();
     engine.push(wheel({ deltaY: 8, timeStamp: 0 }));
-    const momentum = engine.push(wheel({ deltaY: 100, timeStamp: 60 }));
+    const momentum = engine.push(wheel({ deltaY: 100, timeStamp: 24 }));
     expect(momentum.actions).toEqual([{ kind: "pan", dx: 0, dy: -100 }]);
     const afterGap = engine.push(
-      wheel({ deltaY: 100, timeStamp: 60 + GESTURE_GAP_MS + 1 }),
+      wheel({ deltaY: 100, timeStamp: 24 + GESTURE_GAP_MS + 1 }),
     );
     expect(afterGap.pending).toBe(true);
   });
@@ -168,20 +168,33 @@ describe("canvas wheel input", () => {
     expect(engine.flushPending().actions).toEqual([]);
   });
 
-  it("supports manual mouse and trackpad modes as a fallback", () => {
-    const engine = createWheelEngine("trackpad");
-    const trackpad = engine.push(wheel({ deltaY: -100 }));
-    expect(trackpad.pending).toBe(false);
-    expect(trackpad.actions).toEqual([{ kind: "pan", dx: 0, dy: 100 }]);
+  it("starts zooming when a mouse notch follows a trackpad pan gesture", () => {
+    const engine = createWheelEngine();
+    const pan = engine.push(wheel({ deltaY: 8, timeStamp: 0 }));
+    expect(pan.actions).toEqual([{ kind: "pan", dx: 0, dy: -8 }]);
+    const notch = engine.push(wheel({ deltaY: -120, timeStamp: 60 }));
+    expect(notch.pending).toBe(true);
+    expect(notch.actions).toEqual([]);
+    expect(zoomAction(engine.flushPending().actions).factor).toBeGreaterThan(
+      1.08,
+    );
+  });
+
+  it("allows trackpad pan and discrete mouse zoom to alternate without configuration", () => {
+    const engine = createWheelEngine();
+    const pan = engine.push(wheel({ deltaY: 4, timeStamp: 0 }));
+    expect(pan.actions).toEqual([{ kind: "pan", dx: 0, dy: -4 }]);
     const pinch = engine.push(
       wheel({ deltaY: -2, ctrlKey: true, timeStamp: 20 }),
     );
     expect(pinch.actions[0]).toMatchObject({ kind: "zoom" });
-
-    engine.setMode("mouse");
-    const mouse = engine.push(wheel({ deltaY: -2.5, timeStamp: 40 }));
-    expect(mouse.pending).toBe(false);
-    expect(mouse.actions[0]).toMatchObject({ kind: "zoom" });
+    const nextPan = engine.push(wheel({ deltaY: -3.5, timeStamp: 60 }));
+    expect(nextPan.actions).toEqual([{ kind: "pan", dx: 0, dy: 3.5 }]);
+    const notch = engine.push(wheel({ deltaY: -120, timeStamp: 300 }));
+    expect(notch.pending).toBe(true);
+    expect(zoomAction(engine.flushPending().actions).factor).toBeGreaterThan(
+      1.08,
+    );
   });
 
   it("clamps zoom range and extreme deltas", () => {

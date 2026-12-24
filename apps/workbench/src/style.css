@@ -3823,31 +3823,6 @@
   background: var(--accent-soft-strong);
   color: var(--accent);
 }
-.canvas-mode-sep {
-  width: 1px;
-  height: 16px;
-  align-self: center;
-  margin: 0 2px;
-  background: var(--border);
-}
-.canvas-wheel-mode {
-  height: 26px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 550;
-  cursor: pointer;
-}
-.canvas-wheel-mode:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.canvas-view.pan-mode .x6-port {
-  display: none;
-}
 .canvas-view.pan-ready .canvas-surface,
 .canvas-view.pan-ready .canvas-surface .x6-graph,
 .canvas-view.pan-ready .canvas-surface .x6-graph-svg,
