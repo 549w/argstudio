@@ -4,8 +4,8 @@ import {
   updateSubscription,
 } from "../../services/api";
 import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
-import { loginWithWechat } from "../../services/auth";
+import { client } from "../../services/env";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { clearToken } from "../../services/session";
 import { requestReminder } from "../../services/wechat";
 import {
@@ -42,6 +42,21 @@ Page({
   onShow() {
     if (this.data.id && this.data.state !== "logging") void this.load();
   },
+  onUnload() {
+    requestSeq += 1;
+  },
+  enterLogin() {
+    clearToken();
+    this.setData({
+      state: "login",
+      progress: null,
+      templateId: "",
+      subscribed: false,
+      subscribeBusy: false,
+      subscribeHint: "",
+      errorText: "",
+    });
+  },
   async load() {
     if (!this.data.id) return;
     const seq = ++requestSeq;
@@ -61,21 +76,8 @@ Page({
       if (seq !== requestSeq || client.getToken() !== token) return;
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.setData({
-          state: "login",
-          progress: null,
-          templateId: "",
-          subscribed: false,
-          subscribeBusy: false,
-          subscribeHint: "",
-          errorText: "",
-        });
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
         return;
       }
       const forbidden = error instanceof ApiError && error.code === "FORBIDDEN";
@@ -89,7 +91,6 @@ Page({
       return;
     }
     const progress = describeProgress(workspace);
-    this.setData({ progress, state: "ready" });
     let templateId = "";
     let configHint = "";
     try {
@@ -99,12 +100,21 @@ Page({
       else
         configHint =
           "服务端尚未配置订阅消息模板，截止提醒暂不可用；站内通知仍可使用。";
-    } catch {
+    } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
+        return;
+      }
       configHint = "无法读取订阅配置，截止提醒暂不可用；站内通知仍可使用。";
     }
     if (seq !== requestSeq || client.getToken() !== token) return;
-    this.setData({ templateId, subscribeHint: configHint });
+    this.setData({
+      progress,
+      state: "ready",
+      templateId,
+      subscribeHint: configHint,
+    });
   },
   async subscribeDeadline() {
     const progress = this.data.progress;
@@ -162,21 +172,8 @@ Page({
       }
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.setData({
-          state: "login",
-          progress: null,
-          templateId: "",
-          subscribed: false,
-          subscribeBusy: false,
-          subscribeHint: "",
-          errorText: "",
-        });
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
         return;
       }
       if (error instanceof ApiError && error.code === "FORBIDDEN") {

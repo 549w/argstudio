@@ -1,7 +1,6 @@
 import { listAssignments, listMyTasks } from "../../services/api";
-import { loginWithWechat } from "../../services/auth";
-import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
 import {
   describeAssignmentItem,
@@ -27,6 +26,9 @@ Page({
   onShow() {
     if (this.data.state !== "logging") void this.load();
   },
+  onUnload() {
+    requestSeq += 1;
+  },
   async load() {
     const seq = ++requestSeq;
     const token = client.getToken();
@@ -51,11 +53,7 @@ Page({
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
+      if (requiresWechatLogin(error)) {
         clearToken();
         this.setData({
           state: "login",
@@ -93,6 +91,10 @@ Page({
     wx.reLaunch?.({ url: "/pages/index/index" });
   },
   async onPullDownRefresh() {
+    if (this.data.state === "logging") {
+      wx.stopPullDownRefresh();
+      return;
+    }
     await this.load();
     wx.stopPullDownRefresh();
   },

@@ -18,11 +18,9 @@ export type Subscription =
   operations["readSubscription"]["responses"][200]["content"]["application/json"];
 export type SubscriptionConfig =
   operations["subscriptionConfig"]["responses"][200]["content"]["application/json"];
-export type DeadlineSubscription = {
-  assignmentId: string;
-  epoch: number;
-  templateId: string;
-};
+export type SubscriptionRequest =
+  operations["subscription"]["requestBody"]["content"]["application/json"];
+export type DeadlineSubscription = NonNullable<SubscriptionRequest["deadline"]>;
 export type DeviceLoginRequest =
   operations["inspectDeviceLogin"]["responses"][200]["content"]["application/json"];
 export type DeviceDecision = "approve" | "reject";

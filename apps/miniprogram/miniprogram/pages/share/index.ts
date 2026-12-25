@@ -2,9 +2,9 @@ import {
   createPrivateActivity,
   listShareableInvitations,
 } from "../../services/api";
-import { loginWithWechat } from "../../services/auth";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
 import { clearPrivateShare, preparePrivateShare } from "../../services/wechat";
 import {
@@ -19,7 +19,8 @@ import {
 } from "../../services/view";
 
 type ShareState = "loading" | "ready" | "login" | "failed";
-type ShareMenuState = "clean" | "private" | "clearing" | "unclean";
+type ShareMenuState =
+  "clean" | "preparing" | "private" | "clearing" | "unclean";
 
 let requestSeq = 0;
 
@@ -48,6 +49,8 @@ Page({
     errorText: "",
   },
   shareMenuCleanup: null as Promise<boolean> | null,
+  pendingMenuPrepare: null as Promise<void> | null,
+  loginBusy: false,
   onLoad(query: Record<string, string | undefined>) {
     const task = query.task;
     if (!task) {
@@ -62,19 +65,40 @@ Page({
     this.setData({ task });
   },
   onShow() {
-    if (this.data.task) void this.load();
+    if (this.data.task && !this.loginBusy) void this.load();
   },
   onUnload() {
     requestSeq += 1;
-    void clearPrivateShare().catch(() => undefined);
+    const pending = this.pendingMenuPrepare;
+    void (async () => {
+      try {
+        if (pending) await pending;
+      } catch {
+        // 旧准备失败也要继续恢复干净的分享菜单
+      }
+      await clearPrivateShare();
+    })().catch(() => undefined);
   },
   forceClearShareMenu(): Promise<boolean> {
     if (this.shareMenuCleanup) return this.shareMenuCleanup;
     this.setData({ shareMenuState: "clearing" });
+    const pending = this.pendingMenuPrepare;
     const run = (async () => {
+      if (pending) {
+        try {
+          await pending;
+        } catch {
+          // 失败的准备没有留下有效的私密菜单，仍继续执行清理
+        }
+      }
       try {
         await clearPrivateShare();
-        this.setData({ shareMenuState: "clean" });
+        this.setData({
+          shareMenuState: "clean",
+          preparedId: "",
+          preparedExpiresAt: "",
+          preparedExpiresText: "",
+        });
         return true;
       } catch {
         this.setData({ shareMenuState: "unclean" });
@@ -88,7 +112,11 @@ Page({
     return run;
   },
   clearShareMenu(): Promise<boolean> {
-    if (this.data.shareMenuState === "clean" && !this.shareMenuCleanup)
+    if (
+      this.data.shareMenuState === "clean" &&
+      !this.shareMenuCleanup &&
+      !this.pendingMenuPrepare
+    )
       return Promise.resolve(true);
     return this.forceClearShareMenu();
   },
@@ -130,7 +158,7 @@ Page({
     });
   },
   async handlePrepareAuthError(error: ApiError) {
-    const login = error.code === "UNAUTHENTICATED" && env.mockToken === null;
+    const login = requiresWechatLogin(error);
     if (login) clearToken();
     this.setData({
       state: login ? "login" : "failed",
@@ -178,11 +206,7 @@ Page({
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
+      if (requiresWechatLogin(error)) {
         clearToken();
         this.setData({ state: "login", items: [] });
         return;
@@ -199,25 +223,30 @@ Page({
     }
   },
   async loginAndReload() {
-    if (this.data.state !== "login") return;
+    if (this.data.state !== "login" || this.loginBusy) return;
     const seq = ++requestSeq;
+    this.loginBusy = true;
     this.setData({ state: "loading", errorText: "" });
     try {
-      await loginWithWechat(client);
-    } catch (error) {
+      try {
+        await loginWithWechat(client);
+      } catch (error) {
+        if (seq !== requestSeq) return;
+        this.setData({
+          state: "failed",
+          failedTitle: "微信登录未完成",
+          errorText: describeLoginError(error),
+        });
+        return;
+      }
       if (seq !== requestSeq) return;
-      this.setData({
-        state: "failed",
-        failedTitle: "微信登录未完成",
-        errorText: describeLoginError(error),
-      });
-      return;
+    } finally {
+      this.loginBusy = false;
     }
-    if (seq !== requestSeq) return;
     await this.load();
   },
   async onPullDownRefresh() {
-    await this.load();
+    if (!this.loginBusy) await this.load();
     wx.stopPullDownRefresh();
   },
   openHome() {
@@ -248,7 +277,11 @@ Page({
       itemErrorId: "",
       shareError: "",
     });
-    if (this.data.shareMenuState !== "clean" || this.shareMenuCleanup) {
+    if (
+      this.data.shareMenuState !== "clean" ||
+      this.shareMenuCleanup ||
+      this.pendingMenuPrepare
+    ) {
       const cleaned = await this.clearShareMenu();
       if (seq !== requestSeq || client.getToken() !== token) return;
       if (!cleaned) {
@@ -265,9 +298,22 @@ Page({
       const activity = await createPrivateActivity(client, id);
       if (seq !== requestSeq || client.getToken() !== token) return;
       privateMenuRequested = true;
-      await preparePrivateShare(activity.activityId);
-      if (seq !== requestSeq || client.getToken() !== token) {
-        void this.forceClearShareMenu();
+      this.setData({ shareMenuState: "preparing" });
+      const menuPromise = preparePrivateShare(activity.activityId);
+      this.pendingMenuPrepare = menuPromise;
+      try {
+        await menuPromise;
+      } finally {
+        if (this.pendingMenuPrepare === menuPromise)
+          this.pendingMenuPrepare = null;
+      }
+      if (
+        seq !== requestSeq ||
+        client.getToken() !== token ||
+        this.data.shareMenuState !== "preparing"
+      ) {
+        if (this.data.shareMenuState === "preparing")
+          void this.forceClearShareMenu();
         return;
       }
       this.setData({
@@ -278,7 +324,11 @@ Page({
         prepareBusyId: "",
       });
     } catch (error) {
-      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (seq !== requestSeq || client.getToken() !== token) {
+        if (this.data.shareMenuState === "preparing")
+          void this.forceClearShareMenu();
+        return;
+      }
       if (
         error instanceof ApiError &&
         (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")

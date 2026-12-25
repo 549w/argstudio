@@ -457,7 +457,7 @@ export function describeShareableInvitation(
 
 export function isExpiredAt(expiresAt: string, now = Date.now()): boolean {
   const time = new Date(expiresAt).getTime();
-  return Number.isFinite(time) && time <= now;
+  return !Number.isFinite(time) || time <= now;
 }
 
 export function deviceClientText(client: string): string {

@@ -1,7 +1,7 @@
 import { decideDeviceLogin, inspectDeviceLogin } from "../../services/api";
-import { loginWithWechat } from "../../services/auth";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
 import {
   describeDeviceError,
@@ -96,11 +96,7 @@ Page({
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
+      if (requiresWechatLogin(error)) {
         clearToken();
         this.resetDevice();
         this.setData({ state: "login" });
@@ -129,7 +125,7 @@ Page({
         state: "failed",
         failedTitle: "微信登录未完成",
         errorText: describeLoginError(error),
-        canRetry: false,
+        canRetry: true,
       });
       return;
     }
@@ -163,11 +159,7 @@ Page({
       this.setData({ state: "done", decision });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
+      if (requiresWechatLogin(error)) {
         clearToken();
         this.resetDevice();
         this.setData({ state: "login" });
@@ -185,7 +177,7 @@ Page({
               ? "电脑登录请求已失效"
               : "无法确认电脑登录",
           errorText: describeDeviceError(error),
-          canRetry: error.code !== "UNAVAILABLE",
+          canRetry: false,
         });
         return;
       }

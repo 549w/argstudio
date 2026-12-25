@@ -4,9 +4,8 @@ import {
   previewInvitation,
 } from "../../services/api";
 import { privateProof } from "../../services/wechat";
-import { loginWithWechat } from "../../services/auth";
-import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
 import {
   describeAssignmentChoice,
@@ -64,6 +63,9 @@ Page({
       this.data.state === "logging";
     if (this.data.id && !busy) void this.load();
   },
+  onUnload() {
+    requestSeq += 1;
+  },
   applyInvitation(invitation: Invitation) {
     const view = describeTask(invitation);
     const accepted = invitation.status === "accepted";
@@ -115,11 +117,7 @@ Page({
       this.applyInvitation(invitation);
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
+      if (requiresWechatLogin(error)) {
         clearToken();
         this.setData({
           state: "login",
@@ -170,7 +168,7 @@ Page({
     );
     if (seq !== requestSeq || client.getToken() !== token) return;
     if (result.kind === "rejected") {
-      if (result.error.code === "UNAUTHENTICATED" && env.mockToken === null) {
+      if (requiresWechatLogin(result.error)) {
         clearToken();
         this.setData({
           state: "login",

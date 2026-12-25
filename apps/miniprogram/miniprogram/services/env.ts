@@ -24,14 +24,22 @@ export const ENVS: Record<Env["name"], Env> = {
   },
 };
 
+export function selectEnv(
+  version: string | undefined,
+  platform: string | undefined,
+): Env["name"] {
+  if (version === "trial" || version === "release") return "test";
+  if (version === "develop" && platform && platform !== "devtools")
+    return "test";
+  return "mock";
+}
+
 function detectEnv(): Env["name"] {
   try {
     if (typeof wx === "undefined") return "mock";
     const version = wx.getAccountInfoSync?.().miniProgram?.envVersion;
     const platform = wx.getSystemInfoSync?.().platform;
-    if (version === "trial" || version === "release") return "test";
-    if (version === "develop" && platform && platform !== "devtools")
-      return "test";
+    return selectEnv(version, platform);
   } catch {
     // Fall back to local mock when the host cannot report its version.
   }
