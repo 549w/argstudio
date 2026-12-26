@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vModalFocus } from "./modalFocus";
 import { computed, onMounted, ref } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
@@ -276,6 +277,7 @@ onMounted(load);
     <section
       class="dialog dialog-wide stack"
       role="dialog"
+      v-modal-focus="() => !busy && emit('close')"
       aria-modal="true"
       aria-label="版本历史"
     >

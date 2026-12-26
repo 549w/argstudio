@@ -199,7 +199,19 @@ it("shows a real profile entry, quiet status, icon-only refresh and a minimal ne
   expect(dialog.textContent).not.toContain("派生");
   expect(dialog.textContent).not.toContain("说明");
   expect(buttonByText("取消")).toBeUndefined();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(document.activeElement.closest('[aria-modal="true"]')).toBeTruthy();
+  document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      isComposing: true,
+    }),
+  );
+  await nextTick();
+  expect(root.querySelector(".source-grid")).toBeTruthy();
+  document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
   await vi.waitFor(() => expect(root.querySelector(".source-grid")).toBeNull());
 });
 

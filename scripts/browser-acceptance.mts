@@ -1078,8 +1078,25 @@ async function main() {
     );
     assert.ok(prefilled, "targeted exercise dialog not prefilled");
     await capture("12-targeted-exercise-prefill");
-    await cdp.eval(
-      `document.querySelector('.task-create-dialog .dialog-head .icon-btn').click()`,
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+      const panel = document.querySelector(".task-create-dialog");
+      if (!panel.contains(document.activeElement)) return false;
+      panel.focus();
+      const press = (key,shiftKey=false) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key,shiftKey,bubbles:true,cancelable:true}));
+      press("Tab",true);
+      const last = document.activeElement;
+      press("Tab");
+      const first = document.activeElement;
+      press("Tab",true);
+      const wrapped = first !== last && panel.contains(first) && document.activeElement === last;
+      press("Escape");
+      return wrapped;
+    })()`),
+      "dialog focus should wrap in both directions",
+    );
+    await waitFor("close exercise with Escape", () =>
+      cdp!.eval<boolean>('!document.querySelector(".task-create-dialog")'),
     );
 
     console.log("8. 连接应用撤销、窄窗口与键盘");

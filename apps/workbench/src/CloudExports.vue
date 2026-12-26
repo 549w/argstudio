@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vModalFocus } from "./modalFocus";
 import { exportName } from "./cloudRules";
 import { nextTick, ref, watch } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
@@ -256,6 +257,7 @@ function historyLabel(item: { created: string }, index: number) {
     <section
       class="dialog dialog-wide stack"
       role="dialog"
+      v-modal-focus="() => !busy && emit('close')"
       aria-modal="true"
       aria-label="成果导出"
     >

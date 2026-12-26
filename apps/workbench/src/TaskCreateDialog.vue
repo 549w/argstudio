@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vModalFocus } from "./modalFocus";
 import { computed, ref, watch } from "vue";
 import {
   notationVersionLabel,
@@ -348,6 +349,7 @@ function summaryLabel() {
     <section
       class="dialog dialog-wide stack task-create-dialog"
       role="dialog"
+      v-modal-focus="close"
       aria-modal="true"
       aria-label="新建任务"
     >

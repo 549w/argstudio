@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vModalFocus } from "./modalFocus";
 import {
   computed,
   defineAsyncComponent,
@@ -1383,6 +1384,12 @@ function openTaskAssignment(assignment: (typeof assignments.value)[number]) {
 }
 
 function keys(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    event.defaultPrevented ||
+    document.querySelector('[aria-modal="true"]')
+  )
+    return;
   if (event.key === "Escape") {
     if (createMenuOpen.value) {
       createMenuOpen.value = false;
@@ -2715,6 +2722,7 @@ onUnmounted(() => {
     <section
       class="dialog stack"
       role="dialog"
+      v-modal-focus="closeDialog"
       aria-modal="true"
       aria-label="微信登录"
     >
@@ -2800,6 +2808,7 @@ onUnmounted(() => {
         'dialog-wide': dialog === 'archive',
       }"
       role="dialog"
+      v-modal-focus="closeDialog"
       aria-modal="true"
       :aria-label="dialogLabel"
     >
@@ -3081,6 +3090,7 @@ onUnmounted(() => {
     <section
       class="dialog stack detail-dialog"
       role="dialog"
+      v-modal-focus="() => (detailId = null)"
       aria-modal="true"
       :aria-label="`文书详情 ${detailEntry.title}`"
     >
@@ -3145,6 +3155,7 @@ onUnmounted(() => {
     <section
       class="dialog stack"
       role="dialog"
+      v-modal-focus="() => (deleteDocId = null)"
       aria-modal="true"
       aria-label="确认删除文书"
     >
