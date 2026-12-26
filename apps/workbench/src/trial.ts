@@ -47,25 +47,3 @@ export function clearTrialDocument() {
     // Nothing else to clear.
   }
 }
-
-const legacyPrefix = "arg.legacy.migrated.";
-
-export function isLegacyMigrated(owner: string, id: string) {
-  try {
-    return (
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem(legacyPrefix + JSON.stringify([owner, id])) === "1"
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function markLegacyMigrated(owner: string, id: string) {
-  try {
-    if (typeof localStorage !== "undefined")
-      localStorage.setItem(legacyPrefix + JSON.stringify([owner, id]), "1");
-  } catch {
-    // The marker is best-effort only and never deletes legacy data.
-  }
-}

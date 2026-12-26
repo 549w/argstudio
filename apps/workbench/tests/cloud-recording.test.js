@@ -11,10 +11,7 @@ const { Response } = globalThis;
 
 const policy = {
   policy: {
-    mode: "practice",
     feedback: "manual",
-    grading: "rules",
-    studentAI: false,
     record: true,
   },
   released: false,

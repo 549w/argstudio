@@ -53,13 +53,27 @@
   </view>
 
   <block wx:if="{{state === 'ready'}}">
+    <view class="banner banner-error" wx:if="{{shareError && !itemErrorId}}">
+      <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+      <view class="grow">{{shareError}}</view>
+    </view>
     <view class="state-panel" wx:if="{{items.length === 0}}">
       <image class="state-icon" src="/assets/icons/share.svg" />
-      <view class="state-title">暂无可分享的邀请</view>
+      <view class="state-title">准备分享任务</view>
       <view class="state-copy">
-        可在电脑工作台创建或补充邀请。已接受、已过期或已结束的文书邀请不会显示。
+        还没有可转发的邀请。准备开放分享后，即可转发给微信好友或群聊。
       </view>
       <view class="actions">
+        <t-button
+          class="action-btn"
+          theme="primary"
+          block="{{true}}"
+          loading="{{openBusy}}"
+          disabled="{{openBusy}}"
+          bind:tap="prepareOpenShare"
+        >
+          准备开放分享
+        </t-button>
         <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="loadAgain">刷新</t-button>
         <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
       </view>
@@ -125,6 +139,18 @@
       </view>
       <view class="share-hint">
         成员接受邀请后会加入任务；你也可以随时在任务详情中查看参与与提交情况。下拉可刷新。
+      </view>
+      <view wx:if="{{!hasOpenInvite}}" class="actions">
+        <t-button
+          class="action-btn"
+          variant="outline"
+          block="{{true}}"
+          loading="{{openBusy}}"
+          disabled="{{openBusy}}"
+          bind:tap="prepareOpenShare"
+        >
+          开放分享给更多人
+        </t-button>
       </view>
     </block>
   </block>

@@ -1,8 +1,10 @@
 import {
+  createOpenInvitation,
   createPrivateActivity,
   listMyTasks,
   listShareableInvitations,
   listTaskProgress,
+  resolveShare,
 } from "../../services/api";
 import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
@@ -12,6 +14,7 @@ import { switchToTab } from "../../services/ui";
 import { clearPrivateShare, preparePrivateShare } from "../../services/wechat";
 import {
   describeLoginError,
+  describeOpenShareError,
   describePrivateShareCleanupError,
   describePrivateShareError,
   describeShareListError,
@@ -48,6 +51,7 @@ function backOrTasks() {
 Page({
   data: {
     task: "",
+    scene: "",
     taskTitle: "",
     state: "loading" as ShareState,
     items: [] as ShareableInvitationView[],
@@ -57,6 +61,8 @@ Page({
     preparedExpiresText: "",
     preparedValid: false,
     prepareBusyId: "",
+    openBusy: false,
+    hasOpenInvite: false,
     itemErrorId: "",
     shareError: "",
     failedTitle: "无法读取分享邀请",
@@ -67,10 +73,18 @@ Page({
   pendingMenuPrepare: null as Promise<void> | null,
   loginBusy: false,
   onLoad(query: Record<string, string | undefined>) {
-    const task = query.task;
+    const task = typeof query.task === "string" ? query.task : "";
     const title = typeof query.title === "string" ? query.title : "";
+    let scene = "";
+    if (typeof query.scene === "string" && query.scene) {
+      try {
+        scene = decodeURIComponent(query.scene);
+      } catch {
+        scene = query.scene;
+      }
+    }
     wx.hideShareMenu?.({});
-    if (!task) {
+    if (!task && !scene) {
       this.setData({
         state: "failed",
         failedTitle: "无法打开分享",
@@ -79,10 +93,10 @@ Page({
       });
       return;
     }
-    this.setData({ task, taskTitle: title });
+    this.setData({ task, scene, taskTitle: title });
   },
   onShow() {
-    if (!this.data.task || this.loginBusy) return;
+    if ((!this.data.task && !this.data.scene) || this.loginBusy) return;
     if (this.data.state === "login" && !client.getToken()) return;
     if (this.data.preparedId && this.data.state === "ready") {
       const expired =
@@ -220,6 +234,8 @@ Page({
       preparedExpiresText: "",
       preparedValid: false,
       prepareBusyId: "",
+      openBusy: false,
+      hasOpenInvite: false,
       itemErrorId: "",
       shareError: "",
       canRetry: true,
@@ -234,8 +250,9 @@ Page({
     await this.clearShareMenu();
   },
   async load() {
-    const task = this.data.task;
-    if (!task) return;
+    const initialTask = this.data.task;
+    const scene = this.data.scene;
+    if (!initialTask && !scene) return;
     const seq = ++requestSeq;
     const token = client.getToken();
     void this.releasePrepared();
@@ -252,6 +269,8 @@ Page({
       preparedExpiresText: "",
       preparedValid: false,
       prepareBusyId: "",
+      openBusy: false,
+      hasOpenInvite: false,
       itemErrorId: "",
       shareError: "",
       failedTitle: "无法读取分享邀请",
@@ -259,6 +278,16 @@ Page({
       canRetry: true,
     });
     try {
+      let task = initialTask;
+      if (!task && scene) {
+        const resolved = await resolveShare(client, scene);
+        if (seq !== requestSeq || client.getToken() !== token) return;
+        task = resolved.task;
+        this.setData({
+          task,
+          taskTitle: resolved.title || this.data.taskTitle,
+        });
+      }
       const invitations = await listShareableInvitations(client, task);
       const [tasksResult, progressResult] = await Promise.allSettled([
         listMyTasks(client),
@@ -284,9 +313,17 @@ Page({
       const items = invitations
         .map((invitation) => describeShareableInvitation(invitation, progress))
         .filter((item) => !item.expired);
+      const hasOpenInvite = invitations.some(
+        (invitation) =>
+          invitation.actor === null &&
+          invitation.item === null &&
+          !invitation.restricted &&
+          !isExpiredAt(invitation.expiresAt),
+      );
       this.setData({
         state: "ready",
         items,
+        hasOpenInvite,
         taskTitle: title,
       });
     } catch (error) {
@@ -329,6 +366,38 @@ Page({
       this.loginBusy = false;
     }
     await this.load();
+  },
+  async prepareOpenShare() {
+    const task = this.data.task;
+    if (this.data.state !== "ready" || this.data.openBusy || !task) return;
+    const seq = requestSeq;
+    const token = client.getToken();
+    this.setData({ openBusy: true, shareError: "" });
+    try {
+      const created = await createOpenInvitation(client, task);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      const view = describeShareableInvitation(created, []);
+      const items = [
+        ...(this.data.items as ShareableInvitationView[]).filter(
+          (item) => item.id !== view.id,
+        ),
+        view,
+      ].filter((item) => !item.expired);
+      this.setData({ openBusy: false, items, hasOpenInvite: true });
+    } catch (error) {
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (
+        error instanceof ApiError &&
+        (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")
+      ) {
+        await this.handlePrepareAuthError(error);
+        return;
+      }
+      this.setData({
+        openBusy: false,
+        shareError: describeOpenShareError(error),
+      });
+    }
   },
   async prepare(event: WechatMiniprogram.BaseEvent) {
     if (this.data.state !== "ready" || this.data.prepareBusyId) return;

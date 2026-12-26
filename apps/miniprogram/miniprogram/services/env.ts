@@ -51,8 +51,28 @@ const ACTIVE_ENV: Env["name"] = detectEnv();
 
 export const env: Env = ENVS[ACTIVE_ENV];
 
+export const MOCK_PORT_STORAGE_KEY = "arg.mock.port";
+
+// E2E may select a free local port before opening pages; normal development
+// keeps the documented default without any extra configuration.
+export function mockBaseUrl(): string {
+  try {
+    if (typeof wx !== "undefined") {
+      const raw = wx.getStorageSync(MOCK_PORT_STORAGE_KEY);
+      const port = typeof raw === "number" ? raw : Number(raw);
+      if (Number.isInteger(port) && port > 0 && port < 65536)
+        return "http://127.0.0.1:" + port;
+    }
+  } catch {
+    // Fall back to the development default.
+  }
+  return ENVS.mock.baseUrl;
+}
+
 export const client: Client = {
-  baseUrl: env.baseUrl,
+  get baseUrl() {
+    return env.name === "mock" ? mockBaseUrl() : env.baseUrl;
+  },
   transport: wxTransport,
   getToken: () => env.mockToken ?? session.getToken(),
 };

@@ -22,10 +22,14 @@ import { routes, isPublic } from "./routes.ts";
 import {
   importBodyLimit,
   OutsideTransaction,
+  OAuthFailure,
   versionId,
   type Endpoint,
   type Providers,
 } from "./http.ts";
+import { publicOrigin } from "./oauth.ts";
+import { createOAuthHttp, createMcpHttp } from "./mcp.ts";
+import { oauthBody, mcpJsonBody } from "./oauthBody.ts";
 
 // Each route definition is also used to publish the request schema. Apply Nest
 // decorators at registration so the same sources run under native Node TS.
@@ -48,21 +52,39 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
             ? ""
             : await identify(db, token, route.name === "logout");
           return route.run(
-            { db, user, token, params, providers },
+            { db, user, token, params, providers, origin: publicOrigin(req) },
             req.body ?? {},
           );
         });
         if (!(action instanceof OutsideTransaction)) return action;
         const result = await action.perform();
-        const completed = await transaction(pool, async (db) => {
-          const actor = isPublic(route.name) ? "" : await identify(db, token);
-          requireThat(actor === action.actor, 401, "UNAUTHENTICATED");
-          return action.finish(db, result);
-        });
+        let completed: unknown;
+        try {
+          completed = await transaction(pool, async (db) => {
+            const actor = isPublic(route.name) ? "" : await identify(db, token);
+            requireThat(actor === action.actor, 401, "UNAUTHENTICATED");
+            return action.finish(db, result);
+          });
+        } catch (error) {
+          if (action.abandon) {
+            try {
+              await transaction(pool, (db) => action.abandon!(db, result));
+            } catch {
+              console.error("Request cleanup failed", route.name);
+            }
+          }
+          throw error;
+        }
         // A failed job must commit its status before the HTTP error is raised.
-        if (completed instanceof Failure) throw completed;
+        if (completed instanceof Failure || completed instanceof OAuthFailure)
+          throw completed;
         return completed;
       } catch (err) {
+        if (err instanceof OAuthFailure)
+          throw new HttpException(
+            { error: err.error, error_description: err.description },
+            err.status,
+          );
         if (err instanceof Failure)
           throw new HttpException(
             { code: err.code, issues: err.issues },
@@ -92,7 +114,7 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
       : route.method === "delete"
         ? Delete(route.path)
         : Post(route.path),
-    HttpCode(200),
+    HttpCode(route.name === "registerOAuthClient" ? 201 : 200),
     Header("Cache-Control", "no-store"),
   ])
     decorator(proto, "run", desc);
@@ -108,8 +130,13 @@ export async function createApp(pool: Pool, providers: Providers = {}) {
     abortOnError: false,
     bodyParser: false,
   });
+  app.use(oauthBody);
+  app.use("/mcp", mcpJsonBody);
   app.use("/imports", json({ limit: importBodyLimit }));
   app.useBodyParser("json", { limit: "10mb" });
+  const instance = app.getHttpAdapter().getInstance();
+  createOAuthHttp(instance, pool);
+  createMcpHttp(instance, pool, providers);
   app.enableShutdownHooks();
   return app;
 }

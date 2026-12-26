@@ -10,6 +10,7 @@ import {
   versionDescription,
   versionName,
   versionTagLabels,
+  type AgentBatch,
   type UnifiedVersion,
   type VersionSubmission,
   type VersionTag,
@@ -29,11 +30,13 @@ const emit = defineEmits<{
   ];
   restore: [document: ArgumentDocument];
   copyVersion: [versionId: string];
+  undone: [batch: AgentBatch];
   unauthorized: [failure: ApiError];
 }>();
 const api = computed(() => workbenchApi(props.token));
 const server = ref<ApiResult<"assignmentHistory">>();
 const cloudHistory = ref<CloudRevision[]>();
+const batches = ref<AgentBatch[]>([]);
 const busy = ref(false);
 const loadingVersion = ref("");
 const message = ref("");
@@ -50,6 +53,7 @@ const versions = computed(() =>
           ? server.value?.versions
           : (cloudHistory.value ?? props.entry.cloud?.history),
         submissions: server.value?.submissions,
+        batches: batches.value,
       }),
 );
 
@@ -59,6 +63,7 @@ function handleError(failure: unknown, fallback: string) {
   else if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
     server.value = undefined;
     cloudHistory.value = undefined;
+    batches.value = [];
     message.value = failure.message;
   } else message.value = failure instanceof Error ? failure.message : fallback;
 }
@@ -69,12 +74,19 @@ async function load() {
   message.value = "";
   try {
     if (props.entry.assignment) {
-      server.value = await api.value.assignmentHistory(
-        props.entry.assignment.id,
-      );
+      const [history, batchRows] = await Promise.all([
+        api.value.assignmentHistory(props.entry.assignment.id),
+        api.value.assignmentAgentBatches(props.entry.assignment.id),
+      ]);
+      server.value = history;
+      batches.value = batchRows;
     } else if (props.entry.cloud) {
-      const value = await api.value.document(props.entry.cloud.id);
+      const [value, batchRows] = await Promise.all([
+        api.value.document(props.entry.cloud.id),
+        api.value.documentAgentBatches(props.entry.cloud.id),
+      ]);
       cloudHistory.value = value.history;
+      batches.value = batchRows;
     }
   } catch (failure) {
     handleError(failure, "读取版本历史失败");
@@ -184,6 +196,61 @@ async function recover(version: UnifiedVersion, submission: VersionSubmission) {
   }
 }
 
+function batchSummary(batch: AgentBatch) {
+  const { annotations, relations, layoutChanged } = batch.summary;
+  const parts: string[] = [];
+  if (annotations.added) parts.push(`新增 ${annotations.added} 个命题`);
+  if (annotations.updated) parts.push(`修改 ${annotations.updated} 个命题`);
+  if (annotations.removed) parts.push(`删除 ${annotations.removed} 个命题`);
+  if (relations.added) parts.push(`新增 ${relations.added} 条关系`);
+  if (relations.updated) parts.push(`修改 ${relations.updated} 条关系`);
+  if (relations.removed) parts.push(`删除 ${relations.removed} 条关系`);
+  if (layoutChanged) parts.push("调整图示布局");
+  return parts.length ? parts.join("、") : "没有可见内容变化";
+}
+
+function currentServerHead() {
+  return (
+    props.entry.savedVersion ??
+    props.entry.cloud?.head ??
+    props.entry.assignment?.versionId ??
+    props.entry.document.versionId
+  );
+}
+
+function isLatestBatch(batch: AgentBatch) {
+  return batch.resultVersion === currentServerHead();
+}
+
+const canUndoNow = computed(
+  () =>
+    !props.entry.sample &&
+    !props.entry.dirty &&
+    !props.entry.pendingSave &&
+    !props.entry.conflict &&
+    !props.entry.pendingSubmission &&
+    !busy.value,
+);
+
+async function undoBatch(batch: AgentBatch) {
+  if (busy.value || !canUndoNow.value) return;
+  busy.value = true;
+  message.value = "";
+  try {
+    await api.value.undoAgentBatch(batch.id);
+    await load();
+    emit("undone", batch);
+    message.value = "已撤销该批修改，撤销结果保留为新的版本。";
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 409)
+      message.value =
+        "该批修改之后已有新的编辑，无法直接撤销。可只读预览历史版本后手动恢复需要的内容。";
+    else handleError(failure, "撤销该批修改失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
 function canCopy(version: UnifiedVersion) {
   return (
     !version.current &&
@@ -240,7 +307,7 @@ onMounted(load);
         </button>
       </div>
       <p v-if="entry.sample" class="empty-message">
-        体验案例不会保存版本。创建正式文书后可查看云端版本历史。
+        体验案例不会保存版本。创建正式文书后可查看版本历史。
       </p>
       <p v-if="message" role="status" class="form-error">{{ message }}</p>
       <p v-if="!entry.sample && !versions.length" class="empty-message">
@@ -271,6 +338,50 @@ onMounted(load);
             </div>
             <div class="version-meta">
               <span>{{ versionDescription(version) }}</span>
+            </div>
+            <div v-if="version.batch" class="version-batch">
+              <p>
+                <strong>{{ version.batch.clientName }}</strong>
+                发起的外部应用编辑 · {{ batchSummary(version.batch) }}
+              </p>
+              <details v-if="version.batch.changes.length">
+                <summary>查看修改内容</summary>
+                <ul>
+                  <li
+                    v-for="(change, index) in version.batch.changes"
+                    :key="index"
+                  >
+                    {{ change }}
+                  </li>
+                </ul>
+              </details>
+              <p v-if="version.batch.undoneAt" class="muted small">
+                该批次已撤销，撤销结果保留为新版本。
+              </p>
+              <template v-else>
+                <p v-if="!isLatestBatch(version.batch)" class="muted small">
+                  此批次之后已有新的编辑，无法直接撤销；可只读预览历史版本后手动恢复需要的内容。
+                </p>
+                <button
+                  v-else
+                  class="btn-sm quiet"
+                  :disabled="!canUndoNow"
+                  @click="undoBatch(version.batch)"
+                >
+                  撤销该批修改
+                </button>
+                <p
+                  v-if="isLatestBatch(version.batch) && !canUndoNow && !busy"
+                  class="muted small"
+                >
+                  请先保存或处理当前未保存的修改，再撤销该批修改。
+                </p>
+              </template>
+            </div>
+            <div v-if="version.undoOf" class="version-batch">
+              <p class="muted small">
+                已撤销 <strong>{{ version.undoOf.clientName }}</strong> 的修改。
+              </p>
             </div>
             <div v-if="version.submissions.length" class="version-submissions">
               <div
@@ -326,7 +437,7 @@ onMounted(load);
               :disabled="busy"
               @click="copyVersion(version)"
             >
-              {{ entry.assignment ? "放入我的文书库" : "另存为独立副本" }}
+              {{ entry.assignment ? "放入我的文书库" : "复制该版本" }}
             </button>
           </div>
         </li>

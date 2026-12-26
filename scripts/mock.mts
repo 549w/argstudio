@@ -191,6 +191,16 @@ export function createMock(
     multiple = false,
     dueAccepted = false,
     active = true;
+  let emptyShareOpen = false;
+  const emptyShareInvite = {
+    id: "t10-open",
+    task: "t10",
+    item: null,
+    actor: null,
+    role: "annotator" as const,
+    restricted: false,
+    expiresAt: "2099-01-01T00:00:00Z",
+  };
   const declined = new Set<string>();
   const versions = new Map([[document.versionId, document]]);
   const libraryCopies: Array<{
@@ -222,6 +232,14 @@ export function createMock(
   let librarySeq = 0;
   let cloudSeq = 0;
   let taskSeq = 0;
+  const shareScenes = new Map<
+    string,
+    { taskId: string; invitation: string | null }
+  >();
+  const mockProfile: { displayName: string; avatar: string | null } = {
+    displayName: "学生",
+    avatar: null,
+  };
   const publishedTasks: Array<{
     task: {
       id: string;
@@ -517,6 +535,10 @@ export function createMock(
       declined.add(id);
       return reply(200, { ok: true });
     }
+    if (/^GET \/(?:documents|assignments)\/[^/]+\/agent-batches$/.test(route))
+      return reply(200, []);
+    if (/^POST \/agent-batches\/[^/]+\/undo$/.test(route))
+      return error(404, "NOT_FOUND");
     if (route === "GET /documents") return reply(200, libraryCopies);
     const docRead = /^(GET|DELETE) \/documents\/([^/]+)$/.exec(route);
     if (docRead) {
@@ -663,16 +685,53 @@ export function createMock(
       const id = decodeURIComponent(docCopy[1]!);
       const stored = findCloud(id);
       if (!stored) return error(403, "FORBIDDEN");
-      const body = (await readBody()) as { version?: unknown } | undefined;
+      const body = (await readBody()) as
+        | {
+            version?: unknown;
+            title?: unknown;
+            includeAnnotations?: unknown;
+            notation?: unknown;
+          }
+        | undefined;
       if (!body || typeof body.version !== "string")
         return error(400, "INVALID_REQUEST");
       const source = stored.revisions.get(body.version);
       if (!source) return error(409, "VERSION_CONFLICT");
-      const copied = putCloud(structuredClone(source), {
+      const copied = structuredClone(source);
+      if (body.includeAnnotations === false) {
+        copied.annotations = [];
+        copied.relations = [];
+        copied.layout = {};
+        if (body.notation && typeof body.notation === "object")
+          copied.notation = body.notation as Model["Document"]["notation"];
+      } else {
+        const ids = new Map<string, string>();
+        for (const item of [...copied.annotations, ...copied.relations])
+          ids.set(item.id, "copy-" + crypto.randomUUID());
+        const remap = (key: string | null) =>
+          key === null ? null : (ids.get(key) ?? key);
+        copied.annotations = copied.annotations.map((item) => ({
+          ...item,
+          id: ids.get(item.id)!,
+        }));
+        copied.relations = copied.relations.map((item) => ({
+          ...item,
+          id: ids.get(item.id)!,
+          args: item.args.map(remap),
+        }));
+        copied.layout = Object.fromEntries(
+          Object.entries(copied.layout).flatMap(([key, value]) =>
+            ids.has(key) ? [[ids.get(key)!, value]] : [],
+          ),
+        );
+      }
+      if (typeof body.title === "string" && body.title.trim())
+        copied.metadata = { ...copied.metadata, title: body.title.trim() };
+      const created = putCloud(copied, {
         copy: id,
         version: body.version,
       });
-      return reply(200, copied);
+      return reply(200, created);
     }
     if (/^POST \/assignments\/[^/]+\/save-as$/.test(route)) {
       const id = decodeURIComponent(
@@ -697,6 +756,41 @@ export function createMock(
         inviter: "teacher",
       });
       return reply(200, copied);
+    }
+    const shareCodeMatch = /^POST \/tasks\/(task-\d+)\/share-code$/.exec(route);
+    if (shareCodeMatch) {
+      const taskId = shareCodeMatch[1]!;
+      const entry = publishedTasks.find((item) => item.task.id === taskId);
+      if (!entry) return error(403, "FORBIDDEN");
+      const body = (await readBody()) as { open?: unknown } | undefined;
+      const open = body?.open === true;
+      const invitation = open ? "share-" + taskId : null;
+      const scene = "scene" + taskId.replace("task-", "");
+      shareScenes.set(scene, { taskId, invitation });
+      return reply(200, {
+        task: taskId,
+        invitation,
+        scene,
+        qrImage:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        link: open ? "https://wxaurl.cn/mock-" + taskId : null,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    const resolveShareMatch = /^GET \/shares\/([^/?]+)$/.exec(route);
+    if (resolveShareMatch) {
+      const scene = decodeURIComponent(resolveShareMatch[1]!);
+      const saved = shareScenes.get(scene);
+      const entry = saved
+        ? publishedTasks.find((item) => item.task.id === saved.taskId)
+        : undefined;
+      if (!entry || !saved) return error(410, "UNAVAILABLE");
+      return reply(200, {
+        task: entry.task.id,
+        title: entry.task.title,
+        invitation: saved.invitation,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
     }
     if (route === "POST /tasks") {
       const body = (await readBody()) as
@@ -840,6 +934,15 @@ export function createMock(
     }
     if (options.manageableTask && route === "GET /tasks/t9/invitations")
       return reply(200, shareable());
+    if (options.manageableTask && route === "POST /tasks/t9/open-invitation")
+      return reply(200, shareable()[0]);
+    if (route === "GET /tasks/t10/invitations")
+      return reply(200, emptyShareOpen ? [emptyShareInvite] : []);
+    if (route === "POST /tasks/t10/open-invitation") {
+      emptyShareOpen = true;
+      return reply(200, emptyShareInvite);
+    }
+    if (route === "GET /tasks/t10/progress") return reply(200, []);
     if (
       options.manageableTask &&
       route === "POST /invitations/restricted-ok/private-activity"
@@ -978,7 +1081,29 @@ export function createMock(
       return reply(200, dueItem());
     }
     if (route === "GET /me")
-      return reply(200, { id: "demo-student", displayName: "学生" });
+      return reply(200, {
+        id: "demo-student",
+        displayName: mockProfile.displayName,
+        avatar: mockProfile.avatar,
+      });
+    if (route === "POST /me/profile") {
+      const body = (await readBody()) as
+        { displayName?: unknown; avatar?: unknown } | undefined;
+      if (!body) return error(400, "INVALID_REQUEST");
+      if (typeof body.displayName === "string" && body.displayName.trim())
+        mockProfile.displayName = body.displayName.trim();
+      if (body.avatar === null || typeof body.avatar === "string")
+        mockProfile.avatar = body.avatar as string | null;
+      return reply(200, {
+        id: "demo-student",
+        displayName: mockProfile.displayName,
+        avatar: mockProfile.avatar,
+      });
+    }
+    if (route === "GET /me/connections") return reply(200, []);
+    if (route === "GET /me/confirmations") return reply(200, []);
+    if (route === "GET /history-members")
+      return reply(200, { tasks: [], people: [] });
     if (route === "POST /notifications/n1/read" && accepted) {
       read = true;
       return reply(200, { ok: true });
@@ -1160,7 +1285,14 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  createMock({
+  const rawPort = process.env.MOCK_PORT;
+  const requested =
+    rawPort === undefined || rawPort === "" ? 4310 : Number(rawPort);
+  if (!Number.isInteger(requested) || requested < 0 || requested > 65535) {
+    console.error(`Invalid MOCK_PORT: ${String(rawPort)}`);
+    process.exit(1);
+  }
+  const server = createMock({
     templateId:
       process.env.MOCK_TEMPLATE_ID &&
       process.env.MOCK_TEMPLATE_FIELD === "thing1"
@@ -1169,9 +1301,15 @@ if (
     manageableTask: process.env.MOCK_MANAGER === "1",
     dueInvitation: process.env.MOCK_DUE === "1",
     deviceLogin: true,
-  }).listen(Number(process.env.MOCK_PORT) || 4310, "127.0.0.1", () =>
-    process.stdout.write(
-      `ARG Mock http://127.0.0.1:${Number(process.env.MOCK_PORT) || 4310}\n`,
-    ),
-  );
+  });
+  server.on("error", (error: NodeJS.ErrnoException) => {
+    console.error(`ARG Mock failed: ${error.message}`);
+    process.exit(1);
+  });
+  server.listen(requested, "127.0.0.1", () => {
+    const address = server.address();
+    const port =
+      address && typeof address === "object" ? address.port : requested;
+    process.stdout.write(`ARG Mock http://127.0.0.1:${port}\n`);
+  });
 }

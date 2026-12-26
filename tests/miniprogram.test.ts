@@ -1032,6 +1032,8 @@ async function callPage<T = unknown>(
 
 interface WxState {
   modalConfirm: boolean;
+  avatarType: string;
+  avatarBytes: ArrayBuffer;
   subscribeResult: string;
   privateValid: boolean;
   enterOptions: Record<string, unknown>;
@@ -1054,6 +1056,8 @@ function stubWx(onTestFinished: (fn: () => void) => void) {
   let modalCount = 0;
   const state: WxState = {
     modalConfirm: true,
+    avatarType: "png",
+    avatarBytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer,
     subscribeResult: "accept",
     privateValid: true,
     enterOptions: {},
@@ -1110,6 +1114,27 @@ function stubWx(onTestFinished: (fn: () => void) => void) {
     hideShareMenu: () => undefined,
     stopPullDownRefresh: () => undefined,
     getEnterOptionsSync: () => state.enterOptions,
+    chooseImage: (options: {
+      success: (res: { tempFilePaths: string[] }) => void;
+    }) => {
+      options.success({ tempFilePaths: ["wxfile://avatar.png"] });
+    },
+    getImageInfo: (options: {
+      src: string;
+      success: (res: { type: string; path: string }) => void;
+    }) => {
+      options.success({ type: state.avatarType, path: options.src });
+    },
+    getFileSystemManager: () => ({
+      readFile: (options: {
+        filePath: string;
+        success: (res: { data: ArrayBuffer; errMsg: string }) => void;
+      }) => {
+        options.success({ data: state.avatarBytes, errMsg: "readFile:ok" });
+      },
+    }),
+    arrayBufferToBase64: (buffer: ArrayBuffer) =>
+      Buffer.from(buffer).toString("base64"),
     authPrivateMessage: (options: {
       shareTicket: string;
       success: (res: {
@@ -1879,7 +1904,11 @@ test("me tab shows account state, device help, legal pages and confirmed logout"
       "GET /me": () =>
         meFail
           ? json(500, { code: "INTERNAL_ERROR" })
-          : json(200, { id: "internal-user-id", displayName: "林同学" }),
+          : json(200, {
+              id: "internal-user-id",
+              displayName: "林同学",
+              avatar: null,
+            }),
       "GET /notifications": () => json(200, [notificationFixture()]),
       "POST /sessions/logout": () => {
         logoutCalls += 1;
@@ -1900,8 +1929,8 @@ test("me tab shows account state, device help, legal pages and confirmed logout"
 
   await callPage(page, "toggleDeviceHelp");
   expect(page.data.showDeviceHelp).toBe(true);
-  await callPage(page, "openAbout", tapEvent({ section: "privacy" }));
-  expect(wx.navigations).toContain("/pages/about/index?section=privacy");
+  await callPage(page, "openAbout");
+  expect(wx.navigations).toContain("/pages/about/index");
 
   wx.state.modalConfirm = false;
   await callPage(page, "logout");
@@ -1940,7 +1969,7 @@ test("me tab keeps login retryable after login failure and shows login state whe
         : json(200, { id: "u1", token: "token-new" });
     if (req.token !== "token-new") return unauthorized();
     if (new URL(req.url).pathname === "/me")
-      return json(200, { id: "u1", displayName: "微信用户" });
+      return json(200, { id: "u1", displayName: "微信用户", avatar: null });
     return json(200, []);
   });
   const page = await getPage("me");
@@ -3254,6 +3283,123 @@ test("share page without a task shows a dead-end-free error and empty lists offe
   expect(empty.data.items).toEqual([]);
 });
 
+test("share page with no invitations prepares open sharing explicitly and then shares its invitation card", async ({
+  onTestFinished,
+}) => {
+  const wx = stubWx(onTestFinished);
+  const requests: string[] = [];
+  let created = false;
+  usePageClient(
+    onTestFinished,
+    pageHandler({
+      "GET /tasks/t9/invitations": () => {
+        requests.push("GET invitations");
+        return json(
+          200,
+          created
+            ? [
+                {
+                  id: "open-new",
+                  task: "t9",
+                  item: null,
+                  actor: null,
+                  role: "annotator",
+                  restricted: false,
+                  expiresAt: "2099-01-01T00:00:00Z",
+                },
+              ]
+            : [],
+        );
+      },
+      "POST /tasks/t9/open-invitation": () => {
+        requests.push("POST open-invitation");
+        created = true;
+        return json(200, {
+          id: "open-new",
+          task: "t9",
+          item: null,
+          actor: null,
+          role: "annotator",
+          restricted: false,
+          expiresAt: "2099-01-01T00:00:00Z",
+        });
+      },
+      "GET /tasks": () =>
+        json(200, [taskFixture({ id: "t9", title: "空分享任务" })]),
+      "GET /tasks/t9/progress": () => json(200, [progressFixture()]),
+    }),
+  );
+  session.setToken("token-a");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { task: "t9", title: "空分享任务" });
+  await callPage(page, "onShow");
+  await waitUntil("空分享页加载", () => page.data.state === "ready");
+  expect(page.data.taskTitle).toBe("空分享任务");
+  expect(page.data.items).toEqual([]);
+  expect(page.data.hasOpenInvite).toBe(false);
+  expect(requests).toEqual(["GET invitations"]);
+  await callPage(page, "prepareOpenShare");
+  await waitUntil(
+    "准备开放分享",
+    () =>
+      (page.data.items as { id: string }[]).length === 1 &&
+      page.data.hasOpenInvite === true,
+  );
+  expect(requests).toEqual(["GET invitations", "POST open-invitation"]);
+  const item = (page.data.items as { id: string; title: string }[])[0]!;
+  expect(item.id).toBe("open-new");
+  expect(item.title).toBe("标注者 · 整个任务");
+  expect(page.data.openBusy).toBe(false);
+  const card = shareFor(page, item.id);
+  expect(card.title).toBe("ARG 任务邀请");
+  expect(card.path).toBe("/pages/invitation/index?id=open-new");
+  expect(wx.state.sharedMenuCalls).toEqual([]);
+});
+
+test("share page reports closed and forbidden open-share preparation without dead ends", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  let openError: RawResponse = json(409, { code: "CLOSED" });
+  usePageClient(
+    onTestFinished,
+    pageHandler({
+      "GET /tasks/t9/invitations": () => json(200, []),
+      "POST /tasks/t9/open-invitation": () => openError,
+      "GET /tasks": () =>
+        json(200, [taskFixture({ id: "t9", title: "关闭分享任务" })]),
+      "GET /tasks/t9/progress": () => json(200, [progressFixture()]),
+    }),
+  );
+  session.setToken("token-a");
+  const closedPage = await getPage("share");
+  await callPage(closedPage, "onLoad", { task: "t9" });
+  await callPage(closedPage, "onShow");
+  await waitUntil("关闭任务分享页", () => closedPage.data.state === "ready");
+  await callPage(closedPage, "prepareOpenShare");
+  await waitUntil(
+    "关闭提示",
+    () =>
+      typeof closedPage.data.shareError === "string" &&
+      closedPage.data.shareError.includes("已结束"),
+  );
+  expect(closedPage.data.state).toBe("ready");
+  expect(closedPage.data.openBusy).toBe(false);
+
+  openError = forbidden();
+  const forbiddenPage = await getPage("share");
+  await callPage(forbiddenPage, "onLoad", { task: "t9" });
+  await callPage(forbiddenPage, "onShow");
+  await waitUntil("无权分享页", () => forbiddenPage.data.state === "ready");
+  await callPage(forbiddenPage, "prepareOpenShare");
+  await waitUntil(
+    "无权准备开放分享",
+    () => forbiddenPage.data.state === "failed",
+  );
+  expect(forbiddenPage.data.failedTitle).toBe("无法管理这个任务的邀请");
+  expect(forbiddenPage.data.items).toEqual([]);
+});
+
 // ---------- Device login page ----------
 
 test("device login page shows the six-digit code and only submits explicit decisions", async ({
@@ -3583,4 +3729,219 @@ test("pages avoid in-miniprogram document editing or submission controls", () =>
       /新建命题|标注编辑|提交成果|保存版本|裁定结果/,
     );
   }
+});
+
+// ---------- Hardening additions ----------
+
+test("created task summary counts distinct people and full completion without fake zeros", () => {
+  const task = taskFixture({ created: true, canManage: true, teaching: true });
+  const other = "std" + "ent-b";
+  const progress = [
+    progressFixture({
+      id: "item-1",
+      assigned: 2,
+      submitted: 1,
+      participants: [
+        participantRow({ actor: "student-a", submittedVersionId: "v1" }),
+        participantRow({ actor: other, submittedVersionId: null }),
+      ],
+    }),
+    progressFixture({
+      id: "item-2",
+      assigned: 2,
+      submitted: 1,
+      participants: [
+        participantRow({ actor: "student-a", submittedVersionId: null }),
+        participantRow({ actor: other, submittedVersionId: "v2" }),
+      ],
+    }),
+  ];
+  const participants = [
+    participantFixture({ actor: "student-a", invitation: "inv-1" }),
+    participantFixture({ actor: "student-a", invitation: "inv-2" }),
+    participantFixture({
+      actor: other,
+      invitation: "inv-3",
+      display: "赵同学",
+    }),
+    participantFixture({
+      actor: "reviewer-1",
+      invitation: "inv-4",
+      role: "reviewer",
+      display: "裁定者",
+    }),
+  ];
+  const view = describeCreatorTask(task, progress, participants, Date.now());
+  expect(view.completionText).toBe("完成 0/2 人");
+  expect(view.participants).toHaveLength(3);
+  const allSubmitted = progress.map((item) => ({
+    ...item,
+    participants: item.participants.map((row) => ({
+      ...row,
+      submittedVersionId: "v-done",
+    })),
+  }));
+  expect(
+    describeCreatorTask(task, allSubmitted, participants, Date.now())
+      .completionText,
+  ).toBe("完成 2/2 人");
+  expect(
+    describeCreatorTask(task, progress, participants, Date.now(), "读取失败")
+      .completionText,
+  ).toBe("");
+  expect(
+    describeCreatorTask(task, [], participants, Date.now()).completionText,
+  ).toBe("待分派");
+});
+
+test("me page edits shared display name and avatar through the shared profile endpoint", async ({
+  onTestFinished,
+}) => {
+  const wx = stubWx(onTestFinished);
+  const bodies: unknown[] = [];
+  const profile = {
+    id: "internal-user",
+    displayName: "林同学",
+    avatar: null as string | null,
+  };
+  usePageClient(
+    onTestFinished,
+    pageHandler({
+      "GET /me": () => json(200, profile),
+      "POST /me/profile": (req) => {
+        bodies.push(req.body);
+        const body = req.body as {
+          displayName?: string;
+          avatar?: string | null;
+        };
+        if (body.displayName !== undefined)
+          profile.displayName = body.displayName;
+        if (body.avatar !== undefined) profile.avatar = body.avatar;
+        return json(200, profile);
+      },
+      "GET /notifications": () => json(200, []),
+    }),
+  );
+  session.setToken("token-me");
+  const page = await getPage("me");
+  await callPage(page, "onShow");
+  await waitUntil("我的页资料加载", () => page.data.state === "ready");
+  expect(page.data.displayName).toBe("林同学");
+  await callPage(page, "startEdit");
+  expect(page.data.editing).toBe(true);
+  await callPage(page, "onNameInput", { detail: { value: "王小明" } });
+  await callPage(page, "saveProfile");
+  await waitUntil("保存显示名称", () => page.data.editing === false);
+  expect(page.data.displayName).toBe("王小明");
+  expect(bodies[0]).toEqual({ displayName: "王小明" });
+  // Avatar type and size validation then valid image selection.
+  await callPage(page, "startEdit");
+  wx.state.avatarType = "gif";
+  await callPage(page, "chooseAvatar");
+  await waitUntil("头像类型校验", () => Boolean(page.data.profileError));
+  expect(page.data.profileError).toContain("PNG、JPEG 或 WebP");
+  wx.state.avatarType = "png";
+  wx.state.avatarBytes = new Uint8Array(256 * 1024 + 1).buffer;
+  await callPage(page, "chooseAvatar");
+  await waitUntil("头像大小校验", () =>
+    String(page.data.profileError).includes("256 KB"),
+  );
+  wx.state.avatarBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;
+  await callPage(page, "chooseAvatar");
+  await waitUntil("头像预览", () =>
+    String(page.data.editAvatar).startsWith("data:image/png;base64,"),
+  );
+  await callPage(page, "saveProfile");
+  await waitUntil("保存头像", () => page.data.editing === false);
+  expect(String((bodies.at(-1) as { avatar?: string }).avatar)).toMatch(
+    /^data:image\/png;base64,/,
+  );
+  expect(String(page.data.avatar)).toMatch(/^data:image\/png;base64,/);
+  // Remove avatar sends null.
+  await callPage(page, "startEdit");
+  await callPage(page, "removeAvatar");
+  await callPage(page, "saveProfile");
+  await waitUntil("移除头像", () => page.data.editing === false);
+  expect(bodies.at(-1)).toEqual({ avatar: null });
+  expect(page.data.avatar).toBe("");
+  await callPage(page, "openAbout");
+  expect(wx.navigations).toContain("/pages/about/index");
+});
+
+test("about page centralizes agreements and subpages do not repeat protocol footers", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const page = await getPage("about");
+  await callPage(page, "onLoad", { section: "privacy" });
+  expect(page.data.title).toBe("隐私政策");
+  expect(JSON.stringify(page.data.blocks)).toContain("头像与显示名称");
+  await callPage(page, "switchDoc", tapEvent({ section: "terms" }));
+  expect(page.data.title).toBe("用户协议");
+  const miniRoot = new URL("../apps/miniprogram/miniprogram/", import.meta.url);
+  const meWxml = readFileSync(new URL("pages/me/index.wxml", miniRoot), "utf8");
+  expect(meWxml).not.toContain("隐私政策");
+  expect(meWxml).not.toContain("用户协议");
+  expect(meWxml).not.toContain("me-footer");
+  const aboutWxml = readFileSync(
+    new URL("pages/about/index.wxml", miniRoot),
+    "utf8",
+  );
+  expect(aboutWxml).toContain("隐私政策");
+  expect(aboutWxml).toContain("用户协议");
+  const appJson = JSON.parse(
+    readFileSync(new URL("app.json", miniRoot), "utf8"),
+  );
+  expect(appJson.tabBar.list.map((tab: { text: string }) => tab.text)).toEqual([
+    "任务",
+    "通知",
+    "我的",
+  ]);
+  expect(Object.keys(appJson)).toContain("tabBar");
+  const appScss = readFileSync(new URL("app.scss", miniRoot), "utf8");
+  expect(appScss).toContain("env(safe-area-inset-bottom)");
+});
+
+test("share page resolves scanned scene into the task share list", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const requests: string[] = [];
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(path);
+    if (path === "/shares/scene-1")
+      return json(200, {
+        task: "task-1",
+        title: "扫码分享任务",
+        invitation: "inv-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    if (path === "/tasks/task-1/invitations")
+      return json(200, [
+        {
+          id: "inv-1",
+          task: "task-1",
+          item: null,
+          actor: null,
+          role: "student",
+          restricted: false,
+          expiresAt: "2099-01-01T00:00:00Z",
+        },
+      ]);
+    if (path === "/tasks")
+      return json(200, [taskFixture({ id: "task-1", title: "扫码分享任务" })]);
+    if (path === "/tasks/task-1/progress")
+      return json(200, [progressFixture()]);
+    return json(404, { code: "NOT_FOUND" });
+  });
+  session.setToken("token-share");
+  const page = await getPage("share");
+  await callPage(page, "onLoad", { scene: "scene-1" });
+  await callPage(page, "onShow");
+  await waitUntil("扫码分享页加载", () => page.data.state === "ready");
+  expect(page.data.task).toBe("task-1");
+  expect(page.data.taskTitle).toBe("扫码分享任务");
+  expect(page.data.items).toHaveLength(1);
+  expect(requests).toContain("/shares/scene-1");
 });

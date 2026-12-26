@@ -25,7 +25,15 @@ import {
   uniqueTitle,
   type CloudRevision,
   type LocalEntry,
+  type PendingWrite,
 } from "./library";
+import {
+  clearPending,
+  deletePending,
+  loadPending,
+  replacePending,
+  savePending,
+} from "./pendingWrites";
 import type { Assignment } from "./taskParticipation";
 import { recordCheckpoint } from "./cloudRecording";
 import {
@@ -40,8 +48,6 @@ import {
 } from "./sessionStore";
 import {
   clearTrialDocument,
-  isLegacyMigrated,
-  markLegacyMigrated,
   readTrialDocument,
   writeTrialDocument,
 } from "./trial";
@@ -52,15 +58,19 @@ type HistoryEntry = {
   token: string;
 };
 type History = { undo: HistoryEntry[]; redo: HistoryEntry[] };
+export type Identity = ApiResult<"currentUser">;
 
 class SubmissionBlocked extends Error {}
 
 const CLOUD_SAVE_DELAY = 1200;
+const STAGED_OFFLINE = "网络已断开，修改已暂存，联网后自动同步";
+const UNSAVED_LOCAL = "修改未保存";
 
 export function useWorkbench() {
   const library = ref<LocalEntry[]>([]);
   const owner = ref("");
   const token = ref("");
+  const identity = ref<Identity | null>(null);
   const sessionExpired = ref(false);
   const restoreFailed = ref(false);
   const tabs = ref<string[]>([]);
@@ -68,7 +78,6 @@ export function useWorkbench() {
   const assignments = ref<Assignment[]>([]);
   const cloudTasks = ref<ApiResult<"myTasks">>([]);
   const pendingInvites = ref<ApiResult<"pendingInvitations">>([]);
-  const legacyEntries = ref<LocalEntry[]>([]);
   const histories = reactive(new Map<string, History>());
   const notice = ref("");
   const recordingFailures = reactive(new Map<string, string>());
@@ -88,18 +97,74 @@ export function useWorkbench() {
   const saveStatus = computed(() => {
     const entry = active.value;
     if (!entry) return "";
-    if (entry.sample) return "体验模式 · 修改仅保留在当前会话";
+    if (entry.sample) return "";
     if (entry.sync === "saving") return "正在保存…";
-    if (entry.sync === "offline") return "网络不可用 · 重试保存";
-    if (entry.sync === "error") return "保存失败 · 重试";
+    if (entry.sync === "offline") return entry.syncError ?? STAGED_OFFLINE;
+    if (entry.sync === "error") return entry.syncError ?? "保存失败 · 重试";
     if (entry.dirty) return entry.cloud ? "正在保存…" : "有未保存的修改";
-    if (entry.cloud || entry.savedVersion) return "已保存";
     return "";
   });
+  const hasUnsavedChanges = computed(() =>
+    library.value.some(
+      (entry) =>
+        Boolean(entry.cloud) &&
+        Boolean(
+          entry.dirty ||
+          entry.pendingSave ||
+          entry.sync === "offline" ||
+          entry.sync === "error" ||
+          entry.conflict,
+        ),
+    ),
+  );
   let pendingWrite = Promise.resolve();
+  const supersededPending = new Map<string, Set<string>>();
   const edits = new WeakMap<LocalEntry, number>();
   const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const inflight = new Map<string, Promise<void>>();
+  const reconciling = new Set<string>();
+  const windowId = crypto.randomUUID();
+  const editLocks = reactive(
+    new Map<string, "owned" | "locked" | "checking">(),
+  );
+  const heldEditLocks = new Map<string, () => void>();
+  const acquiringLocks = new Map<string, Promise<boolean>>();
+
+  function lockManager() {
+    // Web Locks exists in real browser windows (Chrome, Electron, Safari) and
+    // releases automatically when a tab closes or crashes. Non-DOM test
+    // environments keep the single-context fallback.
+    return typeof document !== "undefined" &&
+      typeof navigator !== "undefined" &&
+      navigator.locks
+      ? navigator.locks
+      : undefined;
+  }
+  function editLockName(account: string, documentId: string) {
+    return `arg.cloud-edit:${JSON.stringify([account, documentId])}`;
+  }
+  function isCloudEntry(entry: LocalEntry) {
+    return Boolean(entry.cloud) && !entry.assignment && !entry.sample;
+  }
+  function editAccess(id: string) {
+    return editLocks.get(id) ?? "owned";
+  }
+  function releaseEditLock(documentId: string) {
+    const release = heldEditLocks.get(documentId);
+    if (release) {
+      heldEditLocks.delete(documentId);
+      release();
+    }
+  }
+  function releaseAllEditLocks() {
+    for (const release of heldEditLocks.values()) release();
+    heldEditLocks.clear();
+  }
+  function releaseEntryEdit(entry: LocalEntry) {
+    if (!isCloudEntry(entry)) return;
+    releaseEditLock(entry.cloud!.id);
+    editLocks.delete(entry.id);
+  }
 
   function messageFor(failure: unknown) {
     if (isNetworkFailure(failure)) return "无法连接服务，请检查网络并重试";
@@ -204,11 +269,16 @@ export function useWorkbench() {
   function open(id: string) {
     if (!tabs.value.includes(id)) tabs.value.push(id);
     activeId.value = id;
+    const entry = library.value.find((item) => item.id === id);
+    if (entry && isCloudEntry(entry)) return ensureEditLock(entry);
+    return Promise.resolve(true);
   }
 
   function close(id: string) {
     const index = tabs.value.indexOf(id);
     if (index < 0) return;
+    const entry = library.value.find((item) => item.id === id);
+    if (entry) releaseEntryEdit(entry);
     tabs.value.splice(index, 1);
     if (activeId.value === id)
       activeId.value =
@@ -233,6 +303,7 @@ export function useWorkbench() {
     clearSaveTimer(entry.id);
     const timer = setTimeout(() => {
       saveTimers.delete(entry.id);
+      if (entry.conflict) return;
       if (!token.value) {
         entry.sync = "error";
         entry.syncError = "请先微信登录";
@@ -243,11 +314,75 @@ export function useWorkbench() {
     saveTimers.set(entry.id, timer);
   }
 
+  function markSuperseded(documentId: string, operationId: string) {
+    const set = supersededPending.get(documentId) ?? new Set<string>();
+    set.add(operationId);
+    supersededPending.set(documentId, set);
+  }
+
+  async function clearSuperseded(account: string, documentId: string) {
+    const set = supersededPending.get(documentId);
+    if (!set) return;
+    supersededPending.delete(documentId);
+    for (const operationId of set)
+      await deletePending(account, documentId, operationId).catch(
+        () => undefined,
+      );
+  }
+
+  async function stagePending(
+    account: string,
+    entry: LocalEntry,
+    request: NonNullable<LocalEntry["pendingSave"]>,
+    replaceOperationId?: string,
+  ) {
+    const cloud = entry.cloud;
+    if (!cloud) return false;
+    const latest = cloneDocument(entry.document);
+    latest.documentId = cloud.id;
+    const record: PendingWrite = {
+      owner: account,
+      documentId: cloud.id,
+      baseVersion: request.expectedHead ?? cloud.head,
+      operationId: request.operationId,
+      document: cloneDocument(request.document),
+      title: documentTitle(request.document, cloud.metadata),
+      queuedAt: Date.now(),
+      latestDocument: latest,
+      latestTitle: documentTitle(entry.document, cloud.metadata),
+      windowId,
+    };
+    try {
+      if (replaceOperationId)
+        await replacePending(account, cloud.id, replaceOperationId, record);
+      else await savePending(record);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function settlePending(
+    account: string,
+    entry: LocalEntry,
+    operationId: string,
+  ) {
+    const cloud = entry.cloud;
+    if (!cloud) return;
+    await deletePending(account, cloud.id, operationId).catch(() => undefined);
+    await deletePending(account, cloud.id, undefined, windowId).catch(
+      () => undefined,
+    );
+    await clearSuperseded(account, cloud.id);
+  }
+
   function performCloudSave(entry: LocalEntry) {
     return (async () => {
       const cloud = entry.cloud;
       if (!cloud) return;
-      if (!token.value) {
+      const account = owner.value;
+      const credential = token.value;
+      if (!credential) {
         entry.sync = "error";
         entry.syncError = "请先微信登录";
         throw new Error("请先微信登录后再保存");
@@ -259,13 +394,14 @@ export function useWorkbench() {
       if (!request) {
         if (!entry.dirty) {
           entry.sync = "saved";
+          entry.syncError = undefined;
           return;
         }
         request = {
           operationId: crypto.randomUUID(),
           expectedHead: cloud.head,
           document: {
-            ...entry.document,
+            ...cloneDocument(entry.document),
             documentId: cloud.id,
             versionId: cloud.head,
             metadata: { ...entry.document.metadata, title: entry.title },
@@ -276,7 +412,7 @@ export function useWorkbench() {
       entry.sync = "saving";
       entry.syncError = undefined;
       const expectedHead = request.expectedHead ?? cloud.head;
-      const api = assignmentApi(token.value);
+      const api = assignmentApi(credential);
       try {
         const saved = await api.saveDocument(cloud.id, {
           operationId: request.operationId,
@@ -287,7 +423,9 @@ export function useWorkbench() {
             versionId: expectedHead,
           },
         });
-        entry.pendingSave = undefined;
+        if (owner.value !== account || token.value !== credential) {
+          return;
+        }
         const now = Date.now();
         const nowText = new Date(now).toISOString();
         const head = saved.versionId;
@@ -303,55 +441,116 @@ export function useWorkbench() {
           },
         ];
         entry.savedVersion = head;
+        entry.conflict = undefined;
         if (sameDocumentContent(entry.document, request.document)) {
+          entry.pendingSave = undefined;
           entry.document = saved;
           entry.title = documentTitle(saved, cloud.metadata);
           entry.dirty = false;
           entry.sync = "saved";
           entry.syncError = undefined;
           entry.updated = now;
+          await settlePending(account, entry, request.operationId);
         } else {
+          // The saved snapshot is now the server head; the edits made while
+          // the request was in flight become a new operation against it.
           entry.document = {
             ...entry.document,
             documentId: saved.documentId,
             versionId: head,
           };
-          entry.sync = "saving";
+          entry.title = documentTitle(entry.document, cloud.metadata);
           entry.dirty = true;
+          entry.sync = "saving";
           entry.updated = now;
+          const nextRequest = {
+            operationId: crypto.randomUUID(),
+            expectedHead: head,
+            document: {
+              ...cloneDocument(entry.document),
+              documentId: cloud.id,
+              versionId: head,
+            },
+          };
+          entry.pendingSave = nextRequest;
+          const staged = await stagePending(
+            account,
+            entry,
+            nextRequest,
+            request.operationId,
+          );
+          if (owner.value !== account || token.value !== credential) return;
+          if (!staged) {
+            markSuperseded(cloud.id, request.operationId);
+            entry.sync = "error";
+            entry.syncError = UNSAVED_LOCAL;
+            return;
+          }
+          await clearSuperseded(account, cloud.id);
           scheduleCloudSave(entry);
         }
       } catch (failure) {
+        if (owner.value !== account || token.value !== credential) {
+          if (failure instanceof ApiError && failure.status === 401)
+            expireSession();
+          throw failure;
+        }
         if (failure instanceof ApiError) {
           if (failure.status === 401) {
+            const staged = await stagePending(account, entry, request);
             entry.sync = "error";
-            entry.syncError = "登录已失效";
+            entry.syncError = staged ? "登录已失效" : UNSAVED_LOCAL;
             expireSession();
             throw failure;
           }
           if (failure.code === "VERSION_CONFLICT") {
-            entry.pendingSave = undefined;
+            const staged = await stagePending(account, entry, request);
             entry.sync = "error";
-            entry.syncError = "云端已有较新版本，请刷新后重试";
+            entry.syncError = staged
+              ? "云端已有较新版本，请刷新后重试"
+              : UNSAVED_LOCAL;
+            entry.conflict = cloneDocument(entry.document);
             throw failure;
           }
           if (failure.status >= 400 && failure.status < 500) {
-            entry.pendingSave = undefined;
-            entry.sync = "error";
-            entry.syncError = failure.message;
+            if (failure.status === 403) {
+              // Keep the unconfirmed edit isolated until the account regains access.
+              const staged = await stagePending(account, entry, request);
+              entry.pendingSave = request;
+              entry.sync = "error";
+              entry.syncError = staged ? failure.message : UNSAVED_LOCAL;
+            } else {
+              entry.pendingSave = undefined;
+              entry.sync = "error";
+              entry.syncError = failure.message;
+              await deletePending(account, cloud.id, request.operationId).catch(
+                () => undefined,
+              );
+            }
             throw failure;
           }
+          const staged = await stagePending(account, entry, request);
           entry.sync = "error";
-          entry.syncError = failure.message;
+          entry.syncError = staged ? failure.message : UNSAVED_LOCAL;
           throw failure;
         }
         if (isNetworkFailure(failure)) {
-          entry.sync = "offline";
-          entry.syncError = "网络不可用，修改尚未保存";
+          const staged = await stagePending(account, entry, request);
+          if (owner.value !== account || token.value !== credential) {
+            throw failure;
+          }
+          if (staged) {
+            entry.sync = "offline";
+            entry.syncError = STAGED_OFFLINE;
+          } else {
+            entry.sync = "error";
+            entry.syncError = UNSAVED_LOCAL;
+          }
           throw failure;
         }
+        const staged = await stagePending(account, entry, request);
         entry.sync = "error";
-        entry.syncError = "保存失败，请重试";
+        entry.syncError = staged ? "保存失败，请重试" : UNSAVED_LOCAL;
         throw failure;
       }
     })();
@@ -360,6 +559,7 @@ export function useWorkbench() {
   function flushCloudEntry(entry: LocalEntry): Promise<void> {
     if (!entry.cloud) return Promise.resolve();
     clearSaveTimer(entry.id);
+    if (entry.conflict) return Promise.resolve();
     const current = inflight.get(entry.id);
     if (current)
       return current.then(() => {
@@ -381,6 +581,7 @@ export function useWorkbench() {
       writeTrialDocument(entry.document);
       return;
     }
+    if (isCloudEntry(entry) && editLocks.get(entry.id) !== "owned") return;
     if (entry.assignment) {
       entry.document = {
         ...doc,
@@ -404,10 +605,61 @@ export function useWorkbench() {
         versionId: entry.cloud.head,
       };
       entry.dirty = true;
-      entry.sync = "saving";
       entry.syncError = undefined;
-      entry.pendingSave = undefined;
       entry.updated = Date.now();
+      edits.set(entry, (edits.get(entry) ?? 0) + 1);
+      const request = entry.pendingSave;
+      const account = owner.value;
+      if (reconciling.has(entry.id)) {
+        if (request)
+          void stagePending(account, entry, request).catch(() => undefined);
+        return;
+      }
+      if (entry.conflict) {
+        if (request)
+          void stagePending(account, entry, request).catch(() => undefined);
+        return;
+      }
+      if (inflight.has(entry.id)) {
+        entry.sync = "saving";
+        return;
+      }
+      if (request) {
+        if (entry.sync === "offline") {
+          void stagePending(account, entry, request)
+            .then((staged) => {
+              if (
+                owner.value !== account ||
+                entry.pendingSave?.operationId !== request.operationId
+              )
+                return;
+              if (!staged) {
+                entry.sync = "error";
+                entry.syncError = UNSAVED_LOCAL;
+              }
+            })
+            .catch(() => undefined);
+          return;
+        }
+        entry.sync = "saving";
+        void stagePending(account, entry, request)
+          .then((staged) => {
+            if (
+              owner.value !== account ||
+              entry.pendingSave?.operationId !== request.operationId
+            )
+              return;
+            if (!staged) {
+              entry.sync = "error";
+              entry.syncError = UNSAVED_LOCAL;
+            }
+          })
+          .catch(() => undefined);
+        if (!saveTimers.has(entry.id) && !inflight.has(entry.id))
+          scheduleCloudSave(entry);
+        return;
+      }
+      entry.sync = "saving";
       scheduleCloudSave(entry);
     }
   }
@@ -415,6 +667,7 @@ export function useWorkbench() {
   function edit(doc: ArgumentDocument, label = "编辑文书") {
     const entry = active.value;
     if (!entry) return;
+    if (isCloudEntry(entry) && editLocks.get(entry.id) !== "owned") return;
     if (!histories.has(entry.id))
       histories.set(entry.id, { undo: [], redo: [] });
     const stack = histories.get(entry.id)!;
@@ -432,6 +685,7 @@ export function useWorkbench() {
     const entry = active.value;
     const stack = history.value;
     if (!entry || !stack) return null;
+    if (isCloudEntry(entry) && editLocks.get(entry.id) !== "owned") return null;
     const pending = stack[direction].at(-1);
     if (!pending) return null;
     if (expectedToken !== undefined && pending.token !== expectedToken)
@@ -549,35 +803,561 @@ export function useWorkbench() {
     }
   }
 
-  async function scanLegacy(account: string) {
-    if (!canUseLocalStore()) return [];
-    const found: LocalEntry[] = [];
-    const seen = new Set<string>();
-    for (const candidate of ["local", account]) {
-      try {
-        const entries = await loadLibrary(candidate);
-        for (const entry of entries) {
-          if (entry.assignment || entry.sample) continue;
-          const key = candidate + ":" + entry.id;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          found.push({ ...entry, legacy: true });
-        }
-      } catch {
-        // Legacy storage may be unavailable; nothing to preserve here.
-      }
-    }
-    return found.filter((entry) => !isLegacyMigrated(account, entry.id));
+  function applyCloudMeta(
+    entry: LocalEntry,
+    fresh: { document: ArgumentDocument; history: CloudRevision[] },
+  ) {
+    if (!entry.cloud) return;
+    entry.cloud.head = fresh.document.versionId;
+    entry.cloud.history = fresh.history.map((item) => ({ ...item }));
+    entry.cloud.created = fresh.history[0]?.created;
+    entry.cloud.updated = fresh.history.at(-1)?.created;
   }
 
-  function clearTrial() {
-    const trial = library.value.find((entry) => entry.sample);
-    if (trial) {
-      close(trial.id);
-      library.value = library.value.filter((entry) => entry.id !== trial.id);
-      histories.delete(trial.id);
+  // Reconnect or same-account reopen: check the receipt, current permission and
+  // base version before retrying a staged save with its original operation id.
+  function runWithTransientLock(
+    account: string,
+    documentId: string,
+    run: () => Promise<void>,
+  ) {
+    return (async () => {
+      const locks = lockManager();
+      if (!locks || heldEditLocks.has(documentId)) {
+        await run();
+        return;
+      }
+      let mark!: (value: boolean) => void;
+      const acquired = new Promise<boolean>((resolve) => {
+        mark = resolve;
+      });
+      const request = locks
+        .request(
+          editLockName(account, documentId),
+          { mode: "exclusive", ifAvailable: true },
+          async (lock) => {
+            if (!lock) {
+              mark(false);
+              return;
+            }
+            mark(true);
+            await run();
+          },
+        )
+        .catch(() => {
+          mark(false);
+        });
+      const ok = await acquired;
+      if (!ok) return;
+      await request;
+    })();
+  }
+
+  async function reconcileRecord(
+    entry: LocalEntry,
+    account: string,
+    credential: string,
+    api: ReturnType<typeof assignmentApi>,
+    record: PendingWrite,
+  ) {
+    const cloud = entry.cloud;
+    if (!cloud) return;
+    const baselineLatest = record.latestDocument ?? record.document;
+    entry.pendingSave = {
+      operationId: record.operationId,
+      expectedHead: record.baseVersion,
+      document: cloneDocument(record.document),
+    };
+    entry.title = record.latestTitle ?? record.title ?? entry.title;
+    entry.document = {
+      ...cloneDocument(baselineLatest),
+      documentId: cloud.id,
+      versionId: record.baseVersion,
+    };
+    entry.dirty = true;
+    entry.sync = "saving";
+    entry.syncError = undefined;
+    const pickLatest = () =>
+      cloneDocument(
+        entry.dirty && entry.document ? entry.document : baselineLatest,
+      );
+    const pickTitle = () =>
+      entry.dirty && entry.title
+        ? entry.title
+        : (record.latestTitle ?? record.title ?? entry.title);
+    let receipt: Awaited<ReturnType<typeof api.documentReceipt>> | null = null;
+    let receiptFailure: unknown = null;
+    try {
+      receipt = await api.documentReceipt(
+        record.documentId,
+        record.operationId,
+      );
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        expireSession();
+        return;
+      }
+      if (!(failure instanceof ApiError && failure.status === 404))
+        receiptFailure = failure;
     }
-    clearTrialDocument();
+    if (owner.value !== account || token.value !== credential) return;
+    if (receipt) {
+      let fresh: { document: ArgumentDocument; history: CloudRevision[] };
+      try {
+        fresh = await api.document(record.documentId);
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          expireSession();
+          return;
+        }
+        entry.document = {
+          ...pickLatest(),
+          documentId: cloud.id,
+          versionId: cloud.head,
+        };
+        entry.title = pickTitle();
+        if (failure instanceof ApiError && failure.status === 403) {
+          entry.sync = "error";
+          entry.syncError = "当前账号无权继续保存，修改尚未写入云端";
+        } else {
+          entry.sync = "offline";
+          entry.syncError = STAGED_OFFLINE;
+        }
+        await stagePending(account, entry, entry.pendingSave).catch(
+          () => false,
+        );
+        return;
+      }
+      if (owner.value !== account || token.value !== credential) return;
+      const latest = pickLatest();
+      const latestTitle = pickTitle();
+      applyCloudMeta(entry, fresh);
+      const savedA = receipt.document;
+      const head = fresh.document.versionId;
+      if (sameDocumentContent(latest, savedA)) {
+        entry.pendingSave = undefined;
+        entry.document = fresh.document;
+        entry.title = documentTitle(fresh.document, fresh.document.metadata);
+        entry.dirty = false;
+        entry.sync = "saved";
+        entry.syncError = undefined;
+        entry.conflict = undefined;
+        entry.updated = Date.now();
+        await settlePending(account, entry, record.operationId);
+      } else if (sameDocumentContent(latest, fresh.document)) {
+        // The latest edits are already at the cloud head, saved by a later
+        // operation. The old request was confirmed too; its buffer is stale.
+        entry.pendingSave = undefined;
+        entry.document = fresh.document;
+        entry.title = documentTitle(fresh.document, fresh.document.metadata);
+        entry.dirty = false;
+        entry.sync = "saved";
+        entry.syncError = undefined;
+        entry.conflict = undefined;
+        entry.updated = Date.now();
+        await settlePending(account, entry, record.operationId);
+      } else if (
+        head === savedA.versionId ||
+        sameDocumentContent(fresh.document, savedA)
+      ) {
+        entry.document = {
+          ...latest,
+          documentId: fresh.document.documentId,
+          versionId: head,
+        };
+        entry.title =
+          latestTitle || documentTitle(latest, fresh.document.metadata);
+        entry.dirty = true;
+        entry.conflict = undefined;
+        entry.sync = "saving";
+        entry.syncError = undefined;
+        entry.updated = Date.now();
+        const nextRequest = {
+          operationId: crypto.randomUUID(),
+          expectedHead: head,
+          document: {
+            ...cloneDocument(entry.document),
+            documentId: cloud.id,
+            versionId: head,
+          },
+        };
+        entry.pendingSave = nextRequest;
+        const staged = await stagePending(
+          account,
+          entry,
+          nextRequest,
+          record.operationId,
+        ).catch(() => false);
+        if (!staged) {
+          markSuperseded(cloud.id, record.operationId);
+          entry.sync = "error";
+          entry.syncError = UNSAVED_LOCAL;
+        } else {
+          await clearSuperseded(account, cloud.id);
+          try {
+            await performCloudSave(entry);
+          } catch {
+            /* The failure state and staging record already reflect the outcome. */
+          }
+        }
+      } else {
+        entry.document = {
+          ...latest,
+          documentId: fresh.document.documentId,
+          versionId: head,
+        };
+        entry.title =
+          latestTitle || documentTitle(latest, fresh.document.metadata);
+        entry.dirty = true;
+        entry.conflict = fresh.document;
+        entry.pendingSave = undefined;
+        entry.sync = "error";
+        entry.syncError = "云端已有较新版本，请刷新后重试";
+        await savePending({
+          ...record,
+          latestDocument: cloneDocument(latest),
+          latestTitle: entry.title,
+          queuedAt: Date.now(),
+          windowId,
+        }).catch(() => undefined);
+      }
+      return;
+    }
+    if (receiptFailure) {
+      entry.document = {
+        ...pickLatest(),
+        documentId: cloud.id,
+        versionId: record.baseVersion,
+      };
+      entry.title = pickTitle();
+      entry.dirty = true;
+      entry.pendingSave = {
+        operationId: record.operationId,
+        expectedHead: record.baseVersion,
+        document: record.document,
+      };
+      if (receiptFailure instanceof ApiError && receiptFailure.status === 403) {
+        entry.sync = "error";
+        entry.syncError = "当前账号无权继续保存，修改尚未写入云端";
+      } else {
+        entry.sync = "offline";
+        entry.syncError = STAGED_OFFLINE;
+      }
+      await stagePending(account, entry, entry.pendingSave).catch(() => false);
+      return;
+    }
+    let fresh: { document: ArgumentDocument; history: CloudRevision[] };
+    try {
+      fresh = await api.document(record.documentId);
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        expireSession();
+        return;
+      }
+      entry.document = {
+        ...pickLatest(),
+        documentId: cloud.id,
+        versionId: record.baseVersion,
+      };
+      entry.title = pickTitle();
+      entry.dirty = true;
+      entry.pendingSave = {
+        operationId: record.operationId,
+        expectedHead: record.baseVersion,
+        document: record.document,
+      };
+      if (failure instanceof ApiError && failure.status === 403) {
+        entry.sync = "error";
+        entry.syncError = "当前账号无权继续保存，修改尚未写入云端";
+      } else {
+        entry.sync = "offline";
+        entry.syncError = STAGED_OFFLINE;
+      }
+      await stagePending(account, entry, entry.pendingSave).catch(() => false);
+      return;
+    }
+    if (owner.value !== account || token.value !== credential) return;
+    applyCloudMeta(entry, fresh);
+    const latest = pickLatest();
+    const latestTitle = pickTitle();
+    if (fresh.document.versionId !== record.baseVersion) {
+      entry.document = {
+        ...latest,
+        documentId: fresh.document.documentId,
+        versionId: fresh.document.versionId,
+      };
+      entry.title =
+        latestTitle || documentTitle(latest, fresh.document.metadata);
+      entry.dirty = true;
+      entry.conflict = fresh.document;
+      entry.pendingSave = undefined;
+      entry.sync = "error";
+      entry.syncError = "云端已有较新版本，请刷新后重试";
+      await savePending({
+        ...record,
+        latestDocument: cloneDocument(latest),
+        latestTitle: entry.title,
+        queuedAt: Date.now(),
+        windowId,
+      }).catch(() => undefined);
+      return;
+    }
+    entry.document = {
+      ...latest,
+      documentId: fresh.document.documentId,
+      versionId: fresh.document.versionId,
+    };
+    entry.title = latestTitle || documentTitle(latest, fresh.document.metadata);
+    entry.dirty = true;
+    entry.conflict = undefined;
+    entry.pendingSave = {
+      operationId: record.operationId,
+      expectedHead: record.baseVersion,
+      document: record.document,
+    };
+    entry.sync = "saving";
+    entry.syncError = undefined;
+    await stagePending(account, entry, entry.pendingSave).catch(() => false);
+    try {
+      await performCloudSave(entry);
+    } catch {
+      /* The failure state and staging record already reflect the outcome. */
+    }
+  }
+
+  async function reconcilePending(
+    account: string,
+    credential: string,
+    onlyDocumentId?: string,
+  ) {
+    const api = assignmentApi(credential);
+    const grouped = new Map<string, PendingWrite[]>();
+    const add = (record: PendingWrite) => {
+      if (onlyDocumentId && record.documentId !== onlyDocumentId) return;
+      const list = grouped.get(record.documentId) ?? [];
+      list.push(record);
+      grouped.set(record.documentId, list);
+    };
+    try {
+      for (const record of await loadPending(account)) add(record);
+    } catch {
+      /* Local staging may be unavailable; in-memory pending requests still try. */
+    }
+    for (const entry of library.value) {
+      if (!entry.cloud || entry.assignment) continue;
+      if (onlyDocumentId && entry.cloud.id !== onlyDocumentId) continue;
+      const pending = entry.pendingSave;
+      if (!pending) continue;
+      const list = grouped.get(entry.cloud.id) ?? [];
+      if (list.length) continue;
+      add({
+        owner: account,
+        documentId: entry.cloud.id,
+        baseVersion: pending.expectedHead ?? entry.cloud.head,
+        operationId: pending.operationId,
+        document: cloneDocument(pending.document),
+        title: entry.title,
+        queuedAt: Date.now(),
+        latestDocument: cloneDocument(entry.document),
+        latestTitle: entry.title,
+        windowId,
+      });
+    }
+    for (const [documentId, records] of grouped) {
+      if (owner.value !== account || token.value !== credential) return;
+      const sorted = [...records].sort(
+        (left, right) =>
+          right.queuedAt - left.queuedAt ||
+          right.operationId.localeCompare(left.operationId),
+      );
+      await runWithTransientLock(account, documentId, async () => {
+        if (owner.value !== account || token.value !== credential) return;
+        const entry = library.value.find(
+          (item) => item.cloud?.id === documentId,
+        );
+        reconciling.add(documentId);
+        try {
+          for (const record of sorted) {
+            if (owner.value !== account || token.value !== credential) return;
+            if (!entry || !entry.cloud) {
+              try {
+                await api.documentReceipt(documentId, record.operationId);
+                await deletePending(
+                  account,
+                  documentId,
+                  record.operationId,
+                ).catch(() => undefined);
+              } catch (failure) {
+                if (failure instanceof ApiError && failure.status === 401) {
+                  expireSession();
+                  return;
+                }
+                /* Keep the isolated buffer; the document may be removed or revoked. */
+              }
+              continue;
+            }
+            await reconcileRecord(entry, account, credential, api, record);
+          }
+        } finally {
+          reconciling.delete(documentId);
+        }
+      });
+    }
+  }
+
+  async function refreshEntryFromCloud(
+    entry: LocalEntry,
+    account: string,
+    credential: string,
+  ) {
+    const cloud = entry.cloud;
+    if (!cloud) return;
+    try {
+      const fresh = await assignmentApi(credential).document(cloud.id);
+      if (owner.value !== account || token.value !== credential) return;
+      if (entry.dirty || entry.pendingSave || entry.conflict) return;
+      applyCloudMeta(entry, fresh);
+      entry.document = fresh.document;
+      entry.title = documentTitle(fresh.document, fresh.document.metadata);
+      entry.savedVersion = fresh.document.versionId;
+      entry.dirty = false;
+      entry.sync = "saved";
+      entry.syncError = undefined;
+      entry.updated = Date.now();
+      histories.delete(entry.id);
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401)
+        expireSession();
+      /* Keep the loaded view; the server still checks the base version on save. */
+    }
+  }
+
+  async function prepareOwnedEntry(
+    entry: LocalEntry,
+    account: string,
+    refreshLatest: boolean,
+  ) {
+    const cloud = entry.cloud;
+    const credential = token.value;
+    if (!cloud || !credential) return;
+    let records: PendingWrite[] = [];
+    try {
+      records = (await loadPending(account))
+        .filter((record) => record.documentId === cloud.id)
+        .sort(
+          (left, right) =>
+            right.queuedAt - left.queuedAt ||
+            right.operationId.localeCompare(left.operationId),
+        );
+    } catch {
+      /* Local storage unavailable; continue with the current entry. */
+    }
+    if (owner.value !== account || token.value !== credential) return;
+    if (records.length) {
+      reconciling.add(cloud.id);
+      try {
+        const api = assignmentApi(credential);
+        for (const record of records) {
+          if (owner.value !== account || token.value !== credential) return;
+          await reconcileRecord(entry, account, credential, api, record);
+        }
+      } finally {
+        reconciling.delete(cloud.id);
+      }
+    }
+    if (owner.value !== account || token.value !== credential) return;
+    if (entry.dirty || entry.pendingSave || entry.conflict) return;
+    if (refreshLatest) await refreshEntryFromCloud(entry, account, credential);
+    else void refreshEntryFromCloud(entry, account, credential);
+  }
+
+  function ensureEditLock(entry: LocalEntry): Promise<boolean> {
+    if (!isCloudEntry(entry)) {
+      editLocks.set(entry.id, "owned");
+      return Promise.resolve(true);
+    }
+    const cloud = entry.cloud!;
+    const documentId = cloud.id;
+    if (heldEditLocks.has(documentId)) {
+      editLocks.set(entry.id, "owned");
+      return Promise.resolve(true);
+    }
+    const pending = acquiringLocks.get(documentId);
+    if (pending) return pending;
+    const locks = lockManager();
+    const account = owner.value;
+    if (!locks || !account) {
+      editLocks.set(entry.id, "owned");
+      return Promise.resolve(true);
+    }
+    const refreshLatest = editLocks.get(entry.id) === "locked";
+    editLocks.set(entry.id, "checking");
+    const task = (async () => {
+      let mark!: (value: boolean) => void;
+      const acquired = new Promise<boolean>((resolve) => {
+        mark = resolve;
+      });
+      const request = locks
+        .request(
+          editLockName(account, documentId),
+          { mode: "exclusive", ifAvailable: true },
+          (lock) => {
+            if (!lock) {
+              mark(false);
+              return Promise.resolve();
+            }
+            return new Promise<void>((resolve) => {
+              heldEditLocks.set(documentId, resolve);
+              mark(true);
+            });
+          },
+        )
+        .catch(() => {
+          mark(false);
+        });
+      void request;
+      const ok = await acquired;
+      if (!ok) {
+        if (owner.value === account && editLocks.get(entry.id) === "checking")
+          editLocks.set(entry.id, "locked");
+        return false;
+      }
+      if (owner.value !== account) {
+        releaseEditLock(documentId);
+        return false;
+      }
+      try {
+        await prepareOwnedEntry(entry, account, refreshLatest);
+      } catch {
+        /* Keep editing available; save still rechecks server authorization. */
+      }
+      if (
+        owner.value !== account ||
+        !library.value.includes(entry) ||
+        !tabs.value.includes(entry.id)
+      ) {
+        releaseEditLock(documentId);
+        return false;
+      }
+      editLocks.set(entry.id, "owned");
+      return true;
+    })();
+    acquiringLocks.set(documentId, task);
+    const done = () => {
+      if (acquiringLocks.get(documentId) === task)
+        acquiringLocks.delete(documentId);
+    };
+    void task.then(done, done);
+    return task;
+  }
+
+  function retryEdit(entry: LocalEntry | undefined) {
+    if (!entry || !isCloudEntry(entry)) return Promise.resolve(true);
+    if (heldEditLocks.has(entry.cloud!.id)) {
+      editLocks.set(entry.id, "owned");
+      return Promise.resolve(true);
+    }
+    return ensureEditLock(entry);
   }
 
   async function establish(
@@ -586,14 +1366,14 @@ export function useWorkbench() {
     remember = false,
   ) {
     const api = assignmentApi(credential);
-    const [identity, remote] = await Promise.all([
+    const [me, remote] = await Promise.all([
       api.myIdentity(),
       readCloudTasks(credential),
     ]);
-    if (expectedId !== undefined && identity.id !== expectedId)
+    if (expectedId !== undefined && me.id !== expectedId)
       throw new Error("设备会话身份不一致，请重新发起微信确认");
     const resuming =
-      owner.value === identity.id &&
+      owner.value === me.id &&
       (sessionExpired.value || token.value === credential);
     const preserve = resuming
       ? library.value.filter(
@@ -610,11 +1390,13 @@ export function useWorkbench() {
     const cloudEntries = await loadCloudEntries(credential, preserve);
     const assignmentEntries = resuming
       ? library.value.filter((entry) => entry.assignment)
-      : await loadAssignmentBuffer(identity.id);
-    const legacy = await scanLegacy(identity.id);
+      : await loadAssignmentBuffer(me.id);
     clearTimers();
     clearTrialDocument();
-    owner.value = identity.id;
+    releaseAllEditLocks();
+    editLocks.clear();
+    owner.value = me.id;
+    identity.value = me;
     token.value = credential;
     sessionExpired.value = false;
     restoreFailed.value = false;
@@ -624,9 +1406,17 @@ export function useWorkbench() {
     histories.clear();
     recordingFailures.clear();
     applyCloudTasks(remote);
-    legacyEntries.value = legacy;
+    await reconcilePending(me.id, credential);
     for (const entry of library.value) {
-      if (entry.cloud && entry.dirty) scheduleCloudSave(entry);
+      if (
+        entry.cloud &&
+        entry.dirty &&
+        !entry.pendingSave &&
+        !entry.conflict &&
+        entry.sync !== "error" &&
+        entry.sync !== "offline"
+      )
+        scheduleCloudSave(entry);
     }
     if (
       previousActive &&
@@ -670,6 +1460,7 @@ export function useWorkbench() {
         await clearSessionToken();
         token.value = "";
         owner.value = "";
+        identity.value = null;
       } else restoreFailed.value = true;
       error(failure);
     } finally {
@@ -684,9 +1475,13 @@ export function useWorkbench() {
 
   async function leaveSession() {
     clearTimers();
+    supersededPending.clear();
     inflight.clear();
+    releaseAllEditLocks();
+    editLocks.clear();
     token.value = "";
     owner.value = "";
+    identity.value = null;
     sessionExpired.value = false;
     restoreFailed.value = false;
     assignments.value = [];
@@ -697,25 +1492,18 @@ export function useWorkbench() {
     activeId.value = null;
     histories.clear();
     recordingFailures.clear();
-    legacyEntries.value = [];
     clearTrialDocument();
     await clearSessionToken();
   }
 
-  function signOut() {
+  function signOut(discard = false) {
     return run(async () => {
-      const pending = library.value.filter(
-        (entry) => entry.cloud && entry.dirty,
-      );
-      for (const entry of pending) {
-        try {
-          await flushCloudEntry(entry);
-        } catch {
-          throw new Error("仍有未保存的修改，请成功保存后再退出");
-        }
-      }
+      if (!discard && hasUnsavedChanges.value) return false;
+      const account = owner.value;
       const credential = token.value;
       const remote = credential ? assignmentApi(credential) : undefined;
+      if (discard && account)
+        await clearPending(account, windowId).catch(() => undefined);
       await leaveSession();
       if (remote) {
         try {
@@ -725,11 +1513,16 @@ export function useWorkbench() {
             notice.value = "已退出登录，服务端会话注销未确认。";
         }
       }
+      return true;
     });
   }
 
   function discardWorkspace() {
-    return leaveSession();
+    return (async () => {
+      const account = owner.value;
+      if (account) await clearPending(account, windowId).catch(() => undefined);
+      await leaveSession();
+    })();
   }
 
   function refresh() {
@@ -772,7 +1565,7 @@ export function useWorkbench() {
   }
 
   async function createDocument(title: string, doc: ArgumentDocument) {
-    if (!token.value) throw new Error("请先微信登录后再创建云端文书");
+    if (!token.value) throw new Error("请先微信登录后再创建文书");
     const api = assignmentApi(token.value);
     const unique = uniqueTitle(
       title,
@@ -848,23 +1641,15 @@ export function useWorkbench() {
     notice.value = "已重置体验案例";
   }
 
-  function copySample(sample: BuiltinSample, openEntry = true) {
-    return run(async () => {
-      const entry = library.value.find(({ id }) => id === sample.id);
-      const created = await createDocument(
-        sample.title,
-        cloneDocument(entry?.document ?? sample.document),
-      );
-      clearTrial();
-      if (openEntry) open(created.id);
-      notice.value = `已创建正式文书《${created.title}》`;
-      return created.title;
-    });
-  }
+  type CopyOptions = {
+    title?: string;
+    includeAnnotations?: boolean;
+    notation?: ArgumentDocument["notation"];
+  };
 
   function copyEntry(
     entry: LocalEntry,
-    title?: string,
+    options: CopyOptions = {},
     versionId?: string,
     openEntry = true,
   ) {
@@ -873,20 +1658,19 @@ export function useWorkbench() {
       const api = assignmentApi(token.value);
       if (entry.cloud) {
         const sourceVersion = versionId ?? entry.cloud.head;
-        let copied = await api.copyDocument(entry.cloud.id, {
-          version: sourceVersion,
-        });
+        const includeAnnotations = options.includeAnnotations !== false;
         const desired = uniqueTitle(
-          title ?? entry.title,
+          options.title ?? entry.title,
           library.value.filter((item) => item.cloud).map((item) => item.title),
         );
-        if (documentTitle(copied, copied.metadata) !== desired) {
-          copied = await api.saveDocument(copied.documentId, {
-            operationId: crypto.randomUUID(),
-            expectedHead: copied.versionId,
-            document: withDocumentTitle(copied, desired),
-          });
-        }
+        const copied = await api.copyDocument(entry.cloud.id, {
+          version: sourceVersion,
+          title: desired,
+          includeAnnotations,
+          ...(!includeAnnotations && options.notation
+            ? { notation: options.notation }
+            : {}),
+        });
         const read = await api.document(copied.documentId);
         const newEntry = makeCloudEntry(
           {
@@ -934,12 +1718,16 @@ export function useWorkbench() {
     });
   }
 
-  function duplicate(entry: LocalEntry, title?: string, openEntry = true) {
-    return copyEntry(entry, title, undefined, openEntry);
+  function duplicate(
+    entry: LocalEntry,
+    options: CopyOptions = {},
+    openEntry = true,
+  ) {
+    return copyEntry(entry, options, undefined, openEntry);
   }
 
   function copyVersion(entry: LocalEntry, versionId: string) {
-    return copyEntry(entry, undefined, versionId, true);
+    return copyEntry(entry, {}, versionId, true);
   }
 
   function remove(entry: LocalEntry) {
@@ -952,13 +1740,25 @@ export function useWorkbench() {
       return Promise.resolve();
     }
     if (!entry.cloud) {
-      notice.value = "当前没有可删除的云端文书";
+      notice.value = "当前没有可删除的文书";
       return Promise.resolve();
     }
     return run(async () => {
+      const account = owner.value;
+      const pendingOperation = entry.pendingSave?.operationId;
       await assignmentApi(token.value).deleteDocument(entry.cloud!.id);
+      releaseEntryEdit(entry);
+      if (pendingOperation)
+        await deletePending(account, entry.cloud!.id, pendingOperation).catch(
+          () => undefined,
+        );
+      await deletePending(account, entry.cloud!.id, undefined, windowId).catch(
+        () => undefined,
+      );
+      await clearSuperseded(account, entry.cloud!.id);
       library.value = library.value.filter((item) => item.id !== entry.id);
       histories.delete(entry.id);
+      editLocks.delete(entry.id);
       close(entry.id);
       notice.value = `已删除《${entry.title}》`;
     });
@@ -970,6 +1770,8 @@ export function useWorkbench() {
       notice.value = "请先微信登录并创建正式文书，再保存版本";
       return Promise.resolve(false);
     }
+    if (isCloudEntry(entry) && editLocks.get(entry.id) !== "owned")
+      return Promise.resolve(false);
     if (entry.assignment) {
       if (entry.pendingSave || entry.dirty) {
         return sync(entry).then(() => Boolean(token.value));
@@ -979,7 +1781,7 @@ export function useWorkbench() {
     }
     if (entry.cloud) {
       if (entry.conflict) {
-        notice.value = "请先载入云端最新版本";
+        notice.value = "请先载入最新版本";
         return Promise.resolve(false);
       }
       return run(async () => {
@@ -989,6 +1791,10 @@ export function useWorkbench() {
         }
         try {
           await flushCloudEntry(entry);
+          if (entry.sync === "error") {
+            notice.value = entry.syncError ?? "保存失败 · 重试";
+            return false;
+          }
           notice.value = "已保存当前版本";
           return true;
         } catch (failure) {
@@ -1009,13 +1815,13 @@ export function useWorkbench() {
   ): Promise<string> {
     if (!entry.assignment || !token.value)
       throw new Error("请登录后保存任务文书");
-    if (entry.conflict) throw new Error("请先载入云端最新版本，再保存当前版本");
+    if (entry.conflict) throw new Error("请先载入最新版本，再保存当前版本");
     const { id, assignment } = entry;
     const api = assignmentApi(token.value);
     for (;;) {
       const current = await changeAssignment(id, (stored) => {
         if (stored.conflict)
-          throw new Error("请先载入云端最新版本，再保存当前版本");
+          throw new Error("请先载入最新版本，再保存当前版本");
         if (target) {
           if (stored.pendingSubmission)
             throw new SubmissionBlocked(
@@ -1155,7 +1961,37 @@ export function useWorkbench() {
       current.syncError = undefined;
       current.updated = Date.now();
       histories.delete(entry.id);
-      notice.value = "已载入云端最新版本";
+      notice.value = "已载入最新版本";
+    });
+  }
+
+  function reloadCloud(entry: LocalEntry) {
+    return run(async () => {
+      if (!entry.cloud || !token.value) return;
+      const account = owner.value;
+      const api = assignmentApi(token.value);
+      const pendingOperation = entry.pendingSave?.operationId;
+      const fresh = await api.document(entry.cloud.id);
+      applyCloudMeta(entry, fresh);
+      entry.document = fresh.document;
+      entry.title = documentTitle(fresh.document, fresh.document.metadata);
+      entry.savedVersion = fresh.document.versionId;
+      entry.dirty = false;
+      entry.pendingSave = undefined;
+      entry.conflict = undefined;
+      entry.sync = "saved";
+      entry.syncError = undefined;
+      entry.updated = Date.now();
+      histories.delete(entry.id);
+      if (pendingOperation)
+        await deletePending(account, entry.cloud.id, pendingOperation).catch(
+          () => undefined,
+        );
+      await deletePending(account, entry.cloud.id, undefined, windowId).catch(
+        () => undefined,
+      );
+      await clearSuperseded(account, entry.cloud.id);
+      notice.value = "已载入最新版本";
     });
   }
 
@@ -1334,6 +2170,7 @@ export function useWorkbench() {
   function restoreCloudVersion(entry: LocalEntry, document: ArgumentDocument) {
     return run(async () => {
       if (!entry.cloud || !token.value) return;
+      if (isCloudEntry(entry) && editLocks.get(entry.id) !== "owned") return;
       clearSaveTimer(entry.id);
       const pending = inflight.get(entry.id);
       if (pending) {
@@ -1345,6 +2182,7 @@ export function useWorkbench() {
       }
       if (!entry.cloud || !token.value) return;
       const api = assignmentApi(token.value);
+      const pendingOperation = entry.pendingSave?.operationId;
       const target = {
         ...cloneDocument(document),
         documentId: entry.cloud.id,
@@ -1352,6 +2190,7 @@ export function useWorkbench() {
         metadata: { ...document.metadata, title: entry.title },
       };
       entry.pendingSave = undefined;
+      entry.conflict = undefined;
       entry.sync = "saving";
       entry.syncError = undefined;
       try {
@@ -1380,6 +2219,15 @@ export function useWorkbench() {
         entry.syncError = undefined;
         entry.updated = now;
         histories.delete(entry.id);
+        const account = owner.value;
+        if (pendingOperation)
+          await deletePending(account, entry.cloud.id, pendingOperation).catch(
+            () => undefined,
+          );
+        await deletePending(account, entry.cloud.id, undefined, windowId).catch(
+          () => undefined,
+        );
+        await clearSuperseded(account, entry.cloud.id);
         notice.value = "已恢复为当前版本";
       } catch (failure) {
         entry.sync = "error";
@@ -1389,15 +2237,16 @@ export function useWorkbench() {
     });
   }
 
-  function migrateLegacy(entry: LocalEntry) {
+  function updateProfile(body: {
+    displayName?: string;
+    avatar?: string | null;
+  }) {
     return run(async () => {
-      const created = await createDocument(entry.title, entry.document);
-      markLegacyMigrated(owner.value, entry.id);
-      legacyEntries.value = legacyEntries.value.filter(
-        (item) => item.id !== entry.id,
-      );
-      notice.value = `已将《${entry.title}》导入云端，旧版本地数据仍保留在本机`;
-      return created;
+      if (!token.value) throw new Error("请先微信登录");
+      const updated = await assignmentApi(token.value).updateProfile(body);
+      identity.value = updated;
+      notice.value = "已保存个人资料";
+      return updated;
     });
   }
 
@@ -1409,10 +2258,38 @@ export function useWorkbench() {
     error(failure);
   }
 
+  if (
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+  ) {
+    window.addEventListener("online", () => {
+      if (!token.value || !owner.value) return;
+      const account = owner.value;
+      const credential = token.value;
+      void reconcilePending(account, credential)
+        .then(() => {
+          if (owner.value !== account || token.value !== credential) return;
+          for (const entry of library.value) {
+            if (
+              entry.cloud &&
+              entry.dirty &&
+              !entry.pendingSave &&
+              !entry.conflict &&
+              entry.sync !== "error" &&
+              entry.sync !== "offline"
+            )
+              scheduleCloudSave(entry);
+          }
+        })
+        .catch(() => undefined);
+    });
+  }
+
   return {
     library,
     token,
     owner,
+    identity,
     sessionExpired,
     restoreFailed,
     tabs,
@@ -1420,7 +2297,6 @@ export function useWorkbench() {
     assignments,
     cloudTasks,
     pendingInvites,
-    legacyEntries,
     active,
     history,
     saveStatus,
@@ -1429,19 +2305,20 @@ export function useWorkbench() {
     notice,
     requestBusy,
     initialized,
+    hasUnsavedChanges,
     refresh,
     refreshTasks,
     error,
     reportCloudError,
     open,
     close,
+    editAccess,
+    retryEdit,
     createDocument,
     duplicate,
     copyVersion,
-    copySample,
     openSample,
     resetTrial,
-    migrateLegacy,
     remove,
     saveCurrent,
     edit,
@@ -1454,8 +2331,10 @@ export function useWorkbench() {
     discardWorkspace,
     openAssignment,
     reloadAssignment,
+    reloadCloud,
     sync,
     submit,
     restoreCloudVersion,
+    updateProfile,
   };
 }

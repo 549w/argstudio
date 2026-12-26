@@ -10,20 +10,56 @@
   padding-bottom: 36rpx;
 }
 
-.profile-status {
+.avatar-img {
+  object-fit: cover;
+  background: var(--arg-subtle);
+}
+
+.profile-actions-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin-top: 10rpx;
-  color: var(--arg-success);
+  gap: 20rpx;
+  margin-top: 8rpx;
+}
+
+.edit-panel {
+  border-top: 1rpx solid var(--arg-line-soft);
+  display: grid;
+  gap: 16rpx;
+}
+
+.edit-label {
+  margin-bottom: 8rpx;
+}
+
+.edit-input {
+  height: 76rpx;
+  padding: 0 22rpx;
+  border: 1rpx solid var(--arg-line);
+  border-radius: var(--arg-radius-control);
+  background: var(--arg-subtle);
+  font-size: 28rpx;
+  color: var(--arg-ink);
+}
+
+.edit-avatar-actions {
+  display: flex;
+  gap: 28rpx;
+}
+
+.edit-actions {
+  margin-top: 4rpx;
+}
+
+.edit-error {
+  color: var(--arg-danger);
   font-size: 26rpx;
 }
 
-.status-dot {
-  width: 14rpx;
-  height: 14rpx;
-  border-radius: 50%;
-  background: var(--arg-success);
+.profile-notice {
+  padding: 0 30rpx 26rpx;
+  color: var(--arg-success);
+  font-size: 26rpx;
 }
 
 .menu-card {
@@ -55,12 +91,6 @@
 
 .menu-chevron-open {
   transform: rotate(90deg);
-}
-
-.menu-divider {
-  height: 1rpx;
-  margin: 0 26rpx 0 76rpx;
-  background: var(--arg-line-soft);
 }
 
 .device-help {
@@ -97,13 +127,10 @@
   text-align: center;
 }
 
-.me-footer {
-  margin-top: 36rpx;
-  padding: 0 16rpx;
-  color: var(--arg-faint);
-  font-size: 24rpx;
-  line-height: 1.7;
-  text-align: center;
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
 }
 
 .state-error {

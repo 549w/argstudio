@@ -24,7 +24,9 @@ export function wechatFixture(onTestFinished: (fn: () => void) => void) {
   }> = [];
   const hooks: {
     duringIssue?: () => Promise<void>;
+    duringLink?: () => Promise<void>;
     codeError?: number | "throw";
+    linkError?: number | "throw";
   } = {};
   vi.stubGlobal("fetch", async (input: string, options: RequestInit) => {
     const url = new URL(input);
@@ -40,11 +42,27 @@ export function wechatFixture(onTestFinished: (fn: () => void) => void) {
     }
     if (
       url.pathname === "/wxa/getwxacodeunlimit" ||
+      url.pathname === "/wxa/generate_urllink" ||
       url.pathname === "/cgi-bin/message/wxopen/activityid/create"
     ) {
       if (url.searchParams.get("access_token") !== "test-only")
         throw Error("unknown adapter");
     } else throw Error("unknown adapter");
+    if (url.pathname === "/wxa/generate_urllink") {
+      const body = JSON.parse(String(options.body));
+      await hooks.duringLink?.();
+      if (hooks.linkError === "throw") throw Error("link network failure");
+      if (typeof hooks.linkError === "number")
+        return Response.json({ errcode: hooks.linkError, errmsg: "fixture" });
+      return Response.json({
+        errcode: 0,
+        url_link:
+          "https://wxaurl.cn/fixture?path=" +
+          encodeURIComponent(body.path) +
+          "&query=" +
+          encodeURIComponent(body.query),
+      });
+    }
     if (url.pathname === "/wxa/getwxacodeunlimit") {
       const body = JSON.parse(String(options.body));
       codes.push({

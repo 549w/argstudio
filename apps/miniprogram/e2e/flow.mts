@@ -20,9 +20,9 @@ const cliPath =
   (process.platform === "darwin"
     ? "/Applications/wechatwebdevtools.app/Contents/MacOS/cli"
     : "C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat");
-const mockHost = "127.0.0.1";
-const mockPort = 4310;
-const autoPort = 9420;
+const configuredMockPort =
+  process.env.ARG_E2E_MOCK_PORT ?? process.env.MOCK_PORT ?? "";
+const configuredAutoPort = process.env.WX_AUTO_PORT ?? "";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -70,14 +70,52 @@ function portOpen(port: number): Promise<boolean> {
   });
 }
 
-async function startMock(): Promise<ChildProcess> {
-  if (await portOpen(mockPort)) {
-    fail(`${mockHost}:${mockPort} 已被占用，请先停止本机正在运行的 mock`);
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+function stopChild(child: ChildProcess, label: string): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve();
+    }, 5000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill("SIGTERM");
+    if (child.exitCode === null) {
+      setTimeout(() => {
+        if (child.exitCode === null) child.kill("SIGKILL");
+      }, 1500).unref();
+    }
+    void label;
+  });
+}
+
+async function startMock(): Promise<{ child: ChildProcess; port: number }> {
+  const requested =
+    configuredMockPort === "" ? "0" : String(configuredMockPort).trim();
+  if (requested !== "0" && !/^\d+$/.test(requested)) {
+    fail(`无效的 Mock 端口配置：${configuredMockPort}`);
   }
   const child = spawn(process.execPath, [mockPath], {
     cwd: root,
     env: {
       ...process.env,
+      MOCK_PORT: requested,
       MOCK_MANAGER: "1",
       MOCK_TEMPLATE_ID: "mock-template-28327",
       MOCK_TEMPLATE_FIELD: "thing1",
@@ -86,26 +124,38 @@ async function startMock(): Promise<ChildProcess> {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
-  await new Promise<void>((ready, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`Mock 启动超时：${output}`)),
-      10000,
-    );
-    const onData = (chunk: Buffer) => {
-      output += chunk.toString();
-      if (output.includes("ARG Mock")) {
+  let port: number | null = null;
+  try {
+    await new Promise<void>((ready, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`Mock 启动超时：${output}`)),
+        10000,
+      );
+      const onData = (chunk: Buffer) => {
+        output += chunk.toString();
+        const match = /ARG Mock http:\/\/127\.0\.0\.1:(\d+)/.exec(output);
+        if (match) {
+          port = Number(match[1]);
+          clearTimeout(timer);
+          ready();
+        }
+      };
+      child.stdout?.on("data", onData);
+      child.stderr?.on("data", onData);
+      child.once("exit", (code) => {
         clearTimeout(timer);
-        ready();
-      }
-    };
-    child.stdout?.on("data", onData);
-    child.stderr?.on("data", onData);
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Mock 提前退出（${String(code)}）：${output}`));
+        reject(new Error(`Mock 提前退出（${String(code)}）：${output}`));
+      });
     });
-  });
-  return child;
+  } catch (error) {
+    await stopChild(child, "mock");
+    throw error;
+  }
+  if (!port) {
+    await stopChild(child, "mock");
+    fail(`Mock 未报告监听端口：${output}`);
+  }
+  return { child, port };
 }
 
 function runCli(
@@ -146,7 +196,7 @@ function runCli(
   });
 }
 
-async function launchAutomation(): Promise<MiniProgram> {
+async function launchAutomation(autoPort: number): Promise<MiniProgram> {
   const wsEndpoint = `ws://127.0.0.1:${autoPort}`;
   if (!existsSync(cliPath)) {
     fail(`找不到开发者工具 CLI：${cliPath}，可用 WX_DEVTOOLS_CLI 指定`);
@@ -335,6 +385,7 @@ async function main() {
   console.log(`开发者工具 CLI：${cliPath}`);
   console.log(`截图输出：${shotsDir}`);
   const mock = await startMock();
+  console.log(`Mock 地址：http://127.0.0.1:${mock.port}`);
   let miniProgram: MiniProgram | null = null;
   let passed = 0;
   const step = async (name: string, run: () => Promise<void>) => {
@@ -348,8 +399,17 @@ async function main() {
     console.log(`✔ ${name}`);
   };
   try {
-    miniProgram = await launchAutomation();
+    const autoPort =
+      configuredAutoPort === "" ? await freePort() : Number(configuredAutoPort);
+    if (!Number.isInteger(autoPort) || autoPort <= 0 || autoPort > 65535)
+      fail(`无效的开发者工具自动化端口配置：${configuredAutoPort}`);
+    miniProgram = await launchAutomation(autoPort);
     const mp = miniProgram;
+    await withTimeout(
+      "设置 Mock 端口",
+      mp.callWxMethod("setStorageSync", "arg.mock.port", mock.port),
+      10000,
+    );
 
     await step("任务 Tab 显示待接受邀请与我创建的参与者/提交状态", async () => {
       const page = await open(
@@ -584,6 +644,45 @@ async function main() {
       });
     });
 
+    await step("创建者进入无邀请的分享准备页并主动开放分享", async () => {
+      const page = await open(
+        mp,
+        "/pages/share/index?task=t10&title=开放分享准备练习",
+        "pages/share/index",
+      );
+      const data = await waitForData(
+        page,
+        "空分享准备页",
+        (d) =>
+          d.state === "ready" &&
+          Array.isArray(d.items) &&
+          (d.items as Data[]).length === 0 &&
+          d.hasOpenInvite === false,
+      );
+      equal(data.taskTitle, "开放分享准备练习", "空分享页标题");
+      const buttons = await textsOf(page, ".t-button");
+      if (!buttons.includes("准备开放分享"))
+        fail("缺少准备开放分享入口：" + JSON.stringify(buttons));
+      await screenshot(mp, "06b-share-empty-prepare");
+      await tapByText(page, ".t-button", "准备开放分享", "准备开放分享");
+      const opened = await waitForData(
+        page,
+        "开放分享已准备",
+        (d) =>
+          d.state === "ready" &&
+          d.hasOpenInvite === true &&
+          Array.isArray(d.items) &&
+          (d.items as Data[]).length === 1,
+        12000,
+      );
+      const item = (opened.items as Data[])[0] as Data;
+      if (!String(item.title).includes("整个任务"))
+        fail("开放分享标签不符：" + JSON.stringify(item));
+      if (!(await textsOf(page, ".share-button")).includes("转发给好友或群聊"))
+        fail("开放分享后缺少转发按钮");
+      await screenshot(mp, "06c-share-open-prepared");
+    });
+
     await step("通知 Tab 显示未读、打开后进入任务详情并更新已读", async () => {
       const page = await open(
         mp,
@@ -689,31 +788,38 @@ async function main() {
       await screenshot(mp, "11-device-unavailable");
     });
 
-    await step("我的页面显示账号、设备登录说明与法律文档入口", async () => {
-      const page = await open(mp, "/pages/me/index", "pages/me/index");
-      const data = await waitForData(
-        page,
-        "我的页面",
-        (d) => d.state === "ready",
-      );
-      equal(data.displayName, "学生", "账号显示名");
-      await screenshot(mp, "12-me");
-      await open(mp, "/pages/about/index?section=privacy", "pages/about/index");
-      const about = await waitForRoute(mp, "pages/about/index");
-      const aboutData = await waitForData(
-        about,
-        "隐私政策",
-        (d) => d.title === "隐私政策",
-      );
-      if (
-        !Array.isArray(aboutData.blocks) ||
-        !(aboutData.blocks as unknown[]).length
-      )
-        fail("隐私政策内容为空");
-    });
+    await step(
+      "我的页面显示账号与关于入口，关于页集中展示协议与隐私政策",
+      async () => {
+        const page = await open(mp, "/pages/me/index", "pages/me/index");
+        const data = await waitForData(
+          page,
+          "我的页面",
+          (d) => d.state === "ready",
+        );
+        equal(data.displayName, "学生", "账号显示名");
+        await screenshot(mp, "12-me");
+        await open(
+          mp,
+          "/pages/about/index?section=privacy",
+          "pages/about/index",
+        );
+        const about = await waitForRoute(mp, "pages/about/index");
+        const aboutData = await waitForData(
+          about,
+          "隐私政策",
+          (d) => d.title === "隐私政策",
+        );
+        if (
+          !Array.isArray(aboutData.blocks) ||
+          !(aboutData.blocks as unknown[]).length
+        )
+          fail("隐私政策内容为空");
+      },
+    );
   } finally {
     if (miniProgram) await miniProgram.close().catch(() => undefined);
-    mock.kill();
+    await stopChild(mock.child, "mock");
   }
   console.log(`全部通过：${passed} 项开发者工具界面流程`);
 }

@@ -28,7 +28,12 @@ function cloudServer(initial: ArgumentDocument[] = []) {
   >();
   const operations = new Map<
     string,
-    { request: string; result: ArgumentDocument }
+    {
+      request: string;
+      result: ArgumentDocument;
+      expectedHead: string;
+      documentId: string;
+    }
   >();
   const calls: string[] = [];
   const state = {
@@ -54,7 +59,12 @@ function cloudServer(initial: ArgumentDocument[] = []) {
     calls.push(`${method} ${url}`);
     const error = (status: number, code: string) =>
       Response.json({ code }, { status });
-    if (url === "/api/me") return Response.json({ id: "student" });
+    if (url === "/api/me")
+      return Response.json({
+        id: "student",
+        displayName: "学生",
+        avatar: null,
+      });
     if (
       url === "/api/tasks" ||
       url === "/api/assignments" ||
@@ -120,22 +130,55 @@ function cloudServer(initial: ArgumentDocument[] = []) {
         author: "student",
         created: stamp(),
       });
-      operations.set(body.operationId, { request, result: next });
+      operations.set(body.operationId, {
+        request,
+        result: next,
+        expectedHead: body.expectedHead,
+        documentId: id,
+      });
       if (state.dropNextSaveResponse) {
         state.dropNextSaveResponse = false;
         throw new TypeError("network down");
       }
       return Response.json(next);
     }
+    const receiptMatch =
+      /^\/api\/documents\/([^/]+)\/operations\/([^/]+)$/.exec(url);
+    if (receiptMatch && method === "GET") {
+      const id = decodeURIComponent(receiptMatch[1]!);
+      const op = decodeURIComponent(receiptMatch[2]!);
+      const known = operations.get(op);
+      if (!known || known.documentId !== id) return error(404, "NOT_FOUND");
+      const record = docs.get(id);
+      if (!record) return error(403, "FORBIDDEN");
+      return Response.json({
+        operationId: op,
+        expectedHead: known.expectedHead,
+        head: record.document.versionId,
+        document: known.result,
+        preservedBranch: false,
+      });
+    }
     const copyMatch = /^\/api\/documents\/([^/]+)\/copy$/.exec(url);
     if (copyMatch && method === "POST") {
       const id = decodeURIComponent(copyMatch[1]!);
       const record = docs.get(id);
       if (!record) return error(403, "FORBIDDEN");
-      const body = JSON.parse(String(init?.body)) as { version: string };
+      const body = JSON.parse(String(init?.body)) as {
+        version: string;
+        title?: string;
+        includeAnnotations?: boolean;
+      };
       const source = record.revisions.get(body.version);
       if (!source) return error(409, "VERSION_CONFLICT");
-      return Response.json(seed(JSON.parse(JSON.stringify(source))));
+      const copy = JSON.parse(JSON.stringify(source)) as ArgumentDocument;
+      if (body.includeAnnotations === false) {
+        copy.annotations = [];
+        copy.relations = [];
+        copy.layout = {};
+      }
+      if (body.title) copy.metadata = { ...copy.metadata, title: body.title };
+      return Response.json(seed(copy));
     }
     const versionMatch = /^\/api\/documents\/([^/]+)\/versions\/([^/]+)$/.exec(
       url,
@@ -168,12 +211,18 @@ function cloudServer(initial: ArgumentDocument[] = []) {
 }
 
 function environment() {
+  const pending = new Map<string, string>();
   vi.stubGlobal("window", {
     argDesktop: {
       readLibrary: async () => "[]",
       writeLibrary: async () => undefined,
+      readPending: async (owner: string) => pending.get(owner) ?? null,
+      writePending: async (owner: string, content: string) => {
+        pending.set(owner, content);
+      },
     },
   });
+  return pending;
 }
 
 it("creates, opens, edits, autosaves and reopens an authoritative cloud document", async () => {
@@ -239,7 +288,9 @@ it("keeps unsaved edits on network failure and retries idempotently", async () =
     timeout: 3000,
   });
   expect(workbench.active.value?.dirty).toBe(true);
-  expect(workbench.saveStatus.value).toBe("网络不可用 · 重试保存");
+  expect(workbench.saveStatus.value).toBe(
+    "网络已断开，修改已暂存，联网后自动同步",
+  );
   const pending = server.operations.size;
   expect(pending).toBe(1);
   expect(server.docs.get(created.id)?.document.layout.p101).toEqual([3, 4]);
@@ -385,7 +436,12 @@ it("puts an assignment copy into the cloud personal library with source trace", 
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       calls.push(`${method} ${url}`);
-      if (url === "/api/me") return Response.json({ id: "student" });
+      if (url === "/api/me")
+        return Response.json({
+          id: "student",
+          displayName: "学生",
+          avatar: null,
+        });
       if (url === "/api/tasks")
         return Response.json([
           {
@@ -444,7 +500,7 @@ it("puts an assignment copy into the cloud personal library with source trace", 
   expect(calls).toContain("POST /api/assignments/a1/save-as");
 });
 
-it("keeps legacy local documents untouched until the user imports them", async () => {
+it("ignores old local-library data without scanning, migrating or writing it", async () => {
   const legacyDocument = {
     ...(labor as unknown as ArgumentDocument),
     documentId: "legacy-1",
@@ -455,16 +511,20 @@ it("keeps legacy local documents untouched until the user imports them", async (
     title: "旧版文书",
     document: legacyDocument,
     updated: 1000,
-    checkpoints: [{ time: 900, document: legacyDocument, tags: ["initial"] }],
   };
+  const reads: string[] = [];
   const writes: string[] = [];
   vi.stubGlobal("window", {
     argDesktop: {
-      readLibrary: async (owner: string) =>
-        owner === "local" ? JSON.stringify([legacyEntry]) : "[]",
+      readLibrary: async (owner: string) => {
+        reads.push(owner);
+        return owner === "local" ? JSON.stringify([legacyEntry]) : "[]";
+      },
       writeLibrary: async (_owner: string, content: string) => {
         writes.push(content);
       },
+      readPending: async () => null,
+      writePending: async () => undefined,
     },
   });
   const server = cloudServer();
@@ -472,18 +532,6 @@ it("keeps legacy local documents untouched until the user imports them", async (
   const workbench = useWorkbench();
   await workbench.signInDevice({ id: "student", token: "student" });
   expect(workbench.library.value).toEqual([]);
-  expect(workbench.legacyEntries.value).toHaveLength(1);
-  expect(workbench.legacyEntries.value[0]).toMatchObject({
-    id: "legacy-1",
-    title: "旧版文书",
-    legacy: true,
-  });
+  expect(reads).not.toContain("local");
   expect(writes).toEqual([]);
-  await workbench.migrateLegacy(workbench.legacyEntries.value[0]!);
-  expect(workbench.legacyEntries.value).toHaveLength(0);
-  expect(workbench.library.value).toHaveLength(1);
-  expect(workbench.library.value[0]?.title).toBe("旧版文书");
-  expect(server.docs.get("cloud-1")?.document.metadata.title).toBe("旧版文书");
-  expect(writes).toEqual([]);
-  expect(workbench.notice.value).toContain("旧版本地数据仍保留在本机");
 });

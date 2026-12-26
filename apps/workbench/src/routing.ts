@@ -1,4 +1,5 @@
-export type WorkbenchPage = "welcome" | "library" | "tasks" | "notifications";
+export type WorkbenchPage =
+  "welcome" | "library" | "tasks" | "notifications" | "me";
 export type TaskView = "assigned" | "created";
 
 export type WorkbenchRoute =
@@ -6,6 +7,7 @@ export type WorkbenchRoute =
   | { name: "library" }
   | { name: "tasks"; view: TaskView }
   | { name: "notifications" }
+  | { name: "me" }
   | { name: "experience" }
   | { name: "document"; id: string };
 
@@ -26,6 +28,7 @@ export function parseRoute(hash: string): WorkbenchRoute {
   if (!first) return { name: "welcome" };
   if (first === "library") return { name: "library" };
   if (first === "notifications") return { name: "notifications" };
+  if (first === "me") return { name: "me" };
   if (first === "experience") return { name: "experience" };
   if (first === "tasks") {
     const view = taskViews.find((item) => item === second) ?? "assigned";
@@ -44,6 +47,8 @@ export function hashForRoute(route: WorkbenchRoute): string {
       return "#/library";
     case "notifications":
       return "#/notifications";
+    case "me":
+      return "#/me";
     case "experience":
       return "#/experience";
     case "tasks":

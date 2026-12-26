@@ -60,7 +60,7 @@ it("opens the trial case without network calls or local library writes", () => {
   });
   expect(workbench.active.value?.document).toEqual(labor);
   expect(workbench.tabs.value).toEqual(["sample-labor"]);
-  expect(workbench.saveStatus.value).toBe("体验模式 · 修改仅保留在当前会话");
+  expect(workbench.saveStatus.value).toBe("");
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -87,35 +87,11 @@ it("allows trying edits on the trial case without affecting built-in data", () =
   expect(workbench.notice.value).toBe("已重置体验案例");
 });
 
-it("creates a formal cloud document only through an explicit signed-in action", async () => {
-  const created = {
-    ...labor,
-    documentId: "cloud-1",
-    versionId: "cloud-v1",
-    metadata: { ...labor.metadata, title: "劳务合同纠纷案" },
-  };
-  const requests: { url: string; init?: RequestInit }[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      requests.push({ url, init });
-      if (url === "/api/documents" && init?.method === "POST")
-        return Response.json(created);
-      if (url === "/api/documents/cloud-1")
-        return Response.json({
-          document: created,
-          history: [
-            {
-              id: "cloud-v1",
-              parent: null,
-              author: "student",
-              created: "2026-01-01T00:00:00Z",
-            },
-          ],
-        });
-      throw new Error(`Unexpected request ${url}`);
-    }),
-  );
+it("keeps trial edits isolated from signed-in cloud documents", async () => {
+  const send = vi.fn(async () => {
+    throw new Error("体验案例不应请求服务端");
+  });
+  vi.stubGlobal("fetch", send);
   const workbench = useWorkbench();
   workbench.token.value = "session";
   workbench.owner.value = "student";
@@ -128,28 +104,9 @@ it("creates a formal cloud document only through an explicit signed-in action", 
     },
     "移动节点",
   );
-  const title = await workbench.copySample(sample, true);
-  expect(title).toBe("劳务合同纠纷案");
-  expect(workbench.library.value.some(({ id }) => id === "cloud-1")).toBe(true);
-  expect(workbench.active.value?.id).toBe("cloud-1");
-  expect(workbench.library.value.some(({ id }) => id === "sample-labor")).toBe(
+  expect(workbench.library.value.some(({ id }) => id === "cloud-1")).toBe(
     false,
   );
-  const write = requests.find(
-    ({ url, init }) => url === "/api/documents" && init?.method === "POST",
-  );
-  expect(write).toBeDefined();
-  const body = JSON.parse(String(write?.init?.body)) as {
-    operationId: string;
-    document: ArgumentDocument;
-  };
-  expect(body.operationId).toBeTruthy();
-  expect(body.document.metadata.title).toBe("劳务合同纠纷案");
-  expect(body.document.layout.p101).toEqual([1, 2]);
-  expect(workbench.library.value[0]).toMatchObject({
-    id: "cloud-1",
-    title: "劳务合同纠纷案",
-    dirty: false,
-    savedVersion: "cloud-v1",
-  });
+  expect(workbench.library.value.every(({ cloud }) => !cloud)).toBe(true);
+  expect(send).not.toHaveBeenCalled();
 });

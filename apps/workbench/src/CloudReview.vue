@@ -287,7 +287,7 @@ onMounted(refresh);
       class="dialog dialog-wide stack"
       role="dialog"
       aria-modal="true"
-      aria-label="云端工作流"
+      aria-label="工作流"
     >
       <header class="dialog-head">
         <h2>
@@ -394,11 +394,17 @@ onMounted(refresh);
           class="inset"
         >
           <summary>
-            裁定记录 · {{ stageLabel(decision.stage) }}
+            裁定记录 · {{ stageLabel(decision.stage) }} ·
+            {{
+              decision.method === "automatic"
+                ? "完全一致 · 自动入库"
+                : "人工确认"
+            }}
             {{ decision.id === results.current ? "（当前）" : "" }}
           </summary>
           <div class="stack">
             <p>{{ new Date(decision.created).toLocaleString() }}</p>
+            <p v-if="decision.method === 'automatic'">执行者：系统</p>
             <p>裁定理由 {{ decision.reason }}</p>
             <p v-if="decision.previous">修订自上一份裁定记录</p>
             <p v-for="(pair, index) in decision.agreement ?? []" :key="index">
@@ -529,9 +535,9 @@ onMounted(refresh);
           @submit.prevent="confirmDecision"
         >
           <h3>{{ results.stage === "cut" ? "确认统一切割" : "确认定稿" }}</h3>
-          <p v-if="aligned">采用已保存的云端裁定草稿。</p>
+          <p v-if="aligned">采用已保存的裁定草稿。</p>
           <p v-else>
-            云端裁定稿已更新。请载入并核对编辑器中的原文、标注和关系，再打开裁定窗口。
+            裁定稿已更新。请载入并核对编辑器中的原文、标注和关系，再打开裁定窗口。
           </p>
           <button
             v-if="!aligned"
@@ -539,9 +545,9 @@ onMounted(refresh);
             :disabled="busy || dirty || editorBusy"
             @click="emit('reloadDraft')"
           >
-            载入云端裁定稿
+            载入裁定稿
           </button>
-          <p v-if="dirty">请先保存或载入云端最新版本，再确认定稿。</p>
+          <p v-if="dirty">请先保存或载入最新版本，再确认定稿。</p>
           <p v-if="publishedVersion">
             此版本已发布。保存新的裁定稿后可以再次确认。
           </p>

@@ -146,7 +146,7 @@ export const identity = [
     async ({ db, user }) =>
       (
         await db.query(
-          'select id,display as "displayName" from people where id=$1',
+          'select id,display as "displayName",avatar from people where id=$1',
           [user],
         )
       ).rows[0],

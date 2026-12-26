@@ -35,6 +35,16 @@ function schedule() {
     ),
   );
 }
+function timeRange(span: { from: number; to: number }) {
+  const format = (ms: number) =>
+    new Date(ms).toLocaleString([], {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  return `${format(span.from)} 至 ${format(span.to)}`;
+}
 function toggle() {
   if (playing.value) {
     playing.value = false;
@@ -56,6 +66,11 @@ onUnmounted(() => window.clearTimeout(timer));
         cloud
           ? `录制存在缺口${replay.missing ? "，缺少操作 " + replay.missing : ""}。以下只显示已收到的事件。`
           : "较早的操作超过留存上限，回放从现有第一项开始。"
+      }}
+    </p>
+    <p v-if="replay.paused?.length" class="banner">
+      以下时段未开启过程记录，未采集对应操作：{{
+        replay.paused.map(timeRange).join("；")
       }}
     </p>
     <template v-if="event">

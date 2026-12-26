@@ -8,11 +8,17 @@ import {
 } from "./private-message.ts";
 import { z } from "zod";
 import type { Role } from "@arg/domain";
-import { type Db, requireThat, uid, valid } from "./db.ts";
+import { type Db, Failure, requireThat, uid, valid } from "./db.ts";
 import { type Context, get, post, id, title, empty } from "./http.ts";
 import { appendCopies } from "./documents.ts";
 import { OutsideTransaction } from "./http.ts";
 import { itemAccess, type Item, notify, list, announce } from "./access.ts";
+import {
+  createMiniCode,
+  createShareLink,
+  invitationPage,
+  sharePage,
+} from "./wechat-code.ts";
 
 export async function taskOwner(db: Db, task: string, user: string) {
   const t = (
@@ -58,6 +64,9 @@ export async function distribute(
       );
       requireThat(target.duty === "reviewer" || !c?.closed, 409, "CLOSED");
       const { actor, duty, restricted } = target;
+      // A named invitation is reused on retries. A group link is reusable by
+      // many recipients, while a restricted share binds one private activity,
+      // so each explicit restricted share creates its own invitation.
       const prior = actor
         ? (
             await db.query(
@@ -238,6 +247,170 @@ async function taskClosed(db: Db, task: string) {
   ).rowCount;
 }
 
+async function activeOpenInvitation(
+  db: Db,
+  task: string,
+  duty: Role,
+): Promise<{ id: string; expires: Date } | undefined> {
+  return (
+    await db.query<{ id: string; expires: Date }>(
+      `select id,expires from invitations
+       where task=$1 and item is null and actor is null and duty=$2
+         and not restricted and not revoked and activated_at is not null
+         and expires>clock_timestamp()
+       order by expires desc,id limit 1`,
+      [task, duty],
+    )
+  ).rows[0];
+}
+
+async function pendingOpenInvitation(
+  db: Db,
+  task: string,
+  duty: Role,
+): Promise<{ id: string; expires: Date } | undefined> {
+  return (
+    await db.query<{ id: string; expires: Date }>(
+      `select id,expires from invitations
+       where task=$1 and item is null and actor is null and duty=$2
+         and not restricted and revoked and activated_at is null
+         and expires>clock_timestamp()
+       order by id desc limit 1`,
+      [task, duty],
+    )
+  ).rows[0];
+}
+
+// Prepare the id a share link will point at without granting any access yet.
+// The row stays revoked until the link is actually issued.
+async function prepareOpenInvitation(
+  db: Db,
+  task: string,
+  user: string,
+  duty: Role,
+) {
+  const existing = await activeOpenInvitation(db, task, duty);
+  if (existing) return { invitation: existing, pending: false };
+  const pending = await pendingOpenInvitation(db, task, duty);
+  if (pending) return { invitation: pending, pending: true };
+  const id = uid();
+  const expires = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+  await db.query(
+    `insert into invitations(id,task,item,actor,sender,duty,restricted,revoked,expires,activated_at)
+     values($1,$2,null,null,$3,$4,false,true,$5,null)`,
+    [id, task, user, duty, expires],
+  );
+  return { invitation: { id, expires }, pending: true };
+}
+
+async function activateOpenInvitation(
+  db: Db,
+  invitationId: string,
+  expiresAt: Date,
+): Promise<{ id: string; expires: Date } | null> {
+  const row = (
+    await db.query<{
+      id: string;
+      revoked: boolean;
+      activated_at: Date | null;
+      expires: Date;
+    }>(
+      "select id,revoked,activated_at,expires from invitations where id=$1 for update",
+      [invitationId],
+    )
+  ).rows[0];
+  if (!row) return null;
+  if (row.activated_at === null) {
+    if (!row.revoked || row.expires.getTime() <= Date.now()) return null;
+    const activated = (
+      await db.query<{ id: string; expires: Date }>(
+        `update invitations
+         set revoked=false, activated_at=clock_timestamp(), expires=$2
+         where id=$1 and activated_at is null and revoked
+           and expires>clock_timestamp()
+         returning id,expires`,
+        [invitationId, expiresAt],
+      )
+    ).rows[0];
+    return activated ?? null;
+  }
+  if (row.revoked || row.expires.getTime() <= Date.now()) return null;
+  return { id: row.id, expires: row.expires };
+}
+
+async function invitationForShare(db: Db, invitationId: string) {
+  const row = (
+    await db.query<{
+      id: string;
+      revoked: boolean;
+      activated_at: Date | null;
+      expires: Date;
+    }>(
+      "select id,revoked,activated_at,expires from invitations where id=$1 for update",
+      [invitationId],
+    )
+  ).rows[0];
+  if (!row) return null;
+  const active =
+    row.activated_at !== null &&
+    !row.revoked &&
+    row.expires.getTime() > Date.now();
+  return { ...row, active };
+}
+
+// Only explicit open-sharing actions call this. Loading the creator QR or
+// listing shareable invitations never creates an open invitation.
+async function ensureOpenInvitation(
+  db: Db,
+  task: string,
+  user: string,
+  duty: Role,
+) {
+  await taskOwner(db, task, user);
+  requireThat(!(await taskClosed(db, task)), 409, "CLOSED");
+  const existing = await activeOpenInvitation(db, task, duty);
+  if (existing) return existing;
+  const pending = await pendingOpenInvitation(db, task, duty);
+  if (pending) {
+    const activated = await activateOpenInvitation(
+      db,
+      pending.id,
+      new Date(Date.now() + 7 * 24 * 3600 * 1000),
+    );
+    if (activated) return activated;
+    const raced = await activeOpenInvitation(db, task, duty);
+    if (raced) return raced;
+  }
+  const [created] = await distribute(
+    db,
+    task,
+    user,
+    [],
+    [{ duty, restricted: false }],
+  );
+  return (
+    await db.query<{ id: string; expires: Date }>(
+      "select id,expires from invitations where id=$1",
+      [created!.id],
+    )
+  ).rows[0]!;
+}
+
+async function cleanupSharePreparation(
+  db: Db,
+  scene: string,
+  invitationId?: string,
+) {
+  await db.query("delete from share_codes where scene=$1", [scene]);
+  if (invitationId)
+    await db.query(
+      `delete from invitations
+       where id=$1 and activated_at is null
+         and not exists (select 1 from share_codes where invitation=$1)`,
+      [invitationId],
+    );
+}
+
 async function preview(
   ctx: Context,
   accept: boolean,
@@ -337,6 +510,206 @@ async function preview(
   };
 }
 export const invitations = [
+  post(
+    "/tasks/:task/share-code",
+    "taskShareCode",
+    z.strictObject({ open: z.boolean().default(false) }),
+    async ({ db, user, params }, b) => {
+      const task = await taskOwner(db, params.task!, user);
+      const duty: Role = task.teaching ? "student" : "annotator";
+      let invitation: { id: string; expires: Date } | null = null;
+      let pendingInvitation = false;
+      if (b.open) {
+        requireThat(!(await taskClosed(db, task.id)), 409, "CLOSED");
+        const prepared = await prepareOpenInvitation(db, task.id, user, duty);
+        invitation = prepared.invitation;
+        pendingInvitation = prepared.pending;
+      }
+      const scene = uid().replaceAll("-", "").slice(0, 24);
+      const expiry = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+      const expiresAt =
+        invitation && !pendingInvitation ? invitation.expires : expiry;
+      await db.query(
+        "insert into share_codes(scene,task,invitation,actor,expires,open_invitation) values($1,$2,$3,$4,$5,$6)",
+        [
+          scene,
+          task.id,
+          invitation?.id ?? null,
+          user,
+          new Date(expiresAt),
+          Boolean(invitation),
+        ],
+      );
+      const cleanup = async (fresh: Db) => {
+        await fresh.query("select id from tasks where id=$1 for update", [
+          task.id,
+        ]);
+        await cleanupSharePreparation(fresh, scene, invitation?.id);
+      };
+      return new OutsideTransaction(
+        user,
+        async () => {
+          const [qrImage, link] = await Promise.all([
+            createMiniCode(scene, sharePage),
+            invitation
+              ? createShareLink(
+                  invitationPage,
+                  `id=${encodeURIComponent(invitation.id)}`,
+                )
+              : Promise.resolve(null),
+          ]);
+          return { qrImage, link };
+        },
+        async (fresh, result) => {
+          const locked = (
+            await fresh.query<{
+              id: string;
+              owner_id: string;
+              delegate: string | null;
+              archived: boolean;
+            }>(
+              "select id,owner_id,delegate,archived from tasks where id=$1 for update",
+              [task.id],
+            )
+          ).rows[0];
+          const permitted = Boolean(
+            locked &&
+            !locked.archived &&
+            (locked.owner_id === user || locked.delegate === user),
+          );
+          if (!permitted) {
+            await cleanupSharePreparation(fresh, scene, invitation?.id);
+            return new Failure(403, "FORBIDDEN");
+          }
+          if (b.open && (await taskClosed(fresh, task.id))) {
+            await cleanupSharePreparation(fresh, scene, invitation?.id);
+            return new Failure(409, "CLOSED");
+          }
+          if (result.link) {
+            if (b.open && invitation) {
+              const active = await activateOpenInvitation(
+                fresh,
+                invitation.id,
+                expiry,
+              );
+              if (!active) {
+                await cleanupSharePreparation(fresh, scene, invitation.id);
+                return new Failure(410, "UNAVAILABLE");
+              }
+              await fresh.query(
+                "update share_codes set expires=$2 where scene=$1",
+                [scene, active.expires],
+              );
+              return {
+                task: task.id,
+                invitation: active.id,
+                scene,
+                qrImage: result.qrImage,
+                link: result.link,
+                expiresAt: active.expires.toISOString(),
+              };
+            }
+            return {
+              task: task.id,
+              invitation: null,
+              scene,
+              qrImage: result.qrImage,
+              link: result.link,
+              expiresAt: expiry.toISOString(),
+            };
+          }
+          if (b.open && invitation) {
+            const state = await invitationForShare(fresh, invitation.id);
+            if (!state?.active) {
+              // A tentative invitation only lives when its link was issued or
+              // another request still owns a reference to it.
+              await cleanupSharePreparation(fresh, scene, invitation.id);
+              if (!result.qrImage)
+                return new Failure(503, "PROVIDER_UNAVAILABLE");
+              await fresh.query(
+                "insert into share_codes(scene,task,invitation,actor,expires,open_invitation) values($1,$2,null,$3,$4,false)",
+                [scene, task.id, user, expiry],
+              );
+              return {
+                task: task.id,
+                invitation: null,
+                scene,
+                qrImage: result.qrImage,
+                link: null,
+                expiresAt: expiry.toISOString(),
+              };
+            }
+            if (!result.qrImage) {
+              await fresh.query("delete from share_codes where scene=$1", [
+                scene,
+              ]);
+              return new Failure(503, "PROVIDER_UNAVAILABLE");
+            }
+            return {
+              task: task.id,
+              invitation: state.id,
+              scene,
+              qrImage: result.qrImage,
+              link: null,
+              expiresAt: state.expires.toISOString(),
+            };
+          }
+          if (!result.qrImage) {
+            await cleanupSharePreparation(fresh, scene, invitation?.id);
+            return new Failure(503, "PROVIDER_UNAVAILABLE");
+          }
+          return {
+            task: task.id,
+            invitation: null,
+            scene,
+            qrImage: result.qrImage,
+            link: null,
+            expiresAt: expiry.toISOString(),
+          };
+        },
+        cleanup,
+      );
+    },
+  ),
+  post(
+    "/tasks/:task/open-invitation",
+    "openInvitation",
+    empty,
+    async ({ db, user, params }) => {
+      const task = await taskOwner(db, params.task!, user);
+      const duty: Role = task.teaching ? "student" : "annotator";
+      const invitation = await ensureOpenInvitation(db, task.id, user, duty);
+      return {
+        id: invitation.id,
+        task: task.id,
+        item: null,
+        actor: null,
+        role: duty,
+        restricted: false,
+        expiresAt: invitation.expires.toISOString(),
+      };
+    },
+  ),
+  get("/shares/:scene", "resolveShare", async ({ db, user, params }) => {
+    const row = (
+      await db.query<{
+        task: string;
+        invitation: string | null;
+        expires: Date;
+      }>(
+        "select s.task,s.invitation,s.expires from share_codes s join tasks t on t.id=s.task where s.scene=$1 and not t.archived and s.expires>clock_timestamp()",
+        [params.scene],
+      )
+    ).rows[0];
+    requireThat(row, 410, "UNAVAILABLE");
+    const task = await taskOwner(db, row.task, user);
+    return {
+      task: row.task,
+      title: task.title as string,
+      invitation: row.invitation,
+      expiresAt: new Date(row.expires).toISOString(),
+    };
+  }),
   get(
     "/tasks/:task/invitations",
     "shareableInvitations",

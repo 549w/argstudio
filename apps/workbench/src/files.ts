@@ -72,23 +72,6 @@ export function textDocument(
   };
 }
 
-export function documentFromSource(
-  source: ArgumentDocument,
-  notation: Notation,
-): ArgumentDocument {
-  return {
-    formatVersion: "draft-02",
-    documentId: crypto.randomUUID(),
-    versionId: crypto.randomUUID(),
-    source: clone(source.source),
-    metadata: clone(source.metadata),
-    notation: clone(notation),
-    annotations: [],
-    relations: [],
-    layout: {},
-  };
-}
-
 export async function readFile(
   file: File,
 ): Promise<{ title: string; document: ArgumentDocument }[]> {

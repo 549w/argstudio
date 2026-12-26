@@ -1,5 +1,6 @@
 import { type Db, type Doc, uid, requireThat, type Model } from "./db.ts";
 import type { Role, Stage } from "@arg/domain";
+import { autoFinalize } from "./autofinal.ts";
 export type Item = {
   id: string;
   task: string;
@@ -60,6 +61,8 @@ export async function itemAccess(
     result.last_close = result.epoch;
     result.epoch++;
     await announce(db, result, "closed");
+    const final = await autoFinalize(db, result.id);
+    if (final) result.current_final = final;
   }
   return result;
 }

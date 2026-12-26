@@ -3,7 +3,24 @@ import {
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 
-export type VersionTag = "current" | "initial" | "submitted" | "saved";
+export type VersionTag =
+  "current" | "initial" | "submitted" | "saved" | "agent" | "undone";
+
+export type AgentBatch = {
+  id: string;
+  clientName: string;
+  createdAt: string;
+  previousVersion: string;
+  resultVersion: string;
+  undoneAt: string | null;
+  undoVersion: string | null;
+  summary: {
+    annotations: { added: number; updated: number; removed: number };
+    relations: { added: number; updated: number; removed: number };
+    layoutChanged: boolean;
+  };
+  changes: string[];
+};
 
 export type VersionSubmission = {
   id: string;
@@ -30,6 +47,8 @@ export type UnifiedVersion = {
   server: boolean;
   submissions: VersionSubmission[];
   savedVersion: boolean;
+  batch?: AgentBatch;
+  undoOf?: AgentBatch;
 };
 
 export const versionTagOrder: VersionTag[] = [
@@ -37,6 +56,8 @@ export const versionTagOrder: VersionTag[] = [
   "initial",
   "submitted",
   "saved",
+  "agent",
+  "undone",
 ];
 
 export const versionTagLabels: Record<VersionTag, string> = {
@@ -44,6 +65,8 @@ export const versionTagLabels: Record<VersionTag, string> = {
   initial: "初始版本",
   submitted: "已提交",
   saved: "保存版本",
+  agent: "应用修改",
+  undone: "已撤销应用修改",
 };
 
 export function versionName(version: UnifiedVersion) {
@@ -60,7 +83,7 @@ export function versionDescription(version: UnifiedVersion) {
   }
   if (version.submissions.length)
     return `提交 ${version.submissions.length} 次`;
-  return "云端保存的版本";
+  return "保存的版本";
 }
 
 export function buildVersionHistory(input: {
@@ -70,6 +93,7 @@ export function buildVersionHistory(input: {
   dirty?: boolean;
   serverVersions?: ServerVersion[];
   submissions?: VersionSubmission[];
+  batches?: AgentBatch[];
 }): UnifiedVersion[] {
   const versions = new Map<string, UnifiedVersion>();
   const ensure = (versionId: string, time: number) => {
@@ -130,6 +154,20 @@ export function buildVersionHistory(input: {
   if (root) addTag(ensure(root.id, 0), "initial");
   else if (serverVersions.length && !current.current)
     addTag(versions.get(serverVersions[0]!.id)!, "initial");
+  for (const batch of input.batches ?? []) {
+    const result = versions.get(batch.resultVersion);
+    if (result) {
+      result.batch = batch;
+      addTag(result, "agent");
+    }
+    if (batch.undoVersion) {
+      const undo = versions.get(batch.undoVersion);
+      if (undo) {
+        undo.undoOf = batch;
+        addTag(undo, "undone");
+      }
+    }
+  }
 
   return [...versions.values()]
     .map((version) => ({

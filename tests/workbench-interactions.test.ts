@@ -15,7 +15,6 @@ import {
   versionTagLabels,
 } from "../apps/workbench/src/versionHistory";
 import { diagram, placeRelationNode } from "../apps/workbench/src/diagram";
-import { documentFromSource } from "../apps/workbench/src/files";
 import { uniqueTitle } from "../apps/workbench/src/library";
 import { findSample } from "../apps/workbench/src/samples";
 
@@ -118,10 +117,12 @@ it("projects one unified cloud version timeline from server and workflow records
   expect(versionName(versions[2]!)).toBe("初始版本");
   expect(versionDescription(versions[0]!)).toContain("3 个命题");
   expect(Object.keys(versionTagLabels).sort()).toEqual([
+    "agent",
     "current",
     "initial",
     "saved",
     "submitted",
+    "undone",
   ]);
 });
 
@@ -147,7 +148,7 @@ it("keeps trial edits in temporary state with undo and redo commands", () => {
   const redone = workbench.travel("redo", undone!.token);
   expect(redone).toMatchObject({ label: "修改命题标签" });
   expect(workbench.active.value!.document.annotations[0]?.label).toBe("GF");
-  expect(workbench.saveStatus.value).toBe("体验模式 · 修改仅保留在当前会话");
+  expect(workbench.saveStatus.value).toBe("");
   expect(sample.document.annotations[0]?.label).toBe(
     original.annotations[0]?.label,
   );
@@ -243,23 +244,4 @@ it("disambiguates same-named documents", () => {
     "劳务案（3）",
   );
   expect(uniqueTitle("   ", [])).toBe("未命名文书");
-});
-
-it("derives an independent empty document bound to the chosen notation", () => {
-  const custom = {
-    ...structuredClone(defaultNotation),
-    version: "local-test",
-    labels: { ...defaultNotation.labels, EXTRA: "实验标签" },
-  };
-  const derived = documentFromSource(base, custom);
-  expect(derived.documentId).not.toBe(base.documentId);
-  expect(derived.versionId).not.toBe(base.versionId);
-  expect(derived.source).toEqual(base.source);
-  expect(derived.metadata).toEqual(base.metadata);
-  expect(derived.notation).toEqual(custom);
-  expect(derived.annotations).toEqual([]);
-  expect(derived.relations).toEqual([]);
-  expect(derived.layout).toEqual({});
-  expect(base.annotations).toHaveLength(3);
-  expect(base.notation).toEqual(defaultNotation);
 });

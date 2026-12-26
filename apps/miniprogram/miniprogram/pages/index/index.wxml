@@ -161,9 +161,6 @@
       <view class="state-panel" wx:if="{{joinedEmpty}}">
         <image class="state-icon" src="/assets/icons/folder.svg" />
         <view class="state-title">还没有参与的任务</view>
-        <view class="state-copy">
-          在微信聊天中打开好友或群里的任务邀请，接受后会出现在这里，你可以随时查看进度。
-        </view>
       </view>
     </block>
 
@@ -171,19 +168,11 @@
       <view wx:if="{{createdTasks.length > 0}}">
         <view class="created-card card" wx:for="{{createdTasks}}" wx:key="id">
           <view class="card-pad" data-id="{{item.id}}" bind:tap="openTask">
-            <view class="row-top">
-              <view class="grow">
-                <view class="t-title">{{item.title}}</view>
-                <view class="t-meta created-manager">
-                  {{item.managerLabel}}<text wx:if="{{item.documentCountLabel}}"> · {{item.documentCountLabel}}</text>
-                </view>
-              </view>
-              <view class="chip chip-{{item.statusTone}}">{{item.statusText}}</view>
-            </view>
+            <view class="t-title">{{item.title}}</view>
 
             <view class="created-loading" wx:if="{{item.progressState === 'loading'}}">
               <t-loading theme="circular" size="26rpx" />
-              <text class="t-sub">正在读取参与者与提交状态…</text>
+              <text class="t-sub">正在读取状态…</text>
             </view>
 
             <view class="created-failed" wx:if="{{item.progressState === 'failed'}}">
@@ -195,30 +184,13 @@
             </view>
 
             <block wx:if="{{item.progressState === 'ready'}}">
-              <view class="created-participants" wx:if="{{item.participants.length > 0}}">
-                <view
-                  class="participant-pill"
-                  wx:for="{{item.participants}}"
-                  wx:for-item="person"
-                  wx:key="key"
-                >
-                  <view class="avatar avatar-sm">{{person.initial}}</view>
-                  <text class="participant-name">{{person.name}}</text>
-                  <view class="chip chip-{{person.statusTone}}">
-                    {{person.statusText}}<text wx:if="{{person.statusDetail}}"> {{person.statusDetail}}</text>
-                  </view>
-                </view>
-              </view>
-              <view class="created-summary" wx:if="{{!item.participantsError}}">
-                <text class="t-sub">{{item.participantsSummary}}</text>
+              <view class="created-meta">
+                <text class="t-sub">{{item.completionText}}</text>
+                <text class="t-sub" wx:if="{{item.deadlineText}}"> · 截止 {{item.deadlineText}}</text>
+                <text class="deadline-relative tone-{{item.deadlineTone}}">{{item.deadlineRelative}}</text>
               </view>
               <view class="created-summary created-summary-warn" wx:if="{{item.participantsError}}">
                 <text class="t-sub">{{item.participantsError}}</text>
-              </view>
-              <view class="created-deadline" wx:if="{{item.deadlineText}}">
-                <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
-                <text class="t-sub">{{item.deadlineText}}</text>
-                <text class="deadline-relative tone-{{item.deadlineTone}}">{{item.deadlineRelative}}</text>
               </view>
             </block>
           </view>
@@ -234,9 +206,6 @@
       <view class="state-panel" wx:if="{{createdEmpty}}">
         <image class="state-icon" src="/assets/icons/document.svg" />
         <view class="state-title">还没有创建的任务</view>
-        <view class="state-copy">
-          请在电脑上打开 ARG 工作台创建任务并添加文书。创建后，可以在手机上分享邀请，查看成员参与和提交情况。
-        </view>
       </view>
     </block>
   </block>

@@ -32,7 +32,7 @@ export class ApiError extends Error {
         UNAVAILABLE: "邀请已失效",
         VERSION_CONFLICT: "云端已有较新的版本，请刷新后重试",
         OPERATION_CONFLICT: "此操作编号已用于不同内容",
-        INVALID_REQUEST: "服务无法接受这份数据，请检查诊断",
+        INVALID_REQUEST: "请检查填写内容或所选对象后重试",
         INVALID_SYNTAX: "文书结构有误，请修复后再导出或定稿",
         PROVIDER_UNAVAILABLE: "服务暂时不可用，请稍后重试",
         LIMIT_EXCEEDED: "请求超出容量，请拆批后重试",
@@ -107,6 +107,23 @@ export function workbenchApi(token: string) {
       request<Schema["Submission"]>(`${route(id)}/submissions`, body),
     tasks: () => request<ApiResult<"myTasks">>("/tasks"),
     myIdentity: () => request<ApiResult<"currentUser">>("/me"),
+    updateProfile: (body: ApiBody<"updateProfile">) =>
+      request<ApiResult<"updateProfile">>("/me/profile", body),
+    connectedApps: () => request<ApiResult<"connectedApps">>("/me/connections"),
+    revokeConnection: (id: string) =>
+      request<ApiResult<"revokeConnection">>(
+        `/me/connections/${segment(id)}/revoke`,
+        {},
+      ),
+    pendingConfirmations: () =>
+      request<ApiResult<"pendingConfirmations">>("/me/confirmations"),
+    decideConfirmation: (id: string, body: ApiBody<"decideConfirmation">) =>
+      request<ApiResult<"decideConfirmation">>(
+        `/me/confirmations/${segment(id)}`,
+        body,
+      ),
+    historyMembers: () =>
+      request<ApiResult<"historyMembers">>("/history-members"),
     logout: () => request<ApiResult<"logout">>("/sessions/logout", {}),
     startDeviceLogin: (client: ApiBody<"startDeviceLogin">["client"]) =>
       request<ApiResult<"startDeviceLogin">>("/sessions/device", { client }),
@@ -118,6 +135,13 @@ export function workbenchApi(token: string) {
       request<ApiResult<"shareableInvitations">>(
         `/tasks/${segment(task)}/invitations`,
       ),
+    taskShareCode: (task: string, body: ApiBody<"taskShareCode"> = {}) =>
+      request<ApiResult<"taskShareCode">>(
+        `/tasks/${segment(task)}/share-code`,
+        body,
+      ),
+    resolveShare: (scene: string) =>
+      request<ApiResult<"resolveShare">>(`/shares/${segment(scene)}`),
     allocateInvitations: (task: string, body: ApiBody<"allocate">) =>
       request<ApiResult<"allocate">>(
         `/tasks/${segment(task)}/invitations`,
@@ -247,6 +271,19 @@ export function workbenchApi(token: string) {
     documentReceipt: (id: string, operation: string) =>
       request<ApiResult<"documentReceipt">>(
         `/documents/${segment(id)}/operations/${segment(operation)}`,
+      ),
+    documentAgentBatches: (id: string) =>
+      request<ApiResult<"documentAgentBatches">>(
+        `/documents/${segment(id)}/agent-batches`,
+      ),
+    assignmentAgentBatches: (id: string) =>
+      request<ApiResult<"assignmentAgentBatches">>(
+        route(id) + "/agent-batches",
+      ),
+    undoAgentBatch: (id: string) =>
+      request<ApiResult<"undoAgentBatch">>(
+        `/agent-batches/${segment(id)}/undo`,
+        {},
       ),
     retainCopy: (id: string, body: ApiBody<"retainCopy">) =>
       request<ApiResult<"retainCopy">>(

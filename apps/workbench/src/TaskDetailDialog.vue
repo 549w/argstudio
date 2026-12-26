@@ -17,7 +17,10 @@ const emit = defineEmits<{
   close: [];
   unauthorized: [failure: ApiError];
   changed: [];
-  newTask: [preset: { learner?: string }];
+  newTask: [
+    preset: { learner?: string; learners?: string[]; material?: string },
+  ];
+  export: [];
 }>();
 </script>
 
@@ -33,11 +36,7 @@ const emit = defineEmits<{
         <div>
           <h2>{{ task.title }}</h2>
           <p class="task-detail-meta">
-            <span class="task-badge">{{
-              task.teaching ? "教学任务" : "科研任务"
-            }}</span>
             <span class="task-badge quiet">创建者 {{ task.creator }}</span>
-            <span v-if="task.workflow" class="task-badge quiet">含工作流</span>
           </p>
         </div>
         <button
@@ -67,13 +66,17 @@ const emit = defineEmits<{
           @unauthorized="emit('unauthorized', $event)"
           @published="emit('changed')"
           @graded="emit('changed')"
-          @new-task="emit('newTask', { learner: $event.learner })"
+          @new-task="emit('newTask', $event)"
         />
       </div>
       <p v-else class="empty-message">
         当前账号不是此任务的管理者，无法调整邀请、分派或阶段。
       </p>
       <footer class="dialog-actions">
+        <button type="button" class="quiet" @click="emit('export')">
+          导出成果
+        </button>
+        <span class="detail-actions-spacer"></span>
         <button @click="emit('close')">关闭</button>
       </footer>
     </section>

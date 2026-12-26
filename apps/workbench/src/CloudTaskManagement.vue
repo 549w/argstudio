@@ -161,9 +161,6 @@ function withdraw() {
   <section v-if="tasks.length || writeStatus" class="panel stack">
     <div>
       <h2>任务管理</h2>
-      <p class="panel-desc">
-        查看可管理任务的邀请、参与者与文书阶段，处理补派、截止与重开。
-      </p>
     </div>
     <label v-if="!focusTask" class="field"
       >可管理的任务

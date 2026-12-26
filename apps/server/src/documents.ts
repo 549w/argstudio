@@ -11,7 +11,7 @@ import {
   requireThat,
   valid,
 } from "./db.ts";
-import { get, post, del, id, versionId } from "./http.ts";
+import { get, post, del, id, title, versionId } from "./http.ts";
 import { validate, documentInput } from "./validation.ts";
 export async function revision(
   db: Db,
@@ -268,13 +268,69 @@ export const documents = [
   post(
     "/documents/:copy/copy",
     "copyDocument",
-    z.strictObject({ version: versionId }),
+    z.strictObject({
+      version: versionId,
+      title: title.optional(),
+      includeAnnotations: z.boolean().default(true),
+      notation: z
+        .strictObject({
+          version: id,
+          labels: z.record(id, z.string().min(1)),
+          relations: z.record(id, z.string().min(1)),
+        })
+        .optional(),
+    }),
     async ({ db, user, params: p }, b) => {
       const l = await library(db, user, p.copy!);
-      return put(db, user, await revision(db, l.id, b.version), {
-        copy: l.id,
-        version: b.version,
-      });
+      const source = await revision(db, l.id, b.version);
+      const notation =
+        !b.includeAnnotations && b.notation ? b.notation : source.notation;
+      if (!b.includeAnnotations && b.notation)
+        await checkNotation(db, notation);
+      const metadata = b.title
+        ? { ...source.metadata, title: b.title }
+        : source.metadata;
+      if (!b.includeAnnotations) {
+        return put(
+          db,
+          user,
+          {
+            ...source,
+            metadata,
+            notation,
+            annotations: [],
+            relations: [],
+            layout: {},
+          },
+          { copy: l.id, version: b.version },
+        );
+      }
+      const ids = new Map<string, string>();
+      for (const annotation of source.annotations)
+        ids.set(annotation.id, uid());
+      for (const relation of source.relations) ids.set(relation.id, uid());
+      const remap = (id: string | null) =>
+        id === null ? null : (ids.get(id) ?? id);
+      const copied = {
+        ...source,
+        metadata,
+        notation,
+        annotations: source.annotations.map((annotation) => ({
+          ...annotation,
+          id: ids.get(annotation.id)!,
+        })),
+        relations: source.relations.map((relation) => ({
+          ...relation,
+          id: ids.get(relation.id)!,
+          args: relation.args.map(remap),
+        })),
+        layout: Object.fromEntries(
+          Object.entries(source.layout).flatMap(([key, position]) =>
+            ids.has(key) ? [[ids.get(key)!, position]] : [],
+          ),
+        ),
+      };
+      return put(db, user, copied, { copy: l.id, version: b.version });
     },
   ),
   del("/documents/:copy", "deleteDocument", async ({ db, user, params: p }) => {

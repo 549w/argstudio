@@ -121,7 +121,7 @@ watch(
 <template>
   <div v-if="view === 'assigned'" class="task-center">
     <p v-if="!participatingViews.length" class="empty-message">
-      暂无已接受的任务。在微信小程序中接受邀请后，可在这里刷新查看。
+      还没有参与的任务
     </p>
     <section
       v-for="task in participatingViews"
@@ -178,9 +178,7 @@ watch(
     </section>
   </div>
   <div v-else class="task-center">
-    <p v-if="!createdCards.length" class="empty-message">
-      还没有创建的任务。点击右下角的 +，选择“新建任务”创建科研或教学任务。
-    </p>
+    <p v-if="!createdCards.length" class="empty-message">还没有创建的任务</p>
     <section v-for="card in createdCards" :key="card.task.id" class="task-card">
       <header class="task-card-head">
         <div class="task-card-title">
@@ -192,12 +190,6 @@ watch(
           >
             <h2>{{ card.task.title }}</h2>
           </button>
-          <span class="task-badge">{{
-            card.task.teaching ? "教学任务" : "科研任务"
-          }}</span>
-          <span v-if="card.task.workflow" class="task-badge quiet"
-            >含工作流</span
-          >
         </div>
         <div v-if="card.view" class="task-card-meta">
           <span class="task-badge" :class="`tone-${card.view.statusTone}`">

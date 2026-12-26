@@ -713,6 +713,7 @@ export interface CreatorTaskView {
   managerLabel: string;
   statusText: string;
   statusTone: Tone;
+  completionText: string;
   deadlineText: string;
   deadlineRelative: string;
   deadlineTone: Tone;
@@ -785,12 +786,26 @@ function kindLabels(cases: TaskProgressItem[]): string[] {
   });
 }
 
+// One accepted person may appear through several invitations; count each person once.
+function uniqueParticipants(participants: AcceptedParticipant[]) {
+  const byActor = new Map<string, AcceptedParticipant>();
+  for (const person of participants) {
+    const existing = byActor.get(person.actor);
+    if (
+      !existing ||
+      (existing.role === "reviewer" && person.role !== "reviewer")
+    )
+      byActor.set(person.actor, person);
+  }
+  return [...byActor.values()];
+}
+
 function participantStatuses(
   progress: TaskProgressItem[],
   participants: AcceptedParticipant[],
   documentIndex?: number,
 ): ParticipantStatusView[] {
-  return participants.flatMap((person) => {
+  return uniqueParticipants(participants).flatMap((person) => {
     const rows = progress.flatMap((item) =>
       item.participants.filter(
         (entry) =>
@@ -836,8 +851,9 @@ export function describeCreatorTask(
   const deadline = summarizeDeadlines(progress, now);
   const allClosed =
     progress.length > 0 && progress.every((item) => item.closed);
-  const participantViews = participantStatuses(progress, participants);
-  const editors = participants.filter((person) => person.role !== "reviewer");
+  const unique = uniqueParticipants(participants);
+  const participantViews = participantStatuses(progress, unique);
+  const editors = unique.filter((person) => person.role !== "reviewer");
   const editorRows = progress.flatMap((item) =>
     item.participants.filter((entry) => entry.role !== "reviewer"),
   );
@@ -845,6 +861,24 @@ export function describeCreatorTask(
     (entry) => entry.submittedVersionId !== null,
   ).length;
   const assignedCount = editorRows.length;
+  const perPerson = new Map<string, { assigned: number; submitted: number }>();
+  for (const row of editorRows) {
+    const current = perPerson.get(row.actor) ?? { assigned: 0, submitted: 0 };
+    current.assigned += 1;
+    if (row.submittedVersionId !== null) current.submitted += 1;
+    perPerson.set(row.actor, current);
+  }
+  const completedPeople = editors.filter((person) => {
+    const current = perPerson.get(person.actor);
+    return Boolean(
+      current && current.assigned > 0 && current.submitted === current.assigned,
+    );
+  }).length;
+  const completionText = participantsError
+    ? ""
+    : !editors.length || !assignedCount
+      ? "待分派"
+      : "完成 " + completedPeople + "/" + editors.length + " 人";
   const summary = participantsError
     ? ""
     : !participants.length
@@ -878,6 +912,7 @@ export function describeCreatorTask(
     managerLabel: task.created ? "创建者" : "受托管理",
     statusText: allClosed ? "已结束" : "进行中",
     statusTone: allClosed ? "muted" : "success",
+    completionText,
     deadlineText: deadline.text,
     deadlineRelative: deadline.relative,
     deadlineTone: deadline.tone,
@@ -899,6 +934,7 @@ export function loadingCreatorTask(task: TaskParticipation): CreatorTaskView {
     managerLabel: task.created ? "创建者" : "受托管理",
     statusText: "读取中",
     statusTone: "muted",
+    completionText: "",
     deadlineText: "",
     deadlineRelative: "",
     deadlineTone: "muted",
@@ -922,6 +958,7 @@ export function failedCreatorTask(
     managerLabel: task.created ? "创建者" : "受托管理",
     statusText: "暂不可读",
     statusTone: "muted",
+    completionText: "",
     deadlineText: "",
     deadlineRelative: "",
     deadlineTone: "muted",
@@ -1228,6 +1265,24 @@ export function describeShareListError(error: unknown): string {
 
 export function describePrivateShareCleanupError(): string {
   return "私密分享状态尚未清理完成，请稍后重试；清理完成前不会按普通方式转发。";
+}
+
+export function describeOpenShareError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "FORBIDDEN") {
+      return "当前账号已无权管理这个任务的邀请。";
+    }
+    if (error.code === "CLOSED") {
+      return "任务已结束或已关闭，无法继续开放分享。";
+    }
+    if (error.code === "UNAVAILABLE" || error.code === "NOT_FOUND") {
+      return "这个任务已不可用，无法继续分享。";
+    }
+    if (error.code === "PROVIDER_UNAVAILABLE") {
+      return "暂时无法准备分享，请稍后重试。";
+    }
+  }
+  return describeError(error);
 }
 
 export function describePrivateShareError(error: unknown): string {

@@ -1,4 +1,8 @@
-import { currentUser, listNotifications } from "../../services/api";
+import {
+  currentUser,
+  listNotifications,
+  updateProfile,
+} from "../../services/api";
 import {
   loginWithWechat,
   logout,
@@ -22,6 +26,14 @@ import {
 
 type State = "loading" | "login" | "ready" | "failed";
 
+const AVATAR_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  webp: "image/webp",
+};
+const AVATAR_MAX = 256 * 1024;
+
 let requestSeq = 0;
 
 Page({
@@ -29,6 +41,13 @@ Page({
     state: "loading" as State,
     displayName: "",
     initial: "·",
+    avatar: "",
+    editing: false,
+    editName: "",
+    editAvatar: "",
+    saving: false,
+    profileNotice: "",
+    profileError: "",
     loginBusy: false,
     loggingOut: false,
     errorText: "",
@@ -48,6 +67,8 @@ Page({
       state: "login",
       displayName: "",
       initial: "·",
+      avatar: "",
+      editing: false,
       errorText: "",
       loggingOut: false,
     });
@@ -72,6 +93,7 @@ Page({
         state: "ready",
         displayName: name,
         initial: initialOf(name),
+        avatar: identity.avatar || "",
         errorText: "",
       });
       void this.syncBadge(seq, token);
@@ -133,20 +155,130 @@ Page({
       state: "login",
       displayName: "",
       initial: "·",
+      avatar: "",
+      editing: false,
       errorText: "",
     });
     showToast("已退出登录");
   },
+  startEdit() {
+    this.setData({
+      editing: true,
+      editName: this.data.displayName,
+      editAvatar: this.data.avatar,
+      profileNotice: "",
+      profileError: "",
+    });
+  },
+  cancelEdit() {
+    this.setData({ editing: false, profileError: "" });
+  },
+  onNameInput(event: WechatMiniprogram.Input) {
+    this.setData({ editName: event.detail.value });
+  },
+  chooseAvatar() {
+    wx.chooseImage({
+      count: 1,
+      sizeType: ["compressed"],
+      sourceType: ["album", "camera"],
+      success: (chosen) => {
+        const filePath = chosen.tempFilePaths?.[0];
+        if (!filePath) return;
+        wx.getImageInfo({
+          src: filePath,
+          success: (info) => {
+            const mime = AVATAR_TYPES[(info.type || "").toLowerCase()];
+            if (!mime) {
+              this.setData({
+                profileError: "头像仅支持 PNG、JPEG 或 WebP 图片",
+              });
+              return;
+            }
+            wx.getFileSystemManager().readFile({
+              filePath,
+              success: (file) => {
+                const data = file.data;
+                if (!(data instanceof ArrayBuffer)) {
+                  this.setData({ profileError: "无法读取头像文件" });
+                  return;
+                }
+                if (data.byteLength === 0) {
+                  this.setData({ profileError: "头像文件为空" });
+                  return;
+                }
+                if (data.byteLength > AVATAR_MAX) {
+                  this.setData({ profileError: "头像不能超过 256 KB" });
+                  return;
+                }
+                const base64 = wx.arrayBufferToBase64(data);
+                this.setData({
+                  editAvatar: `data:${mime};base64,${base64}`,
+                  profileError: "",
+                });
+              },
+              fail: () => this.setData({ profileError: "无法读取头像文件" }),
+            });
+          },
+          fail: () => this.setData({ profileError: "无法读取头像文件" }),
+        });
+      },
+    });
+  },
+  removeAvatar() {
+    this.setData({ editAvatar: "", profileError: "" });
+  },
+  async saveProfile() {
+    if (this.data.saving) return;
+    const name = String(this.data.editName || "").trim();
+    if (!name) {
+      this.setData({ profileError: "请填写显示名称" });
+      return;
+    }
+    if (Array.from(name).length > 40) {
+      this.setData({ profileError: "显示名称不能超过 40 个字" });
+      return;
+    }
+    const body: { displayName?: string; avatar?: string | null } = {};
+    if (name !== this.data.displayName) body.displayName = name;
+    const nextAvatar = this.data.editAvatar || null;
+    if (nextAvatar !== (this.data.avatar || null)) body.avatar = nextAvatar;
+    if (!body.displayName && body.avatar === undefined) {
+      this.setData({ editing: false, profileError: "" });
+      return;
+    }
+    const seq = ++requestSeq;
+    const token = client.getToken();
+    this.setData({ saving: true, profileError: "", profileNotice: "" });
+    try {
+      const identity = await updateProfile(client, body);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      const display = accountName(identity);
+      this.setData({
+        saving: false,
+        editing: false,
+        displayName: display,
+        initial: initialOf(display),
+        avatar: identity.avatar || "",
+        profileNotice: "已保存个人资料",
+      });
+    } catch (error) {
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (requiresWechatLogin(error)) {
+        this.setData({ saving: false });
+        this.enterLogin();
+        return;
+      }
+      this.setData({
+        saving: false,
+        profileError: describeError(error),
+      });
+    }
+  },
   toggleDeviceHelp() {
     this.setData({ showDeviceHelp: !this.data.showDeviceHelp });
   },
-  openAbout(event: WechatMiniprogram.BaseEvent) {
-    const section = event.currentTarget.dataset.section;
-    if (typeof section === "string" && section) {
-      navigateToPage(
-        "/pages/about/index?section=" + encodeURIComponent(section),
-      );
-    }
+  openAbout() {
+    navigateToPage("/pages/about/index");
   },
   retry() {
     void this.load();

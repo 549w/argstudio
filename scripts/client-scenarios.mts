@@ -193,8 +193,8 @@ export async function scenarios(pool: Pool, url: string) {
   await call("workflow", "other", work + "/workflow");
   const lesson = await call("", "teacher", "/tasks", {
     title: "学情联调",
-    teaching: { mode: "practice", grading: "rules", feedback: "manual" },
-    materials: [{ from, answer: from }],
+    teaching: { feedback: "manual", record: true },
+    materials: [{ from }],
     targets: [{ actor: "other", duty: "student" }],
   });
   const exercise = await open("other", lesson.invitations[0].id);

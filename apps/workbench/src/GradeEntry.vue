@@ -16,10 +16,7 @@ const opened = ref(false);
     class="inset"
     @toggle="opened = ($event.currentTarget as HTMLDetailsElement).open"
   >
-    <summary>
-      {{ new Date(grade.created).toLocaleString() }} ·
-      {{ grade.report.method === "ai" ? "AI 批改" : "规则批改" }}
-    </summary>
+    <summary>{{ new Date(grade.created).toLocaleString() }} · 规则批改</summary>
     <GradeDetails v-if="opened" :report="grade.report" :work="work" />
   </details>
 </template>

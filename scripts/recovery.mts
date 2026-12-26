@@ -83,7 +83,7 @@ async function prepare(call: Call, pool: Pool) {
   const exercise = await call(teacher, "/tasks", {
     title: "恢复 · 固定答案",
     materials: [{ from, answer }],
-    teaching: { mode: "practice", grading: "rules", feedback: "manual" },
+    teaching: { feedback: "manual", record: true },
     targets: [{ actor: student, duty: "student" }],
   });
   const lesson = "/items/" + exercise.items[0];

@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
+import MemberPicker from "./MemberPicker.vue";
 import { roleLabel } from "./taskDisplay";
 
 const props = defineProps<{
@@ -20,7 +21,7 @@ const inviteItems = ref<string[]>([]);
 const allocateItems = ref<string[]>([]);
 const selected = ref<ApiBody<"batchAllocate">["participants"]>([]);
 const removing = ref("");
-const actors = ref("");
+const actors = ref<string[]>([]);
 const reviewer = ref(false);
 const restricted = ref(false);
 const busy = ref(false);
@@ -66,14 +67,7 @@ function invite() {
       : props.task.teaching
         ? "student"
         : "annotator";
-    const ids = [
-      ...new Set(
-        actors.value
-          .trim()
-          .split(/[\s,，]+/u)
-          .filter(Boolean),
-      ),
-    ];
+    const ids = [...new Set(actors.value)];
     const targets = ids.length
       ? ids.map((actor) => ({ actor, duty, restricted: restricted.value }))
       : [{ duty, restricted: restricted.value }];
@@ -87,7 +81,7 @@ function invite() {
       "邀请创建",
       "分派状态已变化，请重新核对",
     );
-    if (created) actors.value = "";
+    if (created) actors.value = [];
     emit("readInvitations");
     await write.read(load);
   });
@@ -144,9 +138,11 @@ function participantName(actor: string) {
     <summary>邀请与批量分派</summary>
     <form class="stack" @submit.prevent="invite">
       <h4>新邀请</h4>
-      <label
-        >参与者账号（多个用逗号分隔，留空创建群邀请） <input v-model="actors"
-      /></label>
+      <MemberPicker
+        v-model="actors"
+        :token="token"
+        @unauthorized="emit('unauthorized', $event)"
+      />
       <label class="check"
         ><input v-model="reviewer" type="checkbox" />邀请裁定人</label
       >
@@ -156,6 +152,9 @@ function participantName(actor: string) {
           type="checkbox"
         />仅允许小程序私密入口分享</label
       >
+      <p v-if="!actors.length" class="muted small">
+        不选择成员时创建可分享的群邀请。
+      </p>
       <fieldset>
         <legend>直接分派指定文书（留空时，接受后待分派）</legend>
         <label v-for="(item, index) in items" :key="item.id" class="check"

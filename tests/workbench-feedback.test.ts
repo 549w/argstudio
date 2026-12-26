@@ -77,7 +77,7 @@ describe("PR 5 feedback regressions", () => {
     });
   });
 
-  it("archives the other window's document when its persisted revision has advanced", () => {
+  it("keeps the incoming write without creating a local library copy", () => {
     const incoming: LocalEntry = {
       id: labor.documentId,
       title: "劳务案",
@@ -95,9 +95,7 @@ describe("PR 5 feedback regressions", () => {
     };
     const result = prepareLibraryWrite(incoming, stored);
     expect(result.entry.document).toEqual(labor);
-    expect(result.archived?.id).not.toBe(labor.documentId);
-    expect(result.archived?.document.metadata.court).toBe("另一窗口修改");
-    expect(prepareLibraryWrite(incoming, incoming).archived).toBeUndefined();
+    expect("archived" in result).toBe(false);
   });
 
   it("discards a definitively rejected operation and retains one with an unknown outcome", () => {
@@ -152,7 +150,7 @@ describe("PR 5 feedback regressions", () => {
       },
     };
     const result = prepareLibraryWrite(incoming, stored);
-    expect(result.archived).toBeUndefined();
+    expect("archived" in result).toBe(false);
     expect(result.entry).toMatchObject({
       assignment: stored.assignment,
       document: incoming.document,

@@ -1,20 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, valid, current, requireThat } from "./db.ts";
-import {
-  OutsideTransaction,
-  id,
-  versionId,
-  get,
-  post,
-  empty,
-  type Context,
-} from "./http.ts";
+import { id, versionId, get, post, empty, type Context } from "./http.ts";
 import { itemAccess, owned, announce, type Item } from "./access.ts";
 import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
 import { compare } from "./matching.ts";
-import { critique } from "./ai.ts";
 import type { TeachingPolicy } from "@arg/domain";
 type Lesson = {
   answer_ref: string;
@@ -26,6 +17,135 @@ async function lesson(db: Db, c: Item): Promise<Lesson> {
   requireThat(c.teaching);
   return (await db.query("select * from lessons where item=$1", [c.id]))
     .rows[0];
+}
+export async function configurePolicy(
+  db: Db,
+  user: string,
+  item: string,
+  b: { feedback: "live" | "submitted" | "manual"; record: boolean },
+) {
+  const c = await itemAccess(db, item, user, "teacher");
+  const l = await lesson(db, c);
+  await db.query("update lessons set policy=$1,released=$2 where item=$3", [
+    b,
+    l.policy.feedback === b.feedback && l.released,
+    c.id,
+  ]);
+  if (l.policy.feedback !== b.feedback || l.policy.record !== b.record)
+    await db.query(
+      "insert into lesson_policy_history(item,changed,feedback,record) values($1,clock_timestamp(),$2,$3)",
+      [c.id, b.feedback, b.record],
+    );
+  return b;
+}
+export async function gradeSubmission(
+  db: Db,
+  user: string,
+  item: string,
+  submission: string,
+  review?: string,
+) {
+  const c = await itemAccess(db, item, user, "teacher");
+  const l = await lesson(db, c);
+  const s = await findSubmission(db, c.id, submission);
+  if (review) {
+    const old = await latestReport(db, s.id);
+    valid(old);
+    return record(db, s.id, user, { ...old.report, review });
+  }
+  return record(db, s.id, user, await grade(l, s.body));
+}
+export async function releaseLessonFeedback(
+  db: Db,
+  user: string,
+  item: string,
+) {
+  const c = await itemAccess(db, item, user, "teacher");
+  const l = await lesson(db, c);
+  valid(l.policy.feedback === "manual");
+  if (!l.released) {
+    await db.query("update lessons set released=true where item=$1", [c.id]);
+    await announce(db, c, "released");
+  }
+  return { released: true };
+}
+async function versionRecordingAllowed(
+  db: Db,
+  item: string,
+  copy: string,
+  version: string,
+) {
+  const row = (
+    await db.query<{ allowed: boolean }>(
+      `select coalesce((
+         select h.record from lesson_policy_history h
+         where h.item=$1 and h.changed <= r.created
+         order by h.changed desc limit 1
+       ), false) as allowed
+       from revisions r where r.copy=$2 and r.id=$3`,
+      [item, copy, version],
+    )
+  ).rows[0];
+  return row?.allowed === true;
+}
+
+async function pausedIntervals(db: Db, item: string, copy: string) {
+  const startedRow = (
+    await db.query<{ at: number | null }>(
+      "select (extract(epoch from (min(created)))*1000)::float8 as at from revisions where copy=$1",
+      [copy],
+    )
+  ).rows[0];
+  if (startedRow?.at == null) return [];
+  const started = startedRow.at;
+  const history = (
+    await db.query<{ from: number | null; record: boolean }>(
+      `select case when changed='-infinity'::timestamptz then null
+                   else (extract(epoch from (changed))*1000)::float8 end as "from",
+              record
+       from lesson_policy_history where item=$1 order by changed`,
+      [item],
+    )
+  ).rows;
+  const now = (
+    await db.query<{ at: number }>(
+      "select (extract(epoch from (clock_timestamp()))*1000)::float8 as at",
+    )
+  ).rows[0]!.at;
+  const intervals: { from: number; to: number }[] = [];
+  for (let i = 0; i < history.length; i += 1) {
+    const row = history[i]!;
+    if (row.record) continue;
+    const endMs = history[i + 1]?.from ?? now;
+    const from = Math.max(row.from === null ? started : row.from, started);
+    const to = Math.min(endMs, now);
+    if (to <= from) continue;
+    const last = intervals.at(-1);
+    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    else intervals.push({ from, to });
+  }
+  return intervals.map(({ from, to }) => ({
+    from: Math.round(from),
+    to: Math.round(to),
+  }));
+}
+
+async function authorizedRecordedEvents(db: Db, item: string, copy: string) {
+  return (
+    await db.query<{ seq: number; atMs: number; action: EventAction }>(
+      `select e.seq,e.at_ms::float8 as "atMs",e.action
+       from events e
+       join revisions r on r.copy=e.copy and r.id=e.action->>'version'
+       where e.copy=$1
+         and coalesce((
+           select h.record from lesson_policy_history h
+           where h.item=$2 and h.changed <= r.created
+           order by h.changed desc limit 1
+         ),false)
+       order by e.seq`,
+      [copy, item],
+    )
+  ).rows;
 }
 async function findSubmission(db: Db, item: string, sid: string) {
   const row = (
@@ -47,15 +167,12 @@ async function recordedEvents(db: Db, copy: string) {
 }
 async function grade(l: Lesson, work: Doc) {
   return {
-    method: l.policy.grading,
+    method: "rules",
     reference: l.answer,
     answerVersion: l.answer.versionId,
     answerRef: l.answer_ref,
     workVersion: work.versionId,
     differences: compare(l.answer, work),
-    ...(l.policy.grading === "ai"
-      ? { evaluation: await critique(work, l.answer) }
-      : {}),
   };
 }
 async function latestReport(db: Db, sid: string) {
@@ -65,14 +182,6 @@ async function latestReport(db: Db, sid: string) {
       [sid],
     )
   ).rows[0];
-}
-async function unchangedLesson(db: Db, item: Item, before: Lesson) {
-  const latest = await lesson(db, item);
-  current(
-    latest.answer_ref === before.answer_ref &&
-      latest.released === before.released &&
-      isDeepStrictEqual(latest.policy, before.policy),
-  );
 }
 async function record(db: Db, sid: string, user: string, report: object) {
   const key = uid();
@@ -85,9 +194,15 @@ async function record(db: Db, sid: string, user: string, report: object) {
 export async function automatic(db: Db, c: Item, work: Doc, sid: string) {
   if (!c.teaching) return;
   const l = await lesson(db, c);
-  if (l.policy.grading === "rules")
-    await record(db, sid, c.teacher!, await grade(l, work));
+  await record(db, sid, c.teacher!, await grade(l, work));
 }
+
+type EventAction = {
+  kind: string;
+  version: string;
+  changes: Record<string, unknown>;
+};
+
 const event = z.strictObject({
   seq: z.int().positive().max(2147483647),
   atMs: z.int().nonnegative(),
@@ -101,6 +216,7 @@ const event = z.strictObject({
       "checkpoint",
       "move",
       "edit",
+      "agent",
     ]),
     version: versionId,
     changes: z.record(z.string(), z.unknown()),
@@ -188,6 +304,7 @@ export const teaching = [
         isDeepStrictEqual(d.source, c.question.source) &&
           isDeepStrictEqual(d.notation, c.question.notation),
       );
+      valid(d.annotations.length > 0, "answer.annotations");
       const answerRef = uid();
       await db.query(
         "update lessons set answer=$1,released=false,answer_ref=$3 where item=$2",
@@ -218,33 +335,13 @@ export const teaching = [
     "/items/:item/policy",
     "configureLesson",
     policy,
-    async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, "teacher");
-      const l = await lesson(db, c);
-      await db.query("update lessons set policy=$1,released=$2 where item=$3", [
-        b,
-        l.policy.feedback === b.feedback && l.released,
-        c.id,
-      ]);
-      return b;
-    },
+    ({ db, user, params: p }, b) => configurePolicy(db, user, p.item!, b),
   ),
   post(
     "/items/:item/release",
     "releaseLesson",
     empty,
-    async ({ db, user, params: p }) => {
-      const c = await itemAccess(db, p.item!, user, "teacher");
-      const l = await lesson(db, c);
-      valid(l.policy.feedback === "manual");
-      if (!l.released) {
-        await db.query("update lessons set released=true where item=$1", [
-          c.id,
-        ]);
-        await announce(db, c, "released");
-      }
-      return { released: true };
-    },
+    ({ db, user, params: p }) => releaseLessonFeedback(db, user, p.item!),
   ),
   post(
     "/assignments/:id/feedback",
@@ -257,44 +354,13 @@ export const teaching = [
         a.duty === "student" && (l.policy.feedback !== "manual" || l.released),
       );
       if (!b.submission) {
-        requireThat(
-          l.policy.feedback === "live" ||
-            (l.policy.mode === "demo" && l.released),
-        );
+        requireThat(l.policy.feedback === "live");
         const work = await revision(db, a.id, a.head);
-        if (l.policy.grading === "ai")
-          return new OutsideTransaction(
-            user,
-            () => grade(l, work),
-            async (fresh, report) => {
-              const latest = await owned(fresh, user, a.id);
-              current(latest.a.head === a.head);
-              await unchangedLesson(fresh, latest.item, l);
-              return { answer: l.answer, report };
-            },
-          );
         return { answer: l.answer, report: await grade(l, work) };
       }
       const s = await findSubmission(db, item.id, b.submission);
       requireThat(s.copy === a.id);
       const existing = await latestReport(db, s.id);
-      if (!existing && l.policy.grading === "ai")
-        return new OutsideTransaction(
-          user,
-          () => grade(l, s.body),
-          async (fresh, report) => {
-            const latest = await owned(fresh, user, a.id);
-            await unchangedLesson(fresh, latest.item, l);
-            // Another feedback request may have stored its result in the meantime.
-            const prior = await latestReport(fresh, s.id);
-            const saved =
-              prior ?? (await record(fresh, s.id, item.teacher!, report));
-            return {
-              answer: saved.report.reference ?? l.answer,
-              report: saved.report,
-            };
-          },
-        );
       const report =
         existing?.report ??
         (await record(db, s.id, item.teacher!, await grade(l, s.body))).report;
@@ -308,30 +374,8 @@ export const teaching = [
       submission: id,
       review: z.string().trim().min(1).max(4000).optional(),
     }),
-    async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, "teacher"),
-        l = await lesson(db, c);
-      const s = await findSubmission(db, c.id, b.submission);
-      if (b.review) {
-        const old = await latestReport(db, s.id);
-        valid(old);
-        return record(db, s.id, user, { ...old.report, review: b.review });
-      }
-      if (l.policy.grading === "ai") {
-        const previous = await latestReport(db, s.id);
-        return new OutsideTransaction(
-          user,
-          () => grade(l, s.body),
-          async (fresh, report) => {
-            const latest = await itemAccess(fresh, c.id, user, "teacher");
-            await unchangedLesson(fresh, latest, l);
-            current((await latestReport(fresh, s.id))?.id === previous?.id);
-            return record(fresh, s.id, user, report);
-          },
-        );
-      }
-      return record(db, s.id, user, await grade(l, s.body));
-    },
+    ({ db, user, params: p }, b) =>
+      gradeSubmission(db, user, p.item!, b.submission, b.review),
   ),
   get(
     "/items/:item/grades/:submission",
@@ -372,15 +416,25 @@ export const teaching = [
       const { item, a } = await owned(db, user, p.id!);
       const l = await lesson(db, item);
       requireThat(a.duty === "student" && l.policy.record);
+      let accepted = 0;
+      let discarded = 0;
       for (const e of b.events) {
-        await revision(db, a.id, e.action.version);
+        if (
+          !(await versionRecordingAllowed(db, item.id, a.id, e.action.version))
+        ) {
+          // The version was created while recording was disabled, or is not
+          // part of this assignment. Never trust client-supplied event time.
+          discarded += 1;
+          continue;
+        }
         const r = await db.query(
           "insert into events values($1,$2,$3,$4) on conflict(copy,seq) do update set seq=excluded.seq where events.action=excluded.action and events.at_ms=excluded.at_ms",
           [a.id, e.seq, e.atMs, e.action],
         );
         current(r.rowCount);
+        accepted += 1;
       }
-      return { accepted: b.events.length };
+      return { accepted, discarded };
     },
   ),
   get(
@@ -391,28 +445,42 @@ export const teaching = [
       await lesson(db, c);
       requireThat(
         (
-          await db.query("select 1 from assignments where id=$1 and item=$2", [
-            p.copy,
-            c.id,
-          ])
+          await db.query(
+            "select 1 from assignments where id=$1 and item=$2 and duty='student'",
+            [p.copy, c.id],
+          )
         ).rowCount,
       );
-      const events = await recordedEvents(db, p.copy!);
-      const gaps = [];
+      const events = await authorizedRecordedEvents(db, c.id, p.copy!);
+      const gaps: number[][] = [];
       let next = 1;
       for (const e of events) {
         if (e.seq !== next) gaps.push([next, e.seq - 1]);
         next = e.seq + 1;
       }
+      // Only versions referenced by legally recorded events are replayable;
+      // revisions saved while recording was off stay in normal history but are
+      // not disclosed through teaching replay.
+      const referenced = (
+        await db.query<{ created: Date; body: Doc }>(
+          `select distinct on (r.id) r.id,r.created,r.body
+           from events e join revisions r
+             on r.copy=e.copy and r.id=e.action->>'version'
+           where e.copy=$1
+             and coalesce((
+               select h.record from lesson_policy_history h
+               where h.item=$2 and h.changed <= r.created
+               order by h.changed desc limit 1
+             ),false)
+           order by r.id`,
+          [p.copy, c.id],
+        )
+      ).rows.sort((a, b) => a.created.getTime() - b.created.getTime());
       return {
         events,
         gaps,
-        versions: (
-          await db.query(
-            "select body from revisions where copy=$1 order by created",
-            [p.copy],
-          )
-        ).rows.map((r) => r.body),
+        paused: await pausedIntervals(db, c.id, p.copy!),
+        versions: referenced.map((r) => r.body),
       };
     },
   ),

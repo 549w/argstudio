@@ -42,6 +42,22 @@ export function currentUser(client: Client) {
   return callApi<Identity>(client, "GET", "/me");
 }
 
+export function updateProfile(
+  client: Client,
+  body: { displayName?: string; avatar?: string | null },
+) {
+  return callApi<Identity>(client, "POST", "/me/profile", body);
+}
+
+export function resolveShare(client: Client, scene: string) {
+  return callApi<{
+    task: string;
+    title: string;
+    invitation: string | null;
+    expiresAt: string;
+  }>(client, "GET", resource("/shares", scene));
+}
+
 export function wechatLogin(client: Client, code: string) {
   return callApi<LoginSession>(client, "POST", "/sessions/wechat", { code });
 }
@@ -113,6 +129,15 @@ export function listShareableInvitations(client: Client, task: string) {
     client,
     "GET",
     resource("/tasks", task) + "/invitations",
+  );
+}
+
+export function createOpenInvitation(client: Client, task: string) {
+  return callApi<ShareableInvitation>(
+    client,
+    "POST",
+    resource("/tasks", task) + "/open-invitation",
+    {},
   );
 }
 

@@ -8,7 +8,7 @@
     <image class="state-icon" src="/assets/icons/user.svg" />
     <view class="state-title">登录后管理账号</view>
     <view class="state-copy">
-      通过微信登录即可接收任务邀请、查看进度与通知，无需另外注册账号。
+      通过微信登录即可接收任务邀请、查看进度与通知。
     </view>
     <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
@@ -37,15 +37,41 @@
   <block wx:if="{{state === 'ready'}}">
     <view class="card profile-card fade-in">
       <view class="card-pad profile-row">
-        <view class="avatar avatar-lg">{{initial}}</view>
+        <image wx:if="{{avatar}}" class="avatar avatar-lg avatar-img" src="{{avatar}}" mode="aspectFill" />
+        <view wx:else class="avatar avatar-lg">{{initial}}</view>
         <view class="grow">
           <view class="t-title">{{displayName}}</view>
-          <view class="profile-status">
-            <view class="status-dot"></view>
-            <text>已通过微信登录</text>
+          <view class="profile-actions-row">
+            <text class="t-meta">已通过微信登录</text>
+            <view wx:if="{{!editing}}" class="link-action" bind:tap="startEdit">编辑资料</view>
           </view>
         </view>
       </view>
+      <view wx:if="{{editing}}" class="card-pad edit-panel fade-in">
+        <view class="edit-field">
+          <view class="t-meta edit-label">显示名称</view>
+          <input
+            class="edit-input"
+            value="{{editName}}"
+            maxlength="40"
+            placeholder="设置显示名称"
+            bindinput="onNameInput"
+          />
+        </view>
+        <view class="edit-avatar-actions">
+          <view class="link-action" bind:tap="chooseAvatar">更换头像</view>
+          <view wx:if="{{editAvatar}}" class="link-action link-action-danger" bind:tap="removeAvatar">移除头像</view>
+        </view>
+        <view class="t-meta">头像支持 PNG、JPEG、WebP，不超过 256 KB。</view>
+        <view class="edit-error" wx:if="{{profileError}}">{{profileError}}</view>
+        <view class="actions-row edit-actions">
+          <t-button size="small" theme="primary" loading="{{saving}}" disabled="{{saving}}" bind:tap="saveProfile">
+            保存资料
+          </t-button>
+          <t-button size="small" variant="outline" disabled="{{saving}}" bind:tap="cancelEdit">取消</t-button>
+        </view>
+      </view>
+      <view wx:if="{{profileNotice}}" class="profile-notice">{{profileNotice}}</view>
     </view>
 
     <view class="card menu-card">
@@ -77,40 +103,29 @@
     </view>
 
     <view class="card menu-card">
-      <view class="menu-row" data-section="about" bind:tap="openAbout">
+      <view class="menu-row" bind:tap="openAbout">
         <image class="icon" src="/assets/icons/info.svg" />
         <view class="grow menu-title">关于 ARG</view>
         <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
       </view>
-      <view class="menu-divider"></view>
-      <view class="menu-row" data-section="privacy" bind:tap="openAbout">
-        <image class="icon" src="/assets/icons/lock.svg" />
-        <view class="grow menu-title">隐私政策</view>
-        <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
-      </view>
-      <view class="menu-divider"></view>
-      <view class="menu-row" data-section="terms" bind:tap="openAbout">
-        <image class="icon" src="/assets/icons/document.svg" />
-        <view class="grow menu-title">用户协议</view>
-        <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
-      </view>
     </view>
 
-    <view class="actions">
-      <t-button class="action-btn"
-        variant="outline"
-        theme="danger"
-        block="{{true}}"
-        loading="{{loggingOut}}"
-        disabled="{{loggingOut}}"
-        bind:tap="logout"
-      >
-        退出登录
-      </t-button>
-    </view>
-
-    <view class="me-footer">
-      小程序用于接收邀请、查看任务与通知。标注、提交与裁定请在电脑端完成。
+    <view class="card account-card">
+      <view class="card-pad account-row">
+        <view class="grow">
+          <view class="menu-title">账号信息</view>
+          <view class="t-meta">{{displayName}} · 微信登录</view>
+        </view>
+        <t-button class="action-btn"
+          size="small"
+          variant="outline"
+          loading="{{loggingOut}}"
+          disabled="{{loggingOut}}"
+          bind:tap="logout"
+        >
+          退出登录
+        </t-button>
+      </view>
     </view>
   </block>
 </view>

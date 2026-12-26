@@ -114,7 +114,12 @@ function signedInFetch(overrides = {}) {
   const fetchMock = vi.fn(async (url, init) => {
     requests.push({ url, method: init?.method ?? "GET", init });
     if (overrides[url]) return overrides[url](url, init, requests);
-    if (url === "/api/me") return Response.json({ id: "student" });
+    if (url === "/api/me")
+      return Response.json({
+        id: "student",
+        displayName: "学生",
+        avatar: null,
+      });
     if (url === "/api/tasks") return Response.json([]);
     if (url === "/api/assignments") return Response.json([]);
     if (url === "/api/invitations") return Response.json([]);
@@ -172,7 +177,7 @@ it("opens the built-in trial case without login and without cloud writes", async
   );
   expect(root.querySelector(".stub-mode").textContent).toBe("trial");
   expect(root.querySelector(".trial-banner").textContent).toContain("体验模式");
-  expect(root.textContent).toContain("登录后不会带入任何账号");
+  expect(root.textContent).toContain("不会写入任何账号");
   expect(buttonByLabel("我的文书")).toBeNull();
   expect(buttonByLabel("新建")).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
@@ -230,7 +235,7 @@ it("shows cloud documents, floating create and a read-only detail dialog after l
   expect(detail.textContent).toContain("创建时间");
   expect(detail.textContent).toContain("最近修改");
   expect(detail.textContent).toContain("标注内容");
-  expect(detail.textContent).toContain("云端版本");
+  expect(detail.textContent).toContain("版本");
   expect(detail.textContent).not.toContain("文书标识");
   expect(detail.textContent).not.toContain("本机版本");
   expect(detail.textContent).not.toContain("cloud-1");
@@ -247,7 +252,12 @@ it("keeps export, copy, task and delete actions in the library row menu", async 
   const fetchMock = vi.fn(async (url, init) => {
     const method = init?.method ?? "GET";
     requests.push({ url, method });
-    if (url === "/api/me") return Response.json({ id: "student" });
+    if (url === "/api/me")
+      return Response.json({
+        id: "student",
+        displayName: "学生",
+        avatar: null,
+      });
     if (
       url === "/api/tasks" ||
       url === "/api/assignments" ||
@@ -338,9 +348,9 @@ it("shows the floating create button on main workspace pages with document and t
   await vi.waitFor(() =>
     expect(root.querySelector(".task-create-dialog")).not.toBeNull(),
   );
-  expect(root.textContent).toContain("任务类型");
-  expect(root.textContent).toContain("科研任务");
-  expect(root.textContent).toContain("教学任务");
+  expect(root.querySelector('[aria-label="任务类型"]')).not.toBeNull();
+  expect(root.textContent).toContain("科研");
+  expect(root.textContent).toContain("教学");
 });
 
 it("renders the task center as participating and created task lists without internal ids", async () => {
@@ -383,7 +393,12 @@ it("renders the task center as participating and created task lists without inte
     submittedVersionId: "v9",
   };
   const fetchMock = vi.fn(async (url) => {
-    if (url === "/api/me") return Response.json({ id: "student" });
+    if (url === "/api/me")
+      return Response.json({
+        id: "student",
+        displayName: "学生",
+        avatar: null,
+      });
     if (url === "/api/tasks")
       return Response.json([
         {
