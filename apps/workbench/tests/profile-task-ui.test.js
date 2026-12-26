@@ -31,6 +31,7 @@ vi.mock("../src/CloudExports.vue", async () => {
 });
 
 import App from "../src/App.vue";
+import ConnectedApps from "../src/ConnectedApps.vue";
 import ActionInbox from "../src/ActionInbox.vue";
 import TaskCreateDialog from "../src/TaskCreateDialog.vue";
 
@@ -183,7 +184,7 @@ it("shows a real profile entry, quiet status, icon-only refresh and a minimal ne
     expect(root.querySelector(".profile-page")).not.toBeNull(),
   );
   expect(root.textContent).not.toContain("个人资料");
-  expect(root.textContent).not.toContain("已连接的应用");
+  expect(root.textContent).toContain("已连接的应用");
   expect(root.textContent).not.toContain("关于");
   expect(root.textContent).toContain("退出登录");
   expect(window.location.hash).toBe("#/me");
@@ -595,7 +596,10 @@ it("keeps account controls out of the inbox, lists grants and confirms pending o
         call.body.decision === "approve",
     ),
   ).toBe(true);
-  // Revoke a connected app with an in-page confirmation step.
+  app.unmount();
+  mount(ConnectedApps, { token: "session" });
+  await vi.waitFor(() => expect(root.textContent).toContain("外部标注助手"));
+  expect(root.textContent).toContain("MCP");
   buttonByText("撤销").click();
   await nextTick();
   buttonByText("确认撤销").click();

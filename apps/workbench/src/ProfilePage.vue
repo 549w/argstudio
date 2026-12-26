@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import type { ApiResult } from "./api";
+import ConnectedApps from "./ConnectedApps.vue";
+import type { ApiError, ApiResult } from "./api";
 import AppIcon from "./AppIcon.vue";
-defineProps<{ identity: ApiResult<"currentUser">; busy: boolean }>();
-const emit = defineEmits<{ logout: [] }>();
+defineProps<{
+  token: string;
+  identity: ApiResult<"currentUser">;
+  busy: boolean;
+}>();
+const emit = defineEmits<{ unauthorized: [failure: ApiError]; logout: [] }>();
 </script>
 <template>
-  <section class="panel profile-page">
+  <section class="panel stack profile-page">
     <header class="profile-head">
       <div class="profile-avatar">
         <img
@@ -21,5 +26,9 @@ const emit = defineEmits<{ logout: [] }>();
         退出登录
       </button>
     </header>
+    <ConnectedApps
+      :token="token"
+      @unauthorized="emit('unauthorized', $event)"
+    />
   </section>
 </template>

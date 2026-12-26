@@ -2620,6 +2620,9 @@ onUnmounted(() => {
         </template>
         <template v-if="page === 'me'">
           <ProfilePage
+            :key="token"
+            :token="token"
+            @unauthorized="workbench.reportCloudError"
             v-if="token && identity"
             :identity="identity"
             :busy="requestBusy"
