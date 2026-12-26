@@ -13,7 +13,7 @@ apps/miniprogram
 │   ├── assets/share-cover.png         转发卡片的中性封面
 │   ├── pages/index                    任务 Tab：待接受邀请、我参与的、我创建的、订阅消息落地
 │   ├── pages/notifications            通知 Tab：倒序、未读/已读、全部已读与目标跳转
-│   ├── pages/me                       我的 Tab：头像显示名与资料编辑、电脑登录说明、关于入口、账号信息内确认退出
+│   ├── pages/me                       我的 Tab：微信头像与昵称首次确认及只读展示、电脑登录说明、关于入口、账号信息内确认退出
 │   ├── pages/task                     任务详情：创建者/参与者双视角、放入我的文书库、截止提醒
 │   ├── pages/invitation               邀请详情：接受/拒绝、受限卡片上下文、登录保留与放入我的文书库
 │   ├── pages/share                    创建者分享页：扫码场景解析、可读标签与受限邀请私密分享准备
