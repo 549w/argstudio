@@ -660,3 +660,43 @@ it("navigates to a page with one task deadline and separates member controls", a
   expect(root.querySelector('input[type="datetime-local"]')).toBeNull();
   expect(root.textContent).not.toContain("刷新参与者");
 });
+
+it("keeps a failed notification available for retry and respects later navigation", async () => {
+  const item = {
+    id: "n1",
+    taskId: "t1",
+    kind: "accepted",
+    createdAt: "2026-01-01T00:00:00Z",
+    read: true,
+  };
+  let finish;
+  let attempts = 0;
+  const { fetchMock } = signedInFetch({
+    "GET /api/notifications": () => Response.json([item]),
+    "GET /api/notifications/n1": () => {
+      if (++attempts === 1) throw new Error("offline");
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  window.history.replaceState(null, "", "#/notifications");
+  mountApp(fetchMock, { session: { "arg.session.token": "session-token" } });
+  const row = () => root.querySelector(".notice-row");
+  await vi.waitFor(() => expect(row()).toBeTruthy());
+  row().click();
+  await vi.waitFor(() => expect(attempts).toBe(1));
+  await vi.waitFor(() =>
+    expect(row()?.getAttribute("aria-busy")).toBe("false"),
+  );
+  row().click();
+  row().click();
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  expect(attempts).toBe(2);
+  buttonByLabel("我的文书").click();
+  finish(Response.json(item));
+  await nextTick();
+  await vi.waitFor(() =>
+    expect(root.querySelector(".search-box")).toBeTruthy(),
+  );
+});

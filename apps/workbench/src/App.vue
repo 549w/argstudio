@@ -700,35 +700,72 @@ async function refreshNotifications() {
   }
 }
 
+const openingNotice = ref("");
+let noticeRequest = 0;
+watch(
+  [page, token, activeId],
+  () => {
+    openingNotice.value = "";
+  },
+  { flush: "sync" },
+);
 async function openNotification(id: string) {
+  if (openingNotice.value) return;
   const session = token.value;
+  openingNotice.value = id;
+  const request = ++noticeRequest;
+  const current = () =>
+    session === token.value &&
+    request === noticeRequest &&
+    openingNotice.value === id &&
+    page.value === "notifications";
+  let loaded = false;
   try {
-    const noticeItem = await workbenchApi(session).notification(id);
-    if (session !== token.value) return;
+    const api = workbenchApi(session);
+    const noticeItem = await api.notification(id);
+    if (!current()) return;
+    loaded = true;
     if (!noticeItem.read) {
-      cloudNotifications.value = cloudNotifications.value.map((item) =>
-        item.id === id ? { ...item, read: true } : item,
-      );
-      void workbenchApi(session)
+      void api
         .markNotificationRead(id)
-        .catch(() => undefined);
+        .then(() => {
+          if (session === token.value)
+            cloudNotifications.value = cloudNotifications.value.map((item) =>
+              item.id === id ? { ...item, read: true } : item,
+            );
+        })
+        .catch(() => {
+          /* Keep the unread marker until the server confirms. */
+        });
     }
     await workbench.refreshTasks();
-    if (session !== token.value) return;
+    if (!current()) return;
     const assignment = assignments.value.find(
-      ({ id }) => id === noticeItem.assignmentId,
+      (item) => item.id === noticeItem.assignmentId,
     );
     if (assignment) {
       await workbench.openAssignment(assignment);
       return;
     }
-    go("tasks");
+    const task = cloudTasks.value.find((item) => item.id === noticeItem.taskId);
+    if (task?.canManage) {
+      taskView.value = "created";
+      page.value = "tasks";
+      openTaskDetail(task);
+    } else goTasks();
   } catch (failure) {
-    if (session !== token.value) return;
-    cloudNotifications.value = cloudNotifications.value.filter(
-      (item) => item.id !== id,
-    );
+    if (!current()) return;
+    if (
+      !loaded &&
+      failure instanceof ApiError &&
+      [403, 404, 410].includes(failure.status)
+    )
+      cloudNotifications.value = cloudNotifications.value.filter(
+        (item) => item.id !== id,
+      );
     workbench.reportCloudError(failure);
+  } finally {
+    if (current()) openingNotice.value = "";
   }
 }
 
@@ -2657,6 +2694,8 @@ onUnmounted(() => {
               :key="item.id"
               class="resource-row notice-row"
               :class="{ unread: !item.read }"
+              :aria-busy="openingNotice === item.id"
+              :aria-disabled="!!openingNotice"
               @click="openNotification(item.id)"
             >
               <span class="resource-icon">
@@ -2673,7 +2712,9 @@ onUnmounted(() => {
                   {{ new Date(item.createdAt).toLocaleString() }}</small
                 >
               </span>
-              <span v-if="!item.read" class="notice-unread">未读</span>
+              <span v-if="openingNotice === item.id" role="status"
+                >正在打开…</span
+              ><span v-else-if="!item.read" class="notice-unread">未读</span>
               <AppIcon name="chevron-right" :size="15" class="row-arrow" />
             </button>
           </div>
