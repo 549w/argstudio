@@ -150,10 +150,9 @@
       </view>
 
       <view class="actions creator-share">
-        <t-button class="action-btn" theme="primary" size="large" block="{{true}}" bind:tap="openShare">
-          <image class="icon icon-sm" src="/assets/icons/share.svg" />
-          <text>分享邀请</text>
-        </t-button>
+        <button class="direct-share" open-type="share" data-kind="invite">分享邀请</button>
+        <text class="t-meta">收到卡片的人可加入任务</text>
+        <t-button theme="primary" variant="text" bind:tap="openPrivateShare">指定与私密邀请</t-button>
       </view>
 
       <view class="card" wx:if="{{creatorView.progressState === 'loading'}}">
@@ -232,13 +231,6 @@
               <view class="doc-meta">
                 <text class="t-meta">阶段</text>
                 <text class="doc-meta-value">{{item.stage}}</text>
-              </view>
-              <view class="doc-meta">
-                <text class="t-meta">截止</text>
-                <text class="doc-meta-value">{{item.deadline.text}}</text>
-                <text class="deadline-relative tone-{{item.deadline.tone}}">
-                  {{item.deadline.relative}}
-                </text>
               </view>
               <view class="doc-meta">
                 <text class="t-meta">已分派</text>

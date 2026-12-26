@@ -1436,15 +1436,7 @@ test("task tab prioritizes pending invitations and groups joined and created tas
   expect(page.data.activeSegment).toBe("created");
   await callPage(page, "openTask", tapEvent({ id: "task-9" }));
   expect(wx.navigations).toContain("/pages/task/index?task=task-9");
-  await callPage(
-    page,
-    "openShare",
-    tapEvent({ id: "task-9", title: "我创建的练习" }),
-  );
-  expect(wx.navigations).toContain(
-    "/pages/share/index?task=task-9&title=" +
-      encodeURIComponent("我创建的练习"),
-  );
+  expect(page.openShare).toBeUndefined();
   await callPage(page, "openInvitation", tapEvent({ id: "inv-1" }));
   expect(wx.navigations).toContain("/pages/invitation/index?id=inv-1");
 });
@@ -2516,6 +2508,15 @@ test("task detail creator view shows participants, submission status, deadlines 
   usePageClient(
     onTestFinished,
     pageHandler({
+      "POST /tasks/task-9/open-invitation": () =>
+        json(200, {
+          id: "open-new",
+          task: "task-9",
+          actor: null,
+          item: null,
+          role: "student",
+          restricted: false,
+        }),
       "GET /tasks": () =>
         json(200, [
           taskFixture({
@@ -2597,7 +2598,17 @@ test("task detail creator view shows participants, submission status, deadlines 
   expect(page.data.participantView).toBeNull();
   expect(visibleText(creator)).not.toContain("assign-9");
   expect(visibleText(creator)).not.toContain("student-a");
-  await callPage(page, "openShare");
+  expect(
+    await callPage(page, "onShareAppMessage", { from: "menu" }),
+  ).toMatchObject({ path: "/pages/index/index" });
+  const card = await callPage<{ promise: Promise<{ path: string }> }>(
+    page,
+    "onShareAppMessage",
+    { from: "button", target: { dataset: { kind: "invite" } } },
+  );
+  expect((await card.promise).path).toBe("/pages/invitation/index?id=open-new");
+  expect(wx.navigations).toHaveLength(0);
+  await callPage(page, "openPrivateShare");
   expect(wx.navigations).toContain(
     "/pages/share/index?task=task-9&title=" +
       encodeURIComponent("我创建的练习"),

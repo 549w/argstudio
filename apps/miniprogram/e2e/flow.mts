@@ -557,7 +557,8 @@ async function main() {
       )
         fail("创建者文书标签不符");
       await screenshot(mp, "05-task-creator");
-      await tapByText(page, ".t-button", "分享邀请", "分享邀请");
+      if (!(await page.$(".direct-share"))) fail("缺少原生分享入口");
+      await tapByText(page, ".t-button", "指定与私密邀请", "指定与私密邀请");
       await waitForRoute(mp, "pages/share/index");
     });
 

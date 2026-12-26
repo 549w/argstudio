@@ -399,17 +399,4 @@ Page({
       navigateToPage("/pages/task/index?task=" + encodeURIComponent(id));
     }
   },
-  openShare(event: WechatMiniprogram.BaseEvent) {
-    const id = event.currentTarget.dataset.id;
-    const title = event.currentTarget.dataset.title;
-    if (typeof id === "string" && id) {
-      navigateToPage(
-        "/pages/share/index?task=" +
-          encodeURIComponent(id) +
-          (typeof title === "string" && title
-            ? "&title=" + encodeURIComponent(title)
-            : ""),
-      );
-    }
-  },
 });

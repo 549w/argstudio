@@ -194,13 +194,7 @@
               </view>
             </block>
           </view>
-          <view class="created-actions">
-            <view class="link-action" data-id="{{item.id}}" bind:tap="openTask">查看详情</view>
-            <view class="link-action" data-id="{{item.id}}" data-title="{{item.title}}" bind:tap="openShare">
-              <image class="icon icon-sm" src="/assets/icons/share.svg" />
-              <text>分享邀请</text>
-            </view>
-          </view>
+
         </view>
       </view>
       <view class="state-panel" wx:if="{{createdEmpty}}">
