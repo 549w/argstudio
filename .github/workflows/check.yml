@@ -55,18 +55,16 @@ jobs:
           if ! git diff --quiet "$BASE" "$GITHUB_SHA" -- apps/server apps/workbench packages ops .github/workflows/check.yml package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ':(exclude)**/*.md'; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build production bundle on main
+      - name: Package verified sources on main
         if: steps.scope.outputs.publish == 'true'
         run: |
-          bash ops/bundle.sh "$RUNNER_TEMP/arg.tar.gz"
+          bash ops/source.sh "$RUNNER_TEMP/arg.tar.gz"
       - uses: actions/upload-artifact@v4
         if: steps.scope.outputs.publish == 'true'
         with:
           name: arg-production
           path: |
             ${{ runner.temp }}/arg.tar.gz
-            ${{ runner.temp }}/slim.tar.gz
-            ${{ runner.temp }}/deps.id
           retention-days: 2
           overwrite: true
           if-no-files-found: error
@@ -103,9 +101,7 @@ jobs:
           remote=(ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
             -o UserKnownHostsFile=known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=15
             -i "$key" arg-upload@arg.imjhy.com)
-          cached=$(echo cache | "${remote[@]}")
           bundle=arg.tar.gz
-          if [[ "$cached" == "$(cat deps.id)" ]]; then bundle=slim.tar.gz; fi
           ls -l "$bundle"
           digest=$(sha256sum "$bundle" | cut -d' ' -f1)
           token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \

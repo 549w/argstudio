@@ -130,20 +130,39 @@ def unpack(archive, target):
             bundle.extract(entry, target, filter="data")
 
 
+def build(temp):
+    work = temp / "build"
+    work.mkdir(mode=0o755)
+    work.chmod(0o755)
+    shutil.chown(work, "arg-build")
+    run_env = "/opt/arg/ad0f7da:/opt/arg/toolchain/node_modules/.bin:/usr/bin:/bin"
+    subprocess.run([
+        "systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+        "--uid=arg-build", "--working-directory=" + str(work),
+        "--setenv=PATH=" + run_env, "--setenv=HOME=/var/cache/arg-build",
+        "--setenv=CI=true", "--setenv=NODE_OPTIONS=--max-old-space-size=768",
+        "-p", "MemoryMax=1152M", "-p", "CPUQuota=150%", "-p", "Nice=15",
+        "-p", "RuntimeMaxSec=850", "-p", "ProtectSystem=strict",
+        "-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes", "-p", "ProtectHome=yes",
+        "-p", "ReadWritePaths=" + str(work) + " /var/cache/arg-build",
+        "/bin/bash", "-ec", "mkdir source output && tar -xzf ../bundle.gz -C source "
+        "&& bash source/ops/build-production.sh"
+    ], stdin=subprocess.DEVNULL, check=True, timeout=890)
+    output = work / "production.tar.gz"
+    require(not output.is_symlink() and output.is_file(), "Missing build output")
+    return output
+
+
 def receive():
     signal.alarm(1200)
     stream = sys.stdin.buffer
     header = stream.readline(24000).decode().strip()
-    marker = LIVE / "apps/server/deps.id"
-    if header == "cache":
-        print(marker.read_text().strip() if marker.exists() else "empty")
-        return
     digest, token = header.split()
     require(re.fullmatch("[0-9a-f]{64}", digest), "Bad digest")
     sha, number = authenticate(token, digest)
     counter = ROOT / "last-run"
     require(not counter.exists() or number >= int(counter.read_text()), "Stale run")
-    require(shutil.disk_usage(ROOT).free > 1200 * 1024**2, "Insufficient disk")
+    require(shutil.disk_usage(ROOT).free > 2500 * 1024**2, "Insufficient disk")
     def interrupted(*_):
         raise TimeoutError()
     signal.signal(signal.SIGALRM, interrupted)
@@ -158,6 +177,7 @@ def receive():
         require(hashlib.file_digest(archive.open("rb"), "sha256").hexdigest() == digest,
                 "Digest mismatch")
         archive.chmod(0o644)
+        archive = build(temp)
         folder = temp / "release"
         folder.mkdir()
         shutil.chown(folder, "arg-upload")
@@ -165,13 +185,6 @@ def receive():
             __file__, "unpack", str(archive), str(folder))
         run("chown", "-hR", "root:root", str(folder))
         run("chmod", "-R", "a+rX,go-w", str(folder))
-        if not (folder / "node_modules").exists():
-            require(marker.exists() and marker.read_bytes() == (folder / "apps/server/deps.id").read_bytes(),
-                    "Dependency fingerprint changed")
-            for modules in [LIVE / "node_modules", LIVE / "apps/server/node_modules",
-                            *(LIVE / "packages").glob("*/node_modules")]:
-                shutil.copytree(modules, folder / modules.relative_to(LIVE),
-                                symlinks=True, copy_function=os.link)
         (folder / "node").symlink_to(ROOT / "ad0f7da/node")
         before, after = migrations(LIVE), migrations(folder)
         require(before and before.items() <= after.items(), "Migration history changed")
