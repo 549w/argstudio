@@ -5990,3 +5990,98 @@
     scroll-behavior: auto !important;
   }
 }
+.task-card.creator-row {
+  padding: 0;
+  overflow: hidden;
+}
+.creator-open {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 16px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 18px 20px;
+  white-space: normal;
+  height: auto;
+  color: inherit;
+}
+.creator-open:hover:not(:disabled) {
+  background: var(--accent-soft, #f1f5fa);
+}
+.creator-open:focus-visible {
+  outline-offset: -3px;
+}
+.creator-open strong {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.creator-open small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.55;
+  font-weight: 400;
+  white-space: normal;
+}
+.task-page .task-back {
+  align-self: flex-start;
+  justify-self: start;
+}
+.task-page h1 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.task-page .page-tabs {
+  overflow-x: auto;
+}
+.task-page .panel {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+.task-date,
+.progress-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.progress-entry > :first-child {
+  flex: 1;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+.progress-entry p {
+  margin: 4px 0 0;
+}
+.task-date button {
+  margin-left: auto;
+}
+.task-disclosure {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0 10px;
+}
+.task-disclosure summary {
+  list-style: none;
+  padding: 12px 4px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.task-disclosure summary::after {
+  content: "＋";
+  float: right;
+}
+.task-disclosure[open] > summary::after {
+  content: "−";
+}
+.task-disclosure ul {
+  list-style: none;
+  padding: 0;
+}
+.task-disclosure li {
+  padding: 10px 0;
+}

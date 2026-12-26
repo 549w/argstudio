@@ -223,7 +223,7 @@ function editorStatus(
   };
 }
 
-function kindLabels(cases: TaskProgressItem[]) {
+export function kindLabels(cases: TaskProgressItem[]) {
   const counts = new Map<string, number>();
   for (const item of cases) {
     const base = (item.kind || "任务文书").trim();
@@ -249,7 +249,7 @@ export interface ParticipantStatusView {
   statusTone: Tone;
 }
 
-function participantStatuses(
+export function participantStatuses(
   progress: TaskProgressItem[],
   participants: AcceptedParticipant[],
   documentIndex?: number,

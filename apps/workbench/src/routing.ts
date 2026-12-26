@@ -5,7 +5,7 @@ export type TaskView = "assigned" | "created";
 export type WorkbenchRoute =
   | { name: "welcome" }
   | { name: "library" }
-  | { name: "tasks"; view: TaskView }
+  | { name: "tasks"; view: TaskView; id?: string }
   | { name: "notifications" }
   | { name: "me" }
   | { name: "experience" }
@@ -24,7 +24,7 @@ function decodeSegment(segment: string) {
 export function parseRoute(hash: string): WorkbenchRoute {
   const raw = hash.replace(/^#/, "").replace(/^\/+/, "");
   const [path] = raw.split("?", 1);
-  const [first, second] = (path ?? "").split("/").filter(Boolean);
+  const [first, second, third] = (path ?? "").split("/").filter(Boolean);
   if (!first) return { name: "welcome" };
   if (first === "library") return { name: "library" };
   if (first === "notifications") return { name: "notifications" };
@@ -32,7 +32,9 @@ export function parseRoute(hash: string): WorkbenchRoute {
   if (first === "experience") return { name: "experience" };
   if (first === "tasks") {
     const view = taskViews.find((item) => item === second) ?? "assigned";
-    return { name: "tasks", view };
+    return view === "created" && third
+      ? { name: "tasks", view, id: decodeSegment(third) }
+      : { name: "tasks", view };
   }
   if (first === "documents" && second)
     return { name: "document", id: decodeSegment(second) };
@@ -52,6 +54,8 @@ export function hashForRoute(route: WorkbenchRoute): string {
     case "experience":
       return "#/experience";
     case "tasks":
+      if (route.id && route.view === "created")
+        return `#/tasks/created/${encodeURIComponent(route.id)}`;
       return route.view === "assigned" ? "#/tasks" : `#/tasks/${route.view}`;
     case "document":
       return `#/documents/${encodeURIComponent(route.id)}`;

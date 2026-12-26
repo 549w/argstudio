@@ -52,9 +52,7 @@ const DocumentExportDialog = defineAsyncComponent(
 const TaskCreateDialog = defineAsyncComponent(
   () => import("./TaskCreateDialog.vue"),
 );
-const TaskDetailDialog = defineAsyncComponent(
-  () => import("./TaskDetailDialog.vue"),
-);
+const TaskPage = defineAsyncComponent(() => import("./TaskPage.vue"));
 const ActionInbox = defineAsyncComponent(() => import("./ActionInbox.vue"));
 const ProfilePage = defineAsyncComponent(() => import("./ProfilePage.vue"));
 
@@ -520,7 +518,12 @@ function toggleSidebar() {
 function currentRoute(): WorkbenchRoute {
   if (active.value?.sample) return { name: "experience" };
   if (activeId.value) return { name: "document", id: activeId.value };
-  if (page.value === "tasks") return { name: "tasks", view: taskView.value };
+  if (page.value === "tasks")
+    return {
+      name: "tasks",
+      view: taskView.value,
+      id: taskDetailId.value ?? undefined,
+    };
   return { name: page.value };
 }
 
@@ -556,6 +559,7 @@ function leaveTrial() {
 
 function applyRoute(hash: string) {
   const route = parseRoute(hash);
+  taskDetailId.value = route.name === "tasks" ? (route.id ?? null) : null;
   if (route.name === "experience") {
     openTrialCase();
     return;
@@ -607,6 +611,7 @@ function onHashChange() {
 }
 
 function go(next: WorkbenchPage) {
+  taskDetailId.value = null;
   activeId.value = null;
   page.value = next;
   closeCreateMenu();
@@ -1311,10 +1316,12 @@ async function onBatchUndone() {
 
 function openTaskDetail(task: { id: string }) {
   taskDetailId.value = task.id;
+  writeRoute(currentRoute());
 }
 
 async function onTaskCreated(task: ApiResult<"publishTask">) {
   void task;
+  taskDetailId.value = null;
   await workbench.refreshTasks();
   page.value = "tasks";
   taskView.value = "created";
@@ -1327,7 +1334,6 @@ function openNewTaskFromTeaching(preset: {
   learners?: string[];
   material?: string;
 }) {
-  taskDetailId.value = null;
   openTaskCreate({
     type: "teaching",
     title: "再练习",
@@ -1337,7 +1343,6 @@ function openNewTaskFromTeaching(preset: {
 }
 
 function openTaskExport() {
-  taskDetailId.value = null;
   cloudExportsOpen.value = true;
 }
 
@@ -1367,10 +1372,6 @@ function keys(event: KeyboardEvent) {
     }
     if (detailId.value) {
       detailId.value = null;
-      return;
-    }
-    if (taskDetailId.value) {
-      taskDetailId.value = null;
       return;
     }
     if (taskCreateOpen.value) {
@@ -1424,13 +1425,6 @@ watch([notice, noticeAction], ([text, action]) => {
     },
     action ? 7000 : 4500,
   );
-});
-watch(taskDetailId, (id) => {
-  if (!id) return;
-  if (!cloudTasks.value.some((task) => task.id === id)) {
-    taskDetailId.value = null;
-    return;
-  }
 });
 onMounted(() => {
   void workbench
@@ -2515,7 +2509,24 @@ onUnmounted(() => {
             </button>
           </div>
         </template>
-        <template v-if="page === 'tasks'">
+        <TaskPage
+          v-if="page === 'tasks' && taskDetailTask && token"
+          :key="taskDetailTask.id"
+          :token="token"
+          :task="taskDetailTask"
+          :tasks="cloudTasks"
+          @close="go('tasks')"
+          @changed="workbench.refreshTasks()"
+          @export="openTaskExport"
+          @new-task="openNewTaskFromTeaching"
+          @unauthorized="
+            (failure) => {
+              taskDetailId = null;
+              workbench.reportCloudError(failure);
+            }
+          "
+        />
+        <template v-else-if="page === 'tasks'">
           <div class="section-heading page-head">
             <div><h1>我的任务</h1></div>
             <button
@@ -3193,23 +3204,6 @@ onUnmounted(() => {
     @unauthorized="
       (failure) => {
         taskCreateOpen = false;
-        workbench.reportCloudError(failure);
-      }
-    "
-  />
-  <TaskDetailDialog
-    v-if="taskDetailTask && token"
-    :key="taskDetailTask.id"
-    :token="token"
-    :task="taskDetailTask"
-    :tasks="cloudTasks"
-    @close="taskDetailId = null"
-    @changed="workbench.refreshTasks()"
-    @export="openTaskExport"
-    @new-task="openNewTaskFromTeaching"
-    @unauthorized="
-      (failure) => {
-        taskDetailId = null;
         workbench.reportCloudError(failure);
       }
     "

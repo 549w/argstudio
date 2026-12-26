@@ -614,3 +614,45 @@ it("keeps account controls out of the inbox, lists grants and confirms pending o
   ).toBe(true);
   expect(root.textContent).toContain("已撤销该应用的访问权限");
 });
+
+it("navigates to a page with one task deadline and separates member controls", async () => {
+  const { default: TaskPage } = await import("../src/TaskPage.vue");
+  const { parseRoute, hashForRoute } = await import("../src/routing");
+  const task = {
+    id: "test-task",
+    title: "论证练习",
+    created: true,
+    canManage: true,
+  };
+  const route = { name: "tasks", view: "created", id: task.id };
+  expect(parseRoute(hashForRoute(route))).toEqual(route);
+  const items = ["裁定书", "判决书"].map((kind, i) => ({
+    kind,
+    id: String(i),
+    stage: "annotation",
+    epoch: 0,
+    closed: false,
+    participants: [],
+    deadline: null,
+    assigned: 0,
+    submitted: 0,
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) =>
+      Response.json(String(url).endsWith("/progress") ? items : []),
+    ),
+  );
+  mount(TaskPage, { token: "test", tasks: [task], task });
+  await vi.waitFor(() => expect(root.textContent).toContain("判决书"));
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(root.textContent.match(/截止时间/g)).toHaveLength(1);
+  expect(root.textContent).not.toContain("刷新");
+  buttonByText("设置").click();
+  await nextTick();
+  expect(root.querySelectorAll('input[type="datetime-local"]')).toHaveLength(1);
+  buttonByText("参与者与邀请").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("邀请成员"));
+  expect(root.querySelector('input[type="datetime-local"]')).toBeNull();
+  expect(root.textContent).not.toContain("刷新参与者");
+});
