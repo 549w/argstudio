@@ -15,13 +15,16 @@
   background: var(--arg-subtle);
 }
 
-.profile-actions-row {
-  display: flex;
-  align-items: center;
-  gap: 20rpx;
-  margin-top: 8rpx;
+.wechat-avatar {
+  background: var(--arg-subtle);
+  font-size: 28rpx;
+  color: var(--arg-accent);
+  padding: 12rpx;
+  border-radius: 20rpx;
 }
-
+.wechat-avatar::after {
+  border: 0;
+}
 .edit-panel {
   border-top: 1rpx solid var(--arg-line-soft);
   display: grid;

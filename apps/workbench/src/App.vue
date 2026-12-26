@@ -14,7 +14,7 @@ import {
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 import AppIcon from "./AppIcon.vue";
-import { demoEnabled, workbenchApi, type ApiResult } from "./api";
+import { ApiError, demoEnabled, workbenchApi, type ApiResult } from "./api";
 import { originSummary } from "./cloudDocuments";
 import {
   download,
@@ -610,7 +610,20 @@ function onHashChange() {
   applyRoute(location.hash);
 }
 
+async function refreshWechatIdentity() {
+  const session = token.value;
+  if (!session || !identity.value || identity.value.avatar) return;
+  try {
+    const me = await workbenchApi(session).myIdentity();
+    if (token.value === session && identity.value?.id === me.id)
+      identity.value = me;
+  } catch (e) {
+    if (token.value === session && e instanceof ApiError && e.status === 401)
+      workbench.reportCloudError(e);
+  }
+}
 function go(next: WorkbenchPage) {
+  if (next === "me") void refreshWechatIdentity();
   taskDetailId.value = null;
   activeId.value = null;
   page.value = next;
@@ -1446,6 +1459,7 @@ onMounted(() => {
     .catch(error);
   window.addEventListener("keydown", keys);
   window.addEventListener("pointerdown", onAppPointerDown, true);
+  window.addEventListener("focus", refreshWechatIdentity);
   window.addEventListener("hashchange", onHashChange);
   menuCommandCleanup = window.argDesktop?.onMenuCommand?.((command) => {
     if (command === "save-version") void saveVersion();
@@ -1458,6 +1472,7 @@ onUnmounted(() => {
   window.clearTimeout(noticeTimer);
   window.removeEventListener("keydown", keys);
   window.removeEventListener("pointerdown", onAppPointerDown, true);
+  window.removeEventListener("focus", refreshWechatIdentity);
   window.removeEventListener("hashchange", onHashChange);
   menuCommandCleanup?.();
   menuCommandCleanup = undefined;

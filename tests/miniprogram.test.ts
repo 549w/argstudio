@@ -3798,14 +3798,14 @@ test("created task summary counts distinct people and full completion without fa
   ).toBe("待分派");
 });
 
-test("me page edits shared display name and avatar through the shared profile endpoint", async ({
+test("only an unidentified WeChat account can confirm a native avatar and nickname once", async ({
   onTestFinished,
 }) => {
   const wx = stubWx(onTestFinished);
   const bodies: unknown[] = [];
   const profile = {
     id: "internal-user",
-    displayName: "林同学",
+    displayName: "微信用户",
     avatar: null as string | null,
   };
   usePageClient(
@@ -3830,44 +3830,39 @@ test("me page edits shared display name and avatar through the shared profile en
   const page = await getPage("me");
   await callPage(page, "onShow");
   await waitUntil("我的页资料加载", () => page.data.state === "ready");
-  expect(page.data.displayName).toBe("林同学");
-  await callPage(page, "startEdit");
-  expect(page.data.editing).toBe(true);
-  await callPage(page, "onNameInput", { detail: { value: "王小明" } });
-  await callPage(page, "saveProfile");
-  await waitUntil("保存显示名称", () => page.data.editing === false);
-  expect(page.data.displayName).toBe("王小明");
-  expect(bodies[0]).toEqual({ displayName: "王小明" });
-  // Avatar type and size validation then valid image selection.
-  await callPage(page, "startEdit");
+  expect(page.data.displayName).toBe("微信用户");
+  expect(page.data.needsIdentity).toBe(true);
+  const choose = () =>
+    callPage(page, "acceptWechatAvatar", {
+      detail: { avatarUrl: "wxfile://avatar.png" },
+    });
+  await callPage(page, "onNameInput", { detail: { value: "林同学" } });
   wx.state.avatarType = "gif";
-  await callPage(page, "chooseAvatar");
+  await choose();
   await waitUntil("头像类型校验", () => Boolean(page.data.profileError));
   expect(page.data.profileError).toContain("PNG、JPEG 或 WebP");
   wx.state.avatarType = "png";
   wx.state.avatarBytes = new Uint8Array(256 * 1024 + 1).buffer;
-  await callPage(page, "chooseAvatar");
+  await choose();
   await waitUntil("头像大小校验", () =>
     String(page.data.profileError).includes("256 KB"),
   );
   wx.state.avatarBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;
-  await callPage(page, "chooseAvatar");
+  await choose();
   await waitUntil("头像预览", () =>
     String(page.data.editAvatar).startsWith("data:image/png;base64,"),
   );
-  await callPage(page, "saveProfile");
-  await waitUntil("保存头像", () => page.data.editing === false);
+  await callPage(page, "confirmIdentity");
+  await waitUntil("保存头像", () => page.data.needsIdentity === false);
   expect(String((bodies.at(-1) as { avatar?: string }).avatar)).toMatch(
     /^data:image\/png;base64,/,
   );
   expect(String(page.data.avatar)).toMatch(/^data:image\/png;base64,/);
-  // Remove avatar sends null.
-  await callPage(page, "startEdit");
-  await callPage(page, "removeAvatar");
-  await callPage(page, "saveProfile");
-  await waitUntil("移除头像", () => page.data.editing === false);
-  expect(bodies.at(-1)).toEqual({ avatar: null });
-  expect(page.data.avatar).toBe("");
+  expect(page.data.displayName).toBe("林同学");
+  await callPage(page, "confirmIdentity");
+  expect(bodies).toHaveLength(1);
+  expect(page.startEdit).toBeUndefined();
+  expect(page.removeAvatar).toBeUndefined();
   await callPage(page, "openAbout");
   expect(wx.navigations).toContain("/pages/about/index");
 });
