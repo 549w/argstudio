@@ -718,7 +718,7 @@ async function handleMcp(
       return rpcResult(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "arg-studio", version: "0.14.0" },
+        serverInfo: { name: "arg-studio", version: "0.15.0" },
         instructions:
           "ARG Studio exposes authorized legal argument annotation tools. Writes are previewed and atomic; delete, invite and feedback release require explicit confirmation in ARG.",
       });

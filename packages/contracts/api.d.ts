@@ -4385,8 +4385,6 @@ export interface operations {
                             decision: string;
                             item: string;
                         };
-                        /** Format: date-time */
-                        deadline?: string;
                     }[];
                     targets?: {
                         actor?: string;
@@ -4455,8 +4453,6 @@ export interface operations {
                         decision: string;
                         item: string;
                     };
-                    /** Format: date-time */
-                    deadline?: string;
                 };
             };
         };

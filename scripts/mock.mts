@@ -798,6 +798,7 @@ export function createMock(
             title?: unknown;
             workflow?: unknown;
             teaching?: unknown;
+            deadline?: unknown;
             materials?: unknown;
           }
         | undefined;
@@ -811,16 +812,18 @@ export function createMock(
         return error(400, "INVALID_REQUEST");
       const id = "task-" + ++taskSeq;
       const workflow = body.workflow === true;
-      const items = body.materials.map((material: unknown, index: number) => {
-        const entry =
-          material && typeof material === "object"
-            ? (material as { deadline?: unknown })
-            : {};
+      if (
+        body.materials.some(
+          (m) => m && typeof m === "object" && "deadline" in m,
+        )
+      )
+        return error(400, "INVALID_REQUEST");
+      const items = body.materials.map((_, index: number) => {
         return {
           id: id + "-item-" + (index + 1),
           stage: workflow ? "cut" : "annotation",
           epoch: 0,
-          deadline: typeof entry.deadline === "string" ? entry.deadline : null,
+          deadline: typeof body.deadline === "string" ? body.deadline : null,
           closed: false,
           final: null,
           participants: [],
@@ -850,6 +853,33 @@ export function createMock(
         items: items.map((item) => item.id),
         invitations: [],
       });
+    }
+    const schedule = /^POST \/items\/(task-\d+-item-\d+)\/schedule$/.exec(
+      route,
+    );
+    if (schedule) {
+      const entry = publishedTasks.find((t) =>
+        t.items.some((i) => i.id === schedule[1]),
+      );
+      const anchor = entry?.items.find((i) => i.id === schedule[1]);
+      if (!anchor || !entry) return error(403, "FORBIDDEN");
+      const b = (await readBody()) as {
+        epoch: number;
+        action: string;
+        deadline?: string | null;
+      };
+      if (b.epoch !== anchor.epoch) return error(409, "VERSION_CONFLICT");
+      if (
+        b.action === "reschedule" ||
+        (b.action === "reopen" && b.deadline !== undefined)
+      ) {
+        for (const row of entry.items) {
+          row.deadline = b.deadline ?? null;
+          row.epoch++;
+        }
+      } else anchor.epoch++;
+      anchor.closed = b.action === "close";
+      return reply(200, { epoch: anchor.epoch });
     }
     const ownTask =
       /^GET \/tasks\/(task-\d+)\/(progress|participants|invitations)$/.exec(

@@ -2518,7 +2518,8 @@ async function acceptDue(
 ) {
   const result = await call("/tasks", "teacher", {
     title: "劳务案",
-    materials: [{ from: { document: sample }, deadline: due.toISOString() }],
+    deadline: due.toISOString(),
+    materials: [{ from: { document: sample } }],
     targets: [{ actor: login.id, duty: "annotator" }],
   });
   return (
@@ -4221,7 +4222,8 @@ pg(
       (
         await call("/tasks", "teacher", {
           title,
-          materials: [{ from: { document: sample }, deadline: due }],
+          deadline: due,
+          materials: [{ from: { document: sample } }],
           targets: [{ actor: login.id, duty: "annotator" }],
         })
       ).invitations[0].id as string;
@@ -4388,7 +4390,8 @@ pg(
     const id = (actor: string) =>
       copies.find((c: { actor: string }) => c.actor === actor).id;
     const timed = {
-      materials: [{ from: { document: sample }, deadline: due }],
+      deadline: due,
+      materials: [{ from: { document: sample } }],
     };
     const closed = await publish(call, timed, ["demo-student"]);
     await call(closed.item + "/schedule", "teacher", {
@@ -4581,8 +4584,8 @@ pg(
     const first = await migrations();
     await migrate(pool);
     expect(await migrations()).toEqual(first);
-    expect(first).toHaveLength(27);
-    expect(first.at(-1)?.name).toBe("027.sql");
+    expect(first).toHaveLength(28);
+    expect(first.at(-1)?.name).toBe("028.sql");
     await verifyHistory(pool);
     expect(
       (await pool.query("select policy from lessons where item='exercise'"))
@@ -5720,5 +5723,43 @@ pg(
       403,
     );
     expect(await openInvites(archivedTask.id)).toEqual([]);
+  },
+);
+
+pg(
+  "a task owns one deadline across append, reschedule and concurrent stale edits",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const material = { from: { document: sample } };
+    const deadline = new Date(Date.now() + 3600000).toISOString();
+    await call(
+      "/tasks",
+      "teacher",
+      { title: "共同截止", materials: [{ ...material, deadline }] },
+      400,
+    );
+    const task = await call("/tasks", "teacher", {
+      title: "共同截止",
+      materials: [material, material],
+      deadline,
+    });
+    const base = "/tasks/" + task.id;
+    await call(base + "/items", "teacher", material);
+    const read = async () =>
+      (await call(base + "/progress")).map(
+        (r: { deadline: string | null }) => r.deadline,
+      );
+    expect(await read()).toEqual([deadline, deadline, deadline]);
+    const change = (id: string, status: number) =>
+      call(
+        "/items/" + id + "/schedule",
+        "teacher",
+        { epoch: 0, action: "reschedule", deadline: null },
+        status,
+      );
+    await change(task.items[1], 200);
+    await change(task.items[0], 409);
+    expect(await read()).toEqual([null, null, null]);
   },
 );

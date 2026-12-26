@@ -421,7 +421,7 @@ async function preview(
   const { db, user, params, providers } = ctx;
   const i = (
     await db.query(
-      `select i.*,t.title,t.owner_id,p.display inviter,o.display creator
+      `select i.*,t.deadline,t.title,t.owner_id,p.display inviter,o.display creator
  from invitations i join tasks t on t.id=i.task join people p on p.id=i.sender join people o on o.id=t.owner_id
  where i.id=$1 and not t.archived for update of i`,
       [params.id],
@@ -494,7 +494,7 @@ async function preview(
     creatorId: i.owner_id,
     role: i.duty,
     inviter: i.inviter,
-    deadline: item?.deadline?.toISOString() ?? null,
+    deadline: i.deadline?.toISOString() ?? null,
     stage: item?.stage ?? "task",
     closed,
     status: accepted ? "accepted" : "pending",

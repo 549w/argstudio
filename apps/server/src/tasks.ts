@@ -24,7 +24,6 @@ export const from = z.union([
 ]);
 const material = z.strictObject({
   from,
-  deadline: z.iso.datetime().optional(),
 });
 export async function resolve(
   db: Db,
@@ -60,7 +59,6 @@ async function addItem(
   b: z.infer<typeof material>,
   d: Doc,
   teaching?: z.infer<typeof policy>,
-  taskDeadline?: string,
 ) {
   const t = await taskOwner(db, task, user);
   if (t.owner_id !== user)
@@ -79,8 +77,7 @@ async function addItem(
     valid(d.annotations.length > 0, "answer.annotations");
     publishable(d);
   }
-  const deadline = b.deadline ?? taskDeadline;
-  if (deadline) valid(Date.parse(deadline) > Date.now(), "deadline");
+  const deadline = t.deadline;
   const item = uid(),
     origin = "document" in b.from ? { upload: true } : b.from;
   const clean = question(d);
@@ -151,7 +148,7 @@ export async function publishTask(db: Db, user: string, b: PublishInput) {
     const d = await resolve(db, user, m.from);
     if (!items.length)
       await db.query(
-        "insert into tasks(id,title,owner_id,delegate,workflow,teaching,notation,teacher) values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end)",
+        "insert into tasks(id,title,owner_id,delegate,workflow,teaching,notation,teacher,deadline) values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end,$8)",
         [
           task,
           b.title,
@@ -160,9 +157,10 @@ export async function publishTask(db: Db, user: string, b: PublishInput) {
           b.workflow,
           !!b.teaching,
           d.notation,
+          b.deadline ?? null,
         ],
       );
-    items.push(await addItem(db, task, user, m, d, b.teaching, b.deadline));
+    items.push(await addItem(db, task, user, m, d, b.teaching));
   }
   return {
     id: task,
@@ -320,6 +318,13 @@ export const tasks = [
       deadline: z.iso.datetime().nullable().optional(),
     }),
     async ({ db, user, params: p }, b) => {
+      if (b.action !== "close") {
+        const lock = await db.query(
+          "select id from tasks where id=(select task from cases where id=$1) and not archived and (owner_id=$2 or delegate=$2) for no key update",
+          [p.item, user],
+        );
+        requireThat(lock.rowCount);
+      }
       const c = await itemAccess(db, p.item!, user, "schedule");
       if (
         b.action === "close" &&
@@ -333,13 +338,41 @@ export const tasks = [
         valid(!c.closed && b.deadline !== undefined);
       if (b.deadline) valid(Date.parse(b.deadline) > Date.now());
       if (b.action === "close" && c.closed) return { epoch: c.epoch };
+      // The item identifies the editor's observed epoch. A date change
+      // invalidates every sibling epoch, including reminders and stale edits.
+      const expired = c.deadline && c.deadline.getTime() <= Date.now();
+      const next =
+        b.action === "close"
+          ? c.deadline
+          : b.deadline !== undefined
+            ? b.deadline
+            : expired
+              ? null
+              : c.deadline;
+      if (
+        b.action === "reschedule" ||
+        (b.action === "reopen" && (expired || b.deadline !== undefined))
+      ) {
+        const siblings = await db.query(
+          "select id from cases where task=$1 and id<>$2 order by id for update",
+          [c.task, c.id],
+        );
+        for (const row of siblings.rows) {
+          const sibling = await itemAccess(db, row.id, user, "schedule");
+          await db.query(
+            "update cases set deadline=$1,epoch=epoch+1 where id=$2",
+            [next, row.id],
+          );
+          if (!sibling.closed) await announce(db, sibling, "reschedule");
+        }
+        await db.query("update tasks set deadline=$1 where id=$2", [
+          next,
+          c.task,
+        ]);
+      }
       await db.query(
         "update cases set epoch=epoch+1,closed=$2,deadline=$3,last_close=case when $2 then epoch end where id=$1",
-        [
-          c.id,
-          b.action === "close",
-          b.action === "close" ? c.deadline : (b.deadline ?? null),
-        ],
+        [c.id, b.action === "close", next],
       );
       await announce(db, c, b.action);
       if (b.action === "close") await autoFinalize(db, c.id);
