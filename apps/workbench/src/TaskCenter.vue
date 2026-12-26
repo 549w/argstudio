@@ -131,21 +131,17 @@ watch(
       <header class="task-card-head">
         <div class="task-card-title">
           <h2>{{ task.title }}</h2>
-          <span class="task-badge quiet"
-            >邀请状态：{{ task.invitationLabel }}</span
-          >
           <span class="task-badge" :class="`tone-${task.statusTone}`">{{
             task.statusText
           }}</span>
         </div>
         <p class="task-card-meta">
           <span>创建者 {{ task.creator }}</span>
-          <span
-            >截止 {{ task.deadlineText }}
-            <template v-if="task.deadlineRelative"
-              >（{{ task.deadlineRelative }}）</template
-            ></span
-          >
+          <span v-if="task.deadlineText !== '已结束'">{{
+            task.deadlineText === "未设截止时间"
+              ? "不限期"
+              : task.deadlineText + " 截止"
+          }}</span>
         </p>
       </header>
       <p v-if="!task.documents.length" class="empty-message">
@@ -166,7 +162,7 @@ watch(
             <strong>{{ document.label }}</strong>
             <small>
               {{ document.role }} · {{ document.stage }} ·
-              {{ document.statusText }} · 截止 {{ document.deadlineText }}
+              {{ document.statusText }}
             </small>
           </span>
           <span class="row-arrow">
@@ -179,125 +175,51 @@ watch(
   </div>
   <div v-else class="task-center">
     <p v-if="!createdCards.length" class="empty-message">还没有创建的任务</p>
-    <section v-for="card in createdCards" :key="card.task.id" class="task-card">
-      <header class="task-card-head">
-        <div class="task-card-title">
-          <button
-            class="task-card-open"
-            type="button"
-            :aria-label="`打开任务 ${card.task.title}`"
-            @click="emit('openTask', card.task)"
-          >
-            <h2>{{ card.task.title }}</h2>
-          </button>
-        </div>
-        <div v-if="card.view" class="task-card-meta">
-          <span class="task-badge" :class="`tone-${card.view.statusTone}`">
-            {{ card.view.statusText }}
-          </span>
-          <span
-            >截止 {{ card.view.deadlineText }}
-            <template v-if="card.view.deadlineRelative"
-              >（{{ card.view.deadlineRelative }}）</template
-            ></span
-          >
-          <span>{{ card.view.documentCountLabel }}</span>
-        </div>
-      </header>
-      <p
-        v-if="card.load?.state === 'loading'"
-        class="task-loading"
-        role="status"
+    <article
+      v-for="card in createdCards"
+      :key="card.task.id"
+      class="task-card creator-row"
+    >
+      <button
+        type="button"
+        class="creator-open"
+        :aria-label="`打开任务 ${card.task.title}`"
+        @click="emit('openTask', card.task)"
       >
-        正在读取任务进度…
-      </p>
-      <div
-        v-else-if="card.load?.state === 'failed'"
-        class="task-error"
-        role="status"
-      >
-        <span>{{ card.error }}</span>
-        <button class="btn-sm" @click="loadCreatedTask(card.task)">重试</button>
-      </div>
-      <template v-else-if="card.view">
-        <p class="task-card-summary">
-          {{ card.view.participantsSummary }}
-          <template v-if="card.view.participantsError">
-            · {{ card.view.participantsError }}
-          </template>
-        </p>
-        <ul
-          v-if="card.view.participants.length"
-          class="task-participant-list"
-          aria-label="参与者提交状态"
+        <span class="resource-main"
+          ><strong>{{ card.task.title }}</strong>
+          <small v-if="card.view"
+            >{{ card.view.documentCountLabel }} ·
+            {{ card.view.participantsError || card.view.participantsSummary
+            }}<template v-if="card.view.deadlineText !== '已结束'">
+              ·
+              {{
+                card.view.deadlineText === "未设截止时间"
+                  ? "不限期"
+                  : card.view.deadlineText + " 截止"
+              }}</template
+            ></small
+          >
+          <small v-else-if="card.load?.state === 'loading'"
+            >正在读取进度…</small
+          ></span
         >
-          <li
-            v-for="person in card.view.participants"
-            :key="person.key"
-            class="task-participant"
-          >
-            <strong>{{ person.name }}</strong>
-            <span class="task-badge quiet">{{ person.role }}</span>
-            <span class="task-badge" :class="`tone-${person.statusTone}`">
-              {{ person.statusText }}
-              <template v-if="person.statusDetail">
-                · {{ person.statusDetail }}
-              </template>
-            </span>
-          </li>
-        </ul>
-        <div v-if="card.view.documents.length" class="task-doc-progress">
-          <section
-            v-for="document in card.view.documents"
-            :key="document.key"
-            class="task-doc-progress-item"
-          >
-            <div class="task-doc-progress-head">
-              <strong>{{ document.label }}</strong>
-              <span class="task-badge quiet">{{ document.stage }}</span>
-              <span class="task-badge" :class="`tone-${document.statusTone}`">{{
-                document.statusText
-              }}</span>
-              <span class="muted small"
-                >已提交 {{ document.submittedCount }}/{{
-                  document.assignedCount
-                }}</span
-              >
-              <span class="muted small"
-                >截止 {{ document.deadline.text
-                }}<template v-if="document.deadline.relative">
-                  （{{ document.deadline.relative }}）</template
-                ></span
-              >
-              <span class="task-badge" :class="`tone-${document.finalTone}`">{{
-                document.finalText
-              }}</span>
-            </div>
-            <ul
-              v-if="document.participants.length"
-              class="task-doc-participants"
-            >
-              <li v-for="person in document.participants" :key="person.key">
-                {{ person.name }} · {{ person.role }} ·
-                {{ person.statusText }}
-                <template v-if="person.statusDetail">
-                  （{{ person.statusDetail }}）</template
-                >
-              </li>
-            </ul>
-          </section>
-        </div>
-        <footer class="task-card-actions">
-          <button
-            class="quiet btn-sm"
-            type="button"
-            @click="emit('openTask', card.task)"
-          >
-            进入任务管理
-            <AppIcon name="arrow-right" :size="14" />
-          </button>
-        </footer>
-      </template>
-    </section>
+        <span
+          v-if="card.view"
+          class="task-badge"
+          :class="`tone-${card.view.statusTone}`"
+          >{{ card.view.statusText }}</span
+        >
+        <AppIcon name="chevron-right" />
+      </button>
+      <div
+        v-if="card.load?.state === 'failed'"
+        role="status"
+        class="task-error"
+      >
+        {{ card.error
+        }}<button @click="loadCreatedTask(card.task)">重试</button>
+      </div>
+    </article>
   </div>
 </template>
