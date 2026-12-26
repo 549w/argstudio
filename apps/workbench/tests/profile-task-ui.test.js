@@ -35,16 +35,8 @@ import ConnectedApps from "../src/ConnectedApps.vue";
 import ActionInbox from "../src/ActionInbox.vue";
 import TaskCreateDialog from "../src/TaskCreateDialog.vue";
 
-const {
-  document,
-  window,
-  Response,
-  Event,
-  KeyboardEvent,
-  File,
-  navigator,
-  atob,
-} = globalThis;
+const { document, window, Response, Event, KeyboardEvent, navigator } =
+  globalThis;
 let app;
 let root;
 

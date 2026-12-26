@@ -1025,7 +1025,8 @@ async function main() {
     await cdp.eval(
       `document.querySelector('button[aria-label="打开任务 浏览器教学任务"]').click()`,
     );
-    await waitFor("task detail teaching", () => bodyIncludes(cdp!, "教学管理"));
+    await waitFor("task detail teaching", () => bodyIncludes(cdp!, "练习反馈"));
+    assert.ok(await clickButton(cdp, "练习反馈"));
     await waitFor("learning query button", () =>
       bodyIncludes(cdp!, "筛选当前阶段学情"),
     );
@@ -1034,7 +1035,7 @@ async function main() {
       "learning row",
       () =>
         cdp!.eval<boolean>(`(() => {
-          const dialog = document.querySelector(".task-detail-dialog");
+          const dialog = document.querySelector(".task-page");
           if (!dialog) return false;
           return [...dialog.querySelectorAll("li")].some(
             (item) =>
@@ -1050,7 +1051,7 @@ async function main() {
     assert.ok(learningRow);
     await capture("11-teaching-learning");
     const exerciseEntry = await cdp.eval<boolean>(`(() => {
-      const dialog = document.querySelector(".task-detail-dialog");
+      const dialog = document.querySelector(".task-page");
       const row = [...dialog.querySelectorAll("li")].find(
         (item) => item.textContent.includes("李同学") && item.textContent.includes("已提交"),
       );

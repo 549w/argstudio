@@ -31,6 +31,7 @@ async function loadConfirmations() {
 async function refresh() {
   if (loading.value) return;
   loading.value = true;
+  message.value = "";
   await loadConfirmations();
   loading.value = false;
 }
@@ -87,7 +88,7 @@ function summaryHeading(summary: unknown) {
   return "待确认操作";
 }
 
-defineExpose({ refresh });
+defineExpose({ refresh, confirmations, loading, message });
 onMounted(() => {
   void refresh();
 });

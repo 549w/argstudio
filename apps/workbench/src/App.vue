@@ -681,7 +681,12 @@ watch(activeId, (id) => {
   } else writeRoute(currentRoute(), true);
 });
 
-const inbox = ref<{ refresh: () => Promise<void> }>();
+const inbox = ref<{
+  refresh: () => Promise<void>;
+  confirmations: unknown[];
+  loading: boolean;
+  message: string;
+}>();
 async function refreshNotifications() {
   const session = token.value;
   if (!session) return;
@@ -728,6 +733,14 @@ async function openNotification(id: string) {
 
 function openRecent(entry: LocalEntry) {
   workbench.open(entry.id);
+}
+
+function leaveCreateMenu(event: FocusEvent) {
+  if (
+    event.relatedTarget instanceof Node &&
+    !(event.currentTarget as HTMLElement).contains(event.relatedTarget)
+  )
+    closeCreateMenu();
 }
 
 function toggleCreateMenu() {
@@ -1373,6 +1386,7 @@ function keys(event: KeyboardEvent) {
   if (event.key === "Escape") {
     if (createMenuOpen.value) {
       createMenuOpen.value = false;
+      document.querySelector<HTMLButtonElement>(".fab")?.focus();
       return;
     }
     if (rowMenu.value) {
@@ -1691,7 +1705,23 @@ onUnmounted(() => {
           </span>
         </button>
       </div>
-      <div class="fab-wrap" :class="{ open: createMenuOpen }">
+      <div
+        class="fab-wrap"
+        :class="{ open: createMenuOpen }"
+        @focusout="leaveCreateMenu"
+      >
+        <button
+          class="fab"
+          :class="{ active: createMenuOpen }"
+          aria-label="新建"
+          aria-haspopup="menu"
+          :aria-expanded="createMenuOpen"
+          title="新建文书或任务"
+          :disabled="!initialized || importing"
+          @click="toggleCreateMenu"
+        >
+          <AppIcon name="plus" :size="18" /><span class="side-label">新建</span>
+        </button>
         <div
           v-if="createMenuOpen"
           class="context-menu create-menu fab-menu"
@@ -1728,18 +1758,6 @@ onUnmounted(() => {
             <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
           </button>
         </div>
-        <button
-          class="fab"
-          :class="{ active: createMenuOpen }"
-          aria-label="新建"
-          aria-haspopup="menu"
-          :aria-expanded="createMenuOpen"
-          title="新建文书或任务"
-          :disabled="!initialized || importing"
-          @click="toggleCreateMenu"
-        >
-          <AppIcon name="plus" :size="18" /><span class="side-label">新建</span>
-        </button>
       </div>
       <nav class="side-nav" aria-label="主导航">
         <button
@@ -2614,7 +2632,16 @@ onUnmounted(() => {
             @unauthorized="workbench.reportCloudError"
           />
           <p v-if="!token" class="empty-message">微信登录后查看通知。</p>
-          <p v-else-if="!cloudNotifications.length" class="empty-message">
+          <p
+            v-else-if="
+              !cloudNotifications.length &&
+              inbox &&
+              !inbox.loading &&
+              !inbox.confirmations.length &&
+              !inbox.message
+            "
+            class="empty-message"
+          >
             暂无消息
           </p>
           <div v-else class="list-rows">

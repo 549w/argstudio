@@ -142,8 +142,7 @@ onMounted(() => run(() => write.read(load)));
   <div class="stack">
     <div v-if="members.length">
       <div class="progress-entry" v-for="(member, i) in members" :key="i">
-        <strong>{{ member.name }}</strong
-        ><span>{{ member.role }}</span
+        <strong>{{ member.name }}</strong><span>{{ member.role }}</span
         ><span>{{ member.statusText }} {{ member.statusDetail }}</span>
       </div>
     </div>
