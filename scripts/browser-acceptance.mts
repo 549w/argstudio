@@ -641,10 +641,14 @@ async function main() {
     );
     await capture("03-workspace");
     await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("account", () => bodyIncludes(cdp!, "退出登录"));
+    await cdp.eval(
+      `document.querySelector('button[aria-label="通知"]').click()`,
+    );
     await waitFor(
-      "profile page",
+      "notifications",
       async () =>
-        (await bodyIncludes(cdp!, "个人资料")) &&
+        (await bodyIncludes(cdp!, "待确认的操作")) &&
         (await bodyIncludes(cdp!, "浏览器验收应用")),
     );
     // Confirm and deny pending agent actions with readable app identity.

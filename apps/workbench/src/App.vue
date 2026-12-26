@@ -55,6 +55,7 @@ const TaskCreateDialog = defineAsyncComponent(
 const TaskDetailDialog = defineAsyncComponent(
   () => import("./TaskDetailDialog.vue"),
 );
+const ActionInbox = defineAsyncComponent(() => import("./ActionInbox.vue"));
 const ProfilePage = defineAsyncComponent(() => import("./ProfilePage.vue"));
 
 type TaskCreatePreset = {
@@ -662,10 +663,12 @@ watch(activeId, (id) => {
   } else writeRoute(currentRoute(), true);
 });
 
+const inbox = ref<{ refresh: () => Promise<void> }>();
 async function refreshNotifications() {
   const session = token.value;
   if (!session) return;
   try {
+    void inbox.value?.refresh();
     const rows = await workbenchApi(session).notifications();
     if (session === token.value) cloudNotifications.value = rows;
   } catch (failure) {
@@ -1679,6 +1682,56 @@ onUnmounted(() => {
           </span>
         </button>
       </div>
+      <div class="fab-wrap" :class="{ open: createMenuOpen }">
+        <div
+          v-if="createMenuOpen"
+          class="context-menu create-menu fab-menu"
+          role="menu"
+          aria-label="新建"
+          @pointerdown.stop
+        >
+          <button
+            class="create-menu-item"
+            type="button"
+            role="menuitem"
+            @click="startCreateDocument"
+          >
+            <span class="create-menu-icon">
+              <AppIcon name="file-text" :size="17" />
+            </span>
+            <span class="create-menu-copy">
+              <strong>新建文书</strong>
+            </span>
+            <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
+          </button>
+          <button
+            class="create-menu-item"
+            type="button"
+            role="menuitem"
+            @click="requestCreateTask()"
+          >
+            <span class="create-menu-icon">
+              <AppIcon name="layers" :size="17" />
+            </span>
+            <span class="create-menu-copy">
+              <strong>新建任务</strong>
+            </span>
+            <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
+          </button>
+        </div>
+        <button
+          class="fab"
+          :class="{ active: createMenuOpen }"
+          aria-label="新建"
+          aria-haspopup="menu"
+          :aria-expanded="createMenuOpen"
+          title="新建文书或任务"
+          :disabled="!initialized || importing"
+          @click="toggleCreateMenu"
+        >
+          <AppIcon name="plus" :size="18" /><span class="side-label">新建</span>
+        </button>
+      </div>
       <nav class="side-nav" aria-label="主导航">
         <button
           class="side-nav-item"
@@ -2527,9 +2580,16 @@ onUnmounted(() => {
               <AppIcon name="rotate-ccw" :size="16" />
             </button>
           </div>
+          <ActionInbox
+            ref="inbox"
+            v-if="token"
+            :key="token"
+            :token="token"
+            @unauthorized="workbench.reportCloudError"
+          />
           <p v-if="!token" class="empty-message">微信登录后查看通知。</p>
           <p v-else-if="!cloudNotifications.length" class="empty-message">
-            暂无可查看的通知。
+            暂无消息
           </p>
           <div v-else class="list-rows">
             <button
@@ -2561,12 +2621,9 @@ onUnmounted(() => {
         <template v-if="page === 'me'">
           <ProfilePage
             v-if="token && identity"
-            :token="token"
             :identity="identity"
-            :update-profile="workbench.updateProfile"
             :busy="requestBusy"
             @logout="requestLogout"
-            @unauthorized="workbench.reportCloudError"
           />
           <div v-else class="empty-panel task-login-panel">
             <p>登录后查看个人资料。</p>
@@ -2592,56 +2649,6 @@ onUnmounted(() => {
           >苏ICP备2026015844号</a
         >
       </footer>
-    </div>
-    <div class="fab-wrap" :class="{ open: createMenuOpen }">
-      <div
-        v-if="createMenuOpen"
-        class="context-menu create-menu fab-menu"
-        role="menu"
-        aria-label="新建"
-        @pointerdown.stop
-      >
-        <button
-          class="create-menu-item"
-          type="button"
-          role="menuitem"
-          @click="startCreateDocument"
-        >
-          <span class="create-menu-icon">
-            <AppIcon name="file-text" :size="17" />
-          </span>
-          <span class="create-menu-copy">
-            <strong>新建文书</strong>
-          </span>
-          <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
-        </button>
-        <button
-          class="create-menu-item"
-          type="button"
-          role="menuitem"
-          @click="requestCreateTask()"
-        >
-          <span class="create-menu-icon">
-            <AppIcon name="layers" :size="17" />
-          </span>
-          <span class="create-menu-copy">
-            <strong>新建任务</strong>
-          </span>
-          <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
-        </button>
-      </div>
-      <button
-        class="fab"
-        :class="{ active: createMenuOpen }"
-        aria-label="新建"
-        aria-haspopup="menu"
-        :aria-expanded="createMenuOpen"
-        title="新建文书或任务"
-        :disabled="!initialized || importing"
-        @click="toggleCreateMenu"
-      >
-        <AppIcon name="plus" :size="24" />
-      </button>
     </div>
   </div>
   <div
