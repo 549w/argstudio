@@ -13,12 +13,12 @@ apps/miniprogram
 │   ├── assets/share-cover.png         转发卡片的中性封面
 │   ├── pages/index                    任务 Tab：待接受邀请、我参与的、我创建的、订阅消息落地
 │   ├── pages/notifications            通知 Tab：倒序、未读/已读、全部已读与目标跳转
-│   ├── pages/me                       我的 Tab：账号、电脑登录说明、关于/隐私政策/用户协议、退出
+│   ├── pages/me                       我的 Tab：头像显示名与资料编辑、电脑登录说明、关于入口、账号信息内确认退出
 │   ├── pages/task                     任务详情：创建者/参与者双视角、放入我的文书库、截止提醒
 │   ├── pages/invitation               邀请详情：接受/拒绝、受限卡片上下文、登录保留与放入我的文书库
-│   ├── pages/share                    创建者分享页：可读标签与受限邀请私密分享准备
+│   ├── pages/share                    创建者分享页：扫码场景解析、可读标签与受限邀请私密分享准备
 │   ├── pages/device-login             电脑登录确认：核对设备类型与六位确认码后明确同意/拒绝
-│   ├── pages/about                    关于 ARG、隐私政策、用户协议
+│   ├── pages/about                    关于 ARG（集中包含隐私政策与用户协议）
 │   ├── pages/assignment               旧入口兼容：重定向到任务详情
 │   └── services/
 │       ├── transport.ts   wx.request 适配，可替换为其他传输
@@ -57,7 +57,7 @@ pnpm check
 2. 微信开发者工具导入 `apps/miniprogram`，点“工具 → 构建 npm”。命令行需先在工具中打开“设置 → 安全设置 → 服务端口”，再运行 `cli build-npm --project <apps/miniprogram 的绝对路径>`。
 3. 详情 → 本地设置勾选“不校验合法域名”（仅 Mock 调试需要）。模拟器中编译即可打开任务 Tab。
 
-环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）或无法读取宿主版本时使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试，不在任何用户界面展示环境名或演示身份）。真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌。生产环境域名与发布配置仍待负责人确定（基线 T-40）。
+环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）或无法读取宿主版本时使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试，不在任何用户界面展示环境名或演示身份）。真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌。`test` 为历史环境名，实际指向 ARG 线上地址；正式发布需在微信公众平台配置 request 合法域名 `https://arg.imjhy.com`，AppID/Secret、模板与设备登录开关由管理员核对。
 
 ## 产品与交互约定
 
@@ -89,12 +89,12 @@ Mock 固定身份 `demo-student`，题面来自[劳务合同案](../../packages/
 自动化测试运行 `pnpm --filter @arg/miniprogram test`，使用 Mock 服务和可注入传输，不需要开发者工具。当前覆盖：
 
 - 服务层：错误映射、接受超时重查与重复接受、拒绝邀请、放入文书库、任务进度/参与者/文书库 Mock、视图模型期限与状态、文档标签与基本信息、任务分组、创建者汇总、通知事件映射与排序、分享列表可读标签、设备/分享错误文案。
-- 页面状态机：任务 Tab（待接受邀请置顶、分组、创建任务进度失败重试、登录/过期/旧响应隔离、通知落地与登录保留）、通知 Tab（未读/已读、全部已读、目标跳转、失效移除、失败出口）、我的（账号、设备说明、导航、退出确认、登录失败重试）、邀请（登录保留、接受、多份文书标签、关闭/过期/无权/缺链接、受限卡片上下文、验证不可用保留、接受重查、旧响应隔离、拒绝确认与冲突刷新、放入文书库失败/成功）、任务详情（创建者/参与者/双身份、回退、文书基础信息、放入文书库、提醒订阅/拒绝/冲突、等待分派、文书读取失败、权限清理、登录恢复）、分享（可读标签、私密分享准备与保留、清理后普通分享、清理失败恢复、403/401、空列表）、设备登录（前导零、显式同意/拒绝、登录要求、过期/无权/服务不可用、旧响应隔离）、关于页与旧入口重定向。
+- 页面状态机：任务 Tab（待接受邀请置顶、分组、我创建的卡片仅显示任务名/完成 x/y 人/截止状态且按有效参与人去重、创建任务进度失败重试、登录/过期/旧响应隔离、通知落地与登录保留）、我的（跨端资料、头像类型与大小校验、名称保存）、关于（集中协议）、分享页扫码场景解析、通知 Tab（未读/已读、全部已读、目标跳转、失效移除、失败出口）、我的（账号、设备说明、导航、退出确认、登录失败重试）、邀请（登录保留、接受、多份文书标签、关闭/过期/无权/缺链接、受限卡片上下文、验证不可用保留、接受重查、旧响应隔离、拒绝确认与冲突刷新、放入文书库失败/成功）、任务详情（创建者/参与者/双身份、回退、文书基础信息、放入文书库、提醒订阅/拒绝/冲突、等待分派、文书读取失败、权限清理、登录恢复）、分享（可读标签、私密分享准备与保留、清理后普通分享、清理失败恢复、403/401、空列表）、设备登录（前导零、显式同意/拒绝、登录要求、过期/无权/服务不可用、旧响应隔离）、关于页与旧入口重定向。
 - 静态检查：三 Tab 配置与图标文件存在、每页 WXML 使用的 `t-*` 组件均在 JSON 声明、用户可见 WXML 文本不含内部 ID/工程术语、页面无文书编辑/提交/裁定控件。
 
 ## 开发者工具自动化
 
-`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（`http://127.0.0.1:4310`，注入 `MOCK_MANAGER=1`、`MOCK_TEMPLATE_ID=mock-template-28327`、`MOCK_TEMPLATE_FIELD=thing1`、`MOCK_DUE=1`），在模拟器中走任务 Tab、待接受邀请、接受与放入文书库、任务详情双视角、通知、分享与设备登录确认等关键路径。在仓库根目录运行：
+`e2e/flow.mts` 用 `miniprogram-automator` 连接微信开发者工具，自动启动根目录 Mock（默认选择本机空闲端口并写入 `MOCK_PORT`；也注入 `MOCK_MANAGER=1`、`MOCK_TEMPLATE_ID=mock-template-28327`、`MOCK_TEMPLATE_FIELD=thing1`、`MOCK_DUE=1`），将实际监听地址写入小程序本地临时存储（`arg.mock.port`）供本页请求使用，在模拟器中走任务 Tab、待接受邀请、接受与放入文书库、任务详情双视角、通知、分享与设备登录确认等关键路径。在仓库根目录运行：
 
 ```sh
 pnpm --filter @arg/miniprogram test:e2e
@@ -105,7 +105,7 @@ pnpm --filter @arg/miniprogram test:e2e
 - 安装并登录微信开发者工具，在“设置 → 安全设置”打开服务端口；macOS 默认使用 `/Applications/wechatwebdevtools.app/Contents/MacOS/cli`，Windows 使用 `cli.bat`，可用 `WX_DEVTOOLS_CLI` 指定路径。
 - 已执行过一次“构建 npm”（`miniprogram_npm` 产物不入库）。
 - 本地关闭域名校验（详情 → 本地设置勾选“不校验合法域名”，或保留仅含 `setting.urlCheck=false` 的 `project.private.config.json`，该文件不入库）。不要从旧模板带入其他 private 配置，否则会丢失 `useCompilerPlugins` 导致编译失败。
-- `4310` 端口空闲；被其他程序占用时脚本会直接报错退出（Mock 默认地址固定为 4310）。
+- 端口不再固定：未指定时 Mock 和开发者工具自动化端口都会自动选择可用端口；可用 `ARG_E2E_MOCK_PORT`（或兼容 `MOCK_PORT`）与 `WX_AUTO_PORT` 显式指定。显式端口被占用时脚本会报错退出，不会终止占用进程；结束或失败时只清理本次启动的 Mock 子进程。正常 `pnpm mock` 仍默认监听 `127.0.0.1:4310`。
 
 模拟器对私密消息有限制：`wx.updateShareMenu` 带 `isPrivateMessage/activityId/withShareTicket`（以及清理时 `isPrivateMessage:false`）会返回“开发者工具暂时不支持此 API 调试，请使用真机进行开发”。e2e 先验证平台不支持时不会保留准备状态、不会出现私密转发按钮且普通邀请仍可分享；随后在模拟器内临时替换 `wx.updateShareMenu` 以验证准备成功后显示“转发私密邀请”及参数 `withShareTicket:true,isPrivateMessage:true,activityId:"private-1"`，再验证后续失败会清理且不降级。真实私密卡片、群邀请转发和清理效果仍需真机补验。
 
@@ -113,19 +113,19 @@ pnpm --filter @arg/miniprogram test:e2e
 
 ## 当前限制与待确认
 
-- **契约**：`packages/contracts` 已升级到 0.12.0（新增 `POST /invitations/{id}/decline`，对应服务端迁移 019；0.12.0 同时包含工作台调用的个人文书软删除 `DELETE /documents/{copy}` 与迁移 020，小程序不调用该接口）；0.11.0 起包含电脑扫码确认、按副本订阅、工作台接口、管理端分享列表与受限私密分享准备。小程序不接入裁定、工作流、定稿回看、学情与 ZIP 导出/回导等接口；不读取或展示 `space`。服务端升级完整契约需按顺序执行迁移 019、020；仅联调拒绝邀请时迁移 019 即已具备前提，但仍建议与当前服务端版本一致执行全部迁移。
+- **契约**：`packages/contracts` 已升级到 0.14.0（新增 `POST /tasks/{task}/open-invitation`，`POST /tasks/{task}/share-code` 默认不再自动创建开放邀请，仅在显式开放操作时创建；`create_document`/`copy_document` MCP 操作身份按应用与授权隔离；教学回放补充关闭时段与服务端事件校验）（新增跨端资料 `POST /me/profile` 与头像、分享页扫码解析 `GET /shares/{scene}`，撤回 `AI` 相关接口与策略开关；0.12.0 的 `POST /invitations/{id}/decline` 与 `DELETE /documents/{copy}` 保持可用）；0.11.0 起包含电脑扫码确认、按副本订阅、工作台接口、管理端分享列表与受限私密分享准备。小程序不接入裁定、工作流、定稿回看、学情与 ZIP 导出/回导等接口；不读取或展示 `space`。服务端升级完整契约需按顺序执行迁移 019 至 027；仅联调拒绝邀请时迁移 019 即已具备前提，但仍建议与当前服务端版本一致执行全部迁移。
 - **展示字段缺口（T-40）**：任务说明与要求、多文书可读名称（任务列表/邀请/分享）、通知人物与内容摘要字段当前契约未提供；页面用可读信息与“任务文书 N”兜底，不展示内部 ID；补齐需后端与契约协调，不改变权限模型。微信头像/昵称当前以 `GET /me` 的显示名为准并使用首字头像占位，真实头像昵称需另行评估授权；隐私政策与用户协议为产品文案草稿，正式文本待负责人/合规审定。
-- **生产环境**：`test` 环境当前指向测试服务 `https://arg.imjhy.com/api`，体验版/正式版仍使用该地址；正式生产域名、配置校验与发布前检查待负责人确定（T-40），不得把测试服务或 Mock 说成正式生产。
+- **生产环境**：`test` 环境当前指向 `https://arg.imjhy.com/api`，真机预览、体验版与正式版均使用该地址；环境名不代表域名。正式发布配置（合法域名、AppID/Secret、订阅消息模板、电脑确认开关）由负责人和服务器管理员核对，不得把 Mock 或模拟器结果说成真实微信平台通过。
 - **接受与重查**：接受和重查统一返回 `Invitation`（`pending`=未接受、`waiting`=待分派、`assigned`=读 `assignments`）。网络/5xx 只重查 `GET /invitations/{id}`，已接受则复用响应，不再第二次 POST；受限邀请缺少原卡片上下文时不提交接受，返回 `PROVIDER_UNAVAILABLE` 时保留邀请与接受入口并提示稍后重试，不降级为公开接受；请求前后校验令牌与请求序号，身份切换或过期响应被丢弃。
 - **拒绝邀请**：`POST /invitations/{id}/decline` 仅允许受邀人本人拒绝待处理邀请，重复拒绝幂等；已接受返回 409 `VERSION_CONFLICT`、过期/撤销返回 410 `UNAVAILABLE`、非目标账号 403 `FORBIDDEN`；拒绝不产生新的服务端通知事件，是否告知邀请方待产品决定。
 - **放入我的文书库**：使用既有 `GET /documents` 判重与 `POST /assignments/{id}/save-as` 保存当前版本为独立云副本；放入不改变任务副本、分派、提交与裁定引用。固定版本选择、并发重复放入与正式去重语义仍待 T-37。
 - **通知与提醒**：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 已接入；点击先重查可见通知，禁止从通知内容推导权限，失权时提示并从本地列表移除；标记已读成功才更新本地未读与 Tab 角标；“全部标为已读”由客户端逐条调用既有接口，部分失败会提示并保留未读。微信订阅提醒仍遵循 DD-025：仅用户主动授权、按副本与当前 epoch 登记、受平台投递限制；不承诺无条件送达。订阅落地页 `pages/index/index?notice=<id>` 在登录后重查通知与最新权限，失权时给提示不出死路。
 - **电脑登录确认**：沿用小程序扫码确认电脑登录正式路线（契约 0.11.0）。电脑展示服务端调用 `getwxacodeunlimit` 生成的小程序码，微信扫一扫打开 `pages/device-login/index`，`scene` 为一次性 requestId（页面兼容 `query.requestId`/`query.id`）。页面展示设备类型（网页端/桌面端）、保留前导零的六位确认码与有效期，只有用户明确点击“同意登录”或“拒绝登录”才提交 `{decision:"approve"|"reject"}`；未登录先登录且不自动同意；403/410 不重试不降级。服务端需启用 `WECHAT_DEVICE_LOGIN=on` 且具备小程序码生成资格；普通 Mock 返回 503。
-- **分享与私密分享**：分享页从创建者任务详情或“我创建的”任务进入，读取 `GET /tasks/{task}/invitations` 并以可读角色/范围/受众/有效期呈现；普通邀请可直接转发，路径仅 `/pages/invitation/index?id=<邀请ID>`。受限邀请必须先用 `POST /invitations/{id}/private-activity` 取得 `activityId`，再 `wx.updateShareMenu({withShareTicket:true,isPrivateMessage:true,activityId})`，成功后才显示“转发私密邀请”；创建失败、过期、切换条目、页面卸载或清理失败时绝不降级为普通分享，清理完成前阻止普通邀请转发。页面重新显示时保留仍有效的私密准备状态，过期则提示重新准备。邀请页本身不提供转发按钮。
+- **分享与私密分享**：分享页从创建者任务详情或“我创建的”任务进入，读取 `GET /tasks/{task}/invitations` 并以可读角色/范围/受众/有效期呈现；没有任何邀请时显示“准备开放分享”，由创建者主动调用 `POST /tasks/{task}/open-invitation` 后才创建普通开放邀请并可转发原生卡片；普通邀请可直接转发，路径仅 `/pages/invitation/index?id=<邀请ID>`。受限邀请必须先用 `POST /invitations/{id}/private-activity` 取得 `activityId`，再 `wx.updateShareMenu({withShareTicket:true,isPrivateMessage:true,activityId})`，成功后才显示“转发私密邀请”；创建失败、过期、切换条目、页面卸载或清理失败时绝不降级为普通分享，清理完成前阻止普通邀请转发。页面重新显示时保留仍有效的私密准备状态，过期则提示重新准备。邀请页本身不提供转发按钮。
 - **受限邀请核验**：入口路径和邀请 ID 与当前微信卡片一致时才使用 `shareTicket` 调用 `wx.authPrivateMessage`；proof 只传 `encryptedData`/`iv` 的 JSON 字符串，服务端负责解密并比对邀请活动，不能用客户端 `valid` 代替服务端授权。核验不可用时保留邀请，不转成公开邀请。
 - **验证范围（Mock/单测、模拟器、真机分开记录）**：
-  - Mock 与单测：`pnpm --filter @arg/miniprogram test` 当前 52 项通过；平台回调由测试替身提供，不代表真机平台结果。服务端拒绝邀请的 PostgreSQL 集成用例需在具备 `arg_test` 数据库时以 `ARG_TEST_PG=1` 运行；未执行前不宣称数据库联调完成。
-  - 开发者工具模拟器：Stable 2.01.2510290 / 基础库 2.32.3，`test:e2e` 当前 11 项界面流程通过（使用根目录 Mock 与 `MOCK_MANAGER=1` 夹具；模拟器不支持 `wx.updateShareMenu` 私密参数时先验证不降级，再临时替换平台回调验证准备成功与“转发私密邀请”按钮；截图写入 `tmp/miniprogram-e2e/`，不入库）。该结果证明页面在模拟器 Mock 下可交互，不代表真实微信平台、真机或生产服务通过。
+  - Mock 与单测：`pnpm --filter @arg/miniprogram test` 当前 58 项通过；平台回调由测试替身提供，不代表真机平台结果。服务端拒绝邀请的 PostgreSQL 集成用例需在具备 `arg_test` 数据库时以 `ARG_TEST_PG=1` 运行；未执行前不宣称数据库联调完成。
+  - 开发者工具模拟器：Stable 2.01.2510290 / 基础库 2.32.3，`test:e2e` 当前 12 项界面流程通过（使用根目录 Mock 与 `MOCK_MANAGER=1` 夹具；模拟器不支持 `wx.updateShareMenu` 私密参数时先验证不降级，再临时替换平台回调验证准备成功与“转发私密邀请”按钮；截图写入 `tmp/miniprogram-e2e/`，不入库）。该结果证明页面在模拟器 Mock 下可交互，不代表真实微信平台、真机或生产服务通过。
   - 真机尚未验证，需由负责人在真机补验并记录：真实微信登录（同一微信在多端得到同一账号、退出重登仍一致）、任务邀请分享与转发、受限私密邀请核验与拒绝不降级、订阅消息真实送达与拒绝、电脑扫码登录确认、双账号数据隔离、弱网/断网重试、长任务名/多文书/安全区/大字体。真机构建需使用 `test` 服务并配置合法域名、AppID/Secret、模板与设备登录开关；Mock 与测试服务结果不替代正式生产与真机验收。
   - 真机记录要求：分别注明模拟器与真机结果、微信版本、脱敏截图（不含令牌、密钥、完整票据、验证码或个人信息）与测试时间。
 - **本地联调与平台边界**：按 `apps/server/README.md` 的临时数据库步骤运行 `scripts/client-scenarios.mts`，随后使用 `--pending` 和 `--restricted` 追加邀请并启动 NestJS；`demo-student` 是临时测试身份，不能用于发布或验证正式登录。不向微信平台或他人索取密码、验证码、登录二维码、AppSecret、上传私钥、身份证照片或完整证件号；只在官方页面由本人填写敏感材料，不提交或上传凭据、密钥、令牌及未脱敏截图。

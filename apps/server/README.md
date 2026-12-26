@@ -2,7 +2,7 @@
 
 NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
 
-[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.12.0](../../packages/contracts/README.md)。身份与电脑确认分别在 identity.ts、device-login.ts，分享入口在 invitations.ts，历史回执在 assignments.ts，小程序码在 wechat-code.ts，区间一致率由 packages/domain 统一维护。
+[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.14.0](../../packages/contracts/README.md)。身份与资料在 identity.ts/profile.ts，电脑确认在 device-login.ts，分享与扫码入口在 invitations.ts，历史回执在 assignments.ts，小程序码与分享链接在 wechat-code.ts，远程 MCP 与 OAuth 在 oauth.ts/mcp.ts/agentTools.ts，自动入库判同在 autofinal.ts 与 packages/domain。
 
 ## 从空库启动
 
@@ -19,11 +19,13 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.12.0 需按顺序执行迁移 019（`acceptances.declined`，邀请拒绝）与 020（`library.archived_at`，个人文书软删除）。两者均为带默认值或可空的附加列，兼容 018 生产结构；迁移在单一事务内执行，失败会整体回滚。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。本轮仅做本机验证，未变更生产配置。
+契约 0.14.0 沿用迁移 021 至 027（本轮新增迁移 027）：021 增加账号头像列，022 将既有教学策略中的旧开关移除并补齐默认值、增加自动入库方式与轮次，023 增加 OAuth 客户端、授权、授权码与令牌表，024 增加 Agent 预览、批次、确认与操作幂等表，025 增加小程序分享码场景表，026 增加 Agent 绑定应用/授权列与教学记录策略历史并放宽分享场景邀请约束，027 增加邀请激活时间列（既有邀请保持有效）并索引待激活开放邀请。全部为向前附加或就地规范化，保留既有业务数据；迁移在单一事务内执行，失败会整体回滚。历史迁移 001 至 026 不可改写。开放分享链接现在先在待激活状态（`revoked=true` 且 `activated_at is null`）准备邀请，链接成功后原子激活，所有并发请求失败时清理；不改变 200 响应字段。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
 | /api/imports                | /imports        | 33,555,456 字节（32 MiB 加 1 KiB） |
+| /mcp                        | /mcp            |            524,288 字节（512 KiB） |
+| /oauth/*                    | /oauth/*        |              65,536 字节（64 KiB） |
 | /api/exports 及其余普通接口 | /exports 等     |          10,485,760 字节（10 MiB） |
 
 - 只给导入路径放宽限制。按字节配置时包含 JSON 包装，直接设置 32 MiB 会截断上限处的合法请求。ZIP 本身压缩前、压缩后分别不得超过 24 MiB。导入时把下载响应的 base64 原样放入 zip 字段。
@@ -65,9 +67,10 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 ## 主要调用顺序
 
 - 个人文书通过 POST /documents 创建，GET /documents/{copy} 读取当前版和历史。DELETE /documents/{copy} 软删除本人云端个人文书（迁移 020）：不再列出，读取/保存/复制/导出及作为任务素材不可用，不删除修订、任务副本、分派、提交或裁定引用；重复删除返回 403。POST /uploads 保存私有 PDF、Word 或文本原件。文书正文提取、人工校正由工作台负责。上传的二进制文件本身不会变成可编辑题面。材料归任务所有者所有；仍持有该所有者 upload 委派的代传人也可以读回自己代传的材料。
-- POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision。targets 按 actor、duty 和可选 kind 筛选。追加文书使用 /tasks/{task}/items，补派使用 /tasks/{task}/invitations 或 /allocations。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
+- POST /tasks 一次发布并锁定规范。materials 的 from 可选 document、library + version、assignment + version 或 item + decision；可选顶层 deadline 与 material.deadline，默认不限。教学任务的每份 material 必须指向已完成标注且通过语法校验的文书，该版本即参考答案，学生副本获得独立的干净文书标识且只含原文、案例信息、理由范围与规范。创建与邀请分离：POST /tasks 创建任务，随后用 /tasks/{task}/invitations 或 /allocations 邀请与分派。再练习由教师确认后重新 POST /tasks，生成独立任务和全新的空白副本。详见[两端交接和样例](../../packages/contracts/README.md)。
+- POST /documents/{copy}/copy 传 version，可带 title、includeAnnotations（默认 true）与取消标注时的新 notation。带标注复制重新映射命题、关系和布局的内部引用；取消复制仅保留原文与案例信息。复制记录来源 {copy, version}，不继承任务引用、提交或答案关联。POST /me/profile 更新显示名与头像（PNG/JPEG/WebP，解码不超过 256 KiB）；GET /history-members 返回当前账号有权查看任务中的历史成员，按任务分组并跨任务去重。
 - GET /tasks/{task}/progress 获取逐文书 epoch。POST /items/{item}/schedule 调整或关闭提交。裁定者从自身分派的 /comparison 取得有效提交与当前定稿，保存裁定副本后，以 epoch、targets、expectedFinal、version、reason 提交 /decisions。`targets` 必须与 `/comparison` 返回的全部当前 `rows` 一致；阶段、version、current 或提交集合变化时返回 409，刷新后重新确认。工作流的切割统一仅带入边界，原稿可查。要素、关系与图示的复核意见由 /reviews 分类记录。
-- 教学在创建时指定 teaching 并为每题提供 answer。/items/{item}/policy 修改策略，/answer 换答案，/grade 显式重批或写复核意见，/release 手动公开。学生只从本人分派的 /feedback 获取获准结果。规则批改在提交事务内运行，AI 批改在首次获准查询或教师主动批改时调用。/events 采集过程，/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
+- 教学在创建时 teaching 只保留 feedback（submitted 默认、live、manual）与 record。发布时固定所选已标注版本文书作为参考，不另设题面/答案选择或批改方式。学生提交后以确定性规则生成比对，/feedback 仅在实时模式或提交后/教师手动发布后返回答案与完整差异，结果含分项匹配率、计数、样本量、依据与临时假设（空分母返回 null 表示暂无可比项，不合成总分或排名）。/items/{item}/policy 修改设置，/answer 可主动更换参考版本，/grade 显式重批或写人工复核，/release 仅在 manual 模式手动公开；设置变化不自动重批。提交关闭后非教学最终标注阶段若至少两名不同有效标注者全部一致且通过校验，服务端自动形成“完全一致 · 自动入库”裁定并记系统执行者；切割、教学、差异或单份保持人工。 /events 采集过程（含 Agent 编辑批次），/items/{item}/replay/{copy} 提供事件、缺号及版本。/tasks/{task}/learning 提供班级与个人明细，客户端可按 metadata 筛选。
 - POST /exports 固定 entries 和 format，POST /exports/{job}/build 生成，GET /exports/{job} 返回状态，POST /exports/{job}/download 再鉴权并登记。当前为显式两步生成，进度为 0 或 100。单 JSON 用于结构交换。批量 ZIP 需要受控 GUIDE_DIR 下的版本号.json 和版本号.docx，前者须与 notation 一致，后者由负责人提供获准原件。包中含清单、逐份 JSON、Excel 和版本指南。工作台可按[图示装配约定](../../packages/contracts/README.md#工作台图示随-zip-导出)将渲染好的 PNG 随对应文书装入 ZIP。POST /imports 接受 document 或 zip 的 Base64，创建独立文书；ZIP 根目录的 `manifest.json` 作为本地导出元数据忽略，其余 `.json` 都必须能解析为有效文书，否则整包拒绝。
 
 ## 委派和教学核对
@@ -83,7 +86,7 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - **电脑端小程序扫码确认**（负责人已确认路线，不使用网站应用 OAuth 或 UnionID）。默认关闭；`WECHAT_DEVICE_LOGIN=on` 正式启用，`isolated` 仅限本机 arg_test 联调。POST /sessions/device 调用微信 `getwxacodeunlimit` 生成打开 `pages/device-login/index` 的小程序码（scene 为一次性 32 位 requestId，数据 URL 随响应返回）；需同时配置上述 AppID/Secret 与微信令牌（`WECHAT_TOKEN_AUTO=on` 或 `WECHAT_ACCESS_TOKEN`）。小程序须已通过微信认证且目标版本存在该页面，平台拒绝（如 85412 个人未认证、41030 页面不存在）时返回 503 且不创建登录请求，不回退普通二维码。体验版/开发版可设 `WECHAT_DEVICE_CODE_ENV=trial|develop`（默认 release）。生产会话识别只接受与当前 WECHAT_APP_ID 已核验用户绑定的 `wechat` 或 `device` 渠道；确认人的微信会话也必须属于同一应用并有效。关闭开关后既有 device 会话返回 401。
 - 服务端设置 WECHAT_TOKEN_AUTO=on 后，私密分享与订阅消息共用进程内令牌。使用 WECHAT_APP_ID 和 WECHAT_APP_SECRET 调用 stable_token 普通模式，忽略手工令牌。启动时获取，每 30 秒检查，在过期前约 4 分钟续期，短有效期取半程。失败时保留仍有效的旧值，30 秒后重试。日志只记结果和有效秒数。关闭自动模式后仍可使用 WECHAT_ACCESS_TOKEN。修改配置需重启，正常续期无需重启。
 - 配置微信令牌、WECHAT_TEMPLATE_ID 和 WECHAT_TEMPLATE_FIELD=thing1。仅向主动登记当前副本和 epoch 的用户发送模板 28327 截止提醒。按公共契约核验四字段和落地页，邀请和进度等仍走站内。不要写入原文、答案或对话。
-- AI_ENABLED 默认关闭。负责人批准后配置 HTTPS 的 AI_URL（兼容 Chat Completions 的完整路径）、AI_MODEL、AI_API_KEY 和 AI_APPROVED_SHA256（逗号分隔的获准原文 UTF-8 摘要，批准范围须含相应标注及答案）。配置 AI_PAUSE_FILE 后，创建该文件即可暂停新调用。凭据、真实语料及指南均不要提交。建议需经人确认，AI 不写最终版本。
+- 服务端不内置任何模型、对话或智能批改。远程能力只通过 `/mcp` 提供，并复用现有微信身份与授权。配置 `ARG_PUBLIC_ORIGIN`（同域 HTTPS 源，用于资源/受众与 OAuth 元数据）、可选 `ARG_ALLOWED_ORIGINS`（逗号分隔的额外浏览器来源），以及 `ARG_MCP_RATE_LIMIT`、`ARG_MCP_RATE_WINDOW_MS`、`ARG_MCP_BATCH_LIMIT`。小程序码与分享链接复用现有微信令牌配置，分享页场景由 `POST /tasks/{task}/share-code` 生成，`GET /shares/{scene}` 仅任务管理者可解析。
 
 受限邀请首次接受必须经过服务端资格核验。未接入资格服务时返回 503，核验失败返回 403，核验期间撤销邀请返回 410，原会话已退出返回 401。不得改发普通邀请或按客户端声明放行。已接受者按原邀请与当前身份恢复。GET /subscriptions 仅读取本地偏好，不核发微信授权。
 
@@ -131,9 +134,15 @@ node scripts/client-scenarios.mts --restricted
 - 在小程序首页以 demo-student 查看 GET /invitations。保持列表页面不刷新，另用 teacher 向输出的 revoke.path 发送 POST，请求体为 `{}`。再点旧入口，预览与接受均应返回 410。刷新列表后只移除该邀请。重新运行 --pending 可继续测试，原 demo 和 a1 不变。
 - 换成 other 后列表里不应显示 demo-student 的邀请。订阅设置重进时重新读 GET /subscriptions，不能沿用上一个身份的偏好。
 
+## 远程 MCP（`/mcp`）
+
+- 同源 HTTPS `/mcp` 使用 Streamable HTTP；`GET /.well-known/oauth-protected-resource` 与 `GET /.well-known/oauth-authorization-server` 发布受保护资源与 OAuth 2.1 元数据。`POST /oauth/register` 动态识别客户端（公开客户端 + PKCE S256，回调精确校验，仅允许 HTTPS、回环 HTTP 或非危险私有 scheme）。`GET /oauth/authorize` 展示应用与申请权限，沿用微信扫码电脑登录确认身份，用户在 `POST /oauth/consent` 明确同意或拒绝；`POST /oauth/token` 签发访问令牌（1 小时）与刷新令牌（30 天，轮换并使旧刷新失效）；`POST /oauth/revoke` 或 ARG“我的 → 已连接的应用”撤销后立即拒绝访问与刷新。授权码仅短时有效且一次性使用；令牌不在 URL 或日志中出现。
+- 工具按授权 scope 过滤（`arg:read` / `arg:write`）：读取账号获准的文书与版本、规范、诊断、导出、任务与进度、规则批改与学情；写入提供文书命题/嵌套关系/布局的预览（绑定对象、基础版本与操作标识）、整批原子应用（一次修订、可追溯、工作台历史可见并可一次撤销，冲突不覆盖）及任务创建、课程设置、规则批改、针对性练习。删除文书、发送邀请与发布反馈必须先在 ARG“我的 → 待确认的操作”中确认具体内容；内容变化或确认过期会要求重新确认，工具参数中的确认标志不构成授权。不提供人工定稿工具。
+- 客户端接入：在支持 Streamable HTTP 与 OAuth 2.1 的 MCP 客户端中只填写 `https://<域名>/mcp`；客户端会读取受保护资源元数据并引导浏览器扫码授权，无需安装本地服务、CLI 或配置密钥。协议与安全边界由 `tests/mcp.test.ts` 用真实 HTTP、Nest 与 PostgreSQL 验证；未对所有第三方客户端逐一实测，不声称未经测试的兼容性。
+
 ## 数据归属和恢复
 
-身份维护 people、sessions、wechat_issuer、device_logins。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、private_activities、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews。教学维护 lessons、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
+身份与资料维护 people、sessions、wechat_issuer、device_logins；OAuth/MCP 维护 oauth_clients、oauth_grants、oauth_codes、oauth_tokens、agent_previews、agent_batches、agent_confirmations、agent_operations。文书维护 library、library_writes、revisions、notations、notation_versions、uploads。协作维护 tasks、cases、invitations、private_activities、acceptances、allocations、delegations、assignments、submissions、operations、decisions、reviews、share_codes。教学维护 lessons、lesson_policy_history、grades、events、rosters。通知与交换维护 notices、subscriptions、exports、downloads。跨模块 SQL 读写清单见 [边界测试](../../tests/server-boundaries.test.ts)。SQL 静态检查仅覆盖当前查询写法，仍须在评审时检查权限和参数绑定。
 
 从契约 0.4.0 升级时，先备份，再用上面的 migrate 命令顺序执行 011 至 014，随后启动新服务。011 通过 student_progress 统一当前阶段统计，012 从旧意见首份目标提交回填阶段，增加要素定位和争议解决引用，013 单独保存给作者的反馈。014 为 exports 增加可空的 failure_code，已有 013 库也须先迁移再启动。旧意见默认 comment，未指定反馈的记录仅供裁定者查阅。升级前若发现 reviews.targets 为空或首项无对应提交，先查明历史数据来源，避免擅自补造证据。客户端见[契约与样例](../../packages/contracts/README.md)。
 
@@ -151,7 +160,7 @@ pg_restore --exit-on-error --no-owner -d arg_restore arg.dump
 
 ## 跨事务操作
 
-模型调用和导出打包用 [OutsideTransaction](src/http.ts) 分开读取、计算和交付。耗时操作期间释放数据库连接。[请求入口](src/app.ts) 在新事务重新核验原会话与身份，[模型](src/ai.ts)、[教学](src/teaching.ts) 和[导出](src/exchange.ts) 各自复核授权及操作所需的版本或策略。权限失效时丢弃结果，冲突时重新读取依据再决定是否重试。已发出的外部请求无法撤回，因此仍须在首次调用前核准数据范围。
+微信小程序码/分享链接与导出打包用 [OutsideTransaction](src/http.ts) 分开读取、计算和交付。耗时操作期间释放数据库连接。[请求入口](src/app.ts) 在新事务重新核验原会话与身份，[分享入口](src/invitations.ts)、[教学](src/teaching.ts) 和[导出](src/exchange.ts) 各自复核授权及操作所需的版本或策略。权限失效时丢弃结果，冲突时重新读取依据再决定是否重试。已发出的外部请求无法撤回，因此仍须在首次调用前核准数据范围。
 
 ## 契约维护
 
