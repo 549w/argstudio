@@ -1,6 +1,6 @@
 <!--pages/index/index.wxml-->
 <template name="joinedTask">
-  <view class="card task-card {{ended ? 'task-card-ended' : ''}}" data-id="{{taskId}}" bind:tap="openTask">
+  <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="card task-card {{ended ? 'task-card-ended' : ''}}" data-id="{{taskId}}" bind:tap="openTask">
     <view class="card-pad">
       <view class="row-top">
         <view class="grow">
@@ -15,20 +15,7 @@
         <text class="deadline-relative tone-{{deadlineTone}}">{{deadlineRelative}}</text>
       </view>
       <view class="t-sub waiting-note" wx:if="{{waiting}}">
-        已接受，正在等待创建者分派文书。分派后会在这里显示截止时间与提交状态。
-      </view>
-      <view class="task-rows" wx:if="{{rows.length > 0}}">
-        <view class="task-row" wx:for="{{rows}}" wx:for-item="row" wx:key="key">
-          <view class="grow">
-            <view class="row-wrap">
-              <text class="row-label">{{row.label}}</text>
-              <view class="chip chip-{{row.statusTone}}">{{row.statusText}}</view>
-            </view>
-            <view class="t-meta row-detail" wx:if="{{row.statusDetail}}">{{row.statusDetail}}</view>
-            <view class="t-meta">{{row.deadline.text}} · {{row.deadline.relative}}</view>
-          </view>
-          <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
-        </view>
+        等待分派文书
       </view>
     </view>
   </view>
@@ -38,6 +25,7 @@
   <view class="segmented" aria-role="tablist" wx:if="{{state === 'ready'}}">
     <view
       class="segment {{activeSegment === 'joined' ? 'segment-active' : ''}}"
+      aria-role="tab" aria-selected="{{activeSegment === 'joined'}}"
       data-segment="joined"
       bind:tap="switchSegment"
     >
@@ -45,6 +33,7 @@
     </view>
     <view
       class="segment {{activeSegment === 'created' ? 'segment-active' : ''}}"
+      aria-role="tab" aria-selected="{{activeSegment === 'created'}}"
       data-segment="created"
       bind:tap="switchSegment"
     >
@@ -94,7 +83,7 @@
   <block wx:if="{{state === 'ready'}}">
     <view class="banner banner-info" wx:if="{{refreshFailed}}">
       <view class="grow">暂时无法刷新，当前显示的是上次结果。{{refreshFailed}}</view>
-      <view class="banner-action" bind:tap="retry">重试</view>
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="banner-action" bind:tap="retry">重试</view>
     </view>
     <view class="refreshing-line" wx:if="{{refreshing}}">
       <t-loading theme="circular" size="26rpx" />
@@ -108,6 +97,7 @@
           <text>{{pending.length}} 份</text>
         </view>
         <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
           class="pending-card fade-in"
           wx:for="{{pending}}"
           wx:key="id"
@@ -167,9 +157,11 @@
     <block wx:if="{{activeSegment === 'created'}}">
       <view wx:if="{{createdTasks.length > 0}}">
         <view class="created-card card" wx:for="{{createdTasks}}" wx:key="id">
-          <view class="card-pad" data-id="{{item.id}}" bind:tap="openTask">
-            <view class="t-title">{{item.title}}</view>
-
+          <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="card-pad" data-id="{{item.id}}" bind:tap="openTask">
+            <view class="row">
+              <view class="t-title grow">{{item.title}}</view>
+              <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+            </view>
             <view class="created-loading" wx:if="{{item.progressState === 'loading'}}">
               <t-loading theme="circular" size="26rpx" />
               <text class="t-sub">正在读取状态…</text>
@@ -180,13 +172,13 @@
                 <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
                 <text class="t-sub grow">{{item.progressError}}</text>
               </view>
-              <view class="link-action" catch:tap="retry">重新读取</view>
+              <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="link-action" catch:tap="retry">重新读取</view>
             </view>
 
             <block wx:if="{{item.progressState === 'ready'}}">
               <view class="created-meta">
                 <text class="t-sub">{{item.completionText}}</text>
-                <text class="t-sub" wx:if="{{item.deadlineText}}"> · 截止 {{item.deadlineText}}</text>
+                <text class="t-sub" wx:if="{{item.deadlineText}}"> · {{item.deadlineText}}</text>
                 <text class="deadline-relative tone-{{item.deadlineTone}}">{{item.deadlineRelative}}</text>
               </view>
               <view class="created-summary created-summary-warn" wx:if="{{item.participantsError}}">
@@ -194,7 +186,6 @@
               </view>
             </block>
           </view>
-
         </view>
       </view>
       <view class="state-panel" wx:if="{{createdEmpty}}">

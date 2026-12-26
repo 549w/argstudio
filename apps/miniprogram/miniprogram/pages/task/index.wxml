@@ -28,12 +28,6 @@
       </view>
       <view class="t-sub doc-error" wx:if="{{documentError}}">{{documentError}}</view>
 
-      <view class="deadline-row">
-        <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
-        <text class="t-sub">{{deadline.text}}</text>
-        <text class="deadline-relative tone-{{deadline.tone}}">{{deadline.relative}}</text>
-      </view>
-
       <view class="item-actions">
         <t-button
           size="small"
@@ -114,7 +108,7 @@
   <block wx:if="{{state === 'ready'}}">
     <view class="banner banner-info" wx:if="{{refreshFailed}}">
       <view class="grow">暂时无法刷新，当前显示的是上次结果。{{refreshFailed}}</view>
-      <view class="banner-action" bind:tap="retry">重试</view>
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="banner-action" bind:tap="retry">重试</view>
     </view>
     <view class="refreshing-line" wx:if="{{refreshing}}">
       <t-loading theme="circular" size="26rpx" />

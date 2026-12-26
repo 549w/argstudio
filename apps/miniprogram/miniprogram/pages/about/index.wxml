@@ -8,6 +8,7 @@
 
   <view class="about-links">
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="link-action {{section === 'about' ? 'about-link-active' : ''}}"
       data-section="about"
       bind:tap="switchDoc"
@@ -16,6 +17,7 @@
     </view>
     <view class="about-link-sep">·</view>
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="link-action {{section === 'privacy' ? 'about-link-active' : ''}}"
       data-section="privacy"
       bind:tap="switchDoc"
@@ -24,6 +26,7 @@
     </view>
     <view class="about-link-sep">·</view>
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="link-action {{section === 'terms' ? 'about-link-active' : ''}}"
       data-section="terms"
       bind:tap="switchDoc"

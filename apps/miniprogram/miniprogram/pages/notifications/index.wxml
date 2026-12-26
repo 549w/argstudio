@@ -38,7 +38,7 @@
     <view class="banner banner-warn" wx:if="{{openError}}">
       <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
       <view class="grow">{{openError}}</view>
-      <view class="banner-action" wx:if="{{openErrorGone}}" bind:tap="openTasks">
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="banner-action" wx:if="{{openErrorGone}}" bind:tap="openTasks">
         查看我的任务
       </view>
     </view>
@@ -46,7 +46,9 @@
     <view class="notice-summary" wx:if="{{items.length > 0}}">
       <text class="t-sub">{{unread > 0 ? unread + ' 条未读' : '全部已读'}}</text>
       <view
-        class="summary-action {{unread === 0 || markingAll ? 'summary-action-disabled' : ''}}"
+        wx:if="{{unread > 0}}"
+        aria-role="button"
+        class="summary-action {{markingAll ? 'summary-action-disabled' : ''}}"
         bind:tap="markAllRead"
       >
         {{markingAll ? '正在处理…' : '全部标为已读'}}
@@ -54,10 +56,12 @@
     </view>
 
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="notice-item {{item.read ? 'notice-read' : 'notice-unread'}} fade-in"
       wx:for="{{items}}"
       wx:key="id"
       data-id="{{item.id}}"
+      aria-label="{{item.read ? '已读' : '未读'}}，{{item.kindLabel}}，{{item.taskTitle}}，{{item.timeText}}"
       bind:tap="open"
     >
       <view class="notice-dot" wx:if="{{!item.read}}"></view>
@@ -67,11 +71,9 @@
           <text class="notice-time">{{item.timeText}}</text>
         </view>
         <view class="notice-task">{{item.taskTitle}}</view>
-        <view class="notice-foot" wx:if="{{!item.read}}">
-          <text class="notice-unread-tag">未读</text>
-        </view>
       </view>
-      <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+      <t-loading wx:if="{{openingId === item.id}}" size="32rpx" theme="circular" />
+      <image wx:else class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
     </view>
 
     <view class="state-panel" wx:if="{{items.length === 0}}">

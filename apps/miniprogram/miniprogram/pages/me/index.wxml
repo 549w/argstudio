@@ -61,7 +61,7 @@
         </t-button>
 </view></view>
     <view class="card menu-card">
-      <view class="menu-row menu-row-static" bind:tap="toggleDeviceHelp">
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="menu-row menu-row-static" bind:tap="toggleDeviceHelp">
         <image class="icon" src="/assets/icons/desktop.svg" />
         <view class="grow">
           <view class="menu-title">电脑端登录</view>
@@ -89,7 +89,7 @@
     </view>
 
     <view class="card menu-card">
-      <view class="menu-row" bind:tap="openAbout">
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="menu-row" bind:tap="openAbout">
         <image class="icon" src="/assets/icons/info.svg" />
         <view class="grow menu-title">关于 ARG</view>
         <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
