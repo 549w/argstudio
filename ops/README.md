@@ -20,6 +20,7 @@ systemctl is-active arg-api nginx arg-recover.timer
 - 切换失败时恢复原链接并重启后端。异常中断后 arg-recover.timer 每分钟检查一次 pending 标记。恢复也失败时检查 arg-api 和 arg-recover 服务状态，保留现场，勿删除 pending。
 - 手动回退到上一成功版本用 `sudo /usr/bin/python3 -I /usr/local/sbin/arg-release rollback`，随后重新验收。回退同时切换 API 和 Vue，期间 API 可能短暂不可用。主线仍须修复或撤回出错改动，避免下次发布重新带入。
 - 现有迁移禁止改写。新增迁移需确认旧服务兼容升级后的数据库，再由服务器管理员把目标完整 SHA 写入 /opt/arg/approved-migrations 并重跑发布。切换前自动备份并检查备份目录。应用回退不恢复数据库，不兼容迁移需单独安排。备份保存在 /opt/arg，单独管理保留期。
+- 迁移 022 归一化教学策略并移除旧键：升级后直接回退到更早服务时，旧服务缺少 `mode/grading/studentAI` 语义，且其策略写入不维护 `lesson_policy_history`。因此含 022 的数据库不要直接回滚应用；需要回退时先评估教学数据影响或恢复升级前备份。迁移 021、023–027 为附加表/列或索引，旧服务读写兼容；027 的待激活邀请对旧服务表现为已撤销邀请，不扩大权限。
 - 保留 current 和 previous 对应的自动发布版本。初始版本 /opt/arg/ad0f7da 提供固定 Node 运行时，不能删除。低于 1200 MiB 可用空间暂停发布。运行时、受限接收程序、服务配置不随应用包更新。修改 ops/release.py 后由管理员复核并独立安装，先运行 `python3 ops/test_release.py`，需要 PyJWT 和 cryptography。
 
 ## 远程 MCP 与反向代理
