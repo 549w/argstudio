@@ -28,10 +28,7 @@ export function selectEnv(
   version: string | undefined,
   platform: string | undefined,
 ): Env["name"] {
-  if (version === "trial" || version === "release") return "test";
-  if (version === "develop" && platform && platform !== "devtools")
-    return "test";
-  return "mock";
+  return version === "develop" && platform === "devtools" ? "mock" : "test";
 }
 
 function detectEnv(): Env["name"] {
@@ -41,9 +38,8 @@ function detectEnv(): Env["name"] {
     const platform = wx.getSystemInfoSync?.().platform;
     return selectEnv(version, platform);
   } catch {
-    // Fall back to local mock when the host cannot report its version.
+    return "test";
   }
-  return "mock";
 }
 
 // 开发者工具模拟器使用本机 Mock；真机预览、体验版和正式版连接测试服务并使用真实微信会话。

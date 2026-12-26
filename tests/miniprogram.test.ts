@@ -892,6 +892,10 @@ test("shareable invitations, device and error copy avoid internal mechanics", ()
   expect(describeLoginError(new ApiError("PROVIDER_UNAVAILABLE"))).toContain(
     "稍后重试",
   );
+  expect(selectEnv(undefined, "devtools")).toBe("test");
+  expect(selectEnv("develop", undefined)).toBe("test");
+  expect(selectEnv("develop", "devtools")).toBe("mock");
+  expect(selectEnv("release", "devtools")).toBe("test");
   expect(selectEnv("trial", "ios")).toBe("test");
 });
 

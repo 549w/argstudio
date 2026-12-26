@@ -3317,6 +3317,10 @@ pg(
       }
       await call(poll, "", body, 410);
     }
+    vi.stubEnv("NODE_ENV", undefined);
+    vi.stubEnv("ARG_TEST_PG", undefined);
+    await call("/me", "teacher", undefined, 401);
+    vi.stubEnv("ARG_TEST_PG", "1");
     vi.stubEnv("NODE_ENV", "production");
     await call(root, "", { client: "web" }, 503);
     await call("/me", "teacher", undefined, 401);

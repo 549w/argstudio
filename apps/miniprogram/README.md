@@ -57,7 +57,7 @@ pnpm check
 2. 微信开发者工具导入 `apps/miniprogram`，点“工具 → 构建 npm”。命令行需先在工具中打开“设置 → 安全设置 → 服务端口”，再运行 `cli build-npm --project <apps/miniprogram 的绝对路径>`。
 3. 详情 → 本地设置勾选“不校验合法域名”（仅 Mock 调试需要）。模拟器中编译即可打开任务 Tab。
 
-环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）或无法读取宿主版本时使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试，不在任何用户界面展示环境名或演示身份）。真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌。`test` 为历史环境名，实际指向 ARG 线上地址；正式发布需在微信公众平台配置 request 合法域名 `https://arg.imjhy.com`，AppID/Secret、模板与设备登录开关由管理员核对。
+环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试，不在任何用户界面展示环境名或演示身份）。无法读取宿主版本时、真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌。`test` 为历史环境名，实际指向 ARG 线上地址；正式发布需在微信公众平台配置 request 合法域名 `https://arg.imjhy.com`，AppID/Secret、模板与设备登录开关由管理员核对。
 
 ## 产品与交互约定
 
