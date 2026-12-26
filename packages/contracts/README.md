@@ -1,5 +1,28 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.14.0**　对应设计基线 v0.63 与 SDD v0.2.7，沿用迁移 021–026，本轮无需新增迁移。变更摘要：
+
+- **分享与邀请**：`POST /tasks/{task}/share-code` 默认仅生成创建者扫码入口，不再自动创建开放邀请；只有显式 `{"open":true}`（例如用户点击复制邀请链接）才创建或复用普通开放邀请并返回接收链接。新增 `POST /tasks/{task}/open-invitation` 供创建者在小程序分享准备页主动开放分享。`GET /shares/{scene}` 的 `invitation` 可为空。生成小程序码或链接任一成功即可返回可用结果；新建的开放邀请在链接生成失败、任务关闭、权限失效或两者皆失败时撤销或回滚，不扩大参与资格。
+- **教学过程记录**：`POST /assignments/{id}/events` 响应新增 `discarded`，服务端按版本创建时的可信策略历史判断，丢弃关闭记录期间或引用无效版本的旧事件，不再信任客户端事件时间；`GET /items/{item}/replay/{copy}` 新增 `paused` 关闭记录时段列表，并只返回合法记录的事件及关联版本。
+- **远程 MCP**：OAuth 令牌按当前 `oauth_grants.scope` 与令牌范围的交集即时生效；刷新令牌只能缩小不能放大；授权范围缩小时相关待确认操作与未使用预览失效；敏感操作执行时重新校验当前审批用户、OAuth 客户端/grant/scope、资源权限与确认内容。`create_document` 与 `copy_document`（新增必填 `operationId`）的业务操作幂等身份绑定账号、OAuth 客户端与 grant，不同应用或重新授权后互不冲突。其余既有 OAuth 2.1、PKCE S256、动态注册与 Streamable HTTP 行为不变。
+
+**契约 0.13.0**　对应设计基线 v0.63 与 SDD v0.2.7，需迁移 021–025。变更摘要：
+
+- **账号资料**：`GET /me`、`POST /me/profile` 返回 `{id, displayName, avatar}`（`avatar` 为可空 `data:image/(png|jpeg|webp);base64,...`，服务端校验类型、真实字节与 256 KiB 上限）；小程序与工作台共用该接口。新增 `GET /history-members`（按当前账号可见任务分组并跨任务去重的历史成员）、`GET /me/connections`、`POST /me/connections/{id}/revoke`、`GET /me/confirmations`、`POST /me/confirmations/{id}`（`{decision:"approve"|"deny"}`）。
+- **文书复制**：`POST /documents/{copy}/copy` 新增可选 `title`、`includeAnnotations`（默认 `true`）与取消标注时的 `notation`；带标注复制重新映射内部引用，取消复制只保留原文与案例信息。
+- **任务与教学**：`POST /tasks` 与素材项支持可选 `deadline`；教学任务的 `teaching` 仅保留 `{feedback, record}`（`feedback` 默认 `submitted`），素材不再提供独立 `answer`，所选已标注版本即参考答案，学生副本为独立干净副本。`Differences` 与 `GradeReport` 新增 `metrics`（分项匹配率、计数、样本量、依据）与 `assumptions` 临时口径；`Decision` 新增 `method`（`manual`/`automatic`）与 `epoch`，自动入库执行者记为系统。`Event.action.kind` 增加 `agent`。`GradeReport.method` 仅保留 `rules`，移除 `evaluation`。
+- **移除内置模型**：删除 `POST /assignments/{id}/suggestions`、`POST /documents/{copy}/suggestions` 与错误码 `AI_PAUSED`；教学策略中的 `mode`、`grading`、`studentAI` 已移除，历史数据由迁移 022 就地规范化。
+- **分享**：新增 `POST /tasks/{task}/share-code`（返回群邀请、短 scene、小程序码与允许分享的 URL Link，任一平台能力可用即可）与 `GET /shares/{scene}`（仅任务管理者可解析，定位到小程序分享页）。
+- **远程 MCP**：新增动态客户端注册 `POST /oauth/register`、授权同意 `POST /oauth/consent`、令牌 `POST /oauth/token`（授权码 + PKCE S256、刷新轮换）、撤销 `POST /oauth/revoke`，以及授权页辅助端点 `POST /oauth/device/start|poll|cancel`、`GET /oauth/account`。同源提供 `/.well-known/oauth-protected-resource`、`/.well-known/oauth-authorization-server` 与 Streamable HTTP `POST /mcp`（非 JSON 契约路由，按 MCP JSON-RPC 协议处理，令牌校验、Origin 校验、请求大小/批次/频率限制与写入预览/确认在服务端实现）。
+- 迁移 021–025：头像、教学策略规范化与裁定入库方式、OAuth 表、Agent 预览/批次/确认/幂等表、分享场景表。仅向前兼容，历史迁移不可改写。
+
+**契约 0.12.0**　新增两个端点：受邀人拒绝待处理邀请 `POST /invitations/{id}/decline` 与个人文书软删除 `DELETE /documents/{copy}`，响应均为 `{ok:true}`。前者需迁移 019（`acceptances.declined`），后者需迁移 020（`library.archived_at`）；服务端升级前按顺序执行 019、020。文书 Schema、既有邀请接受/撤销/分派/提交/裁定权限与字段不变。
+
+- 调用者必须是受邀人本人：定向邀请（`actor` 非空）仅目标账号可拒绝，群邀请（`actor` 为空）按当前账号记录拒绝；不存在/已归档/已撤销/已过期邀请返回 410 `UNAVAILABLE`，非目标账号 403 `FORBIDDEN`，已接受返回 409 `VERSION_CONFLICT`，重复拒绝返回 `{ok:true}`。
+- 拒绝写入该账号的已撤销+拒绝记录：待接受列表不再返回、预览与接受返回 410，不授予任何任务或文书权限，不影响其他接收人；不产生新的通知事件。管理端重新邀请同一账号时不会复用已拒绝的定向邀请，会创建新的有效邀请并正常通知。
+- `DELETE /documents/{copy}` 仅适用于调用者本人的云端个人文书（非旧版共享资料且未归档）：服务端写入 `archived_at` 软删除，返回 `{ok:true}`；`GET /documents` 不再返回，读取/保存/复制/导出及作为任务素材均不可用。非本人、已删除或其他不可见文书返回 403 `FORBIDDEN`；不删除历史修订、任务副本、分派、提交或裁定引用，也不产生通知。回收站/保留期限与恢复接口待 T-33。
+- 小程序“放入我的文书库”继续复用既有 `POST /assignments/{id}/save-as` 与 `GET /documents`（来源字段）。通知未增加人物/摘要字段，任务说明与可读文书名称字段待后续契约协调（设计基线 T-40）。
+
 **契约 0.11.0**　正式采用“小程序扫码确认电脑登录”，仍使用迁移 018；文书 Schema 与既有权限边界不变。
 
 - 负责人已确定电脑端不采用微信开放平台网站应用 OAuth，也不要求 UnionID。`POST /sessions/device` 的响应新增 `qrImage`（`data:image/...;base64,...`）：服务端调用微信 `getwxacodeunlimit` 生成可直接被微信扫一扫打开 `pages/device-login/index` 的小程序码，`scene` 为一次性 `requestId`；不再返回仅编码 requestId 的普通二维码。

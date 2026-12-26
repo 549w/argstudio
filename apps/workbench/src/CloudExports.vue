@@ -60,7 +60,7 @@ async function run(
       emit("unauthorized", failure);
     else
       message.value =
-        failure instanceof Error ? failure.message : "云端成果操作失败";
+        failure instanceof Error ? failure.message : "成果操作失败";
   } finally {
     busy.value = false;
     stage.value = undefined;
@@ -179,7 +179,7 @@ function start() {
           pixels > 12_000_000 ||
           4 * Math.ceil(png.size / 3) > 4 * mib
         )
-          throw new Error("图片超出云端容量，请减少图示或拆批导出");
+          throw new Error("图片超出容量限制，请减少图示或拆批导出");
         entry.diagram = {
           documentId: document.documentId,
           versionId: document.versionId,
@@ -235,8 +235,19 @@ function reimport(event: Event) {
     if (file.size > 24 * mib) throw new Error("ZIP 超过 24 MiB，请拆批导入");
     await api.importResults({ zip: await base64(file) });
     documents.value = await api.documents();
-    message.value = "已回导为独立云端文书";
+    message.value = "已导入为独立文书";
   });
+}
+
+function libraryTitle(item: { metadata: Record<string, unknown> }) {
+  const title = item.metadata.title;
+  return typeof title === "string" && title.trim()
+    ? title.trim()
+    : "未命名文书";
+}
+
+function historyLabel(item: { created: string }, index: number) {
+  return `版本 ${index + 1} · ${new Date(item.created).toLocaleString()}`;
 }
 </script>
 
@@ -246,10 +257,10 @@ function reimport(event: Event) {
       class="dialog dialog-wide stack"
       role="dialog"
       aria-modal="true"
-      aria-label="云端成果"
+      aria-label="成果导出"
     >
       <header class="dialog-head">
-        <h2>云端成果</h2>
+        <h2>成果导出</h2>
         <button
           class="icon-btn"
           aria-label="关闭"
@@ -263,23 +274,24 @@ function reimport(event: Event) {
       <label
         >成果来源
         <select v-model="source" :disabled="busy" @change="loadHistory">
-          <option value="">选择一份云端文书</option>
+          <option value="">选择一份文书</option>
           <optgroup label="任务分派">
             <option
               v-for="item in assignments"
               :key="item.id"
               :value="'assignment:' + item.id"
             >
-              {{ item.title }} · {{ item.id }}
+              {{ item.title
+              }}<template v-if="item.creator"> · {{ item.creator }}</template>
             </option>
           </optgroup>
-          <optgroup label="个人云端文书">
+          <optgroup label="我的文书">
             <option
               v-for="item in documents"
               :key="item.id"
               :value="'library:' + item.id"
             >
-              {{ item.metadata.title || item.id }}
+              {{ libraryTitle(item) }}
             </option>
           </optgroup>
         </select>
@@ -288,8 +300,12 @@ function reimport(event: Event) {
         >固定版本
         <select v-model="version" :disabled="busy || !history.length">
           <option value="">选择一个版本</option>
-          <option v-for="item in history" :key="item.id" :value="item.id">
-            {{ item.id }} · {{ new Date(item.created).toLocaleString() }}
+          <option
+            v-for="(item, index) in history"
+            :key="item.id"
+            :value="item.id"
+          >
+            {{ historyLabel(item, index) }}
           </option>
         </select>
       </label>
@@ -306,7 +322,7 @@ function reimport(event: Event) {
       </button>
       <ul v-if="batch.length">
         <li v-for="(item, index) in batch" :key="index">
-          {{ item.name }} · {{ item.version }}
+          {{ item.name }}
           <button :disabled="busy" @click="batch.splice(index, 1)">移除</button>
         </li>
       </ul>
@@ -328,7 +344,6 @@ function reimport(event: Event) {
               ? "构建服务暂不可用，服务恢复后可重试原任务。"
               : "构建失败，请重新渲染图示或拆批后另建任务。"
           }}
-          {{ status.failureCode }}
         </p>
         <p v-else>等待构建状态 · {{ status?.progress ?? 0 }}%</p>
         <button
@@ -357,7 +372,7 @@ function reimport(event: Event) {
         </button>
       </div>
       <label
-        >回导原 ZIP
+        >导入成果 ZIP
         <input type="file" accept=".zip" :disabled="busy" @change="reimport"
       /></label>
       <p v-if="message" role="status">{{ message }}</p>

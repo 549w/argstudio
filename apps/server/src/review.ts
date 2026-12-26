@@ -7,13 +7,9 @@ import { appendCopies, revision, checkNotation } from "./documents.ts";
 import { get, post, id, versionId, type Context } from "./http.ts";
 import { compare } from "./matching.ts";
 import { publishable } from "./validation.ts";
+import { effectiveSubmissions } from "./effectiveSubmissions.ts";
 async function reviewed(db: Db, c: Item) {
-  return (
-    await db.query<{ id: string; actor: string; version: string; body: Doc }>(
-      "select distinct on (a.actor) s.id,a.actor,s.version,r.body from submissions s join assignments a on a.id=s.copy join revisions r on r.copy=s.copy and r.id=s.version where a.item=$1 and s.stage=$2 order by a.actor,s.seq desc",
-      [c.id, c.stage],
-    )
-  ).rows;
+  return effectiveSubmissions(db, c.id, c.stage);
 }
 function agreement(rows: { actor: string; body: Doc }[]) {
   return rows.flatMap((a, i) =>
@@ -129,7 +125,11 @@ export const review = [
         await ctx.db.query(
           `select s.id,s.stage,s.created,s.version,a.actor,r.body from submissions s
  join assignments a on a.id=s.copy join revisions r on r.copy=s.copy and r.id=s.version
- where s.id=$1 and a.item=$2`,
+ where s.id=$1 and a.item=$2 and (
+   (a.active and a.duty<>'reviewer' and s.stage=(select stage from cases where id=$2))
+   or exists(select 1 from decisions d where d.item=$2 and s.id=any(d.reviewed))
+   or exists(select 1 from reviews rv where rv.item=$2 and s.id=any(rv.targets))
+ )`,
           [ctx.params.submission, item.id],
         )
       ).rows[0];
@@ -254,11 +254,14 @@ export const review = [
           c.current_final === b.expectedFinal &&
           b.version === a.head,
       );
+      requireThat(rows.length > 0, 409, "VERSION_CONFLICT");
       verify(
         b.targets,
         rows.map((r) => r.id),
       );
-      if (c.workflow && !c.teaching)
+      // Cutting remains a collaborative stage; final annotation accepts one or
+      // more effective submissions through explicit human confirmation.
+      if (c.stage === "cut" && !c.teaching)
         valid(rows.length >= 2, "Two independent submissions required");
       const cut = c.stage === "cut";
       const d = await revision(db, a.id, b.version);
@@ -285,7 +288,7 @@ export const review = [
         : d;
       const key = uid();
       await db.query(
-        "insert into decisions(id,item,stage,reviewer,reviewed,result,reason,previous,agreement) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "insert into decisions(id,item,stage,reviewer,reviewed,result,reason,previous,agreement,method,epoch) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'manual',$10)",
         [
           key,
           c.id,
@@ -296,6 +299,7 @@ export const review = [
           b.reason,
           c.current_final,
           cut ? JSON.stringify(agreement(rows)) : null,
+          c.epoch,
         ],
       );
       if (cut) {

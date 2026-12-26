@@ -35,12 +35,7 @@ import {
   normalizeSourceText,
   revisionImpact,
 } from "./documentText";
-import {
-  documentFromSource,
-  download,
-  exportSpreadsheet,
-  metadataFields,
-} from "./files";
+import { download, exportSpreadsheet, metadataFields } from "./files";
 import {
   applyReadingAnchor,
   captureReadingAnchor,
@@ -98,12 +93,12 @@ const props = defineProps<{
   readonly?: boolean;
   readonlyHint?: string;
   allowReadonlyExport?: boolean;
+  disableExport?: boolean;
   docKey: string;
   notations?: NotationChoice[];
 }>();
 const emit = defineEmits<{
   edit: [doc: ArgumentDocument, command?: string];
-  derive: [payload: { title: string; document: ArgumentDocument }];
   notice: [text: string];
   undoNotice: [text: string];
   editing: [key: string, value: boolean];
@@ -150,11 +145,6 @@ const relationComposer = ref<{
   x: number;
   y: number;
 } | null>(null);
-const deriveOpen = ref(false);
-const deriveTitle = ref("");
-const deriveTitleTouched = ref(false);
-const deriveChoice = ref("");
-const deriveVersion = ref("");
 const menuEl = ref<HTMLElement>();
 const quickEditorEl = ref<HTMLElement>();
 let menuReturnFocus: HTMLElement | null = null;
@@ -164,7 +154,9 @@ let selectionFrame = 0;
 const autoPlacedRelations = new Set<string>();
 const canEdit = computed(() => !props.readonly);
 const canExport = computed(
-  () => canEdit.value || Boolean(props.allowReadonlyExport),
+  () =>
+    !props.disableExport &&
+    (canEdit.value || Boolean(props.allowReadonlyExport)),
 );
 const names = computed(() => displayNames(props.doc));
 const annotations = computed(() => orderedAnnotations(props.doc));
@@ -290,45 +282,6 @@ function toneFor(id: string) {
 }
 const notationLocked = computed(() => isNotationLocked(props.doc));
 const notationChoices = computed(() => props.notations ?? []);
-const deriveNotationSpec = computed<ArgumentDocument["notation"] | null>(() => {
-  if (deriveChoice.value === "__custom__") {
-    const base = notationChoices.value[0]?.notation;
-    const version = deriveVersion.value.trim();
-    if (!base || !version) return null;
-    return {
-      ...(JSON.parse(JSON.stringify(base)) as ArgumentDocument["notation"]),
-      version,
-    };
-  }
-  return (
-    notationChoices.value.find(({ id }) => id === deriveChoice.value)
-      ?.notation ?? null
-  );
-});
-const deriveSameNotation = computed(
-  () =>
-    !!deriveNotationSpec.value &&
-    JSON.stringify(deriveNotationSpec.value) ===
-      JSON.stringify(props.doc.notation),
-);
-const deriveNotationLabel = computed(() => {
-  const notation = deriveNotationSpec.value;
-  if (!notation) return "";
-  const version = notationVersionLabel(notation.version);
-  const choice = notationChoices.value.find(
-    ({ notation: candidate }) =>
-      JSON.stringify(candidate) === JSON.stringify(notation),
-  );
-  return choice && choice.id !== "builtin:default"
-    ? choice.name
-    : `规范 ${version}`;
-});
-const deriveSuggestedTitle = computed(() => {
-  const suffix = deriveNotationLabel.value;
-  if (!suffix) return `${props.title} · 新规范`;
-  return `${props.title} · ${suffix}`;
-});
-
 const selectionInfo = computed<{
   status: "none" | "valid" | "empty" | "outside" | "unavailable";
   reason: string;
@@ -482,7 +435,7 @@ const composerPreview = computed(() => {
   const editor = relationComposer.value;
   if (!editor) return "";
   return `${editor.kind}(${editor.operands
-    .map((id) => names.value.get(id) ?? id)
+    .map((id) => elementName(id))
     .join(", ")})`;
 });
 
@@ -637,7 +590,7 @@ const menuItems = computed<MenuItem[]>(() => {
       icon: "link",
       children: relation.args.map((arg, index) => ({
         label: arg
-          ? `${operandLabel(relation, index)} · ${names.value.get(arg) ?? arg}`
+          ? `${operandLabel(relation, index)} · ${elementName(arg)}`
           : `${operandLabel(relation, index)} · 等待连接`,
         icon: arg ? "corner-down-right" : "circle-dot",
         disabled: !arg,
@@ -859,7 +812,14 @@ function onWindowScroll(event: Event) {
 }
 
 function elementName(id: string) {
-  return names.value.get(id) ?? id;
+  return (
+    names.value.get(id) ??
+    (annotationIds.value.has(id)
+      ? "命题"
+      : relationIds.value.has(id)
+        ? "关系"
+        : "标注对象")
+  );
 }
 
 function truncate(text: string, max = 18) {
@@ -1535,7 +1495,7 @@ function relationExpressionLabel(
   args: readonly (string | null)[],
 ) {
   return `${kind}(${args
-    .map((arg) => (arg ? (names.value.get(arg) ?? arg) : "□"))
+    .map((arg) => (arg ? elementName(arg) : "□"))
     .join(", ")})`;
 }
 
@@ -2018,11 +1978,6 @@ function onWindowKeyDown(event: KeyboardEvent) {
     }
   }
   if (event.key === "Escape") {
-    if (deriveOpen.value) {
-      event.preventDefault();
-      deriveOpen.value = false;
-      return;
-    }
     if (relationComposer.value) {
       event.preventDefault();
       closeRelationComposer();
@@ -2114,36 +2069,6 @@ function updateMetadata(key: string, value: string) {
     `修改${fields.value[key] ?? "案例信息"}`,
   );
 }
-
-function openDerive() {
-  if (!canEdit.value || props.locked) return;
-  const current = JSON.stringify(props.doc.notation);
-  const alternative = notationChoices.value.find(
-    ({ notation }) => JSON.stringify(notation) !== current,
-  );
-  deriveChoice.value = alternative?.id ?? "__custom__";
-  deriveVersion.value = alternative
-    ? ""
-    : `local-${crypto.randomUUID().slice(0, 8)}`;
-  deriveTitleTouched.value = false;
-  deriveTitle.value = deriveSuggestedTitle.value;
-  deriveOpen.value = true;
-}
-
-function confirmDerive() {
-  const notation = deriveNotationSpec.value;
-  if (!notation || deriveSameNotation.value) return;
-  emit("derive", {
-    title: deriveTitle.value.trim() || deriveSuggestedTitle.value,
-    document: documentFromSource(props.doc, notation),
-  });
-  deriveOpen.value = false;
-}
-
-watch(deriveNotationSpec, () => {
-  if (deriveOpen.value && !deriveTitleTouched.value)
-    deriveTitle.value = deriveSuggestedTitle.value;
-});
 
 async function exportFile(event: Event) {
   const select = event.target as HTMLSelectElement;
@@ -2352,7 +2277,7 @@ onBeforeUnmount(() => {
                 relation: relationIds.has(id),
                 [`tone-${toneFor(id)}`]: annotationIds.has(id),
               }"
-              >{{ names.get(id) ?? id }}</span
+              >{{ elementName(id) }}</span
             >
             <span v-if="!multiSelected.length" class="multi-hint"
               >点击列表行或复选框选择命题与关系，可跨标签页保留</span
@@ -2580,10 +2505,9 @@ onBeforeUnmount(() => {
           <p class="muted notation-note">
             {{
               notationLocked
-                ? "该文书已开始标注，适用规范保持固定，以保证已有命题与关系的解释一致。"
-                : "适用规范在文书创建时确定，之后不可切换。"
+                ? "该文书已开始标注，适用规范保持固定。"
+                : "适用规范在文书创建时确定。"
             }}
-            如需使用其他规范，请基于原始原文创建一份新文书。
           </p>
           <div
             v-for="(name, code) in doc.notation.labels"
@@ -2599,13 +2523,8 @@ onBeforeUnmount(() => {
           >
             <code>{{ code }}</code> {{ name }}
           </div>
-          <div v-if="canEdit && !locked" class="compact-actions">
-            <button @click="openDerive">
-              <AppIcon name="copy" :size="14" />基于原文新建文书…
-            </button>
-          </div>
-          <p v-else-if="locked" class="muted notation-note">
-            当前任务文书的原文与规范版本已锁定，不可更改。
+          <p v-if="locked" class="muted notation-note">
+            当前任务文书的原文与规范版本已锁定。
           </p>
         </div>
       </div>
@@ -2745,7 +2664,7 @@ onBeforeUnmount(() => {
                   relation: relationIds.has(id),
                   [`tone-${toneFor(id)}`]: annotationIds.has(id),
                 }"
-                >{{ names.get(id) ?? id }}</span
+                >{{ elementName(id) }}</span
               >
             </div>
             <div v-if="!multiMode" class="compact-actions">
@@ -3009,7 +2928,7 @@ onBeforeUnmount(() => {
         </button>
         <select
           :disabled="exportBusy || !canExport"
-          aria-label="导出成果"
+          aria-label="导出"
           @change="exportFile"
         >
           <option value="">{{ exportBusy ? "生成中…" : "导出" }}</option>
@@ -3208,7 +3127,9 @@ onBeforeUnmount(() => {
       <template v-else-if="quickEditor.type === 'relation' && quickRelation">
         <div class="quick-editor-head">
           <strong>编辑关系</strong>
-          <span class="quick-editor-id">{{ names.get(quickRelation.id) }}</span>
+          <span class="quick-editor-id">{{
+            elementName(quickRelation.id)
+          }}</span>
           <button
             class="icon-btn xs"
             aria-label="关闭"
@@ -3319,7 +3240,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="relation-menu-operands" aria-label="操作数顺序">
         <span v-for="(id, index) in canvasRelationMenu.operands" :key="id">
-          <i>{{ index + 1 }}</i>{{ names.get(id) ?? id }}
+          <i>{{ index + 1 }}</i>{{ elementName(id) }}
         </span>
       </div>
       <div class="relation-menu-items" role="group" aria-label="关系类型">
@@ -3417,7 +3338,7 @@ onBeforeUnmount(() => {
           class="composer-operand-row"
         >
           <span class="compose-index">{{ index + 1 }}</span>
-          <span class="code-badge">{{ names.get(id) ?? id }}</span>
+          <span class="code-badge">{{ elementName(id) }}</span>
           <span class="composer-operand-detail">{{ operandDetail(id) }}</span>
           <button
             class="icon-btn xs"
@@ -3488,74 +3409,5 @@ onBeforeUnmount(() => {
         </button>
       </footer>
     </section>
-    <div
-      v-if="deriveOpen"
-      class="dialog-backdrop composer-backdrop"
-      @click.self="deriveOpen = false"
-    >
-      <section
-        class="dialog derive-dialog stack"
-        role="dialog"
-        aria-modal="true"
-        aria-label="基于原文新建文书"
-      >
-        <header class="dialog-head">
-          <div>
-            <h2>基于原文新建文书</h2>
-            <p class="muted small">
-              新文书复制当前原文与案例信息，不继承命题、关系和历史版本。
-            </p>
-          </div>
-          <button
-            class="icon-btn"
-            aria-label="关闭"
-            title="关闭"
-            @click="deriveOpen = false"
-          >
-            <AppIcon name="x" :size="16" />
-          </button>
-        </header>
-        <label class="field"
-          >文书名称
-          <input v-model="deriveTitle" @input="deriveTitleTouched = true" />
-        </label>
-        <label class="field"
-          >适用规范
-          <select v-model="deriveChoice">
-            <option
-              v-for="choice in notationChoices"
-              :key="choice.id"
-              :value="choice.id"
-            >
-              {{ choice.name }}
-            </option>
-            <option value="__custom__">新建自定义规范版本…</option>
-          </select>
-        </label>
-        <label v-if="deriveChoice === '__custom__'" class="field"
-          >新规范版本标识
-          <input v-model="deriveVersion" placeholder="例如 local-2026" />
-        </label>
-        <p v-if="deriveChoice === '__custom__'" class="muted small">
-          将沿用内置规范的定义，以新的版本标识绑定到新文书。
-        </p>
-        <p v-if="!deriveNotationSpec" class="form-error" role="alert">
-          请填写规范版本标识
-        </p>
-        <p v-else-if="deriveSameNotation" class="form-error" role="alert">
-          与当前文书规范相同，请选择其他规范或新建自定义版本
-        </p>
-        <footer class="dialog-actions">
-          <button type="button" @click="deriveOpen = false">取消</button>
-          <button
-            class="primary"
-            :disabled="!deriveNotationSpec || deriveSameNotation"
-            @click="confirmDerive"
-          >
-            创建文书
-          </button>
-        </footer>
-      </section>
-    </div>
   </div>
 </template>

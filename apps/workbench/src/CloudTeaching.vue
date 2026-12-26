@@ -1,33 +1,41 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
+import { compactMetrics } from "./feedbackMetrics";
 import GradeEntry from "./GradeEntry.vue";
 import ReplayPanel from "./ReplayPanel.vue";
 import { cloudReplay, type Replay } from "./teachingReplay";
-import type { LocalEntry } from "./library";
 import { parseRosterCsv } from "./roster";
+import { stageLabel } from "./taskDisplay";
 
 const props = defineProps<{
   token: string;
   tasks: ApiResult<"myTasks">;
-  documents: LocalEntry[];
+  focusTask?: string;
 }>();
 const emit = defineEmits<{
   unauthorized: [failure: ApiError];
   published: [];
   graded: [id: string];
+  newTask: [preset: { learners?: string[]; material?: string }];
 }>();
 const api = workbenchApi(props.token);
 const manageable = computed(() =>
-  props.tasks.filter((task) => task.canManage && task.teaching),
+  props.tasks.filter(
+    (task) =>
+      task.canManage &&
+      task.teaching &&
+      (!props.focusTask || task.id === props.focusTask),
+  ),
 );
-const task = ref("");
+const task = ref(props.focusTask ?? "");
 const roster = ref("");
 const rosterName = ref("");
 const csv = ref("");
 const rosters = ref<ApiResult<"listRosters">>([]);
 const reconciliation = ref<ApiResult<"checkRoster">>();
+const people = ref<ApiResult<"participants">>([]);
 const actor = ref("");
 const metadataKey = ref("");
 const metadataValue = ref("");
@@ -41,22 +49,10 @@ const evaluation = ref<{
 }>();
 const library = ref<ApiResult<"listDocuments">>([]);
 const answerSource = ref("");
-const exerciseTitle = ref("");
-const materialSource = ref("");
-const exerciseAnswer = ref("");
-const exercisePolicy = ref<ApiBody<"configureLesson">>({
-  mode: "practice",
-  feedback: "submitted",
-  grading: "rules",
-  record: true,
-  studentAI: false,
-});
 const gradeReview = ref("");
 const releaseItem = ref("");
 const playback = ref<{ copy: string; data: Replay }>();
-const students = ref<string[]>([]);
-const learner = ref("");
-const creating = ref(false);
+const learners = ref<string[]>([]);
 const pending = ref(false);
 const message = ref("");
 const grading = useCloudWrite();
@@ -80,6 +76,74 @@ const rosterLabels = {
   submitted: "已提交",
   check: "待核对",
 };
+const rosterIssueLabels: Record<string, string> = {
+  duplicateName: "姓名重复",
+  duplicateNumber: "学号重复",
+  actorConflict: "账号冲突",
+  unmatched: "未关联账号",
+};
+
+function rosterIssueText(issues: string[]) {
+  return issues
+    .map((issue) => rosterIssueLabels[issue] ?? "需人工核对")
+    .join("、");
+}
+
+function libraryTitle(doc: { metadata?: Record<string, unknown> }) {
+  const title = doc.metadata?.title;
+  return typeof title === "string" && title.trim()
+    ? title.trim()
+    : "未命名文书";
+}
+
+function actorName(id: string) {
+  return people.value.find((person) => person.actor === id)?.display || "学生";
+}
+
+function feedbackLabel(value: string | undefined) {
+  return value === "live"
+    ? "实时反馈"
+    : value === "manual"
+      ? "教师手动发布反馈"
+      : "提交后立即反馈";
+}
+
+function studentMetrics(student: {
+  report?: { differences?: Parameters<typeof compactMetrics>[0] } | null;
+}) {
+  return student.report?.differences
+    ? compactMetrics(student.report.differences)
+    : "";
+}
+
+async function loadPeople() {
+  if (!task.value) {
+    people.value = [];
+    return;
+  }
+  try {
+    people.value = await api.participants(task.value);
+  } catch {
+    people.value = [];
+  }
+}
+
+watch(
+  () => props.focusTask,
+  (id) => {
+    if (id) {
+      task.value = id;
+      resetTask();
+      void loadPeople();
+    }
+  },
+  { immediate: true },
+);
+
+function selectTaskChange() {
+  resetTask();
+  void loadPeople();
+}
 
 async function run(action: () => Promise<unknown>) {
   if (pending.value) return;
@@ -111,7 +175,7 @@ async function run(action: () => Promise<unknown>) {
 }
 
 function resetTask() {
-  students.value = [];
+  learners.value = [];
   learning.value = answer.value = reconciliation.value = undefined;
   item.value = "";
   evaluation.value = undefined;
@@ -122,6 +186,7 @@ function resetTask() {
   policy.reset();
   gradeReview.value = releaseItem.value = "";
   playback.value = undefined;
+  actor.value = "";
 }
 
 function openPolicy(target: string) {
@@ -136,15 +201,12 @@ function openPolicy(target: string) {
 
 function editablePolicy(policy: ApiResult<"readItemPolicy">["policy"]) {
   return {
-    mode: policy.mode === "demo" ? ("demo" as const) : ("practice" as const),
     feedback:
       policy.feedback === "live"
         ? ("live" as const)
         : policy.feedback === "submitted"
           ? ("submitted" as const)
           : ("manual" as const),
-    grading: policy.grading === "ai" ? ("ai" as const) : ("rules" as const),
-    studentAI: policy.studentAI,
     record: policy.record,
   };
 }
@@ -163,18 +225,14 @@ function savePolicy() {
   if (!target || !draft || policyNeedsRead.value || policyUncertain.value)
     return;
   return run(async () => {
-    const accepted = await policy.send(
+    await policy.send(
       () => api.configureLesson(target, { ...draft }),
       (result) =>
-        `已保存策略 · ${result.mode === "demo" ? "示范" : "练习"} · 反馈 ${
-          result.feedback === "live"
-            ? "实时"
-            : result.feedback === "submitted"
-              ? "提交后"
-              : "手动发布"
-        } · ${result.grading === "ai" ? "AI" : "规则"}批改`,
-      "策略更新",
-      "策略已由其他人更新，请核对后重新确认",
+        `已保存设置 · ${feedbackLabel(result.feedback)} · ${
+          result.record ? "记录编辑过程" : "不记录编辑过程"
+        }`,
+      "设置更新",
+      "设置已由其他人更新，请核对后重新确认",
     );
     await policy.read(loadPolicy);
   });
@@ -213,10 +271,9 @@ function regrade(review?: string) {
           submission: selected.submission,
           ...(review ? { review } : {}),
         }),
-      (result) =>
-        `${review ? "已记录人工复核" : "已重批"} ${result.id} · 作答版本 ${result.report.workVersion}`,
+      () => `${review ? "已记录人工复核" : "已重批"}`,
       review ? "人工复核" : "重批",
-      "答案或阶段已变更，请核对最新记录后再次确认",
+      "参考版本或阶段已变更，请核对最新记录后再次确认",
     );
     if (accepted) {
       gradeReview.value = "";
@@ -236,7 +293,7 @@ function releaseFeedback() {
     const target = releaseItem.value;
     if (!target) return;
     const result = await api.releaseLesson(target);
-    if (result.released) message.value = `已发布文书 ${target} 的反馈`;
+    if (result.released) message.value = "已发布该文书的反馈";
     releaseItem.value = "";
   });
 }
@@ -272,7 +329,7 @@ function query() {
     const value = metadataValue.value.trim();
     if (Boolean(key) !== Boolean(value))
       throw new Error("请同时填写元数据字段和值");
-    students.value = [];
+    learners.value = [];
     learning.value = undefined;
     answer.value = undefined;
     item.value = "";
@@ -280,23 +337,17 @@ function query() {
     grading.reset();
     playback.value = undefined;
     learning.value = await api.learning(task.value, {
-      ...(actor.value.trim() ? { actor: actor.value.trim() } : {}),
+      ...(actor.value ? { actor: actor.value } : {}),
       ...(key && value ? { metadata: { [key]: value } } : {}),
     });
   });
 }
 
 type Material = ApiBody<"publishTask">["materials"][number]["from"];
-function material(selection: string): Material {
-  const reference = selection.slice(2);
-  if (selection.startsWith("l:")) {
-    const entry = props.documents.find(({ id }) => id === reference);
-    if (entry) return { document: entry.document };
-  } else {
-    const entry = library.value.find(({ id }) => id === reference);
-    if (entry) return { library: entry.id, version: entry.head };
-  }
-  throw new Error("请重新选择可访问的文书素材");
+function material(id: string): Material {
+  const entry = library.value.find((row) => row.id === id);
+  if (entry) return { library: entry.id, version: entry.head };
+  throw new Error("请重新选择可访问的文书");
 }
 
 function changeAnswer() {
@@ -308,159 +359,48 @@ function changeAnswer() {
         answer: material(answerSource.value),
       });
       answer.value = await api.answer(item.value);
-      message.value = "答案版本已切换";
+      message.value = "参考版本已切换；需要重新批改时请手动重批";
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         answer.value = await api.answer(item.value);
         answerSource.value = "";
         message.value =
-          "答案已被另一窗口更新。已刷新版本，请重新确认后再切换。";
+          "参考版本已被另一窗口更新。已刷新，请重新确认后再切换。";
       } else throw error;
     }
   });
 }
 
-function startPractice(actor = "") {
-  learner.value = actor;
-  exerciseTitle.value = actor ? "再练习" : "";
-  creating.value = true;
+function requestNewTask(selected: string[] = learners.value) {
+  if (!selected.length) return;
+  emit("newTask", { learners: [...new Set(selected)] });
 }
 
-function publish() {
-  return run(async () => {
-    const actors = [
-      ...new Set(learner.value.split(/[,，\s]+/u).filter(Boolean)),
-    ];
-    if (learner.value.trim() && !actors.length)
-      throw new Error("请填写有效学生 ID");
-    await api.publishTask({
-      title: exerciseTitle.value.trim(),
-      teaching: { ...exercisePolicy.value },
-      materials: [
-        {
-          from: material(materialSource.value),
-          answer: material(exerciseAnswer.value),
-        },
-      ],
-      ...(actors.length
-        ? {
-            targets: actors.map((actor) => ({
-              actor,
-              duty: "student" as const,
-            })),
-          }
-        : {}),
-    });
-    creating.value = false;
-    emit("published");
-    message.value = "教学任务已创建";
-  });
-}
-
-onMounted(() =>
-  run(async () => {
+onMounted(() => {
+  void run(async () => {
     [rosters.value, library.value] = await Promise.all([
       api.rosters(),
       api.documents(),
     ]);
-  }),
-);
+  });
+  if (task.value) void loadPeople();
+});
 </script>
 
 <template>
   <section class="panel stack">
-    <div>
-      <h2>云端教学</h2>
-      <p class="panel-desc">
-        创建教学任务、核对名单与学情，查看评价历史、反馈策略与编辑回放。
-      </p>
-    </div>
-    <button :disabled="pending" @click="startPractice()">创建教学任务</button>
-    <ul v-if="tasks.some((task) => task.canManage && !task.teaching)">
-      <li
-        v-for="task in tasks.filter((task) => task.canManage && !task.teaching)"
-        :key="task.id"
-      >
-        {{ task.title }} · {{ task.id }}
-      </li>
-    </ul>
-    <form v-if="creating" class="inset stack" @submit.prevent="publish">
-      <label>任务名称 <input v-model="exerciseTitle" required /></label>
-      <label>定向学生 ID（多人用逗号分隔） <input v-model="learner" /></label>
-      <label
-        >教学方式
-        <select v-model="exercisePolicy.mode">
-          <option value="practice">练习</option>
-          <option value="demo">示范</option>
-        </select></label
-      >
-      <label
-        >反馈时机
-        <select v-model="exercisePolicy.feedback">
-          <option value="live">实时</option>
-          <option value="submitted">提交后</option>
-          <option value="manual">教师手动发布</option>
-        </select></label
-      >
-      <label
-        >批改方式
-        <select v-model="exercisePolicy.grading">
-          <option value="rules">规则</option>
-          <option value="ai">AI</option>
-        </select></label
-      >
-      <label class="check"
-        ><input
-          v-model="exercisePolicy.studentAI"
-          type="checkbox"
-        />允许学生使用 AI 辅助</label
-      >
-      <label class="check"
-        ><input
-          v-model="exercisePolicy.record"
-          type="checkbox"
-        />允许记录编辑操作供教师回放</label
-      >
-      <label
-        >练习题面
-        <select v-model="materialSource" aria-label="练习题面" required>
-          <option value="">选择文书</option>
-          <option v-for="doc in documents" :key="doc.id" :value="'l:' + doc.id">
-            {{ doc.title }} · 本机
-          </option>
-          <option v-for="doc in library" :key="doc.id" :value="'c:' + doc.id">
-            {{ doc.metadata.title || doc.id }} · {{ doc.head }}
-          </option>
-        </select></label
-      >
-      <label
-        >参考答案
-        <select v-model="exerciseAnswer" aria-label="参考答案" required>
-          <option value="">选择文书</option>
-          <option v-for="doc in documents" :key="doc.id" :value="'l:' + doc.id">
-            {{ doc.title }} · 本机
-          </option>
-          <option v-for="doc in library" :key="doc.id" :value="'c:' + doc.id">
-            {{ doc.metadata.title || doc.id }} · {{ doc.head }}
-          </option>
-        </select></label
-      >
-      <button class="primary" :disabled="pending">确认布置</button>
-      <button type="button" :disabled="pending" @click="creating = false">
-        取消
-      </button>
-    </form>
-    <label
+    <div><h2>教学管理</h2></div>
+    <label v-if="!focusTask"
       >教学任务
       <select
         v-model="task"
         aria-label="教学任务"
         :disabled="pending"
-        @change="resetTask"
+        @change="selectTaskChange"
       >
         <option value="">选择一项任务</option>
         <option v-for="row in manageable" :key="row.id" :value="row.id">
-          {{ row.title }} · {{ row.id }}
+          {{ row.title }}
         </option>
       </select></label
     >
@@ -499,60 +439,82 @@ onMounted(() =>
       <ul v-if="reconciliation">
         <li v-for="(row, index) in reconciliation.rows" :key="index">
           {{ row.name }} · {{ row.number }} · {{ rosterLabels[row.status] }}
-          {{ row.issues.join("、") }}
+          {{ rosterIssueText(row.issues) }}
         </li>
         <li v-for="row in reconciliation.unmatched" :key="row.actor">
-          {{ row.actor }} · 待核对
+          {{ actorName(row.actor) }} · 待核对
         </li>
       </ul>
       <form class="inset stack" @submit.prevent="query">
-        <label>学生 ID <input v-model="actor" /></label>
+        <label
+          >学生
+          <select v-model="actor" :disabled="pending">
+            <option value="">全部学生</option>
+            <option
+              v-for="person in people"
+              :key="person.actor"
+              :value="person.actor"
+            >
+              {{ person.display || "学生" }}
+            </option>
+          </select>
+        </label>
         <label>元数据字段 <input v-model="metadataKey" /></label>
         <label>元数据值 <input v-model="metadataValue" /></label>
         <button :disabled="pending">筛选当前阶段学情</button>
       </form>
       <p v-if="learning && !learning.length">当前阶段没有符合条件的记录。</p>
       <section v-for="row in learning" :key="row.item" class="inset">
-        <h3>{{ row.metadata.title || row.item }}</h3>
+        <h3>{{ row.metadata.title || "教学文书" }}</h3>
         <p>
-          {{ row.stage }} · 已提交 {{ row.submitted }} · 已批改 {{ row.graded }}
+          {{ stageLabel(row.stage) }}阶段 · 已提交 {{ row.submitted }} · 已批改
+          {{ row.graded }}
         </p>
-        <button
-          :disabled="pending"
-          @click="
-            run(async () => {
-              item = row.item;
-              answerSource = '';
-              answer = undefined;
-              answer = await api.answer(item);
-            })
-          "
-        >
-          读取当前答案
-        </button>
-        <button :disabled="pending" @click="releaseItem = row.item">
-          发布反馈
-        </button>
+        <div class="compact-actions">
+          <button
+            :disabled="pending"
+            @click="
+              run(async () => {
+                item = row.item;
+                answerSource = '';
+                answer = undefined;
+                answer = await api.answer(item);
+              })
+            "
+          >
+            查看参考版本
+          </button>
+          <button :disabled="pending" @click="openPolicy(row.item)">
+            反馈与记录设置
+          </button>
+          <button
+            v-if="
+              policyState?.policy.feedback === 'manual' &&
+              policyItem === row.item
+            "
+            :disabled="pending"
+            @click="releaseItem = row.item"
+          >
+            发布反馈
+          </button>
+        </div>
         <form
           v-if="releaseItem === row.item"
           class="inset stack"
           @submit.prevent="releaseFeedback"
         >
-          <p>确认向有权的学生发布此文书的评价。</p>
+          <p>发布后已提交的学生将可查看参考答案与完整比对。</p>
           <button :disabled="pending">确认发布反馈</button>
           <button type="button" :disabled="pending" @click="releaseItem = ''">
             取消
           </button>
         </form>
-        <button :disabled="pending" @click="openPolicy(row.item)">
-          查看教学策略
-        </button>
         <form
           v-if="policyItem === row.item && policyDraft"
           class="inset stack"
           @submit.prevent="savePolicy"
         >
-          <h4>教学策略</h4>
+          <h4>反馈与记录</h4>
           <p>
             当前状态：{{ policyState?.released ? "反馈已发布" : "反馈未发布" }}
             <span
@@ -565,50 +527,33 @@ onMounted(() =>
             >
           </p>
           <label
-            >教学方式
-            <select v-model="policyDraft.mode" aria-label="既有题目教学方式">
-              <option value="practice">练习</option>
-              <option value="demo">示范</option>
-            </select></label
-          >
-          <label
             >反馈时机
             <select
               v-model="policyDraft.feedback"
               aria-label="既有题目反馈时机"
             >
-              <option value="live">实时</option>
-              <option value="submitted">提交后</option>
-              <option value="manual">教师手动发布</option>
+              <option value="submitted">提交后立即反馈</option>
+              <option value="live">实时反馈</option>
+              <option value="manual">教师手动发布反馈</option>
             </select></label
           >
-          <label
-            >批改方式
-            <select v-model="policyDraft.grading" aria-label="既有题目批改方式">
-              <option value="rules">规则</option>
-              <option value="ai">AI</option>
-            </select></label
-          >
-          <label class="check"
-            ><input
-              v-model="policyDraft.studentAI"
-              type="checkbox"
-            />允许学生使用 AI 辅助</label
-          >
+          <p v-if="policyDraft.feedback === 'live'" class="muted small">
+            实时反馈允许学生在提交前查看完整参考答案与差异，可能影响独立判断。
+          </p>
           <label class="check"
             ><input
               v-model="policyDraft.record"
               type="checkbox"
-            />允许记录编辑操作供教师回放</label
+            />记录编辑过程供教师回放</label
           >
           <button
             class="primary"
             :disabled="pending || policyNeedsRead || policyUncertain"
           >
-            保存教学策略
+            保存设置
           </button>
           <button type="button" :disabled="pending" @click="policyItem = ''">
-            关闭策略
+            关闭设置
           </button>
         </form>
         <ul>
@@ -616,17 +561,20 @@ onMounted(() =>
             <label
               ><input
                 type="checkbox"
-                v-model="students"
+                v-model="learners"
                 :value="student.actor"
-              />{{ student.actor }}</label
+              />{{ actorName(student.actor) }}</label
             >
             · {{ student.submission ? "已提交" : "待提交" }}
+            <span v-if="studentMetrics(student)" class="muted small">
+              · {{ studentMetrics(student) }}
+            </span>
             <button
               v-if="student.submission"
               :disabled="pending"
               @click="openGradeHistory(row.item, student.submission)"
             >
-              评价历史与重批
+              差异与评价
             </button>
             <button
               :disabled="pending"
@@ -634,54 +582,48 @@ onMounted(() =>
             >
               查看编辑回放
             </button>
-            <button :disabled="pending" @click="startPractice(student.actor)">
+            <button
+              :disabled="pending"
+              @click="requestNewTask([student.actor])"
+            >
               布置练习
             </button>
           </li>
         </ul>
       </section>
       <button
-        v-if="students.length"
+        v-if="learners.length"
         :disabled="pending"
-        @click="startPractice(students.join(', '))"
+        @click="requestNewTask()"
       >
-        为选中的 {{ students.length }} 人布置练习
+        为选中的 {{ learners.length }} 人布置练习
       </button>
       <form v-if="answer" class="inset stack" @submit.prevent="changeAnswer">
         <p>
-          当前答案版本 {{ answer.answer.versionId }} · 引用
-          {{ answer.answerRef }}
+          当前参考版本：{{ answer.answer.annotations.length }} 命题 ·
+          {{ answer.answer.relations.length }} 关系 · 规范
+          {{ answer.answer.notation.version }}
         </p>
         <label
-          >替换为
-          <select v-model="answerSource" aria-label="替换为" required>
+          >更换为
+          <select v-model="answerSource" aria-label="更换参考版本" required>
             <option value="">选择文书</option>
-            <option
-              v-for="doc in documents"
-              :key="doc.id"
-              :value="'l:' + doc.id"
-            >
-              {{ doc.title }} · 本机
-            </option>
-            <option v-for="doc in library" :key="doc.id" :value="'c:' + doc.id">
-              {{ doc.metadata.title || doc.id }} · {{ doc.head }}
+            <option v-for="doc in library" :key="doc.id" :value="doc.id">
+              {{ libraryTitle(doc) }}
             </option>
           </select></label
         >
-        <button :disabled="pending || !answerSource">确认切换答案</button>
+        <p class="muted small">
+          仅可选择与题面原文和规范一致且已完成标注的文书。
+        </p>
+        <button :disabled="pending || !answerSource">确认更换</button>
       </form>
     </template>
     <ReplayPanel v-if="playback" :key="playback.copy" :cloud="playback.data" />
     <section v-if="evaluation" class="inset stack">
       <h3>评价历史</h3>
-      <p>
-        固定提交 {{ evaluation.submission }}
-        <span v-if="evaluation.history">
-          · 作答版本 {{ evaluation.history.work.versionId }}</span
-        >
-      </p>
       <p v-if="evaluation.history && !evaluation.history.grades.length">
-        暂无评价记录。
+        暂无评价记录
       </p>
       <template v-else-if="evaluation.history">
         <GradeEntry
@@ -703,7 +645,7 @@ onMounted(() =>
         "
         @click="regrade()"
       >
-        使用当前答案重批此提交
+        使用当前参考版本重批此提交
       </button>
       <form
         v-if="evaluation.history?.grades.length"
@@ -737,7 +679,7 @@ onMounted(() =>
       :disabled="pending"
       @click="policy.reset()"
     >
-      已核对教学策略，开始新的操作
+      已核对设置，开始新的操作
     </button>
     <p v-if="message" role="status">{{ message }}</p>
   </section>

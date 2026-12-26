@@ -1,0 +1,1181 @@
+// Real Chrome headless acceptance for the built workbench against an isolated
+// Nest + PostgreSQL test server. Usage:
+//   pnpm --filter @arg/workbench build
+//   PGHOST=127.0.0.1 PGPORT=55432 PGDATABASE=arg_test PGUSER=arg PGPASSWORD=... \
+//     node scripts/browser-acceptance.mts
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  createServer as createHttpServer,
+  request as httpRequest,
+} from "node:http";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Pool } from "pg";
+import { createApp } from "../apps/server/src/app.ts";
+import { digest } from "../apps/server/src/db.ts";
+import { fixture } from "./server-fixture.mts";
+import labor from "../packages/contracts/examples/labor.json" with { type: "json" };
+
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const distDir = resolve(root, "apps/workbench/dist");
+const chromePath =
+  process.env.CHROME_PATH ??
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+assert.equal(process.env.PGDATABASE, "arg_test");
+process.env.ARG_TEST_PG = "1";
+process.env.HOST ??= "127.0.0.1";
+process.env.WECHAT_APP_ID = "mini";
+process.env.WECHAT_ACCESS_TOKEN = "test-only";
+process.env.WECHAT_DEVICE_LOGIN = "isolated";
+process.env.WECHAT_DEVICE_CODE_ENV = "develop";
+
+const originalFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  if (url.startsWith("https://api.weixin.qq.com/")) {
+    if (url.includes("/wxa/getwxacodeunlimit")) {
+      return new Response(Buffer.from("mini-code"), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      });
+    }
+    if (url.includes("/wxa/generate_urllink")) {
+      return Response.json({
+        errcode: 0,
+        url_link: "https://wxaurl.cn/browser-fixture",
+      });
+    }
+    return Response.json({ errcode: 0 });
+  }
+  return originalFetch(input as RequestInfo, init);
+}) as typeof fetch;
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+async function waitFor<T>(
+  label: string,
+  probe: () =>
+    Promise<T | null | undefined | false> | T | null | undefined | false,
+  timeout = 15000,
+  interval = 120,
+): Promise<T> {
+  const deadline = Date.now() + timeout;
+  let last: unknown;
+  while (Date.now() < deadline) {
+    try {
+      const value = await probe();
+      if (value) return value;
+    } catch (error) {
+      last = error;
+    }
+    await sleep(interval);
+  }
+  throw new Error(
+    `Timed out waiting for ${label}${last ? `: ${String(last)}` : ""}`,
+  );
+}
+
+async function freePort() {
+  return new Promise<number>((resolvePort, reject) => {
+    const server = createHttpServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close((error) => (error ? reject(error) : resolvePort(port)));
+    });
+  });
+}
+
+type CdpResponse = {
+  id: number;
+  result?: Record<string, unknown>;
+  error?: { message: string };
+};
+class Cdp {
+  ws: WebSocket;
+  nextId = 0;
+  pending = new Map<number, (value: CdpResponse) => void>();
+  constructor(url: string) {
+    this.ws = new WebSocket(url);
+    this.ws.addEventListener("message", (event) => {
+      const data = JSON.parse(String(event.data)) as CdpResponse;
+      if (typeof data.id !== "number") return;
+      const done = this.pending.get(data.id);
+      if (!done) return;
+      this.pending.delete(data.id);
+      done(data);
+    });
+  }
+  ready() {
+    return new Promise<void>((resolveReady, reject) => {
+      if (this.ws.readyState === WebSocket.OPEN) return resolveReady();
+      this.ws.addEventListener("open", () => resolveReady(), { once: true });
+      this.ws.addEventListener("error", () => reject(new Error("CDP error")), {
+        once: true,
+      });
+    });
+  }
+  send(method: string, params: Record<string, unknown> = {}) {
+    const id = ++this.nextId;
+    return new Promise<Record<string, unknown>>((resolveSend, reject) => {
+      this.pending.set(id, (response) => {
+        if (response.error) reject(new Error(response.error.message));
+        else resolveSend(response.result ?? {});
+      });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async eval<T>(expression: string): Promise<T> {
+    const result = await this.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    const exception = result.exceptionDetails as
+      { exception?: { description?: string }; text?: string } | undefined;
+    if (exception)
+      throw new Error(
+        "Page evaluate failed: " +
+          (exception.exception?.description ?? exception.text ?? "unknown") +
+          "\n" +
+          expression.slice(0, 200),
+      );
+    return (result.result as { value?: T } | undefined)?.value as T;
+  }
+  close() {
+    try {
+      this.ws.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+const mime: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json",
+  ".wasm": "application/wasm",
+};
+
+function clickButtonIn(cdp: Cdp, scope: string, text: string) {
+  return cdp.eval<boolean>(`(() => {
+    const root = ${scope ? `document.querySelector(${JSON.stringify(scope)})` : "document"};
+    if (!root) return false;
+    const button = [...root.querySelectorAll("button")].find(
+      (item) => item.offsetParent !== null && item.textContent.trim() === ${JSON.stringify(text)},
+    );
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+}
+function clickButton(cdp: Cdp, text: string) {
+  return clickButtonIn(cdp, "", text);
+}
+function bodyIncludes(cdp: Cdp, text: string) {
+  return cdp.eval<boolean>(
+    `document.body.innerText.includes(${JSON.stringify(text)})`,
+  );
+}
+
+async function main() {
+  const schema = "arg_browser_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({ options: "-c search_path=" + schema });
+  const workRoot = await mkdtemp(join(tmpdir(), "arg-browser-"));
+  const profile = join(workRoot, "chrome-profile");
+  const screenshots = resolve(root, "tmp/browser-acceptance");
+  await mkdir(profile, { recursive: true });
+  await mkdir(screenshots, { recursive: true });
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let staticServer: ReturnType<typeof createHttpServer> | undefined;
+  let chrome: ChildProcess | undefined;
+  let cdp: Cdp | undefined;
+  let online = true;
+  let holdNextSave: { promise: Promise<void>; entered: () => void } | null =
+    null;
+
+  try {
+    await pool.query("create schema " + schema);
+    app = await createApp(pool);
+    await fixture(pool);
+    await pool.query(
+      "insert into wechat_issuer(app) values('mini') on conflict do nothing",
+    );
+    await pool.query(
+      "update people set wechat='mini:teacher', display='王老师' where id='teacher'",
+    );
+    await pool.query(
+      "update people set wechat='mini:other', display='李同学' where id='other'",
+    );
+    for (const [actor, token] of [
+      ["teacher", "mp-teacher"],
+      ["other", "mp-other"],
+      ["demo-student", "mp-demo-student"],
+    ]) {
+      await pool.query(
+        `insert into sessions(digest,actor,expires,channel) values($1,$2,now()+interval '2 hours','wechat')
+         on conflict(digest) do update set expires=excluded.expires,channel='wechat'`,
+        [digest(token!), actor],
+      );
+    }
+    await app.listen(0, "127.0.0.1");
+    const nestUrl = await app.getUrl();
+    const nestPort = Number(new URL(nestUrl).port);
+    const api = async (
+      path: string,
+      token?: string,
+      body?: unknown,
+      method?: string,
+    ) => {
+      const res = await originalFetch(nestUrl + path, {
+        method: method ?? (body === undefined ? "GET" : "POST"),
+        headers: {
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await res.text();
+      assert.ok(
+        res.status === 200 || res.status === 201,
+        `${path} ${res.status} ${text.slice(0, 200)}`,
+      );
+      return text ? JSON.parse(text) : null;
+    };
+    const teacherDoc = await api("/documents", "mp-teacher", {
+      document: {
+        ...labor,
+        metadata: { ...labor.metadata, title: "浏览器验收文书" },
+      },
+    });
+    await api("/documents", "mp-other", {
+      document: {
+        ...labor,
+        metadata: { ...labor.metadata, title: "他人文书" },
+      },
+    });
+    // Make one historical member visible for the share dialog.
+    await api("/invitations/demo/accept", "mp-demo-student", {});
+    // Seed a teaching task with one submitted student for the browser UI check.
+    const teachingTask = await api("/tasks", "mp-teacher", {
+      title: "浏览器教学任务",
+      teaching: { feedback: "manual", record: true },
+      materials: [
+        {
+          from: {
+            library: teacherDoc.documentId,
+            version: teacherDoc.versionId,
+          },
+        },
+      ],
+    });
+    const teachingInvite = await api(
+      `/tasks/${teachingTask.id}/invitations`,
+      "mp-teacher",
+      {
+        items: teachingTask.items,
+        targets: [{ actor: "other", duty: "student" }],
+      },
+    );
+    const teachingAccepted = await api(
+      `/invitations/${teachingInvite[0].id}/accept`,
+      "mp-other",
+      {},
+    );
+    await api(
+      `/assignments/${teachingAccepted.assignments[0].id}/submissions`,
+      "mp-other",
+      {
+        operationId: "browser-teaching-submit",
+        versionId: teachingAccepted.assignments[0].versionId,
+      },
+    );
+
+    // Static server: built workbench + /api proxy + OAuth callback page.
+    const server = createHttpServer(async (req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname === "/callback") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end("<html><body>OAuth callback</body></html>");
+        return;
+      }
+      if (url.pathname.startsWith("/api/")) {
+        if (!online) {
+          req.socket.destroy();
+          return;
+        }
+        const targetPath = url.pathname.slice(4) + url.search;
+        const hold =
+          holdNextSave &&
+          req.method === "POST" &&
+          /^\/documents\/[^/]+\/versions$/.test(targetPath)
+            ? holdNextSave
+            : null;
+        if (hold) holdNextSave = null;
+        const target = httpRequest(
+          {
+            host: "127.0.0.1",
+            port: nestPort,
+            path: targetPath,
+            method: req.method,
+            headers: { ...req.headers, host: `127.0.0.1:${nestPort}` },
+          },
+          async (upstream) => {
+            if (hold) {
+              const chunks: Buffer[] = [];
+              for await (const chunk of upstream) chunks.push(chunk as Buffer);
+              const body = Buffer.concat(chunks);
+              const headers = { ...upstream.headers };
+              delete headers["transfer-encoding"];
+              headers["content-length"] = String(body.length);
+              hold.entered();
+              await hold.promise;
+              res.writeHead(upstream.statusCode ?? 502, headers);
+              res.end(body);
+            } else {
+              res.writeHead(upstream.statusCode ?? 502, upstream.headers);
+              upstream.pipe(res);
+            }
+          },
+        );
+        target.on("error", () => req.socket.destroy());
+        req.pipe(target);
+        return;
+      }
+      const relative = decodeURIComponent(
+        url.pathname === "/" ? "/index.html" : url.pathname,
+      );
+      const file = resolve(distDir, "." + relative);
+      if (!file.startsWith(distDir)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      try {
+        const data = await readFile(file);
+        res.writeHead(200, {
+          "Content-Type": mime[extname(file)] ?? "application/octet-stream",
+        });
+        res.end(data);
+      } catch {
+        const data = await readFile(resolve(distDir, "index.html"));
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(data);
+      }
+    });
+    staticServer = server;
+    await new Promise<void>((ready) =>
+      server.listen(0, "127.0.0.1", () => ready()),
+    );
+    const address = server.address();
+    const appPort = typeof address === "object" && address ? address.port : 0;
+    const appUrl = `http://127.0.0.1:${appPort}`;
+
+    const debugPort = await freePort();
+    chrome = spawn(
+      chromePath,
+      [
+        "--headless=new",
+        `--remote-debugging-port=${debugPort}`,
+        `--user-data-dir=${profile}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-gpu",
+        "--disable-extensions",
+        "--window-size=1440,900",
+        "about:blank",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const target = await waitFor(
+      "Chrome page target",
+      async () => {
+        try {
+          const res = await originalFetch(
+            `http://127.0.0.1:${debugPort}/json/list`,
+          );
+          if (!res.ok) return null;
+          const list = (await res.json()) as Array<{
+            type: string;
+            webSocketDebuggerUrl?: string;
+          }>;
+          return list.find(
+            (item) => item.type === "page" && item.webSocketDebuggerUrl,
+          );
+        } catch {
+          return null;
+        }
+      },
+      20000,
+    );
+    cdp = new Cdp(target.webSocketDebuggerUrl!);
+    await cdp.ready();
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+
+    const navigate = async (url: string) => {
+      await cdp!.send("Page.navigate", { url });
+    };
+    const capture = async (name: string) => {
+      try {
+        const value = (await cdp!.send("Page.captureScreenshot", {
+          format: "png",
+        })) as { data?: string };
+        if (value.data)
+          await writeFile(
+            resolve(screenshots, name + ".png"),
+            Buffer.from(value.data, "base64"),
+          );
+      } catch {
+        /* optional */
+      }
+    };
+    const mcpTool = async (token: string, name: string, args: unknown) => {
+      const res = await originalFetch(nestUrl + "/mcp", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      const text = await res.text();
+      assert.equal(res.status, 200, text.slice(0, 200));
+      const parsed = JSON.parse(text);
+      assert.ok(
+        !parsed.result?.isError,
+        `${name}: ${JSON.stringify(parsed.result?.structuredContent)}`,
+      );
+      return parsed.result.structuredContent as Record<string, unknown>;
+    };
+    const newDeviceRow = async (known: Set<string>, client: string) =>
+      waitFor(
+        "device login row",
+        async () => {
+          const rows = (
+            await pool.query<{ id: string }>(
+              "select id from device_logins where client=$1 and phone is null order by expires desc",
+              [client],
+            )
+          ).rows;
+          return rows.find((row) => !known.has(row.id));
+        },
+        8000,
+      );
+    const knownDeviceIds = async () =>
+      new Set(
+        (
+          await pool.query<{ id: string }>("select id from device_logins")
+        ).rows.map((row) => row.id),
+      );
+
+    console.log("1. 未登录首页与内置体验");
+    await navigate(appUrl + "/");
+    await waitFor("landing", () => bodyIncludes(cdp!, "法律论证工作台"));
+    const landing = await cdp.eval<string>("document.body.innerText");
+    assert.ok(landing.includes("微信扫码登录"));
+    assert.ok(landing.includes("体验内置劳务合同纠纷案例"));
+    const beforeTrial = await knownDeviceIds();
+    // Trial opens without login and never becomes a formal document.
+    await cdp.eval(`document.querySelector(".landing-try").click()`);
+    await waitFor("trial mode", () => bodyIncludes(cdp!, "体验模式"));
+    assert.ok(await bodyIncludes(cdp, "修改仅保留在当前会话"));
+    await capture("01-trial");
+    await cdp.eval(`document.querySelector(".trial-brand").click()`);
+    await waitFor("back to landing", () =>
+      bodyIncludes(cdp!, "法律论证工作台"),
+    );
+    assert.equal((await knownDeviceIds()).size, beforeTrial.size);
+
+    console.log("2. 真实浏览器 OAuth 授权页与 MCP 业务准备");
+    const verifier = "browser-verifier-" + "a".repeat(43);
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const registeredRes = await originalFetch(nestUrl + "/oauth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "浏览器验收应用",
+        redirect_uris: [appUrl + "/callback"],
+      }),
+    });
+    assert.equal(registeredRes.status, 201);
+    const client = (await registeredRes.json()) as { client_id: string };
+    const state = "browser-state-1";
+    const authorize = new URL(nestUrl + "/oauth/authorize");
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: appUrl + "/callback",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      scope: "arg:read arg:write",
+      resource: nestUrl + "/mcp",
+      state,
+    }).toString();
+    const beforeOAuth = await knownDeviceIds();
+    await navigate(authorize.toString());
+    await waitFor("oauth page", () => bodyIncludes(cdp!, "授权应用访问 ARG"));
+    const oauthDevice = await newDeviceRow(beforeOAuth, "web");
+    await api(`/sessions/device/${oauthDevice.id}/decision`, "mp-teacher", {
+      decision: "approve",
+    });
+    await waitFor(
+      "oauth consent",
+      () =>
+        cdp!.eval<boolean>(
+          `!document.getElementById("consent-panel")?.classList.contains("hidden")`,
+        ),
+      12000,
+    );
+    const oauthText = await cdp.eval<string>("document.body.innerText");
+    assert.ok(oauthText.includes("浏览器验收应用"));
+    assert.ok(oauthText.includes("arg:read"));
+    assert.ok(oauthText.includes("arg:write"));
+    assert.ok(oauthText.includes("王老师"));
+    await capture("02-oauth-authorize");
+    await cdp.eval(`document.getElementById("approve").click()`);
+    await waitFor(
+      "oauth callback redirect",
+      async () => {
+        const href = await cdp!.eval<string>("location.href");
+        return href.startsWith(appUrl + "/callback");
+      },
+      8000,
+    );
+    const callbackUrl = new URL(await cdp.eval<string>("location.href"));
+    assert.equal(callbackUrl.searchParams.get("state"), state);
+    const code = callbackUrl.searchParams.get("code")!;
+    const tokenRes = await originalFetch(nestUrl + "/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: client.client_id,
+        redirect_uri: appUrl + "/callback",
+        code_verifier: verifier,
+        resource: nestUrl + "/mcp",
+      }),
+    });
+    assert.equal(tokenRes.status, 200);
+    const mcpTokens = (await tokenRes.json()) as { access_token: string };
+    const preview = await mcpTool(
+      mcpTokens.access_token,
+      "preview_document_edits",
+      {
+        library: teacherDoc.documentId,
+        baseVersion: teacherDoc.versionId,
+        operations: [
+          {
+            op: "add_annotation",
+            id: "agent-extra",
+            span: [0, 1],
+            label: "SM",
+          },
+        ],
+      },
+    );
+    const appliedBatch = await mcpTool(
+      mcpTokens.access_token,
+      "apply_document_edits",
+      { previewId: preview.previewId, operationId: "browser-agent-1" },
+    );
+    assert.ok(appliedBatch.batchId);
+    const confirmTask = await mcpTool(mcpTokens.access_token, "create_task", {
+      operationId: "browser-confirm-1",
+      title: "浏览器确认任务",
+      type: "research",
+      materials: [
+        { library: teacherDoc.documentId, version: teacherDoc.versionId },
+      ],
+    });
+    assert.equal(confirmTask.status, "confirmation_required");
+    const denyTask = await mcpTool(mcpTokens.access_token, "create_task", {
+      operationId: "browser-deny-1",
+      title: "浏览器拒绝任务",
+      type: "research",
+      materials: [
+        { library: teacherDoc.documentId, version: teacherDoc.versionId },
+      ],
+    });
+    assert.equal(denyTask.status, "confirmation_required");
+
+    console.log("3. 浏览器微信扫码登录与个人中心");
+    await navigate(appUrl + "/");
+    await waitFor("landing 2", () => bodyIncludes(cdp!, "法律论证工作台"));
+    const beforeLogin = await knownDeviceIds();
+    await cdp.eval(`document.querySelector(".landing-login").click()`);
+    await waitFor("login dialog", () => bodyIncludes(cdp!, "发起微信确认"));
+    await clickButton(cdp, "发起微信确认");
+    const webDevice = await newDeviceRow(beforeLogin, "web");
+    await api(`/sessions/device/${webDevice.id}/decision`, "mp-teacher", {
+      decision: "approve",
+    });
+    await waitFor(
+      "workspace logged in",
+      async () =>
+        (await bodyIncludes(cdp!, "我的文书")) &&
+        (await bodyIncludes(cdp!, "王老师")),
+      12000,
+    );
+    await capture("03-workspace");
+    await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor(
+      "profile page",
+      async () =>
+        (await bodyIncludes(cdp!, "个人资料")) &&
+        (await bodyIncludes(cdp!, "浏览器验收应用")),
+    );
+    // Confirm and deny pending agent actions with readable app identity.
+    const confirmCard = await cdp.eval<boolean>(`(() => {
+      const card = [...document.querySelectorAll(".confirm-card")].find(
+        (item) => item.textContent.includes("浏览器确认任务"),
+      );
+      if (!card || !card.textContent.includes("浏览器验收应用")) return false;
+      const button = [...card.querySelectorAll("button")].find((item) => item.textContent.trim() === "确认执行");
+      button.click();
+      return true;
+    })()`);
+    assert.ok(confirmCard);
+    await waitFor("confirmation applied", () =>
+      bodyIncludes(cdp!, "已确认并执行该操作"),
+    );
+    const denyCard = await cdp.eval<boolean>(`(() => {
+      const card = [...document.querySelectorAll(".confirm-card")].find(
+        (item) => item.textContent.includes("浏览器拒绝任务"),
+      );
+      if (!card) return false;
+      const button = [...card.querySelectorAll("button")].find((item) => item.textContent.trim() === "拒绝");
+      button.click();
+      return true;
+    })()`);
+    assert.ok(denyCard);
+    await waitFor("confirmation denied", () =>
+      bodyIncludes(cdp!, "已拒绝该操作"),
+    );
+    const tasksAfterConfirm = await api("/tasks", "mp-teacher");
+    assert.ok(
+      tasksAfterConfirm.some(
+        (row: { title: string }) => row.title === "浏览器确认任务",
+      ),
+    );
+    assert.ok(
+      !tasksAfterConfirm.some(
+        (row: { title: string }) => row.title === "浏览器拒绝任务",
+      ),
+    );
+    await capture("04-profile-confirmations");
+
+    console.log("4. 文书列表、复制、Agent 批次与撤销");
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的文书"]').click()`,
+    );
+    await waitFor("library", () => bodyIncludes(cdp!, "浏览器验收文书"));
+    // Normal connection stays quiet (no boastful online status).
+    const libraryText = await cdp.eval<string>("document.body.innerText");
+    for (const term of ["已连接网络", "正常联网", "网络正常"])
+      assert.ok(!libraryText.includes(term));
+    // Copy document from row menu.
+    const beforeDocs = (await api("/documents", "mp-teacher")).length;
+    await cdp.eval(`(() => {
+      const row = [...document.querySelectorAll(".resource-row.doc-row")].find(
+        (item) => item.textContent.includes("浏览器验收文书"),
+      );
+      row.querySelector(".row-menu-btn").click();
+    })()`);
+    await waitFor("row menu", () => bodyIncludes(cdp!, "复制文书"));
+    await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll(".row-menu .menu-item")].find(
+        (el) => el.textContent.includes("复制文书"),
+      );
+      item.click();
+    })()`);
+    await waitFor("copy dialog", () =>
+      bodyIncludes(cdp!, "来源：浏览器验收文书"),
+    );
+    assert.ok(await clickButtonIn(cdp, ".dialog", "复制文书"));
+    await waitFor(
+      "copied document",
+      async () =>
+        (await api("/documents", "mp-teacher")).length === beforeDocs + 1,
+      8000,
+    );
+    // Open document and inspect/undo the agent batch in unified version history.
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的文书"]').click()`,
+    );
+    await waitFor("library after copy", () =>
+      bodyIncludes(cdp!, "浏览器验收文书"),
+    );
+    await cdp.eval(`(() => {
+      const row = [...document.querySelectorAll(".resource-row.doc-row")].find(
+        (item) => item.querySelector(".resource-title strong")?.textContent.trim() === "浏览器验收文书",
+      );
+      row.querySelector(".resource-title").click();
+    })()`);
+    await waitFor("editor", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('button[aria-label="版本历史"]'))`,
+      ),
+    );
+    await cdp.eval(
+      `document.querySelector('button[aria-label="版本历史"]').click()`,
+    );
+    await waitFor(
+      "version history batch",
+      async () =>
+        (await bodyIncludes(cdp!, "浏览器验收应用")) &&
+        (await bodyIncludes(cdp!, "应用修改")) &&
+        (await bodyIncludes(cdp!, "新增 1 个命题")),
+    );
+    await cdp.eval(
+      `document.querySelector(".version-batch details summary")?.click()`,
+    );
+    await waitFor("batch changes visible", () =>
+      bodyIncludes(cdp!, "新增命题"),
+    );
+    await capture("05-version-history-batch");
+    assert.ok(await clickButton(cdp, "撤销该批修改"));
+    await waitFor("batch undone", () => bodyIncludes(cdp!, "已撤销该批修改"));
+    const afterUndo = await waitFor(
+      "annotations restored",
+      async () => {
+        const doc = await api(
+          `/documents/${teacherDoc.documentId}`,
+          "mp-teacher",
+        );
+        return doc.document.annotations.length === labor.annotations.length
+          ? doc
+          : null;
+      },
+      8000,
+    );
+    assert.ok(afterUndo.history.length >= 3);
+    await cdp.eval(
+      `document.querySelector('.dialog .icon-btn[aria-label="关闭"]').click()`,
+    );
+
+    console.log("5. 保存中的二次编辑与断网暂存/刷新恢复");
+    // Race: hold the first save response after the server committed, edit again.
+    let entered!: () => void;
+    let release!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    holdNextSave = { promise: gate, entered };
+    await cdp.eval(
+      `document.querySelector('button[title="修订原文"]').click()`,
+    );
+    await waitFor("editable 1", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".source-editable"))`),
+    );
+    await cdp.eval(`(() => {
+      const el = document.querySelector(".source-editable");
+      el.textContent = (el.textContent || "") + "【浏览器首次】";
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "【浏览器首次】" }));
+    })()`);
+    assert.ok(await clickButton(cdp, "应用修订"));
+    await Promise.race([
+      enteredPromise,
+      sleep(8000).then(() => {
+        throw new Error("First save request did not arrive");
+      }),
+    ]);
+    await cdp.eval(
+      `document.querySelector('button[title="修订原文"]').click()`,
+    );
+    await waitFor("editable 2", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".source-editable"))`),
+    );
+    await cdp.eval(`(() => {
+      const el = document.querySelector(".source-editable");
+      el.textContent = (el.textContent || "") + "【浏览器二次】";
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "【浏览器二次】" }));
+    })()`);
+    assert.ok(await clickButton(cdp, "应用修订"));
+    release();
+    await waitFor(
+      "second edit saved after late response",
+      async () => {
+        const doc = await api(
+          `/documents/${teacherDoc.documentId}`,
+          "mp-teacher",
+        );
+        return (
+          doc.document.source.text.includes("【浏览器首次】") &&
+          doc.document.source.text.includes("【浏览器二次】")
+        );
+      },
+      12000,
+    );
+    await capture("06-after-race");
+
+    // Offline edit: status message only after real IndexedDB write.
+    online = false;
+    server.closeAllConnections?.();
+    await cdp.eval(
+      `document.querySelector('button[title="修订原文"]').click()`,
+    );
+    await waitFor("editable offline", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".source-editable"))`),
+    );
+    await cdp.eval(`(() => {
+      const el = document.querySelector(".source-editable");
+      el.textContent = (el.textContent || "") + "【浏览器离线】";
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "【浏览器离线】" }));
+    })()`);
+    assert.ok(await clickButton(cdp, "应用修订"));
+    await waitFor(
+      "offline staged in browser",
+      () => bodyIncludes(cdp!, "网络已断开，修改已暂存，联网后自动同步"),
+      12000,
+    );
+    const stored = await cdp.eval<
+      Array<{
+        latestDocument?: { source?: { text?: string } };
+        document: { source?: { text?: string } };
+      }>
+    >(`new Promise((resolve, reject) => {
+      const request = indexedDB.open("arg-workbench-temporary", 2);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const all = db.transaction("pendingRecords").objectStore("pendingRecords").getAll();
+        all.onerror = () => reject(all.error);
+        all.onsuccess = () => {
+          db.close();
+          resolve(all.result.map((row) => row.record));
+        };
+      };
+    })`);
+    assert.ok(
+      stored.some((record) =>
+        (record.latestDocument?.source?.text ?? "").includes("【浏览器离线】"),
+      ),
+      "latest offline edit was not stored in IndexedDB",
+    );
+    await capture("07-offline-staged");
+    // Logout confirmation blocks while unsaved staged edits exist.
+    await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("profile offline", () => bodyIncludes(cdp!, "退出登录"));
+    await clickButton(cdp, "退出登录");
+    await waitFor("logout confirm", () =>
+      bodyIncludes(cdp!, "还有尚未同步的修改"),
+    );
+    await clickButton(cdp, "取消");
+    await waitFor(
+      "confirm closed",
+      async () => !(await bodyIncludes(cdp!, "还有尚未同步的修改")),
+    );
+    assert.ok(await bodyIncludes(cdp, "王老师"));
+    // Reload the page with network restored: same account resumes from
+    // sessionStorage + IndexedDB and reconciles the staged edit.
+    online = true;
+    await cdp.send("Page.reload");
+    await waitFor(
+      "workspace after reload",
+      async () =>
+        (await bodyIncludes(cdp!, "我的文书")) &&
+        (await bodyIncludes(cdp!, "王老师")),
+      15000,
+    );
+    await waitFor(
+      "offline edit synced after reload",
+      async () => {
+        const doc = await api(
+          `/documents/${teacherDoc.documentId}`,
+          "mp-teacher",
+        );
+        return doc.document.source.text.includes("【浏览器离线】") ? doc : null;
+      },
+      12000,
+    );
+    await waitFor(
+      "IndexedDB pending cleared",
+      () =>
+        cdp!.eval<boolean>(`new Promise((resolve) => {
+          const request = indexedDB.open("arg-workbench-temporary", 2);
+          request.onsuccess = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains("pendingRecords")) { db.close(); resolve(true); return; }
+            const all = db.transaction("pendingRecords").objectStore("pendingRecords").getAll();
+            all.onsuccess = () => { const left = all.result.length; db.close(); resolve(left === 0); };
+            all.onerror = () => { db.close(); resolve(false); };
+          };
+          request.onerror = () => resolve(false);
+        })`),
+      8000,
+    );
+    await capture("08-reloaded-synced");
+
+    console.log("6. 新建任务确认与分享步骤");
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的文书"]').click()`,
+    );
+    await waitFor("library for task create", () =>
+      bodyIncludes(cdp!, "浏览器验收文书"),
+    );
+    await cdp.eval(`document.querySelector(".fab").click()`);
+    await waitFor("create menu", () => bodyIncludes(cdp!, "新建任务"));
+    await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll(".create-menu-item")].find(
+        (el) => el.textContent.includes("新建任务"),
+      );
+      item.click();
+    })()`);
+    await waitFor("task dialog", () => bodyIncludes(cdp!, "新建任务"));
+    await cdp.eval(`(() => {
+      const input = document.querySelector('input[placeholder="任务名称"]');
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      set.call(input, "浏览器新建任务");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const option = document.querySelector(".task-doc-option input");
+      option.click();
+    })()`);
+    await waitFor("task can create", () =>
+      cdp!.eval<boolean>(
+        `!(document.querySelector(".task-create-dialog .dialog-actions .primary")?.disabled ?? true)`,
+      ),
+    );
+    assert.ok(await clickButton(cdp, "创建任务"));
+    await waitFor("task preview", () => bodyIncludes(cdp!, "确认创建任务"));
+    await capture("09-task-preview");
+    assert.ok(await clickButton(cdp, "确认创建"));
+    await waitFor(
+      "task created and share step",
+      async () =>
+        (await bodyIncludes(cdp!, "任务已创建")) &&
+        (await bodyIncludes(cdp!, "微信扫码分享")),
+      12000,
+    );
+    // Share section auto-loads code/link for a non-targeted task.
+    await waitFor(
+      "share code ready",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector('img[alt="ARG 小程序分享码"]'))`,
+        ),
+      8000,
+    );
+    const createdTasks = await api("/tasks", "mp-teacher");
+    const createdTask = createdTasks.find(
+      (row: { title: string }) => row.title === "浏览器新建任务",
+    );
+    assert.ok(createdTask);
+    // Loading the creator QR alone must not create an open invitation.
+    assert.deepEqual(
+      await api(`/tasks/${createdTask.id}/invitations`, "mp-teacher"),
+      [],
+    );
+    await waitFor("history member picker", () =>
+      bodyIncludes(cdp!, "demo-student"),
+    );
+    await capture("10-task-share");
+    assert.ok(await clickButton(cdp, "复制邀请链接"));
+    await waitFor(
+      "explicit open invitation created",
+      async () =>
+        (await api(`/tasks/${createdTask.id}/invitations`, "mp-teacher"))
+          .length === 1,
+      8000,
+    );
+    await waitFor(
+      "link action finished",
+      async () =>
+        (await bodyIncludes(cdp!, "复制分享链接")) ||
+        (await bodyIncludes(cdp!, "无法自动复制")),
+      8000,
+    );
+    await capture("10b-task-open-link");
+    assert.ok(await clickButton(cdp, "完成"));
+
+    console.log("7. 学情统计与针对性练习入口");
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的任务"]').click()`,
+    );
+    await waitFor("tasks page", () => bodyIncludes(cdp!, "浏览器教学任务"));
+    await cdp.eval(
+      `document.querySelector('button[aria-label="打开任务 浏览器教学任务"]').click()`,
+    );
+    await waitFor("task detail teaching", () => bodyIncludes(cdp!, "教学管理"));
+    await waitFor("learning query button", () =>
+      bodyIncludes(cdp!, "筛选当前阶段学情"),
+    );
+    assert.ok(await clickButton(cdp, "筛选当前阶段学情"));
+    const learningRow = await waitFor(
+      "learning row",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const dialog = document.querySelector(".task-detail-dialog");
+          if (!dialog) return false;
+          return [...dialog.querySelectorAll("li")].some(
+            (item) =>
+              item.textContent.includes("李同学") &&
+              item.textContent.includes("已提交") &&
+              [...item.querySelectorAll("button")].some(
+                (button) => button.textContent.trim() === "布置练习",
+              ),
+          );
+        })()`),
+      12000,
+    );
+    assert.ok(learningRow);
+    await capture("11-teaching-learning");
+    const exerciseEntry = await cdp.eval<boolean>(`(() => {
+      const dialog = document.querySelector(".task-detail-dialog");
+      const row = [...dialog.querySelectorAll("li")].find(
+        (item) => item.textContent.includes("李同学") && item.textContent.includes("已提交"),
+      );
+      if (!row) return false;
+      const button = [...row.querySelectorAll("button")].find(
+        (item) => item.textContent.trim() === "布置练习",
+      );
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.ok(exerciseEntry, "targeted exercise entry missing");
+    const prefilled = await waitFor(
+      "targeted exercise dialog prefilled",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const dialog = document.querySelector(".task-create-dialog");
+          if (!dialog) return false;
+          const input = dialog.querySelector('input[placeholder="任务名称"]');
+          const teaching = dialog.querySelector('input[type="radio"][value="teaching"]');
+          return input?.value === "再练习" && Boolean(teaching?.checked);
+        })()`),
+      8000,
+    );
+    assert.ok(prefilled, "targeted exercise dialog not prefilled");
+    await capture("12-targeted-exercise-prefill");
+    await cdp.eval(
+      `document.querySelector('.task-create-dialog .dialog-head .icon-btn').click()`,
+    );
+
+    console.log("8. 连接应用撤销、窄窗口与键盘");
+    await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("profile for revoke", () =>
+      bodyIncludes(cdp!, "浏览器验收应用"),
+    );
+    await cdp.eval(`(() => {
+      const card = [...document.querySelectorAll(".connection-card")].find(
+        (item) => item.textContent.includes("浏览器验收应用"),
+      );
+      const button = [...card.querySelectorAll("button")].find((item) => item.textContent.trim() === "撤销");
+      button.click();
+    })()`);
+    await waitFor("revoke confirm", () => bodyIncludes(cdp!, "确认撤销"));
+    await clickButton(cdp, "确认撤销");
+    await waitFor("connection revoked", () =>
+      bodyIncludes(cdp!, "已撤销该应用的访问权限"),
+    );
+    const revokedPing = await originalFetch(nestUrl + "/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + mcpTokens.access_token,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    });
+    assert.equal(revokedPing.status, 401);
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 900,
+      height: 760,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await sleep(300);
+    const narrow = await cdp.eval<{ scroll: number; inner: number }>(
+      `({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth })`,
+    );
+    assert.ok(
+      narrow.scroll <= narrow.inner + 1,
+      `horizontal overflow at narrow width: ${JSON.stringify(narrow)}`,
+    );
+    await capture("13-narrow-window");
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    // Keyboard command path: Cmd+S shows a quiet notice for an unchanged doc.
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的文书"]').click()`,
+    );
+    await waitFor("library for keyboard", () =>
+      bodyIncludes(cdp!, "浏览器验收文书"),
+    );
+    await cdp.eval(`(() => {
+      const row = [...document.querySelectorAll(".resource-row.doc-row")].find(
+        (item) => item.querySelector(".resource-title strong")?.textContent.trim() === "浏览器验收文书",
+      );
+      row.querySelector(".resource-title").click();
+    })()`);
+    await waitFor("editor for keyboard", () => bodyIncludes(cdp!, "修订原文"));
+    await cdp.eval(
+      `document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true }))`,
+    );
+    await waitFor(
+      "shortcut notice",
+      () =>
+        bodyIncludes(cdp!, "当前内容已是已保存版本") ||
+        bodyIncludes(cdp!, "已保存当前版本"),
+    );
+    console.log("全部通过：真实浏览器验收");
+  } finally {
+    cdp?.close();
+    if (chrome && chrome.exitCode === null) {
+      chrome.kill("SIGTERM");
+      await Promise.race([
+        new Promise<void>((done) => chrome!.once("exit", () => done())),
+        sleep(3000).then(() => {
+          if (chrome && chrome.exitCode === null) chrome.kill("SIGKILL");
+        }),
+      ]);
+    }
+    if (staticServer)
+      await new Promise<void>((done) =>
+        staticServer!.close(() => done()),
+      ).catch(() => undefined);
+    if (app) await app.close().catch(() => undefined);
+    await pool
+      .query("drop schema if exists " + schema + " cascade")
+      .catch(() => undefined);
+    await pool.end().catch(() => undefined);
+    if (!process.env.KEEP_BROWSER_TMP)
+      await rm(workRoot, { recursive: true, force: true }).catch(
+        () => undefined,
+      );
+    else console.log("保留临时目录：" + workRoot);
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(
+    "✘ " +
+      (error instanceof Error ? (error.stack ?? error.message) : String(error)),
+  );
+  process.exit(1);
+});

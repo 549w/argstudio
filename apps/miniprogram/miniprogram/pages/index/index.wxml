@@ -1,121 +1,212 @@
-<!--index.wxml-->
-<view class="page">
-  <view class="hero">
-    <view class="brand-row">
-      <image
-        class="brand-mark"
-        src="/assets/arg-wechat.svg"
-        mode="aspectFit"
-      />
-      <view class="brand-text">
-        <view class="brand-name">ARG</view>
-        <view class="brand-sub">Argument Studio</view>
+<!--pages/index/index.wxml-->
+<template name="joinedTask">
+  <view class="card task-card {{ended ? 'task-card-ended' : ''}}" data-id="{{taskId}}" bind:tap="openTask">
+    <view class="card-pad">
+      <view class="row-top">
+        <view class="grow">
+          <view class="t-title">{{title}}</view>
+          <view class="t-sub task-meta">{{meta}}</view>
+        </view>
+        <view class="chip chip-{{statusTone}}">{{statusText}}</view>
       </view>
-    </view>
-    <view class="page-title">ARG 论证标注</view>
-    <view class="hero-copy">
-      接收任务邀请、确认接受，并随时查看参与任务与进度。
+      <view class="task-deadline" wx:if="{{!waiting}}">
+        <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
+        <text class="t-sub">{{deadlineText}}</text>
+        <text class="deadline-relative tone-{{deadlineTone}}">{{deadlineRelative}}</text>
+      </view>
+      <view class="t-sub waiting-note" wx:if="{{waiting}}">
+        已接受，正在等待创建者分派文书。分派后会在这里显示截止时间与提交状态。
+      </view>
+      <view class="task-rows" wx:if="{{rows.length > 0}}">
+        <view class="task-row" wx:for="{{rows}}" wx:for-item="row" wx:key="key">
+          <view class="grow">
+            <view class="row-wrap">
+              <text class="row-label">{{row.label}}</text>
+              <view class="chip chip-{{row.statusTone}}">{{row.statusText}}</view>
+            </view>
+            <view class="t-meta row-detail" wx:if="{{row.statusDetail}}">{{row.statusDetail}}</view>
+            <view class="t-meta">{{row.deadline.text}} · {{row.deadline.relative}}</view>
+          </view>
+          <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+        </view>
+      </view>
     </view>
   </view>
+</template>
 
-  <view class="card">
-    <view class="detail-row">
-      <view class="detail-label">当前身份</view>
-      <view class="detail-value {{identityFailed ? 'error-text' : ''}}">
-        {{identity}}
-      </view>
-    </view>
-    <view class="detail-row">
-      <view class="detail-label">服务地址</view>
-      <view class="detail-value">{{envLabel}}</view>
-    </view>
-  </view>
-
-  <view class="card" wx:if="{{invitationsState !== 'idle'}}">
-    <view class="card-head">
-      <view class="card-title">待接受的邀请</view>
-      <view class="card-meta" wx:if="{{invitationsState === 'ready'}}">
-        {{invitations.length}} 条
-      </view>
-    </view>
-    <view class="loading-box" wx:if="{{invitationsState === 'loading'}}">
-      <t-loading
-        theme="circular"
-        size="32rpx"
-        text="正在加载待接受的邀请…"
-      />
-    </view>
-    <view class="card-pad" wx:if="{{invitationsState === 'failed'}}">
-      <view class="error-text">{{invitationsError}}</view>
-      <view class="card-action">
-        <t-button variant="outline" block bind:tap="retryInvitations">
-          重新加载邀请
-        </t-button>
-      </view>
-    </view>
-    <block wx:if="{{invitationsState === 'ready' && invitations.length > 0}}">
-      <t-cell-group>
-        <t-cell
-          wx:for="{{invitations}}"
-          wx:key="id"
-          title="{{item.title}}"
-          description="{{item.description}}"
-          t-class-note="invitation-action"
-          note="查看"
-          arrow
-          hover
-          data-id="{{item.id}}"
-          bind:click="openInvitation"
-        />
-      </t-cell-group>
-    </block>
+<view class="page tasks-page">
+  <view class="segmented" aria-role="tablist" wx:if="{{state === 'ready'}}">
     <view
-      wx:if="{{invitationsState === 'ready' && invitations.length === 0}}"
-      class="empty-state"
+      class="segment {{activeSegment === 'joined' ? 'segment-active' : ''}}"
+      data-segment="joined"
+      bind:tap="switchSegment"
     >
-      暂无待接受的邀请。
+      我参与的<text class="segment-count" wx:if="{{joinedCount > 0}}">{{joinedCount}}</text>
+    </view>
+    <view
+      class="segment {{activeSegment === 'created' ? 'segment-active' : ''}}"
+      data-segment="created"
+      bind:tap="switchSegment"
+    >
+      我创建的<text class="segment-count" wx:if="{{createdCount > 0}}">{{createdCount}}</text>
     </view>
   </view>
 
-  <view class="notice-warn" wx:if="{{noticeHint}}">{{noticeHint}}</view>
-
-  <view class="actions">
-    <t-button
-      wx:if="{{needsLogin}}"
-      theme="primary"
-      block
-      loading="{{busy}}"
-      disabled="{{busy}}"
-      bind:tap="login"
-    >
-      微信登录
-    </t-button>
-    <t-button
-      wx:if="{{!needsLogin && !mock && !identityFailed}}"
-      variant="text"
-      block
-      disabled="{{busy}}"
-      bind:tap="logout"
-    >
-      退出登录 / 切换账号
-    </t-button>
-    <t-button
-      wx:if="{{identityFailed && !needsLogin}}"
-      variant="outline"
-      block
-      bind:tap="retryIdentity"
-    >
-      重试读取身份
-    </t-button>
-    <t-button theme="primary" block bind:tap="openAssignments">
-      我参与的任务
-    </t-button>
-    <t-button variant="outline" block bind:tap="openNotifications">
-      站内通知{{unread > 0 ? '（' + unread + ' 条未读）' : ''}}
-    </t-button>
+  <view class="banner banner-warn" wx:if="{{noticeHint}}">
+    <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+    <view class="grow">{{noticeHint}}</view>
   </view>
 
-  <view class="hint">
-    小程序用于接收邀请、确认接受和查看进度。标注、提交与裁定请在电脑端用同一账号继续。
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/user.svg" />
+    <view class="state-title">登录后查看你的任务</view>
+    <view class="state-copy">
+      通过微信登录，接收好友或群聊发来的任务邀请，随时查看任务进度与通知。
+    </view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        loading="{{loginBusy}}"
+        disabled="{{loginBusy}}"
+        bind:tap="login"
+      >
+        微信登录
+      </t-button>
+    </view>
   </view>
+
+  <view class="loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在加载任务…" />
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">暂时无法读取任务</view>
+    <view class="state-copy">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">重新加载</t-button>
+    </view>
+  </view>
+
+  <block wx:if="{{state === 'ready'}}">
+    <view class="banner banner-info" wx:if="{{refreshFailed}}">
+      <view class="grow">暂时无法刷新，当前显示的是上次结果。{{refreshFailed}}</view>
+      <view class="banner-action" bind:tap="retry">重试</view>
+    </view>
+    <view class="refreshing-line" wx:if="{{refreshing}}">
+      <t-loading theme="circular" size="26rpx" />
+      <text>正在刷新…</text>
+    </view>
+
+    <block wx:if="{{activeSegment === 'joined'}}">
+      <view wx:if="{{pending.length > 0}}">
+        <view class="section-title">
+          <text>待接受的邀请</text>
+          <text>{{pending.length}} 份</text>
+        </view>
+        <view
+          class="pending-card fade-in"
+          wx:for="{{pending}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bind:tap="openInvitation"
+        >
+          <view class="row-top">
+            <view class="grow">
+              <view class="row-wrap">
+                <view class="chip chip-brand">待接受</view>
+                <view class="chip chip-warning" wx:if="{{item.restricted}}">
+                  {{item.restrictedLabel}}
+                </view>
+              </view>
+              <view class="t-title pending-title">{{item.title}}</view>
+              <view class="t-sub">{{item.meta}}</view>
+            </view>
+            <image class="icon" src="/assets/icons/chevron-right-accent.svg" />
+          </view>
+          <view class="pending-foot" wx:if="{{item.deadlineText}}">
+            <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
+            <text class="t-sub">{{item.deadlineText}}</text>
+            <text class="deadline-relative tone-{{item.deadlineTone}}">{{item.deadlineRelative}}</text>
+          </view>
+          <view class="pending-foot t-muted" wx:if="{{item.failedText}}">
+            {{item.failedText}}
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{joinedActive.length > 0}}">
+        <view class="section-title">
+          <text>进行中的任务</text>
+          <text>{{joinedActive.length}} 项</text>
+        </view>
+        <block wx:for="{{joinedActive}}" wx:key="taskId">
+          <template is="joinedTask" data="{{...item}}" />
+        </block>
+      </view>
+
+      <view wx:if="{{joinedEnded.length > 0}}">
+        <view class="section-title">
+          <text>已结束</text>
+          <text>{{joinedEnded.length}} 项</text>
+        </view>
+        <block wx:for="{{joinedEnded}}" wx:key="taskId">
+          <template is="joinedTask" data="{{...item}}" />
+        </block>
+      </view>
+
+      <view class="state-panel" wx:if="{{joinedEmpty}}">
+        <image class="state-icon" src="/assets/icons/folder.svg" />
+        <view class="state-title">还没有参与的任务</view>
+      </view>
+    </block>
+
+    <block wx:if="{{activeSegment === 'created'}}">
+      <view wx:if="{{createdTasks.length > 0}}">
+        <view class="created-card card" wx:for="{{createdTasks}}" wx:key="id">
+          <view class="card-pad" data-id="{{item.id}}" bind:tap="openTask">
+            <view class="t-title">{{item.title}}</view>
+
+            <view class="created-loading" wx:if="{{item.progressState === 'loading'}}">
+              <t-loading theme="circular" size="26rpx" />
+              <text class="t-sub">正在读取状态…</text>
+            </view>
+
+            <view class="created-failed" wx:if="{{item.progressState === 'failed'}}">
+              <view class="row">
+                <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+                <text class="t-sub grow">{{item.progressError}}</text>
+              </view>
+              <view class="link-action" catch:tap="retry">重新读取</view>
+            </view>
+
+            <block wx:if="{{item.progressState === 'ready'}}">
+              <view class="created-meta">
+                <text class="t-sub">{{item.completionText}}</text>
+                <text class="t-sub" wx:if="{{item.deadlineText}}"> · 截止 {{item.deadlineText}}</text>
+                <text class="deadline-relative tone-{{item.deadlineTone}}">{{item.deadlineRelative}}</text>
+              </view>
+              <view class="created-summary created-summary-warn" wx:if="{{item.participantsError}}">
+                <text class="t-sub">{{item.participantsError}}</text>
+              </view>
+            </block>
+          </view>
+          <view class="created-actions">
+            <view class="link-action" data-id="{{item.id}}" bind:tap="openTask">查看详情</view>
+            <view class="link-action" data-id="{{item.id}}" data-title="{{item.title}}" bind:tap="openShare">
+              <image class="icon icon-sm" src="/assets/icons/share.svg" />
+              <text>分享邀请</text>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="state-panel" wx:if="{{createdEmpty}}">
+        <image class="state-icon" src="/assets/icons/document.svg" />
+        <view class="state-title">还没有创建的任务</view>
+      </view>
+    </block>
+  </block>
 </view>

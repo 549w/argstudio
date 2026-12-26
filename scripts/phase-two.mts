@@ -173,12 +173,9 @@ const pool = new Pool();
 try {
   await requireTestDatabase(pool);
   assert.ok(
-    !process.env.WECHAT_APP_SECRET &&
-      !process.env.WECHAT_ACCESS_TOKEN &&
-      !process.env.AI_API_KEY,
+    !process.env.WECHAT_APP_SECRET && !process.env.WECHAT_ACCESS_TOKEN,
     "Remove all external credentials from the lab",
   );
-  process.env.AI_ENABLED = "false";
   process.env.WECHAT_DEVICE_LOGIN = "isolated";
   if (seedMode) await fixture(pool);
   else {

@@ -52,6 +52,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["updateProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["connectedApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/connections/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revokeConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["pendingConfirmations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/confirmations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["historyMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["registerOAuthClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["oauthConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["oauthToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["oauthRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/device/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["oauthDeviceStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/device/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["oauthDevicePoll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/device/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["oauthDeviceCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["oauthAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{copy}/agent-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["documentAgentBatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assignments/{id}/agent-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["assignmentAgentBatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent-batches/{batch}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["undoAgentBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/device": {
         parameters: {
             query?: never;
@@ -164,6 +436,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task}/share-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["taskShareCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/open-invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["openInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares/{scene}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["resolveShare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task}/invitations": {
         parameters: {
             query?: never;
@@ -222,6 +542,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["declineInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -318,7 +654,7 @@ export interface paths {
         get: operations["readDocument"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["deleteDocument"];
         options?: never;
         head?: never;
         patch?: never;
@@ -836,38 +1172,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/assignments/{id}/suggestions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["suggestAnnotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/documents/{copy}/suggestions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["suggestLibraryAnnotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/learning/comparison": {
         parameters: {
             query?: never;
@@ -1227,7 +1531,7 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "FORBIDDEN" | "UNAVAILABLE" | "NOT_FOUND" | "INVALID_REQUEST" | "VERSION_CONFLICT" | "OPERATION_CONFLICT" | "CLOSED" | "INVALID_SYNTAX" | "AI_PAUSED" | "PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR" | "LIMIT_EXCEEDED";
+            code: "UNAUTHENTICATED" | "FORBIDDEN" | "UNAVAILABLE" | "NOT_FOUND" | "INVALID_REQUEST" | "VERSION_CONFLICT" | "OPERATION_CONFLICT" | "CLOSED" | "INVALID_SYNTAX" | "PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR" | "LIMIT_EXCEEDED";
             issues?: string[];
         };
         Notification: {
@@ -1242,6 +1546,7 @@ export interface components {
         Identity: {
             id: string;
             displayName: string;
+            avatar: string | null;
         };
         WechatSession: {
             token: string;
@@ -1297,6 +1602,9 @@ export interface components {
             previous: string | null;
             created: string;
             agreement: components["schemas"]["Agreement"][] | null;
+            /** @enum {string} */
+            method: "manual" | "automatic";
+            epoch: number | null;
         };
         Review: {
             feedback: string | null;
@@ -1345,23 +1653,49 @@ export interface components {
                 extra: string[];
                 unresolved: string[];
             };
+            metrics: {
+                boundaries: {
+                    rate: number | null;
+                    matched: number;
+                    answerCount: number;
+                    workCount: number;
+                    sampleSize: number;
+                    missing: number;
+                    extra: number;
+                    review: number;
+                    basis: string;
+                };
+                labels: {
+                    rate: number | null;
+                    matched: number;
+                    different: number;
+                    sampleSize: number;
+                    basis: string;
+                };
+                relations: {
+                    rate: number | null;
+                    matched: number;
+                    answerCount: number;
+                    workCount: number;
+                    sampleSize: number;
+                    missing: number;
+                    extra: number;
+                    unresolved: number;
+                    basis: string;
+                };
+                assumptions: string[];
+            };
+            assumptions: string[];
         };
         GradeReport: {
             /** @enum {string} */
-            method: "rules" | "ai";
+            method: "rules";
             reference: components["schemas"]["document.schema"];
             answerVersion: string;
             answerRef?: string;
             workVersion: string;
             differences: components["schemas"]["Differences"];
             review?: string;
-            evaluation?: {
-                model: string;
-                comments: {
-                    target: string;
-                    text: string;
-                }[];
-            };
         };
         Grade: {
             id: string;
@@ -1418,12 +1752,52 @@ export interface components {
             atMs: number;
             action: {
                 /** @enum {string} */
-                kind: "mark" | "link" | "delete" | "undo" | "redo" | "checkpoint" | "move" | "edit";
+                kind: "mark" | "link" | "delete" | "undo" | "redo" | "checkpoint" | "move" | "edit" | "agent";
                 version: string;
                 changes: {
                     [key: string]: unknown;
                 };
             };
+        };
+        DeviceLoginStart: {
+            requestId: string;
+            pollToken: string;
+            /** @enum {string} */
+            client: "web" | "electron";
+            code: string;
+            expiresAt: string;
+            qrImage: string;
+        };
+        DeviceLoginPoll: {
+            /** @enum {string} */
+            status: "pending";
+        } | {
+            /** @enum {string} */
+            status: "approved";
+            session: components["schemas"]["WechatSession"];
+        };
+        AgentBatch: {
+            id: string;
+            clientName: string;
+            createdAt: string;
+            previousVersion: string;
+            resultVersion: string;
+            undoneAt: string | null;
+            undoVersion: string | null;
+            summary: {
+                annotations: {
+                    added: number;
+                    updated: number;
+                    removed: number;
+                };
+                relations: {
+                    added: number;
+                    updated: number;
+                    removed: number;
+                };
+                layoutChanged: boolean;
+            };
+            changes: string[];
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -1579,6 +1953,660 @@ export interface operations {
             };
         };
     };
+    updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    displayName?: string;
+                    avatar?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    connectedApps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        clientName: string;
+                        scope: string;
+                        scopes: string[];
+                        resource: string;
+                        createdAt: string;
+                    }[];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    pendingConfirmations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        action: string;
+                        summary: {
+                            [key: string]: unknown;
+                        };
+                        status: string;
+                        expiresAt: string;
+                        createdAt: string;
+                        clientName: string;
+                    }[];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    decideConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "deny";
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        status: string;
+                        result?: Record<string, never> | null;
+                        replayed?: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    historyMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tasks: {
+                            id: string;
+                            title: string;
+                            members: {
+                                actor: string;
+                                display: string;
+                                avatar: string | null;
+                            }[];
+                        }[];
+                        people: {
+                            actor: string;
+                            display: string;
+                            avatar: string | null;
+                            tasks: {
+                                id: string;
+                                title: string;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    registerOAuthClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    client_name?: string;
+                    redirect_uris: string[];
+                    grant_types?: [
+                        "authorization_code" | "refresh_token",
+                        ...("authorization_code" | "refresh_token")[]
+                    ];
+                    response_types?: [
+                        "code",
+                        ..."code"[]
+                    ];
+                    /** @constant */
+                    token_endpoint_auth_method?: "none";
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        client_id: string;
+                        client_name: string;
+                        redirect_uris: string[];
+                        grant_types: string[];
+                        response_types: string[];
+                        token_endpoint_auth_method: string;
+                        client_id_issued_at: number;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    response_type: "code";
+                    client_id: string;
+                    redirect_uri: string;
+                    code_challenge: string;
+                    /** @constant */
+                    code_challenge_method: "S256";
+                    scope?: string;
+                    resource?: string;
+                    state?: string;
+                    /** @enum {string} */
+                    decision: "approve" | "deny";
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        redirectUrl: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    grant_type?: string;
+                    code?: string;
+                    redirect_uri?: string;
+                    client_id?: string;
+                    code_verifier?: string;
+                    refresh_token?: string;
+                    scope?: string;
+                    resource?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        access_token: string;
+                        token_type: string;
+                        expires_in: number;
+                        refresh_token: string;
+                        scope: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthRevoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    client_id?: string;
+                    token_type_hint?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthDeviceStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLoginStart"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthDevicePoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    requestId: string;
+                    pollToken: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLoginPoll"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthDeviceCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    requestId: string;
+                    pollToken: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    oauthAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    documentAgentBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                copy: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBatch"][];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    assignmentAgentBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBatch"][];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    undoAgentBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        batchId: string;
+                        undone: boolean;
+                        restoredVersion: string;
+                        replayed: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     startDeviceLogin: {
         parameters: {
             query?: never;
@@ -1601,15 +2629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        requestId: string;
-                        pollToken: string;
-                        /** @enum {string} */
-                        client: "web" | "electron";
-                        code: string;
-                        expiresAt: string;
-                        qrImage: string;
-                    };
+                    "application/json": components["schemas"]["DeviceLoginStart"];
                 };
             };
             /** @description 业务错误 */
@@ -1759,14 +2779,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        status: "pending";
-                    } | {
-                        /** @enum {string} */
-                        status: "approved";
-                        session: components["schemas"]["WechatSession"];
-                    };
+                    "application/json": components["schemas"]["DeviceLoginPoll"];
                 };
             };
             /** @description 业务错误 */
@@ -1879,6 +2892,127 @@ export interface operations {
                             actor: string;
                             submitted: boolean;
                         }[];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    taskShareCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    open?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        task: string;
+                        invitation: string | null;
+                        scene: string;
+                        qrImage: string | null;
+                        link: string | null;
+                        expiresAt: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    openInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        task: string;
+                        item: string | null;
+                        actor: string | null;
+                        /** @enum {string} */
+                        role: "student" | "reviewer" | "annotator";
+                        restricted: boolean;
+                        expiresAt: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resolveShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        task: string;
+                        title: string;
+                        invitation: string | null;
+                        expiresAt: string;
                     };
                 };
             };
@@ -2081,6 +3215,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    declineInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
                 };
             };
             /** @description 业务错误 */
@@ -2353,6 +3520,39 @@ export interface operations {
             };
         };
     };
+    deleteDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                copy: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     readRevision: {
         parameters: {
             query?: never;
@@ -2439,6 +3639,18 @@ export interface operations {
             content: {
                 "application/json": {
                     version: string;
+                    title?: string;
+                    /** @default true */
+                    includeAnnotations?: boolean;
+                    notation?: {
+                        version: string;
+                        labels: {
+                            [key: string]: string;
+                        };
+                        relations: {
+                            [key: string]: string;
+                        };
+                    };
                 };
             };
         };
@@ -3150,31 +4362,18 @@ export interface operations {
                     /** @default false */
                     workflow?: boolean;
                     teaching?: {
-                        /** @enum {string} */
-                        mode: "demo" | "practice";
-                        /** @enum {string} */
-                        feedback: "live" | "submitted" | "manual";
-                        /** @enum {string} */
-                        grading: "rules" | "ai";
-                        /** @default false */
-                        studentAI?: boolean;
+                        /**
+                         * @default submitted
+                         * @enum {string}
+                         */
+                        feedback?: "live" | "submitted" | "manual";
                         /** @default true */
                         record?: boolean;
                     };
+                    /** Format: date-time */
+                    deadline?: string;
                     materials: {
                         from: {
-                            document: components["schemas"]["document.schema"];
-                        } | {
-                            library: string;
-                            version: string;
-                        } | {
-                            assignment: string;
-                            version: string;
-                        } | {
-                            decision: string;
-                            item: string;
-                        };
-                        answer?: {
                             document: components["schemas"]["document.schema"];
                         } | {
                             library: string;
@@ -3245,18 +4444,6 @@ export interface operations {
             content: {
                 "application/json": {
                     from: {
-                        document: components["schemas"]["document.schema"];
-                    } | {
-                        library: string;
-                        version: string;
-                    } | {
-                        assignment: string;
-                        version: string;
-                    } | {
-                        decision: string;
-                        item: string;
-                    };
-                    answer?: {
                         document: components["schemas"]["document.schema"];
                     } | {
                         library: string;
@@ -3757,86 +4944,6 @@ export interface operations {
             };
         };
     };
-    suggestAnnotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        baseVersion: string;
-                        annotations: {
-                            [key: string]: unknown;
-                        }[];
-                        relations: {
-                            [key: string]: unknown;
-                        }[];
-                        model: string;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    suggestLibraryAnnotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                copy: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        baseVersion: string;
-                        annotations: {
-                            [key: string]: unknown;
-                        }[];
-                        relations: {
-                            [key: string]: unknown;
-                        }[];
-                        model: string;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     compareLearning: {
         parameters: {
             query?: never;
@@ -3978,10 +5085,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         policy: {
-                            mode: string;
                             feedback: string;
-                            grading: string;
-                            studentAI: boolean;
                             record: boolean;
                         };
                         released: boolean;
@@ -4018,10 +5122,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         policy: {
-                            mode: string;
                             feedback: string;
-                            grading: string;
-                            studentAI: boolean;
                             record: boolean;
                         };
                         released: boolean;
@@ -4051,14 +5152,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    mode: "demo" | "practice";
-                    /** @enum {string} */
-                    feedback: "live" | "submitted" | "manual";
-                    /** @enum {string} */
-                    grading: "rules" | "ai";
-                    /** @default false */
-                    studentAI?: boolean;
+                    /**
+                     * @default submitted
+                     * @enum {string}
+                     */
+                    feedback?: "live" | "submitted" | "manual";
                     /** @default true */
                     record?: boolean;
                 };
@@ -4072,10 +5170,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        mode: string;
                         feedback: string;
-                        grading: string;
-                        studentAI: boolean;
                         record: boolean;
                     };
                 };
@@ -4292,7 +5387,7 @@ export interface operations {
                         atMs: number;
                         action: {
                             /** @enum {string} */
-                            kind: "mark" | "link" | "delete" | "undo" | "redo" | "checkpoint" | "move" | "edit";
+                            kind: "mark" | "link" | "delete" | "undo" | "redo" | "checkpoint" | "move" | "edit" | "agent";
                             version: string;
                             changes: {
                                 [key: string]: unknown;
@@ -4311,6 +5406,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         accepted: number;
+                        discarded: number;
                     };
                 };
             };
@@ -4346,6 +5442,10 @@ export interface operations {
                     "application/json": {
                         events: components["schemas"]["Event"][];
                         gaps: number[][];
+                        paused: {
+                            from: number;
+                            to: number;
+                        }[];
                         versions: components["schemas"]["document.schema"][];
                     };
                 };

@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import CloudReview from "../src/CloudReview.vue";
 import CloudTaskManagement from "../src/CloudTaskManagement.vue";
 import CloudTeaching from "../src/CloudTeaching.vue";
-import CloudPersonalLibrary from "../src/CloudPersonalLibrary.vue";
 import DeviceLogin from "../src/DeviceLogin.vue";
 import labor from "../../../packages/contracts/examples/labor.json";
 
@@ -143,7 +142,7 @@ it("does not let new evidence select a cloud version the editor has not shown af
   const { comparison, controls, props, requests, v1, v2, reopen } =
     reviewScenario();
   expect(v2.annotations).not.toEqual(v1.annotations);
-  await textShown("采用已保存的裁定草稿 V1");
+  await textShown("采用已保存的裁定草稿");
   await chooseEvidence("已核对 V1");
   controls.head = "V2";
   controls.decisionStatus = 409;
@@ -156,18 +155,18 @@ it("does not let new evidence select a cloud version the editor has not shown af
   await nextTick();
   expect(requests.map(({ version }) => version)).toEqual(["V1"]);
   expect(props.displayedVersion).toBe("V1");
-  button("载入云端裁定稿").click();
+  button("载入裁定稿").click();
   expect(controls.reload).toHaveBeenCalledOnce();
   props.displayedVersion = v2.versionId;
   await nextTick();
   expect(button("提交定稿").disabled).toBe(true);
   reopen(v2);
-  await textShown("采用已保存的裁定草稿 V2");
+  await textShown("采用已保存的裁定草稿");
   expect(button("提交定稿").disabled).toBe(true);
   controls.decisionStatus = 200;
   await chooseEvidence("已核对 V2 原文与标注");
   button("提交定稿").click();
-  await textShown("已记录裁定 written");
+  await textShown("已记录裁定");
   expect(requests).toEqual([
     {
       epoch: comparison.epoch,
@@ -188,16 +187,16 @@ it("does not let new evidence select a cloud version the editor has not shown af
 
 it("blocks first-open stale drafts and dirty drafts, but allows same-version cut with a warning", async () => {
   const { props, requests, controls, reopen, v2 } = reviewScenario("cut", "V2");
-  await textShown("云端裁定稿为 V2");
+  await textShown("裁定稿已更新");
   await chooseEvidence("仍在看 V1");
   expect(button("提交统一切割").disabled).toBe(true);
   props.dirty = true;
   await nextTick();
-  expect(button("载入云端裁定稿").disabled).toBe(true);
+  expect(button("载入裁定稿").disabled).toBe(true);
   expect(controls.reload).not.toHaveBeenCalled();
   expect(requests).toEqual([]);
   const loaded = reopen(v2, true);
-  await textShown("采用已保存的裁定草稿 V2");
+  await textShown("采用已保存的裁定草稿");
   await chooseEvidence("本机仍有修改");
   expect(button("提交统一切割").disabled).toBe(true);
   loaded.dirty = false;
@@ -205,7 +204,7 @@ it("blocks first-open stale drafts and dirty drafts, but allows same-version cut
   await textShown("80.0%");
   await chooseEvidence("人工核对一致率提醒");
   button("提交统一切割").click();
-  await textShown("已记录裁定 written");
+  await textShown("已记录裁定");
   expect(requests).toEqual([
     {
       epoch: 4,
@@ -219,11 +218,11 @@ it("blocks first-open stale drafts and dirty drafts, but allows same-version cut
 
 it("retains the decision ID and signals the parent when subsequent comparison fails", async () => {
   const { controls, confirmed, requests, comparison } = reviewScenario();
-  await textShown("采用已保存的裁定草稿 V1");
+  await textShown("采用已保存的裁定草稿");
   await chooseEvidence("本次定稿");
   controls.readStatus = 503;
   button("提交定稿").click();
-  await textShown("已记录裁定 written");
+  await textShown("已记录裁定");
   await textShown("最新状态加载失败");
   expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
   expect(confirmed).toHaveBeenCalledOnce();
@@ -232,14 +231,14 @@ it("retains the decision ID and signals the parent when subsequent comparison fa
   comparison.current = "written";
   comparison.decisions = [{ id: "written" }];
   button("刷新工作流").click();
-  await textShown("裁定记录 written");
+  await textShown("裁定记录");
   expect(root.textContent).not.toContain("最新状态加载失败");
   expect(requests).toHaveLength(1);
 });
 
 it("blocks another write of the version already published when its response was lost", async () => {
   const { controls, requests, confirmed } = reviewScenario();
-  await textShown("采用已保存的裁定草稿 V1");
+  await textShown("采用已保存的裁定草稿");
   controls.decisionStatus = "lost";
   await chooseEvidence("首次确认的裁定");
   button("提交定稿").click();
@@ -286,15 +285,15 @@ it("lets a manager switch tasks during persistent read failure without losing th
   button("关闭提交").click();
   await nextTick();
   button("确认更新阶段").click();
-  await textShown("阶段已更新 · item · 阶段编号 8，最新状态加载失败");
+  await textShown("阶段已更新，最新状态加载失败");
   expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
   const select = root.querySelector("select");
   expect(select.disabled).toBe(false);
   select.value = other.id;
   select.dispatchEvent(new Event("change"));
-  await textShown("other-item");
+  await ready("关闭提交");
   selectTask();
-  await textShown("阶段已更新 · item · 阶段编号 8，最新状态加载失败");
+  await textShown("阶段已更新，最新状态加载失败");
   expect(findButton("关闭提交")).toBeUndefined();
   expect(write).toHaveBeenCalledOnce();
 });
@@ -345,7 +344,7 @@ it.each(["success", "conflict", "lost"])(
     button("确认更新阶段").click();
     await textShown("最新状态加载失败");
     const expected = {
-      success: "阶段已更新 · item · 阶段编号 8",
+      success: "阶段已更新",
       conflict: "阶段已由其他人更新",
       lost: "阶段更新结果未确认",
     };
@@ -354,7 +353,11 @@ it.each(["success", "conflict", "lost"])(
     expect(findButton("确认更新阶段")).toBeUndefined();
     reads.fail = false;
     button("刷新邀请与阶段").click();
-    await textShown(invitation.id);
+    await vi.waitFor(() =>
+      expect(
+        findButton(outcome === "conflict" ? "关闭提交" : "重开提交"),
+      ).toBeDefined(),
+    );
     expect(
       findButton(outcome === "conflict" ? "关闭提交" : "重开提交").disabled,
     ).toBe(outcome === "lost");
@@ -421,25 +424,24 @@ it.each(["success", "lost"])(
     selectTask();
     await ready("筛选当前阶段学情");
     button("筛选当前阶段学情").click();
-    await ready("评价历史与重批");
-    button("评价历史与重批").click();
-    await ready("使用当前答案重批此提交");
-    button("使用当前答案重批此提交").click();
-    await textShown(
-      outcome === "success"
-        ? "已重批 grade-2 · 作答版本 work-8"
-        : "重批结果未确认",
-    );
+    await ready("差异与评价");
+    button("差异与评价").click();
+    await ready("使用当前参考版本重批此提交");
+    button("使用当前参考版本重批此提交").click();
+    await textShown(outcome === "success" ? "已重批" : "重批结果未确认");
     await textShown("最新状态加载失败");
     expect(graded.mock.calls).toEqual(
       outcome === "success" ? [["grade-2"]] : [],
     );
-    expect(button("使用当前答案重批此提交").disabled).toBe(true);
+    expect(button("使用当前参考版本重批此提交").disabled).toBe(true);
     failRead = false;
     button("刷新评价历史").click();
-    await textShown("ref-2");
+    await textShown("规则批改");
+    expect(root.textContent).not.toContain("ref-2");
     expect(writes).toEqual([{ submission: "submitted-8" }]);
-    expect(button("使用当前答案重批此提交").disabled).toBe(outcome === "lost");
+    expect(button("使用当前参考版本重批此提交").disabled).toBe(
+      outcome === "lost",
+    );
   },
 );
 
@@ -494,10 +496,7 @@ it("does not connect a late approval after cancellation and revokes its session"
 });
 
 const storedPolicy = {
-  mode: "practice",
   feedback: "manual",
-  grading: "rules",
-  studentAI: false,
   record: true,
 };
 
@@ -532,8 +531,8 @@ it("reads and updates the policy of an existing lesson item", async () => {
   selectTask();
   await ready("筛选当前阶段学情");
   button("筛选当前阶段学情").click();
-  await ready("查看教学策略");
-  button("查看教学策略").click();
+  await ready("反馈与记录设置");
+  button("反馈与记录设置").click();
   await textShown("当前状态：反馈已发布");
   const feedback = root.querySelector('select[aria-label="既有题目反馈时机"]');
   expect(feedback.value).toBe("manual");
@@ -541,66 +540,7 @@ it("reads and updates the policy of an existing lesson item", async () => {
   feedback.dispatchEvent(new Event("change"));
   await nextTick();
   await textShown("修改反馈时机将重置已发布状态");
-  button("保存教学策略").click();
-  await textShown("已保存策略");
+  button("保存设置").click();
+  await textShown("已保存设置");
   expect(writes).toEqual([{ ...storedPolicy, feedback: "submitted" }]);
-});
-
-it("reuses one upload operation id after a lost response", async () => {
-  const store = new Map();
-  vi.stubGlobal("localStorage", {
-    getItem: (key) => store.get(key) ?? null,
-    setItem: (key, value) => store.set(key, String(value)),
-    removeItem: (key) => store.delete(key),
-  });
-  const uploads = [];
-  let lost = true;
-  const created = { ...labor, documentId: "cloud-1", versionId: "cloud-v1" };
-  vi.stubGlobal("fetch", async (url, init) => {
-    if (url.endsWith("/documents") && init.method === "GET")
-      return response([
-        { id: "cloud-1", head: "cloud-v1", origin: null, metadata: {} },
-      ]);
-    if (url.endsWith("/documents") && init.method === "POST") {
-      uploads.push(JSON.parse(init.body));
-      if (lost) {
-        lost = false;
-        throw new TypeError("connection lost");
-      }
-      return response(created);
-    }
-    return response([]);
-  });
-  mount(CloudPersonalLibrary, {
-    token: "student",
-    owner: "student",
-    documents: [
-      { id: "local-1", title: "劳务案", document: labor, updated: 1 },
-    ],
-  });
-  button("读取个人云端文书").click();
-  await vi.waitFor(() =>
-    expect(root.querySelectorAll("form select option").length).toBe(2),
-  );
-  const select = root.querySelector("form select");
-  expect(select).not.toBeNull();
-  select.value = "local-1";
-  select.dispatchEvent(new Event("change"));
-  await nextTick();
-  await ready("上传所选文书");
-  button("上传所选文书").click();
-  await textShown("上传结果未确认");
-  await vi.waitFor(() =>
-    expect(findButton("已核对云端文书列表")).toBeDefined(),
-  );
-  button("已核对云端文书列表").click();
-  await nextTick();
-  expect(select.value).toBe("local-1");
-  await ready("上传所选文书");
-  button("上传所选文书").click();
-  await textShown("已创建独立云端副本 cloud-1");
-  expect(uploads).toHaveLength(2);
-  expect(uploads[0].operationId).toEqual(uploads[1].operationId);
-  expect(uploads[1].document.documentId).toBe(labor.documentId);
-  expect(store.size).toBe(0);
 });

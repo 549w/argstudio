@@ -2,40 +2,25 @@ import {
   notationVersionLabel,
   type ArgumentDocument,
 } from "@arg/annotation-engine";
-import type { CheckpointTag, LocalEntry } from "./library";
 
-export function versionName(version: UnifiedVersion) {
-  const tags: VersionTag[] = [
-    "submitted",
-    "manual",
-    "auto",
-    "initial",
-    "conflict",
-    "draft",
-    "saved",
-  ];
-  const primary = tags.find((tag) => version.tags.includes(tag));
-  if (primary) {
-    if (primary === "submitted") return "已提交版本";
-    if (primary === "manual") return "手动保存版本";
-    if (primary === "auto") return "自动保存版本";
-    if (primary === "initial") return "初始版本";
-    if (primary === "conflict") return "冲突版本";
-    if (primary === "draft") return "本机草稿";
-    return "保存版本";
-  }
-  return version.current ? "当前版本" : "历史版本";
-}
+export type VersionTag =
+  "current" | "initial" | "submitted" | "saved" | "agent" | "undone";
 
-export function versionDescription(version: UnifiedVersion) {
-  if (version.document) {
-    return `${version.document.annotations.length} 个命题 · ${version.document.relations.length} 条关系 · 规范 ${notationVersionLabel(version.document.notation.version)}`;
-  }
-  if (version.author) return `由 ${version.author} 保存`;
-  return "云端保存的版本";
-}
-
-export type VersionTag = CheckpointTag | "current" | "submitted" | "saved";
+export type AgentBatch = {
+  id: string;
+  clientName: string;
+  createdAt: string;
+  previousVersion: string;
+  resultVersion: string;
+  undoneAt: string | null;
+  undoVersion: string | null;
+  summary: {
+    annotations: { added: number; updated: number; removed: number };
+    relations: { added: number; updated: number; removed: number };
+    layoutChanged: boolean;
+  };
+  changes: string[];
+};
 
 export type VersionSubmission = {
   id: string;
@@ -61,50 +46,54 @@ export type UnifiedVersion = {
   document?: ArgumentDocument;
   server: boolean;
   submissions: VersionSubmission[];
-  author?: string;
   savedVersion: boolean;
+  batch?: AgentBatch;
+  undoOf?: AgentBatch;
 };
 
 export const versionTagOrder: VersionTag[] = [
   "current",
   "initial",
-  "auto",
-  "manual",
   "submitted",
-  "conflict",
-  "draft",
   "saved",
+  "agent",
+  "undone",
 ];
 
 export const versionTagLabels: Record<VersionTag, string> = {
   current: "当前版本",
   initial: "初始版本",
-  auto: "自动保存",
-  manual: "手动保存",
   submitted: "已提交",
-  conflict: "冲突版本",
-  draft: "本机草稿",
-  saved: "已保存",
+  saved: "保存版本",
+  agent: "应用修改",
+  undone: "已撤销应用修改",
 };
 
-const specificTags: VersionTag[] = [
-  "initial",
-  "auto",
-  "manual",
-  "conflict",
-  "draft",
-];
+export function versionName(version: UnifiedVersion) {
+  if (version.current) return "当前版本";
+  if (version.tags.includes("submitted")) return "已提交版本";
+  if (version.tags.includes("initial")) return "初始版本";
+  if (version.tags.includes("saved")) return "保存版本";
+  return version.tags.includes("current") ? "当前版本" : "历史版本";
+}
+
+export function versionDescription(version: UnifiedVersion) {
+  if (version.document) {
+    return `${version.document.annotations.length} 个命题 · ${version.document.relations.length} 条关系 · 规范 ${notationVersionLabel(version.document.notation.version)}`;
+  }
+  if (version.submissions.length)
+    return `提交 ${version.submissions.length} 次`;
+  return "保存的版本";
+}
 
 export function buildVersionHistory(input: {
   current: ArgumentDocument;
   updated?: number;
-  checkpoints?: LocalEntry["checkpoints"];
-  assignment?: boolean;
   savedVersion?: string;
   dirty?: boolean;
-  conflict?: ArgumentDocument;
   serverVersions?: ServerVersion[];
   submissions?: VersionSubmission[];
+  batches?: AgentBatch[];
 }): UnifiedVersion[] {
   const versions = new Map<string, UnifiedVersion>();
   const ensure = (versionId: string, time: number) => {
@@ -126,33 +115,9 @@ export function buildVersionHistory(input: {
   const addTag = (version: UnifiedVersion, tag: VersionTag) => {
     if (!version.tags.includes(tag)) version.tags.push(tag);
   };
-  const currentTime = input.updated ?? Date.now();
-  const current = ensure(input.current.versionId, currentTime);
-  current.current = true;
-  current.document = input.current;
-  addTag(current, "current");
-  if (input.current.versionId === input.savedVersion)
-    current.savedVersion = true;
 
-  for (const checkpoint of input.checkpoints ?? []) {
-    const version = ensure(checkpoint.document.versionId, checkpoint.time);
-    if (!version.current) version.document = checkpoint.document;
-    if (checkpoint.time > version.time) version.time = checkpoint.time;
-    const tags = checkpoint.tags?.length
-      ? checkpoint.tags
-      : [input.assignment ? ("draft" as const) : ("manual" as const)];
-    for (const tag of tags)
-      addTag(version, input.assignment && tag === "manual" ? "draft" : tag);
-  }
-  if (input.conflict) {
-    const version = ensure(
-      input.conflict.versionId,
-      input.updated ?? Date.now(),
-    );
-    version.document ??= input.conflict;
-    addTag(version, "conflict");
-  }
-  for (const serverVersion of input.serverVersions ?? []) {
+  const serverVersions = input.serverVersions ?? [];
+  for (const serverVersion of serverVersions) {
     const created = Date.parse(serverVersion.created);
     const version = ensure(
       serverVersion.id,
@@ -161,15 +126,7 @@ export function buildVersionHistory(input: {
     version.server = true;
     if (Number.isFinite(created)) version.time = created;
     version.timeText = serverVersion.created;
-    version.author = serverVersion.author;
     if (serverVersion.id === input.savedVersion) version.savedVersion = true;
-    if (
-      !version.current &&
-      !version.tags.some(
-        (tag) => specificTags.includes(tag) || tag === "current",
-      )
-    )
-      addTag(version, "saved");
   }
   for (const submission of input.submissions ?? []) {
     const created = Date.parse(submission.created);
@@ -177,11 +134,41 @@ export function buildVersionHistory(input: {
       submission.version,
       Number.isFinite(created) ? created : 0,
     );
-    if (!version.time && Number.isFinite(created)) version.time = created;
+    if (version.time === 0 && Number.isFinite(created)) version.time = created;
     version.submissions.push(submission);
     addTag(version, "submitted");
     if (submission.version === input.savedVersion) version.savedVersion = true;
   }
+
+  const currentTime = input.updated ?? Date.now();
+  const current = ensure(input.current.versionId, currentTime);
+  current.current = true;
+  current.document = input.current;
+  addTag(current, "current");
+  if (input.current.versionId === input.savedVersion)
+    current.savedVersion = true;
+  for (const version of versions.values()) {
+    if (version !== current && version.savedVersion) addTag(version, "saved");
+  }
+  const root = serverVersions.find((version) => version.parent === null);
+  if (root) addTag(ensure(root.id, 0), "initial");
+  else if (serverVersions.length && !current.current)
+    addTag(versions.get(serverVersions[0]!.id)!, "initial");
+  for (const batch of input.batches ?? []) {
+    const result = versions.get(batch.resultVersion);
+    if (result) {
+      result.batch = batch;
+      addTag(result, "agent");
+    }
+    if (batch.undoVersion) {
+      const undo = versions.get(batch.undoVersion);
+      if (undo) {
+        undo.undoOf = batch;
+        addTag(undo, "undone");
+      }
+    }
+  }
+
   return [...versions.values()]
     .map((version) => ({
       ...version,

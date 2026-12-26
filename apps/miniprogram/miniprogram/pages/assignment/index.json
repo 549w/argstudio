@@ -1,7 +1,6 @@
 {
-  "navigationBarTitleText": "任务进度",
+  "navigationBarTitleText": "任务详情",
   "usingComponents": {
-    "t-button": "tdesign-miniprogram/button/button",
     "t-loading": "tdesign-miniprogram/loading/loading"
   }
 }

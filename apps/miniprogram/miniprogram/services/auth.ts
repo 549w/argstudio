@@ -1,6 +1,15 @@
 import { logoutSession, wechatLogin } from "./api";
 import { ApiError, type Client } from "./client";
+import { env } from "./env";
 import * as session from "./session";
+
+export function requiresWechatLogin(error: unknown): boolean {
+  return (
+    env.mockToken === null &&
+    error instanceof ApiError &&
+    error.code === "UNAUTHENTICATED"
+  );
+}
 
 export function requestWechatCode(): Promise<string> {
   return new Promise((resolve, reject) => {

@@ -1,249 +1,415 @@
 import {
-  currentUser,
+  listAssignments,
+  listMyTasks,
   listNotifications,
   listPendingInvitations,
+  listTaskParticipants,
+  listTaskProgress,
   markNoticeRead,
   openNotice,
   previewInvitation,
+  type Invitation,
+  type PendingInvitation,
+  type TaskParticipation,
 } from "../../services/api";
-import { loginWithWechat, logout } from "../../services/auth";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
+import { navigateToPage, setUnreadBadge, switchToTab } from "../../services/ui";
 import {
+  describeCreatorTask,
   describeError,
-  describeInvitationFailure,
-  describeInvitationItem,
   describeLoginError,
   describeNoticeError,
-  identityText,
-  type InvitationItemView,
+  describePendingInvitation,
+  failedCreatorTask,
+  groupParticipatingTasks,
+  loadingCreatorTask,
+  type CreatorTaskView,
+  type PendingInvitationCardView,
+  type TaskGroupView,
   unreadCount,
 } from "../../services/view";
 
-type InvitationListState = "idle" | "loading" | "ready" | "failed";
+type State = "loading" | "login" | "ready" | "failed";
+type Segment = "joined" | "created";
 
-let generation = 0;
+let requestSeq = 0;
+let noticeSeq = 0;
 
 Page({
   data: {
-    envLabel: env.label,
-    mock: env.mockToken !== null,
-    identity: "正在读取身份…",
-    identityFailed: false,
-    needsLogin: false,
-    busy: false,
-    unread: 0,
-    invitations: [] as InvitationItemView[],
-    invitationsState: "idle" as InvitationListState,
-    invitationsError: "",
-    noticeId: "",
+    state: "loading" as State,
+    activeSegment: "joined" as Segment,
+    refreshing: false,
+    refreshFailed: "",
+    loginBusy: false,
+    errorText: "",
     noticeHint: "",
+    noticeId: "",
+    pending: [] as PendingInvitationCardView[],
+    joinedActive: [] as TaskGroupView[],
+    joinedEnded: [] as TaskGroupView[],
+    createdTasks: [] as CreatorTaskView[],
+    joinedCount: 0,
+    createdCount: 0,
+    joinedEmpty: false,
+    createdEmpty: false,
   },
   onLoad(query: Record<string, string | undefined>) {
     if (query.notice) this.setData({ noticeId: query.notice });
   },
   onShow() {
+    if (this.data.loginBusy) return;
+    if (this.data.state === "login" && !client.getToken()) return;
     void this.refresh();
   },
-  async refresh() {
-    // 登录或注销中的前台事件不能重启旧会话的读取。
-    if (this.data.busy) return;
-    const gen = ++generation;
-    const ready = await this.loadIdentity(gen);
-    if (!ready || gen !== generation) return;
-    this.setData({
-      unread: 0,
-      invitations: [],
-      invitationsState: "loading",
-      invitationsError: "",
+  onUnload() {
+    requestSeq += 1;
+    noticeSeq += 1;
+  },
+  onPullDownRefresh() {
+    return this.refresh().finally(() => {
+      wx.stopPullDownRefresh();
     });
-    await Promise.all([
-      this.loadUnread(gen),
-      this.loadInvitations(gen),
-      this.handleNotice(gen),
-    ]);
   },
-  async loadIdentity(gen: number): Promise<boolean> {
-    try {
-      const identity = await currentUser(client);
-      if (gen !== generation) return false;
+  switchSegment(event: WechatMiniprogram.BaseEvent) {
+    const segment = event.currentTarget.dataset.segment;
+    if (segment === "joined" || segment === "created") {
+      this.setData({ activeSegment: segment });
+    }
+  },
+  enterLogin() {
+    requestSeq += 1;
+    noticeSeq += 1;
+    clearToken();
+    this.setData({
+      state: "login",
+      refreshing: false,
+      refreshFailed: "",
+      errorText: "",
+      noticeHint: "",
+      pending: [],
+      joinedActive: [],
+      joinedEnded: [],
+      createdTasks: [],
+      joinedCount: 0,
+      createdCount: 0,
+      joinedEmpty: false,
+      createdEmpty: false,
+    });
+    setUnreadBadge(0);
+  },
+  async refresh() {
+    if (this.data.loginBusy) return;
+    const seq = ++requestSeq;
+    const token = client.getToken();
+    if (!token) {
+      this.enterLogin();
+      return;
+    }
+    const hasData = this.data.state === "ready";
+    if (hasData) {
+      this.setData({ refreshing: true, refreshFailed: "" });
+    } else {
       this.setData({
-        identity: identityText(identity, env.mockToken !== null),
-        identityFailed: false,
-        needsLogin: false,
+        state: "loading",
+        errorText: "",
+        refreshFailed: "",
+        noticeHint: "",
+        pending: [],
+        joinedActive: [],
+        joinedEnded: [],
+        createdTasks: [],
       });
-      return true;
+    }
+    try {
+      const [entries, tasks, assignments] = await Promise.all([
+        listPendingInvitations(client),
+        listMyTasks(client),
+        listAssignments(client),
+      ]);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      void this.loadUnread(seq, token);
+      const preview = await this.loadPending(seq, token, entries);
+      if (preview === null) return;
+      const pending = preview;
+      const groups = groupParticipatingTasks(tasks, assignments);
+      const created = tasks.filter((task) => task.created || task.canManage);
+      this.setData({
+        state: "ready",
+        refreshing: false,
+        refreshFailed: "",
+        pending,
+        joinedActive: groups.active,
+        joinedEnded: groups.ended,
+        createdTasks: created.map(loadingCreatorTask),
+        joinedCount:
+          pending.length + groups.active.length + groups.ended.length,
+        createdCount: created.length,
+        joinedEmpty:
+          pending.length === 0 &&
+          groups.active.length === 0 &&
+          groups.ended.length === 0,
+        createdEmpty: created.length === 0,
+      });
+      await this.loadCreated(seq, token, created);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      await this.handleNotice(seq, token);
     } catch (error) {
-      if (gen !== generation) return false;
-      const unauth =
-        error instanceof ApiError && error.code === "UNAUTHENTICATED";
-      const needsLogin = unauth && env.mockToken === null;
-      if (needsLogin) clearToken();
-      this.setData({
-        identity: needsLogin
-          ? "未登录，请先用微信登录。"
-          : describeError(error),
-        identityFailed: true,
-        needsLogin,
-        unread: 0,
-        invitations: [],
-        invitationsState: "idle",
-        invitationsError: "",
-      });
-      return false;
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
+        return;
+      }
+      const message = describeError(error);
+      if (hasData) {
+        this.setData({ refreshing: false, refreshFailed: message });
+      } else {
+        this.setData({ state: "failed", errorText: message });
+      }
     }
   },
-  async loadUnread(gen: number) {
-    try {
-      const unread = unreadCount(await listNotifications(client));
-      if (gen !== generation) return;
-      this.setData({ unread });
-    } catch {
-      if (gen === generation) this.setData({ unread: 0 });
-    }
-  },
-  async loadInvitations(gen: number) {
-    try {
-      const pending = await listPendingInvitations(client);
-      if (gen !== generation) return;
-      const items = await Promise.all(
-        pending.map(async (entry) => {
-          try {
-            const invitation = await previewInvitation(client, entry.id);
-            return describeInvitationItem(entry, invitation);
-          } catch (error) {
-            return describeInvitationFailure(entry, error);
+  async loadPending(
+    seq: number,
+    token: string,
+    entries: PendingInvitation[],
+  ): Promise<PendingInvitationCardView[] | null> {
+    let authLost = false;
+    const results = await Promise.all(
+      entries.map(async (entry) => {
+        try {
+          const invitation = await previewInvitation(client, entry.id);
+          return { entry, invitation };
+        } catch (error) {
+          if (requiresWechatLogin(error)) authLost = true;
+          if (
+            error instanceof ApiError &&
+            (error.code === "UNAVAILABLE" ||
+              error.code === "NOT_FOUND" ||
+              error.code === "CLOSED")
+          ) {
+            return null;
           }
-        }),
-      );
-      if (gen !== generation) return;
-      this.setData({
-        invitations: items,
-        invitationsState: "ready",
-        invitationsError: "",
-      });
+          return { entry, invitation: null as Invitation | null };
+        }
+      }),
+    );
+    if (seq !== requestSeq || client.getToken() !== token) return null;
+    if (authLost) {
+      this.enterLogin();
+      return null;
+    }
+    return results
+      .filter(
+        (
+          item,
+        ): item is {
+          entry: PendingInvitation;
+          invitation: Invitation | null;
+        } => Boolean(item),
+      )
+      .filter((item) => item.invitation?.status !== "accepted")
+      .map((item) => describePendingInvitation(item.entry, item.invitation));
+  },
+  async loadUnread(seq: number, token: string) {
+    try {
+      const notices = await listNotifications(client);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      setUnreadBadge(unreadCount(notices));
     } catch (error) {
-      if (gen !== generation) return;
-      this.setData({
-        invitations: [],
-        invitationsState: "failed",
-        invitationsError: describeError(error),
-      });
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (requiresWechatLogin(error)) this.enterLogin();
     }
   },
-  async handleNotice(gen: number) {
+  async loadCreated(seq: number, token: string, tasks: TaskParticipation[]) {
+    let authLost = false;
+    await Promise.all(
+      tasks.map(async (task) => {
+        try {
+          const [progressResult, participantsResult] = await Promise.allSettled(
+            [
+              listTaskProgress(client, task.id),
+              listTaskParticipants(client, task.id),
+            ],
+          );
+          if (seq !== requestSeq || client.getToken() !== token) return;
+          for (const result of [progressResult, participantsResult]) {
+            if (
+              result.status === "rejected" &&
+              requiresWechatLogin(result.reason)
+            ) {
+              authLost = true;
+            }
+          }
+          if (progressResult.status === "rejected") {
+            const error = progressResult.reason;
+            const message = requiresWechatLogin(error)
+              ? ""
+              : error instanceof ApiError && error.code === "FORBIDDEN"
+                ? "当前账号已无权查看这个任务。"
+                : "提交状态暂时无法读取，请稍后重试。";
+            if (message)
+              this.setCreated(task.id, failedCreatorTask(task, message));
+            return;
+          }
+          let participants: Awaited<ReturnType<typeof listTaskParticipants>> =
+            [];
+          let participantsError = "";
+          if (participantsResult.status === "fulfilled") {
+            participants = participantsResult.value;
+          } else if (requiresWechatLogin(participantsResult.reason)) {
+            participantsError = "";
+          } else if (
+            participantsResult.reason instanceof ApiError &&
+            participantsResult.reason.code === "FORBIDDEN"
+          ) {
+            participantsError = "当前账号已无权查看这个任务。";
+          } else {
+            participantsError = "参与者名单暂时无法读取，请稍后重试。";
+          }
+          this.setCreated(
+            task.id,
+            describeCreatorTask(
+              task,
+              progressResult.value,
+              participants,
+              Date.now(),
+              participantsError,
+            ),
+          );
+        } catch {
+          if (seq !== requestSeq || client.getToken() !== token) return;
+          this.setCreated(
+            task.id,
+            failedCreatorTask(task, "提交状态暂时无法读取，请稍后重试。"),
+          );
+        }
+      }),
+    );
+    if (seq !== requestSeq || client.getToken() !== token) return;
+    if (authLost) this.enterLogin();
+  },
+  setCreated(taskId: string, view: CreatorTaskView) {
+    if (this.data.state !== "ready") return;
+    this.setData({
+      createdTasks: (this.data.createdTasks as CreatorTaskView[]).map((item) =>
+        item.id === taskId ? view : item,
+      ),
+    });
+  },
+  async handleNotice(seq: number, token: string) {
     const id = this.data.noticeId;
     if (!id) return;
+    const noticeToken = ++noticeSeq;
     this.setData({ noticeId: "" });
     try {
       const notice = await openNotice(client, id);
-      if (gen !== generation) return;
+      if (
+        seq !== requestSeq ||
+        noticeToken !== noticeSeq ||
+        client.getToken() !== token
+      )
+        return;
       if (!notice.read) {
         try {
           await markNoticeRead(client, id);
-        } catch {
-          // 标记失败不拦截跳转，目标页会重新校验权限并解释原因
+          if (
+            seq !== requestSeq ||
+            noticeToken !== noticeSeq ||
+            client.getToken() !== token
+          )
+            return;
+        } catch (error) {
+          if (requiresWechatLogin(error)) {
+            this.setData({ noticeId: id });
+            this.enterLogin();
+            return;
+          }
+          // 标记失败不拦截跳转；目标页会重新校验权限。
         }
-        if (gen !== generation) return;
       }
       this.setData({ noticeHint: "" });
-      if (notice.assignmentId) {
-        wx.navigateTo({
-          url:
-            "/pages/assignment/index?id=" +
-            encodeURIComponent(notice.assignmentId),
-        });
-      } else if (notice.invitationId) {
-        wx.navigateTo({
-          url:
-            "/pages/invitation/index?id=" +
+      if (notice.invitationId) {
+        navigateToPage(
+          "/pages/invitation/index?id=" +
             encodeURIComponent(notice.invitationId),
-        });
+        );
+      } else if (notice.assignmentId) {
+        navigateToPage(
+          "/pages/task/index?task=" +
+            encodeURIComponent(notice.taskId) +
+            "&assignment=" +
+            encodeURIComponent(notice.assignmentId),
+        );
       } else {
-        this.setData({
-          noticeHint:
-            "这条提醒没有对应的任务或邀请，请在“我参与的任务”中查看最新进度。",
-        });
+        navigateToPage(
+          "/pages/task/index?task=" + encodeURIComponent(notice.taskId),
+        );
       }
     } catch (error) {
-      if (gen !== generation) return;
+      if (
+        seq !== requestSeq ||
+        noticeToken !== noticeSeq ||
+        client.getToken() !== token
+      )
+        return;
+      if (requiresWechatLogin(error)) {
+        this.setData({ noticeId: id });
+        this.enterLogin();
+        return;
+      }
       this.setData({ noticeHint: describeNoticeError(error) });
     }
   },
-  retryIdentity() {
-    this.setData({ identity: "正在读取身份…", identityFailed: false });
-    void this.refresh();
-  },
-  retryInvitations() {
-    if (this.data.busy || this.data.invitationsState === "loading") return;
-    const gen = ++generation;
-    this.setData({
-      invitations: [],
-      invitationsState: "loading",
-      invitationsError: "",
-    });
-    void this.loadInvitations(gen);
-  },
   async login() {
-    if (this.data.busy) return;
-    const gen = ++generation;
-    this.setData({
-      busy: true,
-      identity: "正在登录…",
-      noticeHint: "",
-      unread: 0,
-      invitations: [],
-      invitationsState: "idle",
-      invitationsError: "",
-    });
+    if (this.data.loginBusy) return;
+    const seq = ++requestSeq;
+    this.setData({ loginBusy: true, errorText: "" });
     try {
       await loginWithWechat(client);
     } catch (error) {
-      if (gen !== generation) return;
+      if (seq !== requestSeq) return;
       this.setData({
-        busy: false,
-        identity: describeLoginError(error),
-        identityFailed: true,
-        needsLogin: false,
+        loginBusy: false,
+        errorText: describeLoginError(error),
       });
       return;
     }
-    if (gen !== generation) return;
-    this.setData({ busy: false });
+    if (seq !== requestSeq) return;
+    this.setData({ loginBusy: false });
     await this.refresh();
   },
-  async logout() {
-    if (this.data.busy) return;
-    const gen = ++generation;
-    this.setData({
-      busy: true,
-      identity: "正在读取身份…",
-      identityFailed: false,
-      needsLogin: false,
-      unread: 0,
-      invitations: [],
-      invitationsState: "idle",
-      invitationsError: "",
-      noticeHint: "",
-    });
-    await logout(client);
-    if (gen !== generation) return;
-    this.setData({ busy: false });
-    await this.refresh();
+  retry() {
+    void this.refresh();
+  },
+  openTasks() {
+    switchToTab("/pages/index/index");
   },
   openInvitation(event: WechatMiniprogram.BaseEvent) {
     const id = event.currentTarget.dataset.id;
-    if (typeof id === "string") {
-      wx.navigateTo({
-        url: "/pages/invitation/index?id=" + encodeURIComponent(id),
-      });
+    if (typeof id === "string" && id) {
+      navigateToPage("/pages/invitation/index?id=" + encodeURIComponent(id));
     }
   },
-  openAssignments() {
-    wx.navigateTo({ url: "/pages/assignments/index" });
+  openTask(event: WechatMiniprogram.BaseEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (typeof id === "string" && id) {
+      navigateToPage("/pages/task/index?task=" + encodeURIComponent(id));
+    }
   },
-  openNotifications() {
-    wx.navigateTo({ url: "/pages/notifications/index" });
+  openShare(event: WechatMiniprogram.BaseEvent) {
+    const id = event.currentTarget.dataset.id;
+    const title = event.currentTarget.dataset.title;
+    if (typeof id === "string" && id) {
+      navigateToPage(
+        "/pages/share/index?task=" +
+          encodeURIComponent(id) +
+          (typeof title === "string" && title
+            ? "&title=" + encodeURIComponent(title)
+            : ""),
+      );
+    }
   },
 });

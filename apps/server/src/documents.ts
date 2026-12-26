@@ -11,7 +11,7 @@ import {
   requireThat,
   valid,
 } from "./db.ts";
-import { get, post, id, versionId } from "./http.ts";
+import { get, post, del, id, title, versionId } from "./http.ts";
 import { validate, documentInput } from "./validation.ts";
 export async function revision(
   db: Db,
@@ -101,8 +101,8 @@ export async function library(
   const record = (
     await db.query(
       write
-        ? "select * from library where id=$1 and owner_id=$2 and legacy_collection is null for update"
-        : "select * from library where id=$1 and owner_id=$2 and legacy_collection is null",
+        ? "select * from library where id=$1 and owner_id=$2 and legacy_collection is null and archived_at is null for update"
+        : "select * from library where id=$1 and owner_id=$2 and legacy_collection is null and archived_at is null",
       [copy, user],
     )
   ).rows[0];
@@ -159,7 +159,7 @@ export const documents = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select l.id,l.head,l.origin,r.body->'metadata' as metadata from library l join revisions r on r.copy=l.id and r.id=l.head where l.legacy_collection is null and l.owner_id=$1",
+          "select l.id,l.head,l.origin,r.body->'metadata' as metadata from library l join revisions r on r.copy=l.id and r.id=l.head where l.legacy_collection is null and l.archived_at is null and l.owner_id=$1",
           [user],
         )
       ).rows,
@@ -268,15 +268,79 @@ export const documents = [
   post(
     "/documents/:copy/copy",
     "copyDocument",
-    z.strictObject({ version: versionId }),
+    z.strictObject({
+      version: versionId,
+      title: title.optional(),
+      includeAnnotations: z.boolean().default(true),
+      notation: z
+        .strictObject({
+          version: id,
+          labels: z.record(id, z.string().min(1)),
+          relations: z.record(id, z.string().min(1)),
+        })
+        .optional(),
+    }),
     async ({ db, user, params: p }, b) => {
       const l = await library(db, user, p.copy!);
-      return put(db, user, await revision(db, l.id, b.version), {
-        copy: l.id,
-        version: b.version,
-      });
+      const source = await revision(db, l.id, b.version);
+      const notation =
+        !b.includeAnnotations && b.notation ? b.notation : source.notation;
+      if (!b.includeAnnotations && b.notation)
+        await checkNotation(db, notation);
+      const metadata = b.title
+        ? { ...source.metadata, title: b.title }
+        : source.metadata;
+      if (!b.includeAnnotations) {
+        return put(
+          db,
+          user,
+          {
+            ...source,
+            metadata,
+            notation,
+            annotations: [],
+            relations: [],
+            layout: {},
+          },
+          { copy: l.id, version: b.version },
+        );
+      }
+      const ids = new Map<string, string>();
+      for (const annotation of source.annotations)
+        ids.set(annotation.id, uid());
+      for (const relation of source.relations) ids.set(relation.id, uid());
+      const remap = (id: string | null) =>
+        id === null ? null : (ids.get(id) ?? id);
+      const copied = {
+        ...source,
+        metadata,
+        notation,
+        annotations: source.annotations.map((annotation) => ({
+          ...annotation,
+          id: ids.get(annotation.id)!,
+        })),
+        relations: source.relations.map((relation) => ({
+          ...relation,
+          id: ids.get(relation.id)!,
+          args: relation.args.map(remap),
+        })),
+        layout: Object.fromEntries(
+          Object.entries(source.layout).flatMap(([key, position]) =>
+            ids.has(key) ? [[ids.get(key)!, position]] : [],
+          ),
+        ),
+      };
+      return put(db, user, copied, { copy: l.id, version: b.version });
     },
   ),
+  del("/documents/:copy", "deleteDocument", async ({ db, user, params: p }) => {
+    const l = await library(db, user, p.copy!, true);
+    await db.query(
+      "update library set archived_at=clock_timestamp() where id=$1 and archived_at is null",
+      [l.id],
+    );
+    return { ok: true };
+  }),
   post(
     "/notations",
     "publishNotation",

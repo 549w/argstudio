@@ -2,7 +2,6 @@ import { rosters } from "./rosters.ts";
 import { invitations } from "./invitations.ts";
 import { uploads } from "./uploads.ts";
 import { exchange } from "./exchange.ts";
-import { ai } from "./ai.ts";
 import { teaching } from "./teaching.ts";
 import { review } from "./review.ts";
 import { tasks } from "./tasks.ts";
@@ -10,8 +9,16 @@ import { assignments } from "./assignments.ts";
 import { documents } from "./documents.ts";
 import { deviceLogin } from "./device-login.ts";
 import { identity } from "./identity.ts";
+import { profile } from "./profile.ts";
+import { members } from "./members.ts";
+import { oauth } from "./oauth.ts";
+import { agentBatches } from "./agentBatches.ts";
 export const routes = [
   ...identity,
+  ...profile,
+  ...members,
+  ...oauth,
+  ...agentBatches,
   ...deviceLogin,
   ...rosters,
   ...invitations,
@@ -19,7 +26,6 @@ export const routes = [
   ...assignments,
   ...tasks,
   ...review,
-  ...ai,
   ...teaching,
   ...exchange,
   ...uploads,
@@ -31,5 +37,11 @@ export function isPublic(name: string) {
     "startDeviceLogin",
     "pollDeviceLogin",
     "cancelDeviceLogin",
+    "oauthDeviceStart",
+    "oauthDevicePoll",
+    "oauthDeviceCancel",
+    "registerOAuthClient",
+    "oauthToken",
+    "oauthRevoke",
   ].includes(name);
 }

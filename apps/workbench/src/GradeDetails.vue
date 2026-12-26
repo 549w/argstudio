@@ -8,6 +8,7 @@ import {
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 import DocumentSnapshot from "./DocumentSnapshot.vue";
+import { describeDifferences } from "./feedbackMetrics";
 
 const props = defineProps<{
   report: components["schemas"]["GradeReport"];
@@ -21,30 +22,59 @@ const reference = computed(() =>
     ? props.report.reference
     : undefined,
 );
+const metrics = computed(() => describeDifferences(props.report.differences));
 
 function describe(document: ArgumentDocument | undefined, id: string) {
-  if (!document) return id;
+  if (!document) return "未匹配的标注对象";
   const mark = document.annotations.find((entry) => entry.id === id);
-  const name = displayNames(document).get(id) ?? id;
+  const name = displayNames(document).get(id) ?? "标注对象";
   if (mark)
     return `${name} · ${mark.label ?? "待分类"} · ${textAt(document.source.text, mark.span)}`;
   if (document.relations.some((entry) => entry.id === id))
     return `${name} · ${expression(document, id)}`;
-  return id;
+  return "标注对象";
 }
 </script>
 
 <template>
   <section class="stack" aria-label="评价内容">
     <DocumentSnapshot v-if="work" title="对应作答" :document="work" />
-    <p v-else>当前未取得对应作答快照 {{ report.workVersion }}。</p>
+    <p v-else>当前未取得对应的作答快照。</p>
     <DocumentSnapshot
       v-if="reference"
       title="当次参考答案"
       :document="reference"
     />
-    <p v-else>该评价未提供可核对的参考答案快照 {{ report.answerVersion }}。</p>
+    <p v-else>该评价未提供可核对的参考答案快照。</p>
     <template v-if="report.differences">
+      <template v-if="metrics">
+        <h4>分项匹配率</h4>
+        <p v-if="!metrics.comparable" class="muted">暂无可比项</p>
+        <ul class="metric-list">
+          <li v-if="metrics.boundaries">
+            命题边界 {{ metrics.boundaries.rateText }} ·
+            {{ metrics.boundaries.detail }}
+            <small class="muted">依据：{{ metrics.boundaries.basis }}</small>
+          </li>
+          <li v-if="metrics.labels">
+            标签 {{ metrics.labels.rateText }} · {{ metrics.labels.detail }}
+            <small class="muted">依据：{{ metrics.labels.basis }}</small>
+          </li>
+          <li v-if="metrics.relations">
+            关系 {{ metrics.relations.rateText }} ·
+            {{ metrics.relations.detail }}
+            <small class="muted">依据：{{ metrics.relations.basis }}</small>
+          </li>
+        </ul>
+        <details v-if="metrics.assumptions.length" class="muted">
+          <summary>计算口径与临时假设</summary>
+          <ul>
+            <li v-for="(line, index) in metrics.assumptions" :key="index">
+              {{ line }}
+            </li>
+          </ul>
+        </details>
+      </template>
       <h4>边界差异</h4>
       <p>
         匹配 {{ report.differences.boundaries.matched.length }} · 缺少
@@ -75,7 +105,7 @@ function describe(document: ArgumentDocument | undefined, id: string) {
           v-for="id in report.differences.boundaries.review"
           :key="'review:' + id"
         >
-          待核对 {{ id }}
+          待核对项
         </li>
       </ul>
       <h4>标签差异</h4>
@@ -123,14 +153,6 @@ function describe(document: ArgumentDocument | undefined, id: string) {
           :key="'unresolved:' + id"
         >
           待核对 {{ describe(work, id) }}
-        </li>
-      </ul>
-    </template>
-    <template v-if="report.evaluation">
-      <h4>AI 评语 · {{ report.evaluation.model }}</h4>
-      <ul>
-        <li v-for="(comment, index) in report.evaluation.comments" :key="index">
-          {{ describe(work, comment.target) }} · {{ comment.text }}
         </li>
       </ul>
     </template>

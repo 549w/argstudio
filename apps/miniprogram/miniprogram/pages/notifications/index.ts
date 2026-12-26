@@ -1,240 +1,304 @@
 import {
+  listMyTasks,
   listNotifications,
+  listPendingInvitations,
   markNoticeRead,
   openNotice,
-  readSubscription,
-  readSubscriptionConfig,
-  updateSubscription,
 } from "../../services/api";
-import { loginWithWechat } from "../../services/auth";
-import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
+import { navigateToPage, setUnreadBadge, switchToTab } from "../../services/ui";
 import {
+  buildNoticeItems,
   describeError,
   describeLoginError,
-  describeNotice,
   describeNoticeError,
   isNoticeGone,
   type NoticeView,
+  unreadCount,
 } from "../../services/view";
 
+type State = "idle" | "loading" | "login" | "ready" | "failed";
+
 let requestSeq = 0;
-let reminderSeq = 0;
+let openSeq = 0;
 
 Page({
   data: {
-    state: "loading" as "loading" | "logging" | "ready" | "login" | "failed",
-    reminderEnabled: false,
-    reminderAvailable: false,
-    reminderBusy: false,
-    reminderHint: "",
-    items: [] as NoticeView[],
-    openError: "",
+    state: "idle" as State,
+    refreshing: false,
+    loginBusy: false,
     errorText: "",
+    openError: "",
+    openErrorGone: false,
+    openingId: "",
+    markingAll: false,
+    items: [] as NoticeView[],
+    unread: 0,
   },
   onShow() {
-    if (this.data.state !== "logging") void this.load();
-    if (!this.data.reminderBusy) void this.loadReminder();
+    if (this.data.loginBusy) return;
+    if (this.data.state === "login" && !client.getToken()) return;
+    void this.load();
   },
-  async loadReminder() {
-    const seq = ++reminderSeq;
-    const token = client.getToken();
-    this.setData({
-      reminderEnabled: false,
-      reminderAvailable: false,
-      reminderHint: "",
-      reminderBusy: true,
+  onUnload() {
+    requestSeq += 1;
+    openSeq += 1;
+  },
+  onPullDownRefresh() {
+    return this.load().finally(() => {
+      wx.stopPullDownRefresh();
     });
-    let available = false;
-    let hint = "";
-    try {
-      const config = await readSubscriptionConfig(client);
-      if (seq !== reminderSeq || client.getToken() !== token) return;
-      available = Boolean(config.templateId && config.field);
-      if (!available)
-        hint =
-          "服务端尚未配置订阅消息模板，截止提醒暂不可用；站内通知仍可使用。";
-    } catch (error) {
-      if (seq !== reminderSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      )
-        return;
-      hint = "无法读取订阅配置，截止提醒暂不可用；站内通知仍可使用。";
-    }
-    try {
-      const result = await readSubscription(client);
-      if (seq !== reminderSeq || client.getToken() !== token) return;
-      this.setData({
-        reminderAvailable: available,
-        reminderEnabled: result.allowed,
-        reminderHint: hint,
-      });
-    } catch {
-      if (seq !== reminderSeq || client.getToken() !== token) return;
-      this.setData({
-        reminderAvailable: available,
-        reminderHint: hint || "无法读取提醒偏好，站内通知仍可使用。",
-      });
-    } finally {
-      if (seq === reminderSeq && client.getToken() === token)
-        this.setData({ reminderBusy: false });
-    }
   },
-  async disableAll() {
-    if (this.data.reminderBusy || !this.data.reminderEnabled) return;
-    const token = client.getToken();
-    this.setData({ reminderBusy: true, reminderHint: "" });
-    try {
-      const result = await updateSubscription(client, false);
-      if (client.getToken() !== token) return;
-      this.setData({
-        reminderEnabled: result.allowed,
-        reminderHint: "已关闭全部提醒，站内通知仍可使用。",
-      });
-    } catch (error) {
-      if (client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.setData({
-          state: "login",
-          reminderEnabled: false,
-          reminderAvailable: false,
-          reminderBusy: false,
-          reminderHint: "",
-          items: [],
-          openError: "",
-          errorText: "",
-        });
-        return;
-      }
-      this.setData({
-        reminderHint: "关闭提醒未完成，请稍后重试；站内通知仍可使用。",
-      });
-    } finally {
-      if (client.getToken() === token) this.setData({ reminderBusy: false });
-    }
+  enterLogin() {
+    requestSeq += 1;
+    openSeq += 1;
+    clearToken();
+    this.setData({
+      state: "login",
+      refreshing: false,
+      errorText: "",
+      openError: "",
+      openErrorGone: false,
+      openingId: "",
+      markingAll: false,
+      items: [],
+      unread: 0,
+    });
+    setUnreadBadge(0);
   },
   async load() {
+    if (this.data.loginBusy) return;
     const seq = ++requestSeq;
     const token = client.getToken();
-    this.setData({ state: "loading", errorText: "", openError: "", items: [] });
-    try {
-      const items = (await listNotifications(client)).map(describeNotice);
-      if (seq !== requestSeq || client.getToken() !== token) return;
-      this.setData({ items, state: "ready" });
-    } catch (error) {
-      if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.setData({
-          state: "login",
-          errorText: "",
-          openError: "",
-          items: [],
-        });
-        return;
-      }
-      this.setData({ state: "failed", errorText: describeError(error) });
-    }
-  },
-  async loginAndReload() {
-    if (this.data.state !== "login") return;
-    const seq = ++requestSeq;
-    this.setData({ state: "logging", errorText: "" });
-    try {
-      await loginWithWechat(client);
-    } catch (error) {
-      if (seq !== requestSeq) return;
-      this.setData({ state: "login", errorText: describeLoginError(error) });
+    if (!token) {
+      this.enterLogin();
       return;
     }
-    if (seq !== requestSeq) return;
-    await this.load();
-    if (!this.data.reminderBusy) void this.loadReminder();
+    const hasData = this.data.state === "ready";
+    if (hasData) {
+      this.setData({ refreshing: true, openError: "", openErrorGone: false });
+    } else {
+      this.setData({
+        state: "loading",
+        errorText: "",
+        openError: "",
+        openErrorGone: false,
+        markingAll: false,
+        items: [],
+        unread: 0,
+      });
+    }
+    try {
+      const [notices, tasks, pending] = await Promise.all([
+        listNotifications(client),
+        listMyTasks(client).catch(() => []),
+        listPendingInvitations(client).catch(() => []),
+      ]);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      const items = buildNoticeItems(notices, tasks, pending);
+      const unread = unreadCount(items);
+      this.setData({
+        state: "ready",
+        refreshing: false,
+        errorText: "",
+        items,
+        unread,
+      });
+      setUnreadBadge(unread);
+    } catch (error) {
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
+        return;
+      }
+      if (hasData) {
+        this.setData({
+          refreshing: false,
+          openError: "暂时无法刷新通知，当前显示的是上次结果。",
+          openErrorGone: false,
+        });
+      } else {
+        this.setData({
+          state: "failed",
+          refreshing: false,
+          errorText: describeError(error),
+        });
+      }
+    }
   },
-  openHome() {
-    wx.reLaunch?.({ url: "/pages/index/index" });
+  applyItems(items: NoticeView[]) {
+    const unread = unreadCount(items);
+    this.setData({ items, unread });
+    setUnreadBadge(unread);
   },
-  async onPullDownRefresh() {
-    await this.load();
-    if (!this.data.reminderBusy) await this.loadReminder();
-    wx.stopPullDownRefresh();
+  async markAllRead() {
+    if (
+      this.data.state !== "ready" ||
+      this.data.markingAll ||
+      this.data.unread === 0
+    )
+      return;
+    const seq = requestSeq;
+    const token = client.getToken();
+    const unreadItems = (this.data.items as NoticeView[]).filter(
+      (item) => !item.read,
+    );
+    if (!unreadItems.length) return;
+    this.setData({ markingAll: true, openError: "", openErrorGone: false });
+    let authLost = false;
+    let failed = 0;
+    const outcomes = await Promise.all(
+      unreadItems.map(async (item) => {
+        try {
+          await markNoticeRead(client, item.id);
+          return { id: item.id, ok: true };
+        } catch (error) {
+          if (requiresWechatLogin(error)) authLost = true;
+          else failed += 1;
+          return { id: item.id, ok: false };
+        }
+      }),
+    );
+    if (seq !== requestSeq || client.getToken() !== token) return;
+    if (authLost) {
+      this.enterLogin();
+      return;
+    }
+    const done = new Set(
+      outcomes.filter((entry) => entry.ok).map((entry) => entry.id),
+    );
+    this.setData({ markingAll: false });
+    this.applyItems(
+      (this.data.items as NoticeView[]).map((item) =>
+        done.has(item.id) ? { ...item, read: true } : item,
+      ),
+    );
+    if (failed > 0) {
+      this.setData({
+        openError: "有 " + failed + " 条通知未能标为已读，请稍后重试。",
+        openErrorGone: false,
+      });
+    }
   },
   async open(event: WechatMiniprogram.BaseEvent) {
     const id = event.currentTarget.dataset.id;
-    if (typeof id !== "string" || this.data.state !== "ready") return;
-    const seq = ++requestSeq;
+    if (
+      typeof id !== "string" ||
+      !id ||
+      this.data.state !== "ready" ||
+      this.data.openingId
+    )
+      return;
+    const seq = requestSeq;
     const token = client.getToken();
-    this.setData({ openError: "" });
+    const tokenSeq = ++openSeq;
+    this.setData({ openError: "", openErrorGone: false, openingId: id });
     let notice;
     try {
       notice = await openNotice(client, id);
     } catch (error) {
-      if (seq !== requestSeq || client.getToken() !== token) return;
       if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.setData({
-          state: "login",
-          items: [],
-          openError: "",
-          errorText: "",
-        });
+        seq !== requestSeq ||
+        tokenSeq !== openSeq ||
+        client.getToken() !== token
+      )
+        return;
+      this.setData({ openingId: "" });
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
         return;
       }
+      if (isNoticeGone(error)) {
+        const remaining = (this.data.items as NoticeView[]).filter(
+          (item) => item.id !== id,
+        );
+        this.applyItems(remaining);
+        this.setData({
+          openError: describeNoticeError(error) + " 已从列表中移除。",
+          openErrorGone: true,
+        });
+      } else {
+        this.setData({
+          openError: "暂时无法打开这条通知，请稍后重试。",
+          openErrorGone: false,
+        });
+      }
+      return;
+    }
+    if (
+      seq !== requestSeq ||
+      tokenSeq !== openSeq ||
+      client.getToken() !== token
+    )
+      return;
+    let read = Boolean(notice.read);
+    if (!read) {
+      try {
+        await markNoticeRead(client, id);
+        read = true;
+      } catch (error) {
+        if (requiresWechatLogin(error)) {
+          this.enterLogin();
+          return;
+        }
+        // 标记已读失败不拦截打开通知；目标页会重新校验权限。
+      }
+      if (
+        seq !== requestSeq ||
+        tokenSeq !== openSeq ||
+        client.getToken() !== token
+      )
+        return;
+    }
+    if (read) {
+      this.applyItems(
+        (this.data.items as NoticeView[]).map((item) =>
+          item.id === id ? { ...item, read: true } : item,
+        ),
+      );
+    }
+    this.setData({ openingId: "" });
+    if (notice.invitationId) {
+      navigateToPage(
+        "/pages/invitation/index?id=" + encodeURIComponent(notice.invitationId),
+      );
+    } else if (notice.assignmentId) {
+      navigateToPage(
+        "/pages/task/index?task=" +
+          encodeURIComponent(notice.taskId) +
+          "&assignment=" +
+          encodeURIComponent(notice.assignmentId),
+      );
+    } else {
+      navigateToPage(
+        "/pages/task/index?task=" + encodeURIComponent(notice.taskId),
+      );
+    }
+  },
+  async loginAndReload() {
+    if (this.data.state !== "login" || this.data.loginBusy) return;
+    const seq = ++requestSeq;
+    this.setData({ loginBusy: true, errorText: "" });
+    try {
+      await loginWithWechat(client);
+    } catch (error) {
+      if (seq !== requestSeq) return;
       this.setData({
-        openError: describeNoticeError(error),
-        ...(isNoticeGone(error)
-          ? {
-              items: (this.data.items as NoticeView[]).filter(
-                (item) => item.id !== id,
-              ),
-            }
-          : {}),
+        loginBusy: false,
+        errorText: describeLoginError(error),
       });
       return;
     }
-    if (seq !== requestSeq || client.getToken() !== token) return;
-    if (!notice.read) {
-      try {
-        await markNoticeRead(client, id);
-      } catch {
-        // 标记失败不拦截跳转，目标页会重新校验权限并解释原因
-      }
-      if (seq !== requestSeq || client.getToken() !== token) return;
-    }
-    if (notice.assignmentId) {
-      wx.navigateTo({
-        url:
-          "/pages/assignment/index?id=" +
-          encodeURIComponent(notice.assignmentId),
-      });
-    } else if (notice.invitationId) {
-      wx.navigateTo({
-        url:
-          "/pages/invitation/index?id=" +
-          encodeURIComponent(notice.invitationId),
-      });
-    } else {
-      this.setData({
-        openError:
-          "这条通知没有对应的任务或邀请，请在“我参与的任务”中查看最新进度。",
-      });
-    }
+    if (seq !== requestSeq) return;
+    this.setData({ loginBusy: false });
+    await this.load();
+  },
+  retry() {
+    void this.load();
+  },
+  openTasks() {
+    switchToTab("/pages/index/index");
   },
 });

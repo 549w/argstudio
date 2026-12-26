@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
 import GradeDetails from "./GradeDetails.vue";
+import { stageLabel } from "./taskDisplay";
 
 const props = defineProps<{ token: string; assignmentId: string }>();
 const emit = defineEmits<{ unauthorized: [failure: ApiError] }>();
@@ -78,19 +79,16 @@ onMounted(refresh);
       <p>
         此练习{{
           policy.policy.record
-            ? "会记录云端保存的时间和版本供教师回放"
-            : "已关闭编辑记录"
-        }}。
+            ? "已开启过程记录：会记录保存的时间和版本，供本任务教师回放查看；不记录按键或屏幕。"
+            : "未开启过程记录：不会采集或向教师披露你的编辑过程。"
+        }}
       </p>
       <p v-if="policy.policy.feedback === 'manual' && !policy.released">
         教师尚未发布反馈。
       </p>
       <template v-else>
         <button
-          v-if="
-            policy.policy.feedback === 'live' ||
-            (policy.policy.mode === 'demo' && policy.released)
-          "
+          v-if="policy.policy.feedback === 'live'"
           :disabled="busy"
           @click="readFeedback()"
         >
@@ -109,7 +107,7 @@ onMounted(refresh);
                 :key="entry.id"
                 :value="entry.id"
               >
-                {{ entry.stage }} · {{ entry.version }}
+                {{ stageLabel(entry.stage) }}阶段提交
               </option>
             </select>
           </label>

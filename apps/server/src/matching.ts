@@ -1,4 +1,24 @@
 import type { Doc } from "./db.ts";
+
+// Temporary, replaceable matching definitions. They describe agreement with the
+// reference annotation only, never legal correctness. Reports must carry these
+// assumptions verbatim for later professional review.
+export const MATCH_ASSUMPTIONS = [
+  "临时口径：命题边界按唯一精确区间配对，边界匹配率 = 2×匹配命题数 /（参考命题数 + 提交命题数）。",
+  "标签匹配率 = 已匹配命题中标签一致的命题数 / 已匹配命题数；未匹配命题不进入标签分母。",
+  "关系在命题配对后由内向外比较：S、M、A 区分方向与顺序，J、I 按成员集合比较；关系匹配率 = 2×匹配关系数 /（参考关系数 + 提交关系数）。",
+  "同一区间出现多条命题、区间重叠等歧义项计入待复核，不计为匹配；缺少命题映射的关系列为待定，不重复判错外层关系。",
+  "匹配率仅表示与参考标注的吻合程度，不代表法律观点正确与否，不合成总分或排名。",
+];
+
+function rate(matched: number, denominator: number) {
+  return denominator > 0 ? (2 * matched) / denominator : null;
+}
+
+function ratio(matched: number, denominator: number) {
+  return denominator > 0 ? matched / denominator : null;
+}
+
 // Match only unique identical anchors automatically. Ambiguous alternatives need review.
 export function compare(answer: Doc, work: Doc) {
   const bySpan = (d: Doc) => {
@@ -25,6 +45,7 @@ export function compare(answer: Doc, work: Doc) {
       map.set(y.id, x.id);
       matched.push({ answer: x.id, work: y.id, label: x.label === y.label });
     } else if (
+      options.length > 1 ||
       work.annotations.some(
         (a) => a.span[0] < x.span[1] && a.span[1] > x.span[0],
       )
@@ -63,6 +84,45 @@ export function compare(answer: Doc, work: Doc) {
     if (pending.length === todo.length) break;
     todo = pending;
   }
+  const labelsDifferent = matched.filter((x) => !x.label);
+  const labelMatched = matched.length - labelsDifferent.length;
+  const relationMissing = [...pool.values()].flat();
+  const unresolved = todo.map((x) => x.id);
+  const boundaryDenominator =
+    answer.annotations.length + work.annotations.length;
+  const relationDenominator = answer.relations.length + work.relations.length;
+  const metrics = {
+    boundaries: {
+      rate: rate(matched.length, boundaryDenominator),
+      matched: matched.length,
+      answerCount: answer.annotations.length,
+      workCount: work.annotations.length,
+      sampleSize: boundaryDenominator,
+      missing: missing.length,
+      extra: work.annotations.length - used.size,
+      review: review.length,
+      basis: "2×精确区间匹配数/(参考命题数+提交命题数)",
+    },
+    labels: {
+      rate: ratio(labelMatched, matched.length),
+      matched: labelMatched,
+      different: labelsDifferent.length,
+      sampleSize: matched.length,
+      basis: "标签一致数/已匹配命题数",
+    },
+    relations: {
+      rate: rate(pairs.length, relationDenominator),
+      matched: pairs.length,
+      answerCount: answer.relations.length,
+      workCount: work.relations.length,
+      sampleSize: relationDenominator,
+      missing: relationMissing.length,
+      extra: unmatched.length,
+      unresolved: unresolved.length,
+      basis: "2×唯一匹配关系数/(参考关系数+提交关系数)",
+    },
+    assumptions: MATCH_ASSUMPTIONS,
+  };
   return {
     boundaries: {
       matched,
@@ -71,14 +131,16 @@ export function compare(answer: Doc, work: Doc) {
       extra: work.annotations.filter((x) => !used.has(x.id)).map((x) => x.id),
     },
     labels: {
-      matched: matched.filter((x) => x.label).length,
-      different: matched.filter((x) => !x.label),
+      matched: labelMatched,
+      different: labelsDifferent,
     },
     relations: {
       matched: pairs,
-      missing: [...pool.values()].flat(),
+      missing: relationMissing,
       extra: unmatched,
-      unresolved: todo.map((x) => x.id),
+      unresolved,
     },
+    metrics,
+    assumptions: MATCH_ASSUMPTIONS,
   };
 }

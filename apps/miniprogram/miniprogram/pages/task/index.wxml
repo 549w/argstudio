@@ -1,0 +1,364 @@
+<!--pages/task/index.wxml-->
+<template name="assignmentCard">
+  <view class="card doc-card">
+    <view class="card-pad">
+      <view class="row-top">
+        <view class="grow">
+          <view class="t-title">{{label}}</view>
+          <view class="t-meta doc-stage">{{stage}}<text wx:if="{{role}}"> · {{role}}</text></view>
+        </view>
+        <view class="chip chip-{{statusTone}}">{{statusText}}</view>
+      </view>
+      <view class="t-sub status-detail" wx:if="{{statusDetail}}">{{statusDetail}}</view>
+
+      <view class="doc-fields" wx:if="{{documentFields.length > 0}}">
+        <view
+          class="doc-field"
+          wx:for="{{documentFields}}"
+          wx:for-item="field"
+          wx:key="label"
+        >
+          <text class="t-meta field-label">{{field.label}}</text>
+          <text class="field-value">{{field.value}}</text>
+        </view>
+      </view>
+      <view class="doc-summary" wx:if="{{notation || contentSummary}}">
+        <text class="t-meta" wx:if="{{notation}}">{{notation}}</text>
+        <text class="t-meta" wx:if="{{contentSummary}}">{{contentSummary}}</text>
+      </view>
+      <view class="t-sub doc-error" wx:if="{{documentError}}">{{documentError}}</view>
+
+      <view class="deadline-row">
+        <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
+        <text class="t-sub">{{deadline.text}}</text>
+        <text class="deadline-relative tone-{{deadline.tone}}">{{deadline.relative}}</text>
+      </view>
+
+      <view class="item-actions">
+        <t-button
+          size="small"
+          variant="{{libraryState === 'added' || libraryState === 'already' ? 'text' : 'outline'}}"
+          disabled="{{libraryState === 'adding' || libraryState === 'added' || libraryState === 'already'}}"
+          loading="{{libraryState === 'adding'}}"
+          data-id="{{assignmentId}}"
+          bind:tap="putLibrary"
+        >
+          {{libraryState === 'adding' ? '正在放入…' : libraryState === 'added' || libraryState === 'already' ? '已在文书库' : libraryState === 'error' ? '重试放入文书库' : '放入我的文书库'}}
+        </t-button>
+        <t-button
+          wx:if="{{canRemind}}"
+          size="small"
+          variant="outline"
+          disabled="{{reminderState === 'subscribing' || reminderState === 'subscribed'}}"
+          loading="{{reminderState === 'subscribing'}}"
+          data-id="{{assignmentId}}"
+          bind:tap="subscribeReminder"
+        >
+          {{reminderState === 'subscribed' ? '已开启截止提醒' : '截止前提醒我'}}
+        </t-button>
+      </view>
+      <view class="item-hint" wx:if="{{libraryHint}}">
+        <text class="t-meta">{{libraryHint}}</text>
+      </view>
+      <view class="item-hint" wx:if="{{reminderHint}}">
+        <text class="t-meta">{{reminderHint}}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<view class="page task-page">
+  <view class="banner banner-warn" wx:if="{{pageHint}}">
+    <image class="icon icon-sm" src="/assets/icons/info.svg" />
+    <view class="grow">{{pageHint}}</view>
+  </view>
+
+  <view class="loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在读取任务…" />
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/lock.svg" />
+    <view class="state-title">请先微信登录</view>
+    <view class="state-copy">
+      登录后会按当前账号权限显示这个任务；登录不会自动接受任何邀请。
+    </view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        loading="{{loginBusy}}"
+        disabled="{{loginBusy}}"
+        bind:tap="loginAndReload"
+      >
+        微信登录后继续
+      </t-button>
+      <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
+    </view>
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">{{failedTitle}}</view>
+    <view class="state-copy">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn" wx:if="{{canRetry}}" variant="outline" block="{{true}}" bind:tap="retry">
+        重试
+      </t-button>
+      <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
+    </view>
+  </view>
+
+  <block wx:if="{{state === 'ready'}}">
+    <view class="banner banner-info" wx:if="{{refreshFailed}}">
+      <view class="grow">暂时无法刷新，当前显示的是上次结果。{{refreshFailed}}</view>
+      <view class="banner-action" bind:tap="retry">重试</view>
+    </view>
+    <view class="refreshing-line" wx:if="{{refreshing}}">
+      <t-loading theme="circular" size="26rpx" />
+      <text>正在刷新…</text>
+    </view>
+
+    <!-- 创建者 / 受托管理视角 -->
+    <block wx:if="{{viewRole === 'creator' && creatorView}}">
+      <view class="card hero-card">
+        <view class="card-pad">
+          <view class="row-wrap">
+            <view class="chip chip-brand">{{creatorView.managerLabel}}</view>
+            <view class="chip chip-{{creatorView.statusTone}}">{{creatorView.statusText}}</view>
+            <view class="chip chip-muted" wx:if="{{creatorView.documentCountLabel}}">
+              {{creatorView.documentCountLabel}}
+            </view>
+          </view>
+          <view class="t-heading task-title">{{creatorView.title}}</view>
+          <view class="task-meta-row" wx:if="{{taskCreator}}">
+            <image class="icon icon-sm" src="/assets/icons/user.svg" />
+            <text class="t-sub">创建者 {{taskCreator}}</text>
+          </view>
+          <view
+            class="task-meta-row"
+            wx:if="{{creatorView.progressState === 'ready' && creatorView.deadlineText}}"
+          >
+            <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
+            <text class="t-sub">
+              {{creatorView.deadlineText}}<text wx:if="{{creatorView.deadlineRelative}}" class="deadline-relative tone-{{creatorView.deadlineTone}}"> · {{creatorView.deadlineRelative}}</text>
+            </text>
+          </view>
+        </view>
+      </view>
+
+      <view class="actions creator-share">
+        <t-button class="action-btn" theme="primary" size="large" block="{{true}}" bind:tap="openShare">
+          <image class="icon icon-sm" src="/assets/icons/share.svg" />
+          <text>分享邀请</text>
+        </t-button>
+      </view>
+
+      <view class="card" wx:if="{{creatorView.progressState === 'loading'}}">
+        <view class="loading-box">
+          <t-loading theme="circular" size="32rpx" text="正在读取任务进度…" />
+        </view>
+      </view>
+
+      <view class="card" wx:elif="{{creatorView.progressState === 'failed'}}">
+        <view class="card-pad">
+          <view class="row">
+            <image class="icon" src="/assets/icons/alert-circle.svg" />
+            <view class="grow">
+              <view class="t-title">提交状态暂时无法读取</view>
+              <view class="t-sub error-copy">{{creatorView.progressError}}</view>
+            </view>
+          </view>
+          <view class="actions">
+            <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">重新读取</t-button>
+          </view>
+        </view>
+      </view>
+
+      <block wx:else>
+        <view class="section-title">
+          <text>参与者</text>
+          <text wx:if="{{!creatorView.participantsError}}">{{creatorView.participants.length}} 人</text>
+        </view>
+        <view class="card">
+          <view class="card-pad" wx:if="{{creatorView.participantsError}}">
+            <view class="row">
+              <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+              <text class="t-sub grow">{{creatorView.participantsError}}</text>
+            </view>
+          </view>
+          <view class="card-pad" wx:elif="{{creatorView.participants.length === 0}}">
+            <view class="t-sub">
+              还没有成员接受邀请。分享邀请后，成员接受和提交情况会显示在这里。
+            </view>
+          </view>
+          <block wx:else>
+            <view
+              class="participant-row"
+              wx:for="{{creatorView.participants}}"
+              wx:key="key"
+            >
+              <view class="avatar">{{item.initial}}</view>
+              <view class="grow">
+                <view class="row-wrap">
+                  <text class="participant-name-full">{{item.name}}</text>
+                  <text class="t-meta">{{item.role}}</text>
+                </view>
+              </view>
+              <view class="chip chip-{{item.statusTone}}">
+                {{item.statusText}}<text wx:if="{{item.statusDetail}}"> {{item.statusDetail}}</text>
+              </view>
+            </view>
+          </block>
+        </view>
+
+        <view class="section-title">
+          <text>关联文书</text>
+          <text>{{creatorView.documentCountLabel}}</text>
+        </view>
+        <view
+          class="card doc-card"
+          wx:for="{{creatorView.documents}}"
+          wx:key="key"
+        >
+          <view class="card-pad">
+            <view class="row-top">
+              <view class="t-title grow">{{item.label}}</view>
+              <view class="chip chip-{{item.statusTone}}">{{item.statusText}}</view>
+            </view>
+            <view class="doc-meta-grid">
+              <view class="doc-meta">
+                <text class="t-meta">阶段</text>
+                <text class="doc-meta-value">{{item.stage}}</text>
+              </view>
+              <view class="doc-meta">
+                <text class="t-meta">截止</text>
+                <text class="doc-meta-value">{{item.deadline.text}}</text>
+                <text class="deadline-relative tone-{{item.deadline.tone}}">
+                  {{item.deadline.relative}}
+                </text>
+              </view>
+              <view class="doc-meta">
+                <text class="t-meta">已分派</text>
+                <text class="doc-meta-value">{{item.assignedCount}} 人</text>
+              </view>
+              <view class="doc-meta">
+                <text class="t-meta">已提交</text>
+                <text class="doc-meta-value">{{item.submittedCount}} 份</text>
+              </view>
+              <view class="doc-meta" wx:if="{{item.reviewersCount > 0}}">
+                <text class="t-meta">裁定者</text>
+                <text class="doc-meta-value">{{item.reviewersCount}} 人</text>
+              </view>
+              <view class="doc-meta">
+                <text class="t-meta">定稿</text>
+                <view class="chip chip-{{item.finalTone}}">{{item.finalText}}</view>
+              </view>
+            </view>
+            <view class="doc-participants" wx:if="{{item.participants.length > 0}}">
+              <view
+                class="doc-participant"
+                wx:for="{{item.participants}}"
+                wx:for-item="person"
+                wx:key="key"
+              >
+                <view class="avatar avatar-sm">{{person.initial}}</view>
+                <text class="doc-participant-name">{{person.name}}</text>
+                <view class="chip chip-{{person.statusTone}}">{{person.statusText}}</view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <view class="banner banner-info">
+        <image class="icon icon-sm" src="/assets/icons/info.svg" />
+        <view class="grow">
+          创建、分派、调整截止时间等管理操作请在电脑端完成。
+        </view>
+      </view>
+
+      <block wx:if="{{myItems.length > 0}}">
+        <view class="section-title">
+          <text>我也参与了这个任务</text>
+          <text>{{myItems.length}} 份文书</text>
+        </view>
+        <block wx:for="{{myItems}}" wx:key="assignmentId">
+          <template is="assignmentCard" data="{{...item}}" />
+        </block>
+      </block>
+    </block>
+
+    <!-- 参与者视角 -->
+    <block wx:if="{{viewRole === 'participant' && participantView}}">
+      <view class="card hero-card">
+        <view class="card-pad">
+          <view class="row-wrap">
+            <view class="chip chip-brand">我的任务</view>
+            <view class="chip chip-{{participantView.statusTone}}">{{participantView.statusText}}</view>
+          </view>
+          <view class="t-heading task-title">{{participantView.title}}</view>
+          <view class="task-meta-row">
+            <image class="icon icon-sm" src="/assets/icons/user.svg" />
+            <text class="t-sub">创建者 {{participantView.creator}}</text>
+          </view>
+          <view
+            class="task-meta-row"
+            wx:if="{{participantView.inviter && participantView.inviter !== participantView.creator}}"
+          >
+            <image class="icon icon-sm" src="/assets/icons/user.svg" />
+            <text class="t-sub">邀请方 {{participantView.inviter}}</text>
+          </view>
+          <view class="task-meta-row" wx:if="{{participantView.role}}">
+            <image class="icon icon-sm" src="/assets/icons/document.svg" />
+            <text class="t-sub">
+              我的职责 {{participantView.role}}<text wx:if="{{participantView.stage}}"> · {{participantView.stage}}</text>
+            </text>
+          </view>
+          <view class="task-meta-row" wx:if="{{!participantView.waiting}}">
+            <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
+            <text class="t-sub">
+              {{participantView.deadlineText}}<text wx:if="{{participantView.deadlineRelative}}" class="deadline-relative tone-{{participantView.deadlineTone}}"> · {{participantView.deadlineRelative}}</text>
+            </text>
+          </view>
+        </view>
+      </view>
+
+      <view class="card" wx:if="{{participantView.waiting}}">
+        <view class="card-pad">
+          <view class="t-title">已接受，等待分派文书</view>
+          <view class="t-sub waiting-copy">
+            创建者分派任务文书后，文书信息、截止时间与提交状态会显示在这里。
+          </view>
+          <view class="actions">
+            <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">刷新状态</t-button>
+          </view>
+        </view>
+      </view>
+
+      <block wx:if="{{!participantView.waiting}}">
+        <view class="section-title">
+          <text>任务文书</text>
+          <text>{{participantView.items.length}} 份</text>
+        </view>
+        <block wx:for="{{participantView.items}}" wx:key="assignmentId">
+          <template is="assignmentCard" data="{{...item}}" />
+        </block>
+      </block>
+
+      <view class="card note-card">
+        <view class="card-pad">
+          <view class="row">
+            <image class="icon" src="/assets/icons/desktop.svg" />
+            <view class="t-title note-title">在电脑上继续完成</view>
+          </view>
+          <view class="t-sub note-copy">
+            打开 ARG 工作台，用同一个微信账号登录，从「我参与的任务」进入这个任务继续标注与提交。手机上只查看进度，不能编辑或提交。
+          </view>
+        </view>
+      </view>
+    </block>
+  </block>
+</view>

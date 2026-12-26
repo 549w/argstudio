@@ -64,6 +64,7 @@ export function createMock(
     copies?: ReadonlyMap<string, DeadlineCopy>;
     manageableTask?: boolean;
     dueInvitation?: boolean;
+    deviceLogin?: boolean;
   } = {},
 ) {
   const initial: unknown = {
@@ -190,7 +191,122 @@ export function createMock(
     multiple = false,
     dueAccepted = false,
     active = true;
+  let emptyShareOpen = false;
+  const emptyShareInvite = {
+    id: "t10-open",
+    task: "t10",
+    item: null,
+    actor: null,
+    role: "annotator" as const,
+    restricted: false,
+    expiresAt: "2099-01-01T00:00:00Z",
+  };
+  const declined = new Set<string>();
   const versions = new Map([[document.versionId, document]]);
+  const libraryCopies: Array<{
+    id: string;
+    head: string;
+    origin: Record<string, string>;
+    metadata: Record<string, unknown>;
+  }> = [];
+  type CloudHistory = {
+    id: string;
+    parent: string | null;
+    author: string;
+    created: string;
+  };
+  const cloudDocuments = new Map<
+    string,
+    {
+      document: Model["Document"];
+      revisions: Map<string, Model["Document"]>;
+      history: CloudHistory[];
+      origin: Record<string, string> | null;
+      metadata: Record<string, unknown>;
+    }
+  >();
+  const cloudOperations = new Map<
+    string,
+    { request: string; result: Model["Document"] }
+  >();
+  let librarySeq = 0;
+  let cloudSeq = 0;
+  let taskSeq = 0;
+  const shareScenes = new Map<
+    string,
+    { taskId: string; invitation: string | null }
+  >();
+  const mockProfile: { displayName: string; avatar: string | null } = {
+    displayName: "学生",
+    avatar: null,
+  };
+  const publishedTasks: Array<{
+    task: {
+      id: string;
+      title: string;
+      creatorId: string;
+      creator: string;
+      participating: boolean;
+      canManage: boolean;
+      created: boolean;
+      teaching: boolean;
+      workflow: boolean;
+    };
+    items: Array<{
+      id: string;
+      stage: string;
+      epoch: number;
+      deadline: string | null;
+      closed: boolean;
+      final: string | null;
+      participants: unknown[];
+      documentId: string;
+      kind: string;
+      assigned: number;
+      submitted: number;
+      reviewers: number;
+    }>;
+  }> = [];
+  function cloudTimestamp() {
+    return new Date(Date.now() + cloudSeq++).toISOString();
+  }
+  function putCloud(
+    doc: Model["Document"],
+    origin: Record<string, string> | null,
+  ) {
+    const id = "lib-" + ++librarySeq;
+    const versionId = "lib-ver-" + librarySeq;
+    const stored: Model["Document"] = { ...doc, documentId: id, versionId };
+    const created = cloudTimestamp();
+    cloudDocuments.set(id, {
+      document: stored,
+      revisions: new Map([[versionId, stored]]),
+      history: [
+        { id: versionId, parent: null, author: "demo-student", created },
+      ],
+      origin,
+      metadata: stored.metadata as Record<string, unknown>,
+    });
+    libraryCopies.push({
+      id,
+      head: versionId,
+      origin: origin ?? {},
+      metadata: stored.metadata as Record<string, unknown>,
+    });
+    return stored;
+  }
+  function findCloud(id: string) {
+    return cloudDocuments.get(id);
+  }
+  const deviceRequests = new Map<
+    string,
+    { secret: string; polls: number; cancelled: boolean }
+  >();
+  let deviceSeq = 0;
+  const approveDevice = () => ({
+    status: "approved" as const,
+    session: { id: "demo-student", token: "demo-student" },
+  });
   const choices = () =>
     ["b1", "b2"].map((id, index) => ({
       ...assignment(),
@@ -222,6 +338,15 @@ export function createMock(
     };
     const error = (status: number, code: Model["Error"]["code"]) =>
       reply(status, { code });
+    const readBody = async () => {
+      let raw = "";
+      for await (const part of req) raw += part;
+      try {
+        return JSON.parse(raw) as unknown;
+      } catch {
+        return undefined;
+      }
+    };
     const route = req.method + " " + req.url;
     if (route === "POST /sessions/wechat") {
       let raw = "";
@@ -237,6 +362,59 @@ export function createMock(
         return error(400, "INVALID_REQUEST");
       }
       return error(401, "UNAUTHENTICATED");
+    }
+    if (options.deviceLogin && req.url?.startsWith("/sessions/device")) {
+      if (route === "POST /sessions/device") {
+        const body = (await readBody()) as { client?: unknown } | undefined;
+        if (!body || !["web", "electron"].includes(String(body.client)))
+          return error(400, "INVALID_REQUEST");
+        const seq = ++deviceSeq;
+        const requestId = seq.toString(16).padStart(32, "0");
+        const pollToken = (seq * 7919).toString(16).padStart(64, "a");
+        const code = String(100000 + ((seq * 7919) % 900000));
+        const expiresAt = new Date(Date.now() + 120_000).toISOString();
+        deviceRequests.set(requestId, {
+          secret: pollToken,
+          polls: 0,
+          cancelled: false,
+        });
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><rect width="180" height="180" fill="#ffffff"/><rect x="16" y="16" width="148" height="148" rx="12" fill="none" stroke="#1E2A3B" stroke-width="6"/><text x="90" y="82" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#1E2A3B">ARG 体验登录</text><text x="90" y="112" text-anchor="middle" font-family="monospace" font-size="22" fill="#1E2A3B">${code}</text></svg>`;
+        return reply(200, {
+          requestId,
+          pollToken,
+          client: body.client,
+          code,
+          expiresAt,
+          qrImage:
+            "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"),
+        });
+      }
+      if (route === "POST /sessions/device/poll") {
+        const body = (await readBody()) as
+          { requestId?: unknown; pollToken?: unknown } | undefined;
+        const request =
+          typeof body?.requestId === "string"
+            ? deviceRequests.get(body.requestId)
+            : undefined;
+        if (!request || request.cancelled || request.secret !== body?.pollToken)
+          return error(410, "UNAVAILABLE");
+        request.polls++;
+        return reply(
+          200,
+          request.polls < 2 ? { status: "pending" } : approveDevice(),
+        );
+      }
+      if (route === "POST /sessions/device/cancel") {
+        const body = (await readBody()) as
+          { requestId?: unknown; pollToken?: unknown } | undefined;
+        const request =
+          typeof body?.requestId === "string"
+            ? deviceRequests.get(body.requestId)
+            : undefined;
+        if (request && request.secret === body?.pollToken)
+          request.cancelled = true;
+        return reply(200, { ok: true });
+      }
     }
     if (
       route.startsWith("POST /sessions/device") ||
@@ -329,12 +507,442 @@ export function createMock(
       return error(401, "UNAUTHENTICATED");
     if (req.headers.authorization !== "Bearer demo-student")
       return error(403, "FORBIDDEN");
+    const declinedRoute =
+      /^(?:GET \/invitations\/([^/?]+)|POST \/invitations\/([^/?]+)\/(?:accept|decline))$/.exec(
+        route,
+      );
+    const declinedId =
+      declinedRoute &&
+      decodeURIComponent(declinedRoute[1] ?? declinedRoute[2]!);
+    if (declinedId && declined.has(declinedId)) {
+      if (route.endsWith("/decline")) return reply(200, { ok: true });
+      return error(410, "UNAVAILABLE");
+    }
+    if (/^POST \/invitations\/[^/]+\/decline$/.test(route)) {
+      const id = decodeURIComponent(
+        route.slice("POST /invitations/".length, -"/decline".length),
+      );
+      const already =
+        (id === "demo" && accepted) ||
+        (id === "multi" && multiple) ||
+        (id === "group" && waiting) ||
+        (id === "due" && dueAccepted);
+      if (already) return error(409, "VERSION_CONFLICT");
+      if (
+        !["demo", "multi", "group", "due", "closed", "restricted"].includes(id)
+      )
+        return error(410, "UNAVAILABLE");
+      declined.add(id);
+      return reply(200, { ok: true });
+    }
+    if (/^GET \/(?:documents|assignments)\/[^/]+\/agent-batches$/.test(route))
+      return reply(200, []);
+    if (/^POST \/agent-batches\/[^/]+\/undo$/.test(route))
+      return error(404, "NOT_FOUND");
+    if (route === "GET /documents") return reply(200, libraryCopies);
+    const docRead = /^(GET|DELETE) \/documents\/([^/]+)$/.exec(route);
+    if (docRead) {
+      const id = decodeURIComponent(docRead[2]!);
+      const stored = findCloud(id);
+      if (!stored) return error(403, "FORBIDDEN");
+      if (docRead[1] === "DELETE") {
+        cloudDocuments.delete(id);
+        const rowIndex = libraryCopies.findIndex((row) => row.id === id);
+        if (rowIndex >= 0) libraryCopies.splice(rowIndex, 1);
+        return reply(200, { ok: true });
+      }
+      return reply(200, {
+        document: stored.document,
+        history: stored.history,
+      });
+    }
+    const docReadVersion = /^GET \/documents\/([^/]+)\/versions\/([^/]+)$/.exec(
+      route,
+    );
+    if (docReadVersion) {
+      const id = decodeURIComponent(docReadVersion[1]!);
+      const version = decodeURIComponent(docReadVersion[2]!);
+      const stored = findCloud(id);
+      if (!stored) return error(403, "FORBIDDEN");
+      const revision = stored.revisions.get(version);
+      return revision ? reply(200, revision) : error(409, "VERSION_CONFLICT");
+    }
+    const docOperation = /^GET \/documents\/([^/]+)\/operations\/([^/]+)$/.exec(
+      route,
+    );
+    if (docOperation) {
+      const id = decodeURIComponent(docOperation[1]!);
+      const op = decodeURIComponent(docOperation[2]!);
+      const stored = findCloud(id);
+      if (!stored) return error(403, "FORBIDDEN");
+      const record = cloudOperations.get(`save:${id}:${op}`);
+      if (!record) return error(404, "NOT_FOUND");
+      return reply(200, {
+        operationId: op,
+        expectedHead: record.result.versionId,
+        head: stored.document.versionId,
+        document: record.result,
+        preservedBranch: false,
+      });
+    }
+    if (route === "POST /documents") {
+      const body = (await readBody()) as
+        { operationId?: unknown; document?: unknown } | undefined;
+      if (
+        !body?.document ||
+        !documentValid(body.document) ||
+        !validReferences(body.document)
+      )
+        return error(400, "INVALID_REQUEST");
+      const op =
+        typeof body.operationId === "string" ? body.operationId : undefined;
+      const key = op ? `create:${op}` : undefined;
+      if (key) {
+        const known = cloudOperations.get(key);
+        if (known) {
+          if (known.request !== JSON.stringify(body.document))
+            return error(409, "OPERATION_CONFLICT");
+          return reply(200, known.result);
+        }
+      }
+      const created = putCloud(body.document, null);
+      if (key)
+        cloudOperations.set(key, {
+          request: JSON.stringify(body.document),
+          result: created,
+        });
+      return reply(200, created);
+    }
+    const docSave = /^POST \/documents\/([^/]+)\/versions$/.exec(route);
+    if (docSave) {
+      const id = decodeURIComponent(docSave[1]!);
+      const stored = findCloud(id);
+      if (!stored) return error(403, "FORBIDDEN");
+      const body = (await readBody()) as
+        | {
+            operationId?: unknown;
+            expectedHead?: unknown;
+            preserveBranch?: unknown;
+            document?: unknown;
+          }
+        | undefined;
+      if (
+        !body ||
+        typeof body.operationId !== "string" ||
+        typeof body.expectedHead !== "string" ||
+        !body.document ||
+        !documentValid(body.document) ||
+        !validReferences(body.document)
+      )
+        return error(400, "INVALID_REQUEST");
+      const request = JSON.stringify(body);
+      const key = `save:${id}:${body.operationId}`;
+      const known = cloudOperations.get(key);
+      if (known) {
+        if (known.request !== request) return error(409, "OPERATION_CONFLICT");
+        return reply(200, known.result);
+      }
+      const preserveBranch = body.preserveBranch === true;
+      if (!preserveBranch && stored.document.versionId !== body.expectedHead)
+        return error(409, "VERSION_CONFLICT");
+      if (body.document.documentId !== id) return error(400, "INVALID_REQUEST");
+      if (preserveBranch && body.expectedHead !== body.document.versionId)
+        return error(400, "INVALID_REQUEST");
+      const prior = stored.revisions.get(body.document.versionId);
+      if (!prior) return error(409, "VERSION_CONFLICT");
+      const next: Model["Document"] = {
+        ...body.document,
+        versionId: "lib-ver-" + ++librarySeq + "-" + ++cloudSeq,
+        source: {
+          ...body.document.source,
+          revisionId:
+            prior.source.text !== body.document.source.text
+              ? "rev-" + cloudSeq
+              : prior.source.revisionId,
+        },
+      };
+      if (!documentValid(next) || !validReferences(next))
+        return error(400, "INVALID_REQUEST");
+      stored.revisions.set(next.versionId, next);
+      stored.history.push({
+        id: next.versionId,
+        parent: body.document.versionId,
+        author: "demo-student",
+        created: cloudTimestamp(),
+      });
+      if (!preserveBranch) stored.document = next;
+      stored.metadata = next.metadata as Record<string, unknown>;
+      const row = libraryCopies.find((entry) => entry.id === id);
+      if (row) {
+        if (!preserveBranch) row.head = next.versionId;
+        row.metadata = next.metadata as Record<string, unknown>;
+      }
+      cloudOperations.set(key, { request, result: next });
+      return reply(200, next);
+    }
+    const docCopy = /^POST \/documents\/([^/]+)\/copy$/.exec(route);
+    if (docCopy) {
+      const id = decodeURIComponent(docCopy[1]!);
+      const stored = findCloud(id);
+      if (!stored) return error(403, "FORBIDDEN");
+      const body = (await readBody()) as
+        | {
+            version?: unknown;
+            title?: unknown;
+            includeAnnotations?: unknown;
+            notation?: unknown;
+          }
+        | undefined;
+      if (!body || typeof body.version !== "string")
+        return error(400, "INVALID_REQUEST");
+      const source = stored.revisions.get(body.version);
+      if (!source) return error(409, "VERSION_CONFLICT");
+      const copied = structuredClone(source);
+      if (body.includeAnnotations === false) {
+        copied.annotations = [];
+        copied.relations = [];
+        copied.layout = {};
+        if (body.notation && typeof body.notation === "object")
+          copied.notation = body.notation as Model["Document"]["notation"];
+      } else {
+        const ids = new Map<string, string>();
+        for (const item of [...copied.annotations, ...copied.relations])
+          ids.set(item.id, "copy-" + crypto.randomUUID());
+        const remap = (key: string | null) =>
+          key === null ? null : (ids.get(key) ?? key);
+        copied.annotations = copied.annotations.map((item) => ({
+          ...item,
+          id: ids.get(item.id)!,
+        }));
+        copied.relations = copied.relations.map((item) => ({
+          ...item,
+          id: ids.get(item.id)!,
+          args: item.args.map(remap),
+        }));
+        copied.layout = Object.fromEntries(
+          Object.entries(copied.layout).flatMap(([key, value]) =>
+            ids.has(key) ? [[ids.get(key)!, value]] : [],
+          ),
+        );
+      }
+      if (typeof body.title === "string" && body.title.trim())
+        copied.metadata = { ...copied.metadata, title: body.title.trim() };
+      const created = putCloud(copied, {
+        copy: id,
+        version: body.version,
+      });
+      return reply(200, created);
+    }
+    if (/^POST \/assignments\/[^/]+\/save-as$/.test(route)) {
+      const id = decodeURIComponent(
+        route.slice("POST /assignments/".length, -"/save-as".length),
+      );
+      if (id !== "a1" || !accepted) return error(403, "FORBIDDEN");
+      const body = (await readBody()) as { version?: unknown } | undefined;
+      if (!body || typeof body.version !== "string")
+        return error(400, "INVALID_REQUEST");
+      const existing = libraryCopies.find(
+        (row) => row.origin?.assignment === id,
+      );
+      if (existing) {
+        const stored = findCloud(existing.id);
+        return stored ? reply(200, stored.document) : error(404, "NOT_FOUND");
+      }
+      const source = versions.get(body.version);
+      if (!source) return error(404, "NOT_FOUND");
+      const copied = putCloud(structuredClone(source), {
+        task: "t1",
+        assignment: id,
+        inviter: "teacher",
+      });
+      return reply(200, copied);
+    }
+    const shareCodeMatch = /^POST \/tasks\/(task-\d+)\/share-code$/.exec(route);
+    if (shareCodeMatch) {
+      const taskId = shareCodeMatch[1]!;
+      const entry = publishedTasks.find((item) => item.task.id === taskId);
+      if (!entry) return error(403, "FORBIDDEN");
+      const body = (await readBody()) as { open?: unknown } | undefined;
+      const open = body?.open === true;
+      const invitation = open ? "share-" + taskId : null;
+      const scene = "scene" + taskId.replace("task-", "");
+      shareScenes.set(scene, { taskId, invitation });
+      return reply(200, {
+        task: taskId,
+        invitation,
+        scene,
+        qrImage:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        link: open ? "https://wxaurl.cn/mock-" + taskId : null,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    const resolveShareMatch = /^GET \/shares\/([^/?]+)$/.exec(route);
+    if (resolveShareMatch) {
+      const scene = decodeURIComponent(resolveShareMatch[1]!);
+      const saved = shareScenes.get(scene);
+      const entry = saved
+        ? publishedTasks.find((item) => item.task.id === saved.taskId)
+        : undefined;
+      if (!entry || !saved) return error(410, "UNAVAILABLE");
+      return reply(200, {
+        task: entry.task.id,
+        title: entry.task.title,
+        invitation: saved.invitation,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    if (route === "POST /tasks") {
+      const body = (await readBody()) as
+        | {
+            title?: unknown;
+            workflow?: unknown;
+            teaching?: unknown;
+            materials?: unknown;
+          }
+        | undefined;
+      if (
+        !body ||
+        typeof body.title !== "string" ||
+        !body.title.trim() ||
+        !Array.isArray(body.materials) ||
+        !body.materials.length
+      )
+        return error(400, "INVALID_REQUEST");
+      const id = "task-" + ++taskSeq;
+      const workflow = body.workflow === true;
+      const items = body.materials.map((material: unknown, index: number) => {
+        const entry =
+          material && typeof material === "object"
+            ? (material as { deadline?: unknown })
+            : {};
+        return {
+          id: id + "-item-" + (index + 1),
+          stage: workflow ? "cut" : "annotation",
+          epoch: 0,
+          deadline: typeof entry.deadline === "string" ? entry.deadline : null,
+          closed: false,
+          final: null,
+          participants: [],
+          documentId: id + "-doc-" + (index + 1),
+          kind: "原始判决书",
+          assigned: 0,
+          submitted: 0,
+          reviewers: 0,
+        };
+      });
+      publishedTasks.push({
+        task: {
+          id,
+          title: body.title.trim(),
+          creatorId: "demo-student",
+          creator: "学生",
+          participating: false,
+          canManage: true,
+          created: true,
+          teaching: body.teaching !== undefined,
+          workflow,
+        },
+        items,
+      });
+      return reply(200, {
+        id,
+        items: items.map((item) => item.id),
+        invitations: [],
+      });
+    }
+    const ownTask =
+      /^GET \/tasks\/(task-\d+)\/(progress|participants|invitations)$/.exec(
+        route,
+      );
+    if (ownTask) {
+      const entry = publishedTasks.find((item) => item.task.id === ownTask[1]);
+      if (!entry) return error(403, "FORBIDDEN");
+      if (ownTask[2] === "progress") return reply(200, entry.items);
+      return reply(200, []);
+    }
+    if (options.manageableTask && route === "GET /tasks/t9/progress") {
+      const deadline = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+      return reply(200, [
+        {
+          id: "td9",
+          stage: "annotation",
+          epoch: 0,
+          deadline,
+          closed: false,
+          final: null,
+          participants: [
+            {
+              taskId: "t9",
+              title: "邀请分享练习",
+              creatorId: "teacher",
+              creator: "teacher",
+              inviter: "teacher",
+              role: "annotator",
+              deadline,
+              stage: "annotation",
+              closed: false,
+              id: "copy-9b",
+              documentId: document.documentId,
+              taskDocumentId: "td9",
+              versionId: document.versionId,
+              submittedVersionId: null,
+              epoch: 0,
+              actions: {
+                save: true,
+                submit: true,
+                compare: false,
+                decide: false,
+              },
+              actor: "student-b",
+            },
+          ],
+          documentId: document.documentId,
+          kind: "原始判决书",
+          assigned: 1,
+          submitted: 0,
+          reviewers: 0,
+        },
+      ]);
+    }
+    if (options.manageableTask && route === "GET /tasks/t9/participants") {
+      return reply(200, [
+        {
+          invitation: "task-doc",
+          actor: "student-b",
+          display: "学生乙",
+          role: "annotator",
+          assignments: ["copy-9b"],
+        },
+        {
+          invitation: "task-open",
+          actor: "student-c",
+          display: "学生丙",
+          role: "annotator",
+          assignments: [],
+        },
+      ]);
+    }
+    if (route === "GET /rosters") return reply(200, []);
+    if (route === "POST /rosters") {
+      const body = (await readBody()) as Record<string, unknown> | undefined;
+      return reply(200, { id: "roster-1", ...(body ?? {}) });
+    }
     if (route === "POST /sessions/logout") {
       active = false;
       return reply(200, { ok: true });
     }
     if (options.manageableTask && route === "GET /tasks/t9/invitations")
       return reply(200, shareable());
+    if (options.manageableTask && route === "POST /tasks/t9/open-invitation")
+      return reply(200, shareable()[0]);
+    if (route === "GET /tasks/t10/invitations")
+      return reply(200, emptyShareOpen ? [emptyShareInvite] : []);
+    if (route === "POST /tasks/t10/open-invitation") {
+      emptyShareOpen = true;
+      return reply(200, emptyShareInvite);
+    }
+    if (route === "GET /tasks/t10/progress") return reply(200, []);
     if (
       options.manageableTask &&
       route === "POST /invitations/restricted-ok/private-activity"
@@ -355,21 +963,22 @@ export function createMock(
     )
       return error(400, "INVALID_REQUEST");
     if (route === "GET /invitations") {
-      const pending: Model["PendingInvitation"][] = accepted
-        ? []
-        : [
-            {
-              id: "demo",
-              task: task.taskId,
-              item: "td1",
-              title: task.title,
-              creatorId: task.creatorId,
-              inviter: task.inviter,
-              role: task.role,
-              restricted: false,
-              expiresAt: "2099-01-01T00:00:00Z",
-            },
-          ];
+      const pending: Model["PendingInvitation"][] =
+        accepted || declined.has("demo")
+          ? []
+          : [
+              {
+                id: "demo",
+                task: task.taskId,
+                item: "td1",
+                title: task.title,
+                creatorId: task.creatorId,
+                inviter: task.inviter,
+                role: task.role,
+                restricted: false,
+                expiresAt: "2099-01-01T00:00:00Z",
+              },
+            ];
       return reply(200, pending);
     }
     if (route === "GET /invitations/restricted")
@@ -388,6 +997,7 @@ export function createMock(
       return error(503, "PROVIDER_UNAVAILABLE");
     if (route === "GET /tasks")
       return reply(200, [
+        ...publishedTasks.map((entry) => entry.task),
         ...(accepted ? [participation("t1")] : []),
         ...(waiting ? [participation("t2")] : []),
         ...(multiple ? [participation("t3")] : []),
@@ -471,7 +1081,29 @@ export function createMock(
       return reply(200, dueItem());
     }
     if (route === "GET /me")
-      return reply(200, { id: "demo-student", displayName: "学生" });
+      return reply(200, {
+        id: "demo-student",
+        displayName: mockProfile.displayName,
+        avatar: mockProfile.avatar,
+      });
+    if (route === "POST /me/profile") {
+      const body = (await readBody()) as
+        { displayName?: unknown; avatar?: unknown } | undefined;
+      if (!body) return error(400, "INVALID_REQUEST");
+      if (typeof body.displayName === "string" && body.displayName.trim())
+        mockProfile.displayName = body.displayName.trim();
+      if (body.avatar === null || typeof body.avatar === "string")
+        mockProfile.avatar = body.avatar as string | null;
+      return reply(200, {
+        id: "demo-student",
+        displayName: mockProfile.displayName,
+        avatar: mockProfile.avatar,
+      });
+    }
+    if (route === "GET /me/connections") return reply(200, []);
+    if (route === "GET /me/confirmations") return reply(200, []);
+    if (route === "GET /history-members")
+      return reply(200, { tasks: [], people: [] });
     if (route === "POST /notifications/n1/read" && accepted) {
       read = true;
       return reply(200, { ok: true });
@@ -653,7 +1285,14 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  createMock({
+  const rawPort = process.env.MOCK_PORT;
+  const requested =
+    rawPort === undefined || rawPort === "" ? 4310 : Number(rawPort);
+  if (!Number.isInteger(requested) || requested < 0 || requested > 65535) {
+    console.error(`Invalid MOCK_PORT: ${String(rawPort)}`);
+    process.exit(1);
+  }
+  const server = createMock({
     templateId:
       process.env.MOCK_TEMPLATE_ID &&
       process.env.MOCK_TEMPLATE_FIELD === "thing1"
@@ -661,7 +1300,16 @@ if (
         : undefined,
     manageableTask: process.env.MOCK_MANAGER === "1",
     dueInvitation: process.env.MOCK_DUE === "1",
-  }).listen(4310, "127.0.0.1", () =>
-    process.stdout.write("ARG Mock http://127.0.0.1:4310\n"),
-  );
+    deviceLogin: true,
+  });
+  server.on("error", (error: NodeJS.ErrnoException) => {
+    console.error(`ARG Mock failed: ${error.message}`);
+    process.exit(1);
+  });
+  server.listen(requested, "127.0.0.1", () => {
+    const address = server.address();
+    const port =
+      address && typeof address === "object" ? address.port : requested;
+    process.stdout.write(`ARG Mock http://127.0.0.1:${port}\n`);
+  });
 }

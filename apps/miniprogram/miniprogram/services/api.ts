@@ -18,11 +18,9 @@ export type Subscription =
   operations["readSubscription"]["responses"][200]["content"]["application/json"];
 export type SubscriptionConfig =
   operations["subscriptionConfig"]["responses"][200]["content"]["application/json"];
-export type DeadlineSubscription = {
-  assignmentId: string;
-  epoch: number;
-  templateId: string;
-};
+export type SubscriptionRequest =
+  operations["subscription"]["requestBody"]["content"]["application/json"];
+export type DeadlineSubscription = NonNullable<SubscriptionRequest["deadline"]>;
 export type DeviceLoginRequest =
   operations["inspectDeviceLogin"]["responses"][200]["content"]["application/json"];
 export type DeviceDecision = "approve" | "reject";
@@ -30,12 +28,34 @@ export type ShareableInvitation =
   operations["shareableInvitations"]["responses"][200]["content"]["application/json"][number];
 export type PrivateActivity =
   operations["privateActivity"]["responses"][200]["content"]["application/json"];
+export type TaskProgressItem =
+  operations["taskProgress"]["responses"][200]["content"]["application/json"][number];
+export type AcceptedParticipant = Model["AcceptedParticipant"];
+export type Participant = Model["Participant"];
+export type LibraryDocument =
+  operations["listDocuments"]["responses"][200]["content"]["application/json"][number];
 
 const resource = (path: string, id: string) =>
   path + "/" + encodeURIComponent(id);
 
 export function currentUser(client: Client) {
   return callApi<Identity>(client, "GET", "/me");
+}
+
+export function updateProfile(
+  client: Client,
+  body: { displayName?: string; avatar?: string | null },
+) {
+  return callApi<Identity>(client, "POST", "/me/profile", body);
+}
+
+export function resolveShare(client: Client, scene: string) {
+  return callApi<{
+    task: string;
+    title: string;
+    invitation: string | null;
+    expiresAt: string;
+  }>(client, "GET", resource("/shares", scene));
 }
 
 export function wechatLogin(client: Client, code: string) {
@@ -112,6 +132,15 @@ export function listShareableInvitations(client: Client, task: string) {
   );
 }
 
+export function createOpenInvitation(client: Client, task: string) {
+  return callApi<ShareableInvitation>(
+    client,
+    "POST",
+    resource("/tasks", task) + "/open-invitation",
+    {},
+  );
+}
+
 export function createPrivateActivity(client: Client, id: string) {
   return callApi<PrivateActivity>(
     client,
@@ -144,6 +173,47 @@ export function listAssignments(client: Client) {
 
 export function listMyTasks(client: Client) {
   return callApi<TaskParticipation[]>(client, "GET", "/tasks");
+}
+
+export function listTaskProgress(client: Client, task: string) {
+  return callApi<TaskProgressItem[]>(
+    client,
+    "GET",
+    resource("/tasks", task) + "/progress",
+  );
+}
+
+export function listTaskParticipants(client: Client, task: string) {
+  return callApi<AcceptedParticipant[]>(
+    client,
+    "GET",
+    resource("/tasks", task) + "/participants",
+  );
+}
+
+export function listDocuments(client: Client) {
+  return callApi<LibraryDocument[]>(client, "GET", "/documents");
+}
+
+export function retainCopy(
+  client: Client,
+  assignment: string,
+  version: string,
+) {
+  return callApi<Workspace["document"]>(
+    client,
+    "POST",
+    resource("/assignments", assignment) + "/save-as",
+    { version },
+  );
+}
+
+export function declineInvitation(client: Client, id: string) {
+  return callApi<{ ok: boolean }>(
+    client,
+    "POST",
+    resource("/invitations", id) + "/decline",
+  );
 }
 
 export function openAssignment(client: Client, id: string) {

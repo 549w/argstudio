@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.11.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.14.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -29,21 +29,30 @@ const invites = arr(
   shape({ item: nullable, actor: nullable, id: str, role, restricted: bool }),
 );
 const policies = shape({
-  mode: str,
   feedback: str,
-  grading: str,
-  studentAI: bool,
   record: bool,
 });
 const history = arr(
   shape({ id: str, parent: nullable, author: str, created: str }),
 );
-const suggestion = shape({
-  baseVersion: str,
-  annotations: arr(obj),
-  relations: arr(obj),
-  model: str,
+const deviceLoginStart = shape({
+  requestId: str,
+  pollToken: str,
+  client: { type: "string", enum: ["web", "electron"] },
+  code: str,
+  expiresAt: str,
+  qrImage: str,
 });
+const devicePoll = {
+  oneOf: [
+    shape({ status: { type: "string", enum: ["pending"] } }),
+    shape({
+      status: { type: "string", enum: ["approved"] },
+      session: ref("WechatSession"),
+    }),
+  ],
+};
+const person = shape({ actor: str, display: str, avatar: nullable });
 const common = {
   taskId: str,
   title: str,
@@ -70,6 +79,30 @@ const label = shape({ ...pair, label: bool });
 const ratio = { type: ["number", "null"] };
 const rosterRow = { name: str, number: str, actor: str };
 Object.assign(api.components.schemas, {
+  Error: {
+    ...shape({
+      code: {
+        type: "string",
+        enum: [
+          "UNAUTHENTICATED",
+          "FORBIDDEN",
+          "UNAVAILABLE",
+          "NOT_FOUND",
+          "INVALID_REQUEST",
+          "VERSION_CONFLICT",
+          "OPERATION_CONFLICT",
+          "CLOSED",
+          "INVALID_SYNTAX",
+          "PROVIDER_UNAVAILABLE",
+          "INTERNAL_ERROR",
+          "LIMIT_EXCEEDED",
+        ],
+      },
+      issues: arr(str),
+    }),
+    required: ["code"],
+  },
+  Identity: shape({ id: str, displayName: str, avatar: nullable }),
   RosterEntry: { ...shape(rosterRow), required: ["name", "number"] },
   Reconciliation: {
     ...shape({
@@ -82,6 +115,8 @@ Object.assign(api.components.schemas, {
     }),
     required: ["name", "number", "status", "issues"],
   },
+  DeviceLoginStart: deviceLoginStart,
+  DeviceLoginPoll: devicePoll,
   WechatSession: shape({ token: str, id: str }),
   PendingInvitation: shape({
     id: str,
@@ -109,6 +144,7 @@ Object.assign(api.components.schemas, {
           "checkpoint",
           "move",
           "edit",
+          "agent",
         ],
       },
       version: str,
@@ -164,6 +200,8 @@ Object.assign(api.components.schemas, {
     previous: nullable,
     created: str,
     agreement: { anyOf: [arr(ref("Agreement")), { type: "null" }] },
+    method: { type: "string", enum: ["manual", "automatic"] },
+    epoch: { type: ["integer", "null"] },
   }),
   Review: shape({
     feedback: nullable,
@@ -197,20 +235,49 @@ Object.assign(api.components.schemas, {
       extra: arr(str),
       unresolved: arr(str),
     }),
+    metrics: shape({
+      boundaries: shape({
+        rate: ratio,
+        matched: num,
+        answerCount: num,
+        workCount: num,
+        sampleSize: num,
+        missing: num,
+        extra: num,
+        review: num,
+        basis: str,
+      }),
+      labels: shape({
+        rate: ratio,
+        matched: num,
+        different: num,
+        sampleSize: num,
+        basis: str,
+      }),
+      relations: shape({
+        rate: ratio,
+        matched: num,
+        answerCount: num,
+        workCount: num,
+        sampleSize: num,
+        missing: num,
+        extra: num,
+        unresolved: num,
+        basis: str,
+      }),
+      assumptions: arr(str),
+    }),
+    assumptions: arr(str),
   }),
   GradeReport: {
     ...shape({
-      method: { type: "string", enum: ["rules", "ai"] },
+      method: { type: "string", enum: ["rules"] },
       reference: doc,
       answerVersion: str,
       answerRef: str,
       workVersion: str,
       differences: ref("Differences"),
       review: str,
-      evaluation: shape({
-        model: str,
-        comments: arr(shape({ target: str, text: str })),
-      }),
     }),
     required: [
       "method",
@@ -226,6 +293,21 @@ Object.assign(api.components.schemas, {
     report: ref("GradeReport"),
     by_actor: str,
     created: str,
+  }),
+  AgentBatch: shape({
+    id: str,
+    clientName: str,
+    createdAt: str,
+    previousVersion: str,
+    resultVersion: str,
+    undoneAt: { anyOf: [str, { type: "null" }] },
+    undoVersion: nullable,
+    summary: shape({
+      annotations: shape({ added: num, updated: num, removed: num }),
+      relations: shape({ added: num, updated: num, removed: num }),
+      layoutChanged: bool,
+    }),
+    changes: arr(str),
   }),
   LearningObservation: shape({
     stage: str,
@@ -268,6 +350,76 @@ const responses: Record<string, unknown> = {
   }),
   removeParticipant: ok,
   currentUser: ref("Identity"),
+  updateProfile: ref("Identity"),
+  connectedApps: arr(
+    shape({
+      id: str,
+      clientName: str,
+      scope: str,
+      scopes: arr(str),
+      resource: str,
+      createdAt: str,
+    }),
+  ),
+  revokeConnection: ok,
+  pendingConfirmations: arr(
+    shape({
+      id: str,
+      action: str,
+      summary: obj,
+      status: str,
+      expiresAt: str,
+      createdAt: str,
+      clientName: str,
+    }),
+  ),
+  decideConfirmation: {
+    type: "object",
+    properties: {
+      id: str,
+      status: str,
+      result: { type: ["object", "null"] },
+      replayed: bool,
+    },
+    required: ["id", "status"],
+  },
+  historyMembers: shape({
+    tasks: arr(
+      shape({
+        id: str,
+        title: str,
+        members: arr(person),
+      }),
+    ),
+    people: arr(
+      shape({
+        ...person.properties,
+        tasks: arr(shape({ id: str, title: str })),
+      }),
+    ),
+  }),
+  registerOAuthClient: shape({
+    client_id: str,
+    client_name: str,
+    redirect_uris: arr(str),
+    grant_types: arr(str),
+    response_types: arr(str),
+    token_endpoint_auth_method: str,
+    client_id_issued_at: num,
+  }),
+  oauthConsent: shape({ redirectUrl: str }),
+  oauthToken: shape({
+    access_token: str,
+    token_type: str,
+    expires_in: num,
+    refresh_token: str,
+    scope: str,
+  }),
+  oauthRevoke: obj,
+  oauthDeviceStart: ref("DeviceLoginStart"),
+  oauthDevicePoll: ref("DeviceLoginPoll"),
+  oauthDeviceCancel: ok,
+  oauthAccount: ref("Identity"),
   documentReceipt: shape({
     operationId: str,
     expectedHead: str,
@@ -283,6 +435,7 @@ const responses: Record<string, unknown> = {
   previewInvitation: ref("Invitation"),
   privateActivity: shape({ activityId: str, expiresAt: str }),
   acceptInvitation: ref("Invitation"),
+  declineInvitation: ok,
   listMyAssignments: arr(ref("Assignment")),
   openAssignment: ref("Workspace"),
   saveVersion: ref("Workspace"),
@@ -294,14 +447,7 @@ const responses: Record<string, unknown> = {
   uploadMaterials: arr(shape({ id: str, name: str })),
   readMaterial: shape({ name: str, base64: str }),
   wechatLogin: ref("WechatSession"),
-  startDeviceLogin: shape({
-    requestId: str,
-    pollToken: str,
-    client: { type: "string", enum: ["web", "electron"] },
-    code: str,
-    expiresAt: str,
-    qrImage: str,
-  }),
+  startDeviceLogin: ref("DeviceLoginStart"),
   inspectDeviceLogin: shape({
     client: { type: "string", enum: ["web", "electron"] },
     code: str,
@@ -309,15 +455,7 @@ const responses: Record<string, unknown> = {
   }),
   decideDeviceLogin: ok,
   cancelDeviceLogin: ok,
-  pollDeviceLogin: {
-    oneOf: [
-      shape({ status: { type: "string", enum: ["pending"] } }),
-      shape({
-        status: { type: "string", enum: ["approved"] },
-        session: ref("WechatSession"),
-      }),
-    ],
-  },
+  pollDeviceLogin: ref("DeviceLoginPoll"),
   logout: ok,
   listDocuments: arr(
     shape({
@@ -333,6 +471,7 @@ const responses: Record<string, unknown> = {
   readRevision: doc,
   saveDocument: doc,
   copyDocument: doc,
+  deleteDocument: ok,
   publishNotation: shape({ labels: obj, relations: obj, version: str }),
   notations: arr(obj),
   assignmentHistory: shape({
@@ -357,6 +496,28 @@ const responses: Record<string, unknown> = {
   publishTask: shape({ id: str, items: arr(str), invitations: invites }),
   addTaskItem: key,
   allocate: invites,
+  taskShareCode: shape({
+    task: str,
+    invitation: nullable,
+    scene: str,
+    qrImage: nullable,
+    link: nullable,
+    expiresAt: str,
+  }),
+  resolveShare: shape({
+    task: str,
+    title: str,
+    invitation: nullable,
+    expiresAt: str,
+  }),
+  documentAgentBatches: arr(ref("AgentBatch")),
+  assignmentAgentBatches: arr(ref("AgentBatch")),
+  undoAgentBatch: shape({
+    batchId: str,
+    undone: bool,
+    restoredVersion: str,
+    replayed: bool,
+  }),
   shareableInvitations: arr(
     shape({
       id: str,
@@ -368,6 +529,15 @@ const responses: Record<string, unknown> = {
       expiresAt: str,
     }),
   ),
+  openInvitation: shape({
+    id: str,
+    task: str,
+    item: nullable,
+    actor: nullable,
+    role,
+    restricted: bool,
+    expiresAt: str,
+  }),
   myTasks: arr(
     shape({
       id: str,
@@ -450,8 +620,6 @@ const responses: Record<string, unknown> = {
   }),
   recordReview: key,
   decideCase: shape({ id: str, result: doc, epoch: num }),
-  suggestAnnotation: suggestion,
-  suggestLibraryAnnotation: suggestion,
   currentAnswer: shape({ answerRef: str, answer: doc }),
   replaceAnswer: shape({ version: str, answerRef: str }),
   readPolicy: shape({ policy: policies, released: bool }),
@@ -461,11 +629,12 @@ const responses: Record<string, unknown> = {
   feedback: shape({ answer: doc, report: ref("GradeReport") }),
   gradeSubmission: shape({ id: str, report: ref("GradeReport") }),
   gradeHistory: shape({ answer: doc, work: doc, grades: arr(ref("Grade")) }),
-  captureEvents: shape({ accepted: num }),
+  captureEvents: shape({ accepted: num, discarded: num }),
   readEvents: shape({ events: arr(ref("Event")), nextSeq: num }),
   replay: shape({
     events: arr(ref("Event")),
     gaps: arr(arr(num)),
+    paused: arr(shape({ from: num, to: num })),
     versions: arr(doc),
   }),
   classLearning: learning,
@@ -522,7 +691,10 @@ for (const r of routes) {
     })),
     ...body,
     responses: {
-      "200": { description: "成功", ...json(responses[r.name]) },
+      [r.name === "registerOAuthClient" ? "201" : "200"]: {
+        description: "成功",
+        ...json(responses[r.name]),
+      },
       default: { description: "业务错误", ...json(ref("Error")) },
     },
   };

@@ -182,7 +182,7 @@ it("allows export from a read-only sample while keeping editing disabled", async
     allowReadonlyExport: true,
     readonlyHint: "示例文书为只读样例，复制到我的文书后可编辑",
   });
-  const exportSelect = root.querySelector('select[aria-label="导出成果"]');
+  const exportSelect = root.querySelector('select[aria-label="导出"]');
   expect(exportSelect.disabled).toBe(false);
   expect(root.querySelector(".list-action-bar button").disabled).toBe(true);
   expect(root.querySelector(".list-hint").textContent).toContain(
@@ -194,9 +194,7 @@ it("allows export from a read-only sample while keeping editing disabled", async
 
 it("keeps export disabled for read-only previews unless explicitly allowed", () => {
   mountEditor(documentWith(), { readonly: true });
-  expect(root.querySelector('select[aria-label="导出成果"]').disabled).toBe(
-    true,
-  );
+  expect(root.querySelector('select[aria-label="导出"]').disabled).toBe(true);
 });
 
 it("keeps full text mode, scroll and selection when setting the reasoning span", async () => {

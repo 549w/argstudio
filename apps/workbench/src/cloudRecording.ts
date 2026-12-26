@@ -1,7 +1,36 @@
 import { ApiError, type ApiBody, type workbenchApi } from "./api";
 
 type Event = ApiBody<"captureEvents">["events"][number];
-type Queue = { next: number; pending: Event[]; last?: string };
+type Queue = {
+  next: number;
+  pending: Event[];
+  last?: string;
+  paused?: boolean;
+};
+
+const localQueues = new Map<string, Promise<void>>();
+
+async function withLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    return navigator.locks.request(key, run) as Promise<T>;
+  }
+  const previous = localQueues.get(key) ?? Promise.resolve();
+  const task = previous.then(run, run);
+  const settled = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  localQueues.set(key, settled);
+  try {
+    return await task;
+  } finally {
+    if (localQueues.get(key) === settled) localQueues.delete(key);
+  }
+}
+
+function save(key: string, queue: Queue) {
+  localStorage.setItem(key, JSON.stringify(queue));
+}
 
 export async function recordCheckpoint(
   api: ReturnType<typeof workbenchApi>,
@@ -10,14 +39,9 @@ export async function recordCheckpoint(
   isCurrent: () => boolean,
   version?: string,
 ) {
-  if (
-    typeof localStorage === "undefined" ||
-    typeof navigator === "undefined" ||
-    !navigator.locks
-  )
-    return;
+  if (typeof localStorage === "undefined") return;
   const key = `arg.cloud-replay:${JSON.stringify([owner, assignment])}`;
-  await navigator.locks.request(key, async () => {
+  await withLock(key, async () => {
     if (!isCurrent()) return;
     const raw = localStorage.getItem(key);
     const queue: Queue = raw
@@ -27,13 +51,18 @@ export async function recordCheckpoint(
     const { policy } = await api.lessonPolicy(assignment);
     if (!isCurrent()) return;
     if (!policy.record) {
-      if (queue.pending.length) {
-        // Keep the next sequence because a request might have committed before recording was turned off.
-        queue.pending = [];
-        localStorage.setItem(key, JSON.stringify(queue));
+      const hadProgress = queue.next > 1 || queue.last !== undefined;
+      const hadPending = queue.pending.length > 0;
+      queue.pending = [];
+      // Leave one sequence gap so a closed interval never looks continuous.
+      if (hadProgress && !queue.paused) {
+        queue.next += 1;
+        queue.paused = true;
       }
+      if (hadPending || (hadProgress && queue.paused)) save(key, queue);
       return;
     }
+    if (queue.paused) queue.paused = false;
     if (!raw) {
       const progress = await api.assignmentEvents(assignment);
       if (!isCurrent()) return;
@@ -49,7 +78,7 @@ export async function recordCheckpoint(
         action: { kind: "checkpoint", version, changes: {} },
       });
       queue.last = version;
-      localStorage.setItem(key, JSON.stringify(queue));
+      save(key, queue);
     }
     let conflicts = 0;
     while (queue.pending.length && isCurrent()) {
@@ -58,6 +87,16 @@ export async function recordCheckpoint(
       try {
         result = await api.captureEvents(assignment, { events });
       } catch (failure) {
+        if (
+          failure instanceof ApiError &&
+          failure.status === 403 &&
+          queue.pending.length
+        ) {
+          // The assignment is no longer recordable (recording off or access
+          // revoked). Drop the blocked events instead of retrying forever.
+          queue.pending = [];
+          save(key, queue);
+        }
         if (
           !(failure instanceof ApiError) ||
           failure.status !== 409 ||
@@ -70,13 +109,14 @@ export async function recordCheckpoint(
         let next = progress.nextSeq;
         for (const event of queue.pending) event.seq = next++;
         queue.next = next;
-        localStorage.setItem(key, JSON.stringify(queue));
+        save(key, queue);
         continue;
       }
-      if (result.accepted !== events.length)
+      const processed = result.accepted + (result.discarded ?? 0);
+      if (processed !== events.length)
         throw new Error("服务端未确认全部录制事件");
       queue.pending.splice(0, events.length);
-      localStorage.setItem(key, JSON.stringify(queue));
+      save(key, queue);
     }
   });
 }

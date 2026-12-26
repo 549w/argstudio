@@ -1,0 +1,225 @@
+.task-page {
+  padding-bottom: calc(64rpx + env(safe-area-inset-bottom));
+}
+
+.hero-card {
+  margin-bottom: 24rpx;
+}
+
+.creator-share {
+  margin: 0 0 24rpx;
+}
+
+.task-title {
+  margin: 16rpx 0 18rpx;
+  font-size: 42rpx;
+}
+
+.task-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 10rpx;
+}
+
+.refreshing-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  padding: 4rpx 0 20rpx;
+  color: var(--arg-muted);
+  font-size: 24rpx;
+}
+
+.error-copy {
+  margin-top: 8rpx;
+}
+
+.participant-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 22rpx 30rpx;
+  border-bottom: 1rpx solid var(--arg-line-soft);
+}
+
+.participant-row:last-child {
+  border-bottom: none;
+}
+
+.participant-name-full {
+  color: var(--arg-ink);
+  font-size: 30rpx;
+  font-weight: 500;
+}
+
+.doc-card {
+  margin-bottom: 20rpx;
+}
+
+.doc-stage {
+  margin-top: 6rpx;
+}
+
+.status-detail {
+  margin-top: 8rpx;
+}
+
+.doc-fields {
+  margin-top: 18rpx;
+  padding: 18rpx 20rpx;
+  background: var(--arg-subtle);
+  border-radius: 12rpx;
+}
+
+.doc-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 5rpx 0;
+}
+
+.field-label {
+  flex: 0 0 112rpx;
+}
+
+.field-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--arg-text-2);
+  font-size: 26rpx;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.doc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx 20rpx;
+  margin-top: 14rpx;
+}
+
+.doc-error {
+  margin-top: 12rpx;
+  color: var(--arg-warning);
+}
+
+.deadline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 18rpx;
+}
+
+.deadline-relative {
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
+.tone-default,
+.tone-muted {
+  color: var(--arg-muted);
+}
+
+.tone-brand {
+  color: var(--arg-accent);
+}
+
+.tone-success {
+  color: var(--arg-success);
+}
+
+.tone-warning {
+  color: var(--arg-warning);
+}
+
+.tone-danger {
+  color: var(--arg-danger);
+}
+
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 22rpx;
+}
+
+.item-hint {
+  margin-top: 10rpx;
+}
+
+.doc-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20rpx 32rpx;
+  margin-top: 20rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid var(--arg-line-soft);
+}
+
+.doc-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 180rpx;
+}
+
+.doc-meta-value {
+  color: var(--arg-ink);
+  font-size: 26rpx;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.doc-participants {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid var(--arg-line-soft);
+}
+
+.doc-participant {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.doc-participant-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--arg-text-2);
+  font-size: 26rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waiting-copy {
+  margin-top: 10rpx;
+}
+
+.note-card {
+  margin-top: 4rpx;
+}
+
+.note-title {
+  font-size: 30rpx;
+}
+
+.note-copy {
+  margin-top: 12rpx;
+  line-height: 1.75;
+}
+
+.state-error {
+  margin-top: 20rpx;
+  color: var(--arg-danger);
+  font-size: 26rpx;
+  line-height: 1.6;
+}

@@ -7,6 +7,7 @@ import type { Pool } from "pg";
 import { transaction } from "./db.ts";
 import { clearExpiredKeys } from "./identity.ts";
 import { announce } from "./access.ts";
+import { autoFinalize } from "./autofinal.ts";
 // Poll current rows, not timer snapshots. Rescheduling advances epoch under the same lock.
 export async function deadlines(pool: Pool) {
   return transaction(pool, async (db) => {
@@ -20,6 +21,7 @@ export async function deadlines(pool: Pool) {
           [c.id],
         );
         await announce(db, c, "closed");
+        await autoFinalize(db, c.id);
       } else {
         await db.query("update cases set reminded_epoch=epoch where id=$1", [
           c.id,

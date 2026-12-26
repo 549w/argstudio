@@ -11,34 +11,53 @@ const write: Record<string, string> = {
   documents:
     "library revisions notations library_writes notation_versions document_creates",
   access: "cases notices",
-  tasks: "tasks cases invitations assignments lessons acceptances delegations",
+  tasks:
+    "tasks cases invitations assignments lessons acceptances delegations lesson_policy_history",
   invitations:
-    "invitations acceptances allocations assignments private_activities",
+    "invitations acceptances allocations assignments private_activities share_codes",
   assignments:
     "assignments submissions operations notices subscriptions deadline_grants revisions",
   review: "decisions cases reviews revisions assignments",
-  teaching: "grades lessons events",
+  teaching: "grades lessons events lesson_policy_history",
   exchange: "downloads exports",
   notifications: "cases notices subscriptions",
   uploads: "uploads",
+  autofinal: "decisions cases notices",
+  profile: "people oauth_grants oauth_tokens oauth_codes agent_confirmations",
+  oauth:
+    "oauth_clients oauth_grants oauth_codes oauth_tokens agent_confirmations agent_previews",
+  sensitiveActions: "agent_confirmations library",
+  agentBatches: "agent_batches library assignments events",
+  agentTools:
+    "agent_batches agent_confirmations agent_operations agent_previews assignments document_creates events lessons library",
 };
 const read: Record<string, string> = {
   rosters: "tasks student_progress acceptances invitations",
   documents: "delegations",
   uploads: "delegations",
-  invitations: "tasks people cases wechat_issuer",
+  invitations: "tasks people cases wechat_issuer share_codes",
   "private-message": "sessions private_activities",
   "device-login": "sessions people wechat_issuer",
   access: "tasks people invitations assignments submissions allocations",
   assignments: "tasks people cases invitations acceptances visible_notices",
   tasks: "people decisions",
   review: "submissions",
-  ai: "lessons",
   teaching:
-    "assignments submissions revisions cases tasks invitations acceptances student_progress",
+    "assignments submissions revisions cases tasks invitations acceptances student_progress lesson_policy_history",
   exchange: "assignments decisions notations",
   notifications:
     "people tasks assignments cases invitations visible_notices deadline_grants submissions",
+  autofinal: "cases tasks submissions assignments revisions decisions",
+  profile: "people oauth_clients oauth_grants agent_confirmations",
+  members: "tasks acceptances invitations assignments cases people",
+  mcp: "oauth_clients",
+  agentTools:
+    "people library revisions acceptances assignments cases events invitations lessons notations tasks agent_previews agent_batches agent_confirmations agent_operations oauth_clients",
+  effectiveSubmissions: "submissions assignments revisions",
+  sensitiveActions:
+    "oauth_clients oauth_grants cases people lessons submissions assignments grades library agent_confirmations",
+  agentBatches:
+    "agent_batches oauth_clients revisions library assignments lessons events cases tasks lesson_policy_history",
 };
 function check(name: string, sql: string) {
   const allowed = (write[name] ?? "").split(" ");

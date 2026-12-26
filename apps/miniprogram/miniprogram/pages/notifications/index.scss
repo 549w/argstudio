@@ -1,1 +1,97 @@
-/* pages/notifications/index.scss */
+.notice-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4rpx 4rpx 20rpx;
+}
+
+.summary-action {
+  padding: 10rpx 0 10rpx 20rpx;
+  color: var(--arg-accent);
+  font-size: 26rpx;
+  font-weight: 500;
+}
+
+.summary-action-disabled {
+  color: var(--arg-faint);
+}
+
+.notice-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
+  padding: 26rpx 26rpx 26rpx 32rpx;
+  background: var(--arg-surface);
+  border: 1rpx solid var(--arg-line);
+  border-radius: var(--arg-radius-card);
+}
+
+.notice-unread {
+  border-color: var(--arg-accent-border);
+}
+
+.notice-read {
+  background: var(--arg-subtle);
+}
+
+.notice-read .notice-kind,
+.notice-read .notice-task {
+  color: var(--arg-muted);
+}
+
+.notice-dot {
+  position: absolute;
+  left: 14rpx;
+  top: 38rpx;
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--arg-accent);
+}
+
+.notice-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.notice-kind {
+  color: var(--arg-ink);
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.notice-time {
+  color: var(--arg-faint);
+  font-size: 24rpx;
+  flex: 0 0 auto;
+}
+
+.notice-task {
+  margin-top: 8rpx;
+  color: var(--arg-text-2);
+  font-size: 26rpx;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.notice-foot {
+  margin-top: 10rpx;
+}
+
+.notice-unread-tag {
+  color: var(--arg-accent);
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
+.state-error {
+  margin-top: 20rpx;
+  color: var(--arg-danger);
+  font-size: 26rpx;
+  line-height: 1.6;
+}

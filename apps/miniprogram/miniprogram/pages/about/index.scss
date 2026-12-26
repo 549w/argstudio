@@ -1,0 +1,48 @@
+.about-head {
+  padding: 20rpx 8rpx 28rpx;
+}
+
+.about-eyebrow {
+  margin-bottom: 10rpx;
+}
+
+.about-intro {
+  margin-top: 16rpx;
+  line-height: 1.75;
+}
+
+.about-heading {
+  margin-bottom: 14rpx;
+  color: var(--arg-ink);
+  font-size: 32rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.about-paragraph {
+  color: var(--arg-text-2);
+  font-size: 28rpx;
+  line-height: 1.8;
+}
+
+.about-paragraph + .about-paragraph {
+  margin-top: 14rpx;
+}
+
+.about-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  padding: 16rpx 0 8rpx;
+}
+
+.about-link-sep {
+  color: var(--arg-faint);
+  font-size: 24rpx;
+}
+
+.about-link-active {
+  color: var(--arg-ink);
+  font-weight: 600;
+}

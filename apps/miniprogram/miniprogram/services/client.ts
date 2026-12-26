@@ -53,7 +53,6 @@ const ERROR_CODES: Record<Model["Error"]["code"], true> = {
   OPERATION_CONFLICT: true,
   CLOSED: true,
   INVALID_SYNTAX: true,
-  AI_PAUSED: true,
   PROVIDER_UNAVAILABLE: true,
   INTERNAL_ERROR: true,
   LIMIT_EXCEEDED: true,

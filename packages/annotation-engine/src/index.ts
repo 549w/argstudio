@@ -76,7 +76,7 @@ export function expression(
   const path = new Set<string>();
   function render(id: string | null): string {
     if (id === null) return "□";
-    if (path.has(id)) return `↻${names.get(id) ?? id}`;
+    if (path.has(id)) return `↻${names.get(id) ?? "关系"}`;
     const relation = relations.get(id);
     if (!relation) return names.get(id) ?? "?";
     path.add(id);

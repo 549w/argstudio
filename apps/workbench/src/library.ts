@@ -5,9 +5,28 @@ import { readAssignment, type Assignment } from "./taskParticipation";
 export type TaskOrigin = {
   taskId: string;
   taskTitle: string;
-  assignmentId: string;
+  assignmentId?: string;
   inviter?: string;
 };
+
+export type CloudRevision = {
+  id: string;
+  parent: string | null;
+  author: string;
+  created: string;
+};
+
+export type CloudMeta = {
+  id: string;
+  head: string;
+  origin: Record<string, unknown> | null;
+  metadata: Record<string, unknown>;
+  history: CloudRevision[];
+  created?: string;
+  updated?: string;
+};
+
+export type SyncState = "idle" | "saving" | "saved" | "error" | "offline";
 
 export type CheckpointTag =
   "initial" | "auto" | "manual" | "conflict" | "draft";
@@ -25,23 +44,56 @@ export type LocalEntry = {
   updated: number;
   assignment?: Assignment;
   origin?: TaskOrigin;
+  cloud?: CloudMeta;
   savedVersion?: string;
   dirty?: boolean;
+  sync?: SyncState;
+  syncError?: string;
   submission?: components["schemas"]["Submission"];
-  pendingSave?: { operationId: string; document: ArgumentDocument };
+  pendingSave?: {
+    operationId: string;
+    document: ArgumentDocument;
+    expectedHead?: string;
+  };
   pendingSubmission?: { operationId: string; versionId: string };
   conflict?: ArgumentDocument;
   checkpoints?: LocalCheckpoint[];
   storageRevision?: string;
   sample?: boolean;
+  trial?: boolean;
+};
+
+export type PendingWrite = {
+  owner: string;
+  documentId: string;
+  baseVersion: string;
+  operationId: string;
+  document: ArgumentDocument;
+  title: string;
+  queuedAt: number;
+  latestDocument?: ArgumentDocument;
+  latestTitle?: string;
+  windowId?: string;
 };
 
 export type DesktopHost = {
   readLibrary(owner: string): Promise<string | null>;
   writeLibrary(owner: string, content: string): Promise<void>;
+  readPending?: (owner: string) => Promise<string | null>;
+  writePending?: (owner: string, content: string) => Promise<void>;
+  listPendingRecords?: (owner: string) => Promise<string | null>;
+  savePendingRecord?: (owner: string, record: string) => Promise<void>;
+  replacePendingRecord?: (
+    owner: string,
+    record: string,
+    previousOperationId: string,
+  ) => Promise<void>;
+  deletePendingRecords?: (owner: string, scope: string) => Promise<void>;
+  clearPendingRecords?: (owner: string, windowId: string) => Promise<void>;
   readSession?: () => Promise<string | null>;
   writeSession?: (token: string) => Promise<boolean>;
   clearSession?: () => Promise<void>;
+  onMenuCommand?: (callback: (command: string) => void) => () => void;
 };
 
 declare global {
@@ -76,7 +128,6 @@ function browserLibrary() {
       request.result
         .createObjectStore("documents", { keyPath: ["owner", "entry.id"] })
         .createIndex("owner", "owner");
-      request.result.createObjectStore("migrations");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -88,40 +139,14 @@ function completed(transaction: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () =>
-      reject(transaction.error ?? new Error("本机文书保存已中止"));
+      reject(transaction.error ?? new Error("文书保存已中止"));
   });
-}
-
-async function migrateLibrary(db: IDBDatabase, owner: string) {
-  const transaction = db.transaction(["documents", "migrations"], "readwrite");
-  const done = completed(transaction);
-  try {
-    const migrations = transaction.objectStore("migrations");
-    if (!(await requested(migrations.get(owner)))) {
-      const entries = decodeLibrary(
-        localStorage.getItem(`arg.library.${owner}`),
-      );
-      for (const entry of entries)
-        transaction.objectStore("documents").put({ owner, entry });
-      migrations.put(true, owner);
-    }
-    await done;
-  } catch (error) {
-    try {
-      transaction.abort();
-    } catch {
-      /* Already finished. */
-    }
-    await done.catch(() => undefined);
-    throw error;
-  }
 }
 
 export async function loadLibrary(owner: string): Promise<LocalEntry[]> {
   if (window.argDesktop)
     return decodeLibrary(await window.argDesktop.readLibrary(owner));
   const db = await browserLibrary();
-  await migrateLibrary(db, owner);
   const records: StoredEntry[] = await requested(
     db
       .transaction("documents")
@@ -154,6 +179,7 @@ export function prepareLibraryWrite(incoming: LocalEntry, stored?: LocalEntry) {
         ? preserveAssignmentDraft(stored)
         : stored.checkpoints;
     return {
+      savedFork: checkpoints !== stored.checkpoints,
       entry: {
         ...stored,
         document: incoming.document,
@@ -162,23 +188,9 @@ export function prepareLibraryWrite(incoming: LocalEntry, stored?: LocalEntry) {
         checkpoints,
         storageRevision: crypto.randomUUID(),
       },
-      savedFork: checkpoints !== stored.checkpoints,
-    };
-  }
-  let archived: LocalEntry | undefined;
-  if (stale && !sameDocument(stored.document, incoming.document)) {
-    const document = localCopy(stored.document);
-    archived = {
-      id: document.documentId,
-      document,
-      title: stored.title + "（本机冲突副本）",
-      updated: Date.now(),
-      checkpoints: stored.checkpoints,
-      origin: stored.origin,
     };
   }
   return {
-    archived,
     entry: { ...incoming, storageRevision: crypto.randomUUID() },
   };
 }
@@ -203,7 +215,6 @@ export function preserveAssignmentDraft(entry: LocalEntry) {
 
 type LibraryWrite = {
   entry: LocalEntry;
-  archived?: LocalEntry;
   savedFork?: boolean;
 };
 
@@ -216,7 +227,6 @@ async function writeEntry(
     const entries = decodeLibrary(await window.argDesktop.readLibrary(owner));
     const result = prepare(entries.find((entry) => entry.id === id));
     const next = [result.entry, ...entries.filter((entry) => entry.id !== id)];
-    if (result.archived) next.unshift(result.archived);
     await window.argDesktop.writeLibrary(owner, JSON.stringify(next));
     return result;
   }
@@ -230,7 +240,6 @@ async function writeEntry(
     );
     const result = prepare(stored?.entry);
     documents.put({ owner, entry: result.entry });
-    if (result.archived) documents.put({ owner, entry: result.archived });
     await done;
     return result;
   } catch (error) {

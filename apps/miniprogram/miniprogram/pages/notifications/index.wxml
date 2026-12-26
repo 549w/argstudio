@@ -1,93 +1,85 @@
 <!--pages/notifications/index.wxml-->
-<view class="page">
-  <view class="page-title">站内通知</view>
-
-  <view class="card" wx:if="{{state === 'ready' && (reminderAvailable || reminderEnabled)}}">
-    <view class="card-head">
-      <view class="card-title">提醒偏好</view>
-      <view class="card-meta">{{reminderEnabled ? '已开启总偏好' : '未开启'}}</view>
+<view class="page notifications-page">
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/bell.svg" />
+    <view class="state-title">登录后查看通知</view>
+    <view class="state-copy">
+      有新任务、文书分派、提交或截止变化时，会在这里提醒你。
     </view>
-    <view class="card-pad">
-      <view wx:if="{{reminderEnabled}}">
-        <t-button
-          variant="outline"
-          block
-          disabled="{{reminderBusy}}"
-          bind:tap="disableAll"
-        >
-          关闭全部提醒
-        </t-button>
-      </view>
-      <view class="hint" wx:if="{{!reminderEnabled && reminderAvailable}}">
-        尚未开启提醒偏好。截止提醒请在具体任务进度页点击“订阅本次截止提醒”，按任务分别登记。
-      </view>
-      <view class="hint" wx:if="{{reminderHint}}">{{reminderHint}}</view>
-    </view>
-  </view>
-  <view class="notice-warn" wx:if="{{state === 'ready' && !reminderAvailable && reminderHint}}">
-    {{reminderHint}}
-  </view>
-  <view class="notice-error" wx:if="{{openError}}">{{openError}}</view>
-  <view class="card loading-box" wx:if="{{state === 'loading'}}">
-    <t-loading theme="circular" size="40rpx" text="正在加载…" />
-  </view>
-
-  <block wx:if="{{state === 'login'}}">
-    <view class="card">
-      <view class="card-head">
-        <view class="card-title">请先完成微信登录</view>
-      </view>
-      <view class="card-pad">
-        <view class="note">
-          登录状态已失效。重新微信登录后会按当前账号权限读取站内通知。
-        </view>
-        <view class="notice-error" wx:if="{{errorText}}">{{errorText}}</view>
-        <view class="card-action">
-          <t-button theme="primary" block bind:tap="loginAndReload">
-            微信登录后继续
-          </t-button>
-        </view>
-        <view class="card-action">
-          <t-button variant="text" block bind:tap="openHome">
-            返回首页
-          </t-button>
-        </view>
-      </view>
-    </view>
-  </block>
-
-  <block wx:if="{{state === 'failed'}}">
-    <view class="notice-error">{{errorText}}</view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
-      <t-button variant="outline" block bind:tap="load">重试</t-button>
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        loading="{{loginBusy}}"
+        disabled="{{loginBusy}}"
+        bind:tap="loginAndReload"
+      >
+        微信登录
+      </t-button>
     </view>
-  </block>
-
-  <view class="card" wx:if="{{state === 'ready' && items.length === 0}}">
-    <t-empty
-      icon="notification"
-      description="暂时没有通知。新任务、阶段交接和临近截止时会出现在这里。"
-    />
   </view>
 
-  <block wx:if="{{state === 'ready' && items.length > 0}}">
-    <view class="card">
-      <t-cell-group>
-        <t-cell
-          wx:for="{{items}}"
-          wx:key="id"
-          title="{{item.title}}"
-          description="{{item.description}}"
-          note="{{item.read ? '已读' : '未读'}}"
-          arrow
-          hover
-          data-id="{{item.id}}"
-          bind:click="open"
-        />
-      </t-cell-group>
+  <view class="loading-box" wx:if="{{state === 'loading' || state === 'idle'}}">
+    <t-loading theme="circular" size="40rpx" text="正在加载通知…" />
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">暂时无法读取通知</view>
+    <view class="state-copy">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">重新加载</t-button>
     </view>
-    <view class="hint">
-      点击通知会先重新读取这条通知和对应任务的最新权限与状态。若通知已失效或权限已变化，会提示原因并不再跳转。下拉可刷新。
+  </view>
+
+  <block wx:if="{{state === 'ready'}}">
+    <view class="banner banner-warn" wx:if="{{openError}}">
+      <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+      <view class="grow">{{openError}}</view>
+      <view class="banner-action" wx:if="{{openErrorGone}}" bind:tap="openTasks">
+        查看我的任务
+      </view>
+    </view>
+
+    <view class="notice-summary" wx:if="{{items.length > 0}}">
+      <text class="t-sub">{{unread > 0 ? unread + ' 条未读' : '全部已读'}}</text>
+      <view
+        class="summary-action {{unread === 0 || markingAll ? 'summary-action-disabled' : ''}}"
+        bind:tap="markAllRead"
+      >
+        {{markingAll ? '正在处理…' : '全部标为已读'}}
+      </view>
+    </view>
+
+    <view
+      class="notice-item {{item.read ? 'notice-read' : 'notice-unread'}} fade-in"
+      wx:for="{{items}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bind:tap="open"
+    >
+      <view class="notice-dot" wx:if="{{!item.read}}"></view>
+      <view class="grow">
+        <view class="notice-top">
+          <text class="notice-kind">{{item.kindLabel}}</text>
+          <text class="notice-time">{{item.timeText}}</text>
+        </view>
+        <view class="notice-task">{{item.taskTitle}}</view>
+        <view class="notice-foot" wx:if="{{!item.read}}">
+          <text class="notice-unread-tag">未读</text>
+        </view>
+      </view>
+      <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+    </view>
+
+    <view class="state-panel" wx:if="{{items.length === 0}}">
+      <image class="state-icon" src="/assets/icons/bell.svg" />
+      <view class="state-title">暂无通知</view>
+      <view class="state-copy">
+        有新的任务邀请、文书分派、提交或截止变化时，会显示在这里。
+      </view>
     </view>
   </block>
 </view>

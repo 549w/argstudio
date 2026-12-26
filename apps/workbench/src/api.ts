@@ -25,14 +25,14 @@ export class ApiError extends Error {
   ) {
     super(
       {
-        UNAUTHENTICATED: "会话已失效，请重新微信登录",
-        FORBIDDEN: "当前用户无权操作，请刷新分派或核对微信身份",
+        UNAUTHENTICATED: "登录已失效，请重新微信登录",
+        FORBIDDEN: "当前用户无权操作，请刷新后重试",
         CLOSED: "当前阶段已关闭，请在开放后刷新分派再提交",
-        NOT_FOUND: "分派或目标版本已不可用",
+        NOT_FOUND: "目标文书或版本已不可用",
         UNAVAILABLE: "邀请已失效",
-        VERSION_CONFLICT: "云端已经有较新的版本，本机草稿已保留",
+        VERSION_CONFLICT: "云端已有较新的版本，请刷新后重试",
         OPERATION_CONFLICT: "此操作编号已用于不同内容",
-        INVALID_REQUEST: "服务无法接受这份数据，请检查诊断",
+        INVALID_REQUEST: "请检查填写内容或所选对象后重试",
         INVALID_SYNTAX: "文书结构有误，请修复后再导出或定稿",
         PROVIDER_UNAVAILABLE: "服务暂时不可用，请稍后重试",
         LIMIT_EXCEEDED: "请求超出容量，请拆批后重试",
@@ -107,6 +107,23 @@ export function workbenchApi(token: string) {
       request<Schema["Submission"]>(`${route(id)}/submissions`, body),
     tasks: () => request<ApiResult<"myTasks">>("/tasks"),
     myIdentity: () => request<ApiResult<"currentUser">>("/me"),
+    updateProfile: (body: ApiBody<"updateProfile">) =>
+      request<ApiResult<"updateProfile">>("/me/profile", body),
+    connectedApps: () => request<ApiResult<"connectedApps">>("/me/connections"),
+    revokeConnection: (id: string) =>
+      request<ApiResult<"revokeConnection">>(
+        `/me/connections/${segment(id)}/revoke`,
+        {},
+      ),
+    pendingConfirmations: () =>
+      request<ApiResult<"pendingConfirmations">>("/me/confirmations"),
+    decideConfirmation: (id: string, body: ApiBody<"decideConfirmation">) =>
+      request<ApiResult<"decideConfirmation">>(
+        `/me/confirmations/${segment(id)}`,
+        body,
+      ),
+    historyMembers: () =>
+      request<ApiResult<"historyMembers">>("/history-members"),
     logout: () => request<ApiResult<"logout">>("/sessions/logout", {}),
     startDeviceLogin: (client: ApiBody<"startDeviceLogin">["client"]) =>
       request<ApiResult<"startDeviceLogin">>("/sessions/device", { client }),
@@ -118,6 +135,13 @@ export function workbenchApi(token: string) {
       request<ApiResult<"shareableInvitations">>(
         `/tasks/${segment(task)}/invitations`,
       ),
+    taskShareCode: (task: string, body: ApiBody<"taskShareCode"> = {}) =>
+      request<ApiResult<"taskShareCode">>(
+        `/tasks/${segment(task)}/share-code`,
+        body,
+      ),
+    resolveShare: (scene: string) =>
+      request<ApiResult<"resolveShare">>(`/shares/${segment(scene)}`),
     allocateInvitations: (task: string, body: ApiBody<"allocate">) =>
       request<ApiResult<"allocate">>(
         `/tasks/${segment(task)}/invitations`,
@@ -228,6 +252,46 @@ export function workbenchApi(token: string) {
       request<ApiResult<"readRevision">>(
         `/documents/${segment(id)}/versions/${segment(version)}`,
       ),
+    saveDocument: (id: string, body: ApiBody<"saveDocument">) =>
+      request<ApiResult<"saveDocument">>(
+        `/documents/${segment(id)}/versions`,
+        body,
+      ),
+    copyDocument: (id: string, body: ApiBody<"copyDocument">) =>
+      request<ApiResult<"copyDocument">>(
+        `/documents/${segment(id)}/copy`,
+        body,
+      ),
+    deleteDocument: (id: string) =>
+      request<ApiResult<"deleteDocument">>(
+        `/documents/${segment(id)}`,
+        undefined,
+        "DELETE",
+      ),
+    documentReceipt: (id: string, operation: string) =>
+      request<ApiResult<"documentReceipt">>(
+        `/documents/${segment(id)}/operations/${segment(operation)}`,
+      ),
+    documentAgentBatches: (id: string) =>
+      request<ApiResult<"documentAgentBatches">>(
+        `/documents/${segment(id)}/agent-batches`,
+      ),
+    assignmentAgentBatches: (id: string) =>
+      request<ApiResult<"assignmentAgentBatches">>(
+        route(id) + "/agent-batches",
+      ),
+    undoAgentBatch: (id: string) =>
+      request<ApiResult<"undoAgentBatch">>(
+        `/agent-batches/${segment(id)}/undo`,
+        {},
+      ),
+    retainCopy: (id: string, body: ApiBody<"retainCopy">) =>
+      request<ApiResult<"retainCopy">>(
+        `/assignments/${segment(id)}/save-as`,
+        body,
+      ),
+    pendingInvitations: () =>
+      request<ApiResult<"pendingInvitations">>("/invitations"),
     assignmentHistory: (id: string) =>
       request<ApiResult<"assignmentHistory">>(route(id) + "/history"),
     assignmentVersion: (id: string, version: string) =>

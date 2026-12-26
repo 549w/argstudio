@@ -33,7 +33,7 @@ export async function identify(
   token: string,
   logout = false,
 ): Promise<string> {
-  const production = process.env.NODE_ENV === "production";
+  const allowLabSessions = deviceLab();
   // Restoring a lab database must never turn simulated phone sessions into production ones.
   const query = `select s.actor,s.channel from sessions s
     where s.digest=$1 and s.expires>now()
@@ -44,7 +44,7 @@ export async function identify(
   const s = (
     await db.query(query + (logout ? " for update of s" : " for share of s"), [
       digest(token),
-      production ? (process.env.WECHAT_APP_ID ?? "") : null,
+      allowLabSessions ? null : (process.env.WECHAT_APP_ID ?? ""),
     ])
   ).rows[0];
   requireThat(
@@ -146,7 +146,7 @@ export const identity = [
     async ({ db, user }) =>
       (
         await db.query(
-          'select id,display as "displayName" from people where id=$1',
+          'select id,display as "displayName",avatar from people where id=$1',
           [user],
         )
       ).rows[0],

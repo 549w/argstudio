@@ -11,12 +11,25 @@ export type ReplayEvent = {
   fragments: string[];
   document?: ArgumentDocument;
 };
-export type Replay = { events: ReplayEvent[]; gap: boolean; missing?: string };
+export type Replay = {
+  events: ReplayEvent[];
+  gap: boolean;
+  missing?: string;
+  paused?: { from: number; to: number }[];
+};
 
 export function cloudReplay(result: ApiResult<"replay">): Replay {
   const versions = new Map(
     result.versions.map((document) => [document.versionId, document]),
   );
+  const paused = (result.paused ?? [])
+    .filter(
+      (span) =>
+        typeof span?.from === "number" &&
+        typeof span?.to === "number" &&
+        span.to > span.from,
+    )
+    .map((span) => ({ from: span.from, to: span.to }));
   const events = result.events.flatMap(({ seq, atMs, action }) => {
     if (
       typeof seq !== "number" ||
@@ -29,10 +42,24 @@ export function cloudReplay(result: ApiResult<"replay">): Replay {
     if (typeof kind !== "string" || typeof version !== "string") return [];
     const document = versions.get(version);
     const mark = document?.annotations.find(({ id }) => id === element);
+    const elementName =
+      typeof element === "string" && document
+        ? (displayNames(document).get(element) ?? (mark ? "命题" : "标注对象"))
+        : "";
+    const kindLabels: Record<string, string> = {
+      mark: "命题操作",
+      link: "关系操作",
+      delete: "删除",
+      undo: "撤销",
+      redo: "重做",
+      checkpoint: "保存版本",
+      move: "移动",
+      edit: "编辑",
+    };
     return [
       {
         at: atMs,
-        description: `${seq} · ${kind}${typeof element === "string" ? " · " + element : ""}`,
+        description: `${seq} · ${kindLabels[kind] ?? "编辑"}${elementName ? " · " + elementName : ""}`,
         fragments:
           document && mark ? [textAt(document.source.text, mark.span)] : [],
         document,
@@ -41,10 +68,15 @@ export function cloudReplay(result: ApiResult<"replay">): Replay {
   });
   return {
     events,
-    gap: Boolean(result.gaps.length || events.length !== result.events.length),
+    gap: Boolean(
+      result.gaps.length ||
+      events.length !== result.events.length ||
+      paused.length,
+    ),
     missing: result.gaps
       .map(([from, to]) => (from === to ? String(from) : `${from}–${to}`))
       .join("、"),
+    paused,
   };
 }
 

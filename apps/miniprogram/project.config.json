@@ -34,7 +34,11 @@
     "condition": false,
     "swc": false,
     "disableSWC": true,
-    "disableUseStrict": false
+    "disableUseStrict": false,
+    "sassSetting": {
+      "sassCommonUseFilePath": "global.sass",
+      "scssCommonUseFilePath": "global.scss"
+    }
   },
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
@@ -46,7 +50,12 @@
   },
   "libVersion": "2.32.3",
   "packOptions": {
-    "ignore": [{ "type": "folder", "value": "node_modules" }],
+    "ignore": [
+      {
+        "value": "node_modules",
+        "type": "folder"
+      }
+    ],
     "include": []
   },
   "appid": "wx26c5b1b584f68f2c"

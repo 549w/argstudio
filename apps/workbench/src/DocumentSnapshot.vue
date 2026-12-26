@@ -17,7 +17,7 @@ const names = computed(() => displayNames(props.document));
     class="inset"
     @toggle="opened = ($event.currentTarget as HTMLDetailsElement).open"
   >
-    <summary>{{ title }} · {{ document.versionId }}</summary>
+    <summary>{{ title }}</summary>
     <div v-if="opened" class="stack">
       <p class="snapshot-text">{{ document.source.text }}</p>
       <p v-if="!document.annotations.length && !document.relations.length">
@@ -25,13 +25,13 @@ const names = computed(() => displayNames(props.document));
       </p>
       <ul v-if="document.annotations.length" aria-label="标注">
         <li v-for="mark in document.annotations" :key="mark.id">
-          {{ names.get(mark.id) ?? mark.id }} · {{ mark.label ?? "待分类" }} ·
+          {{ names.get(mark.id) ?? "命题" }} · {{ mark.label ?? "待分类" }} ·
           {{ textAt(document.source.text, mark.span) }}
         </li>
       </ul>
       <ul v-if="document.relations.length" aria-label="关系">
         <li v-for="edge in document.relations" :key="edge.id">
-          {{ names.get(edge.id) ?? edge.id }} ·
+          {{ names.get(edge.id) ?? "关系" }} ·
           {{ expression(document, edge.id) }}
         </li>
       </ul>

@@ -13,6 +13,7 @@ import { useCloudWrite } from "./cloudWrite";
 import DocumentSnapshot from "./DocumentSnapshot.vue";
 import CloudStudentFeedback from "./CloudStudentFeedback.vue";
 import type { Assignment } from "./taskParticipation";
+import { stageLabel } from "./taskDisplay";
 
 const props = defineProps<{
   token: string;
@@ -180,7 +181,7 @@ function confirmDecision() {
     };
     const decision = await write.send(
       () => api.decide(id, body),
-      (result) => `已记录裁定 ${result.id} · 阶段编号 ${result.epoch}`,
+      () => "已记录裁定",
       "裁定",
       "裁定依据已更新，请核对新的阶段、提交和草稿版本后重新确认",
     );
@@ -223,7 +224,7 @@ function viewFinal() {
       final.value = await api.final(id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404)
-        message.value = "本分派暂无可查看的定稿";
+        message.value = "当前没有可查看的定稿";
       else throw error;
     }
   });
@@ -254,7 +255,7 @@ function record() {
       ];
     await write.send(
       () => api.review(id, body),
-      (note) => `已记录裁定意见 ${note.id}`,
+      () => "已记录裁定意见",
       "裁定意见",
       "其他窗口已更新裁定，请核对刷新后的证据再提交",
     );
@@ -262,6 +263,20 @@ function record() {
     await write.read(readComparison);
   });
 }
+
+function displayElement(document: ArgumentDocument, id: string) {
+  return displayNames(document).get(id) ?? "标注对象";
+}
+
+function displayLabel(document: ArgumentDocument, label: string | null) {
+  return label ? (document.notation.labels[label] ?? "已分类命题") : "待分类";
+}
+
+const outcomeLabels: Record<string, string> = {
+  comment: "意见",
+  disputed: "提出争议",
+  resolved: "解决争议",
+};
 
 onMounted(refresh);
 </script>
@@ -272,7 +287,7 @@ onMounted(refresh);
       class="dialog dialog-wide stack"
       role="dialog"
       aria-modal="true"
-      aria-label="云端工作流"
+      aria-label="工作流"
     >
       <header class="dialog-head">
         <h2>
@@ -300,22 +315,18 @@ onMounted(refresh);
         @unauthorized="emit('unauthorized', $event)"
       />
       <template v-if="workflow">
-        <p>阶段 {{ workflow.stage }} · 保存版本 {{ workflow.versionId }}</p>
+        <p>当前阶段：{{ stageLabel(workflow.stage) }}</p>
         <p v-for="warning in workflow.warnings" :key="warning">
           {{
             warning === "EARLY_ANNOTATIONS"
               ? "切分阶段已提前标注"
               : warning === "BOUNDARIES_CHANGED"
                 ? "草稿边界与统一起点不同"
-                : warning
+                : "请核对当前阶段提醒"
           }}
         </p>
         <div v-for="item in workflow.feedback" :key="item.id" class="inset">
           <p>{{ item.feedback }}</p>
-          <small
-            >提交 {{ item.submission }} · 版本 {{ item.version }} ·
-            {{ item.elements.join("、") }}</small
-          >
           <button
             :disabled="busy"
             @click="
@@ -328,9 +339,10 @@ onMounted(refresh);
           </button>
         </div>
         <div v-if="ownVersion" class="inset">
-          <strong>本人提交 {{ ownVersion.versionId }}</strong>
+          <strong>本人提交</strong>
           <p v-for="mark in ownVersion.annotations" :key="mark.id">
-            {{ mark.id }} · {{ mark.label }} ·
+            {{ displayElement(ownVersion, mark.id) }} ·
+            {{ displayLabel(ownVersion, mark.label) }} ·
             {{ textAt(ownVersion.source.text, mark.span) }}
           </p>
         </div>
@@ -338,67 +350,65 @@ onMounted(refresh);
           对照本人提交与定稿
         </button>
         <div v-if="final" class="inset">
-          <p>
-            定稿 {{ final.result.versionId }} · 本人引用版本
-            {{ final.work?.versionId ?? "无" }}
-          </p>
+          <p>定稿对比</p>
           <ul v-if="final.differences">
             <li>
               边界缺少
-              {{
-                final.differences.boundaries.missing.join("、") || "无"
-              }}，额外
-              {{ final.differences.boundaries.extra.join("、") || "无" }}
+              {{ final.differences.boundaries.missing.length }} 处，额外
+              {{ final.differences.boundaries.extra.length }} 处
             </li>
             <li>标签差异 {{ final.differences.labels.different.length }} 处</li>
             <li>
               关系缺少
-              {{ final.differences.relations.missing.join("、") || "无" }}，额外
-              {{ final.differences.relations.extra.join("、") || "无" }}
+              {{ final.differences.relations.missing.length }} 处，额外
+              {{ final.differences.relations.extra.length }} 处
             </li>
           </ul>
           <details v-if="final.work">
             <summary>本人提交标注</summary>
             <p v-for="mark in final.work.annotations" :key="mark.id">
-              {{ mark.id }} · {{ mark.label }} ·
+              {{ displayElement(final.work, mark.id) }} ·
+              {{ displayLabel(final.work, mark.label) }} ·
               {{ textAt(final.work.source.text, mark.span) }}
             </p>
           </details>
           <details>
             <summary>定稿标注</summary>
             <p v-for="mark in final.result.annotations" :key="mark.id">
-              {{ mark.id }} · {{ mark.label }} ·
+              {{ displayElement(final.result, mark.id) }} ·
+              {{ displayLabel(final.result, mark.label) }} ·
               {{ textAt(final.result.source.text, mark.span) }}
             </p>
           </details>
         </div>
       </template>
       <template v-if="results">
-        <p>阶段 {{ results.stage }} · {{ results.rows.length }} 份当前提交</p>
-        <p v-if="results.current">当前定稿 {{ results.current }}</p>
+        <p>
+          当前阶段：{{ stageLabel(results.stage) }} ·
+          {{ results.rows.length }} 份当前提交
+        </p>
+        <p v-if="results.current">已有当前定稿</p>
         <details
           v-for="decision in results.decisions"
           :key="decision.id"
           class="inset"
         >
           <summary>
-            裁定记录 {{ decision.id }} ·
-            {{ decision.stage === "cut" ? "统一切割" : "定稿"
-            }}{{ decision.id === results.current ? "（当前）" : "" }}
+            裁定记录 · {{ stageLabel(decision.stage) }} ·
+            {{
+              decision.method === "automatic"
+                ? "完全一致 · 自动入库"
+                : "人工确认"
+            }}
+            {{ decision.id === results.current ? "（当前）" : "" }}
           </summary>
           <div class="stack">
-            <p>
-              {{ decision.reviewer }} ·
-              {{ new Date(decision.created).toLocaleString() }}
-            </p>
+            <p>{{ new Date(decision.created).toLocaleString() }}</p>
+            <p v-if="decision.method === 'automatic'">执行者：系统</p>
             <p>裁定理由 {{ decision.reason }}</p>
-            <p v-if="decision.previous">上一份裁定 {{ decision.previous }}</p>
-            <p
-              v-for="pair in decision.agreement ?? []"
-              :key="pair.actors.join('/')"
-            >
-              {{ pair.actors.join(" / ") }} · 当次一致率
-              {{ agreementText(pair) }}
+            <p v-if="decision.previous">修订自上一份裁定记录</p>
+            <p v-for="(pair, index) in decision.agreement ?? []" :key="index">
+              第 {{ index + 1 }} 组 · 当次一致率 {{ agreementText(pair) }}
             </p>
             <DocumentSnapshot
               v-if="decision.result"
@@ -406,34 +416,34 @@ onMounted(refresh);
               :document="decision.result"
             />
             <button
-              v-for="submission in decision.reviewed"
+              v-for="(submission, index) in decision.reviewed"
               :key="submission"
               :disabled="busy"
               @click="viewPastEvidence(decision.id, submission)"
             >
-              查看裁定依据 {{ submission }}
+              查看裁定依据 {{ index + 1 }}
             </button>
             <DocumentSnapshot
               v-if="pastEvidence?.decision === decision.id"
               :key="pastEvidence.source.id"
-              :title="'引用提交 · ' + pastEvidence.source.actor"
+              title="引用提交"
               :document="pastEvidence.source.body"
             />
           </div>
         </details>
-        <p v-for="pair in results.agreement" :key="pair.actors.join()">
-          {{ pair.actors.join(" / ") }} · 切割一致率 {{ agreementText(pair) }}
+        <p v-for="(pair, index) in results.agreement" :key="index">
+          第 {{ index + 1 }} 组 · 切割一致率 {{ agreementText(pair) }}
         </p>
         <button
-          v-for="row in results.rows"
+          v-for="(row, index) in results.rows"
           :key="row.id"
           :disabled="busy"
           @click="viewSource(row.id)"
         >
-          {{ row.actor }} · {{ row.version }}
+          查看第 {{ index + 1 }} 份提交的证据
         </button>
         <div v-if="source" class="inset">
-          <strong>证据 {{ source.version }}</strong>
+          <strong>证据内容</strong>
           <p>{{ source.body.source.text }}</p>
           <button
             v-if="results.stage === 'cut'"
@@ -459,15 +469,16 @@ onMounted(refresh);
         <div v-for="note in results.notes" :key="note.id" class="inset">
           <p>{{ note.reason }}</p>
           <small
-            >{{ note.outcome }} · {{ note.current ? "当前" : "历史" }}</small
+            >{{ outcomeLabels[note.outcome] ?? "裁定意见" }} ·
+            {{ note.current ? "当前" : "历史" }}</small
           >
           <button
-            v-for="target in note.targets"
+            v-for="(target, index) in note.targets"
             :key="target"
             :disabled="busy"
             @click="viewSource(target)"
           >
-            查看原证据 {{ target }}
+            查看原证据 {{ index + 1 }}
           </button>
         </div>
         <form class="stack" @submit.prevent="record">
@@ -524,12 +535,9 @@ onMounted(refresh);
           @submit.prevent="confirmDecision"
         >
           <h3>{{ results.stage === "cut" ? "确认统一切割" : "确认定稿" }}</h3>
-          <p v-if="aligned">采用已保存的裁定草稿 {{ decisionVersion }}。</p>
+          <p v-if="aligned">采用已保存的裁定草稿。</p>
           <p v-else>
-            云端裁定稿为
-            {{
-              decisionVersion
-            }}。请载入并核对编辑器中的原文、标注和关系，再打开裁定窗口。
+            裁定稿已更新。请载入并核对编辑器中的原文、标注和关系，再打开裁定窗口。
           </p>
           <button
             v-if="!aligned"
@@ -537,23 +545,23 @@ onMounted(refresh);
             :disabled="busy || dirty || editorBusy"
             @click="emit('reloadDraft')"
           >
-            载入云端裁定稿
+            载入裁定稿
           </button>
-          <p v-if="dirty">请先处理本机修改、待同步操作或版本冲突。</p>
+          <p v-if="dirty">请先保存或载入最新版本，再确认定稿。</p>
           <p v-if="publishedVersion">
             此版本已发布。保存新的裁定稿后可以再次确认。
           </p>
           <p v-if="results.agreement.some((pair) => pair.warn)">
             存在切割一致率提醒。核对依据后仍可确认。
           </p>
-          <label v-for="row in results.rows" :key="row.id">
+          <label v-for="(row, index) in results.rows" :key="row.id">
             <input
               v-model="decisionTargets"
               type="checkbox"
               :value="row.id"
               :disabled="busy"
             />
-            引用 {{ row.actor }} 的提交 {{ row.version }}
+            引用第 {{ index + 1 }} 份提交
           </label>
           <label>确认理由 <textarea v-model="decisionReason" required /></label>
           <button

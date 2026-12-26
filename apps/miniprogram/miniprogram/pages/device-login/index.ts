@@ -1,13 +1,14 @@
 import { decideDeviceLogin, inspectDeviceLogin } from "../../services/api";
-import { loginWithWechat } from "../../services/auth";
+import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
-import { client, env } from "../../services/env";
+import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
+import { switchToTab } from "../../services/ui";
 import {
   describeDeviceError,
   describeLoginError,
   deviceClientText,
-  formatTime,
+  formatDateTime,
 } from "../../services/view";
 
 type State =
@@ -35,6 +36,7 @@ Page({
     decision: "" as "" | "approve" | "reject",
     errorText: "",
     failedTitle: "无法打开电脑登录确认",
+    failedHint: "",
     canRetry: true,
   },
   onLoad(query: Record<string, string | undefined>) {
@@ -43,7 +45,7 @@ Page({
       this.setData({
         state: "failed",
         failedTitle: "无法打开电脑登录确认",
-        errorText: "链接不完整，缺少电脑登录请求标识。",
+        errorText: "链接不完整，请用微信重新扫描电脑上的小程序码。",
         canRetry: false,
       });
       return;
@@ -54,36 +56,61 @@ Page({
   onShow() {
     const busy =
       this.data.state === "deciding" || this.data.state === "logging";
-    if (this.data.requestId && !busy && this.data.state !== "done")
-      void this.load();
+    if (!this.data.requestId || busy || this.data.state === "done") return;
+    if (this.data.state === "login" && !client.getToken()) return;
+    void this.load(this.data.state === "ready");
   },
   onUnload() {
     requestSeq += 1;
   },
-  resetDevice() {
+  enterLogin() {
+    requestSeq += 1;
+    clearToken();
     this.setData({
+      state: "login",
       clientText: "",
       code: "",
       expiresAt: "",
       decision: "",
       errorText: "",
+      canRetry: true,
     });
   },
-  async load() {
-    const requestId = this.data.requestId;
-    if (!requestId) return;
-    const seq = ++requestSeq;
-    const token = client.getToken();
+  setFailed(title: string, text: string, hint: string, canRetry: boolean) {
     this.setData({
-      state: "loading",
-      failedTitle: "无法打开电脑登录确认",
-      canRetry: true,
+      state: "failed",
+      failedTitle: title,
+      errorText: text,
+      failedHint: hint,
+      canRetry,
       clientText: "",
       code: "",
       expiresAt: "",
       decision: "",
-      errorText: "",
     });
+  },
+  async load(silent = false) {
+    const requestId = this.data.requestId;
+    if (!requestId) return;
+    const token = client.getToken();
+    if (!token) {
+      this.enterLogin();
+      return;
+    }
+    const seq = ++requestSeq;
+    if (!silent) {
+      this.setData({
+        state: "loading",
+        failedTitle: "无法打开电脑登录确认",
+        errorText: "",
+        failedHint: "",
+        canRetry: true,
+        clientText: "",
+        code: "",
+        expiresAt: "",
+        decision: "",
+      });
+    }
     try {
       const request = await inspectDeviceLogin(client, requestId);
       if (seq !== requestSeq || client.getToken() !== token) return;
@@ -91,30 +118,24 @@ Page({
         state: "ready",
         clientText: deviceClientText(request.client),
         code: request.code,
-        expiresAt: formatTime(request.expiresAt),
+        expiresAt: formatDateTime(request.expiresAt),
         errorText: "",
+        failedHint: "",
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.resetDevice();
-        this.setData({ state: "login" });
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
         return;
       }
       const expired = error instanceof ApiError && error.code === "UNAVAILABLE";
-      this.setData({
-        state: "failed",
-        failedTitle: expired ? "电脑登录请求已失效" : "无法确认电脑登录",
-        errorText: describeDeviceError(error),
-        canRetry:
-          !expired &&
-          !(error instanceof ApiError && error.code === "FORBIDDEN"),
-      });
+      const forbidden = error instanceof ApiError && error.code === "FORBIDDEN";
+      this.setFailed(
+        expired ? "电脑登录请求已失效" : "无法确认电脑登录",
+        describeDeviceError(error),
+        expired ? "请在电脑上重新发起登录，然后再用微信扫码确认。" : "",
+        !expired && !forbidden,
+      );
     }
   },
   async loginAndReload() {
@@ -126,10 +147,8 @@ Page({
     } catch (error) {
       if (seq !== requestSeq) return;
       this.setData({
-        state: "failed",
-        failedTitle: "微信登录未完成",
+        state: "login",
         errorText: describeLoginError(error),
-        canRetry: false,
       });
       return;
     }
@@ -141,9 +160,6 @@ Page({
   },
   reject() {
     void this.decide("reject");
-  },
-  openHome() {
-    wx.reLaunch?.({ url: "/pages/index/index" });
   },
   async decide(decision: "approve" | "reject") {
     if (this.data.state !== "ready") return;
@@ -163,30 +179,24 @@ Page({
       this.setData({ state: "done", decision });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
-      if (
-        error instanceof ApiError &&
-        error.code === "UNAUTHENTICATED" &&
-        env.mockToken === null
-      ) {
-        clearToken();
-        this.resetDevice();
-        this.setData({ state: "login" });
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
         return;
       }
       if (
         error instanceof ApiError &&
         (error.code === "UNAVAILABLE" || error.code === "FORBIDDEN")
       ) {
-        this.resetDevice();
-        this.setData({
-          state: "failed",
-          failedTitle:
-            error.code === "UNAVAILABLE"
-              ? "电脑登录请求已失效"
-              : "无法确认电脑登录",
-          errorText: describeDeviceError(error),
-          canRetry: error.code !== "UNAVAILABLE",
-        });
+        this.setFailed(
+          error.code === "UNAVAILABLE"
+            ? "电脑登录请求已失效"
+            : "无法确认电脑登录",
+          describeDeviceError(error),
+          error.code === "UNAVAILABLE"
+            ? "请在电脑上重新发起登录，然后再用微信扫码确认。"
+            : "",
+          false,
+        );
         return;
       }
       this.setData({
@@ -195,5 +205,11 @@ Page({
         errorText: describeDeviceError(error),
       });
     }
+  },
+  openTasks() {
+    switchToTab("/pages/index/index");
+  },
+  retry() {
+    void this.load();
   },
 });

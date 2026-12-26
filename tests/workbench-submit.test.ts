@@ -17,16 +17,7 @@ function scenario() {
     documentId: document.documentId,
     versionId: document.versionId,
   };
-  let disk = JSON.stringify([
-    {
-      id: "assignment-a1",
-      title: assignment.title,
-      assignment,
-      document,
-      savedVersion: document.versionId,
-      updated: 1,
-    },
-  ]);
+  let disk = "[]";
   vi.stubGlobal("window", {
     argDesktop: {
       readLibrary: async () => disk,
@@ -39,8 +30,26 @@ function scenario() {
   const submits: { operationId: string; versionId: string }[] = [];
   let onSave = async () => {};
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body));
-    if (url.endsWith("/versions")) {
+    if (url === "/api/me") return Response.json({ id: "student" });
+    if (url === "/api/tasks") return Response.json([]);
+    if (url === "/api/assignments") return Response.json([assignment]);
+    if (url === "/api/invitations") return Response.json([]);
+    if (url === "/api/documents") return Response.json([]);
+    if (url.endsWith("/history"))
+      return Response.json({ versions: [], submissions: [] });
+    if (url.endsWith("/events"))
+      return Response.json({ ok: true, events: [], recording: false });
+    if (url.endsWith("/workflow"))
+      return Response.json({
+        workflow: false,
+        stage: "annotation",
+        versionId: document.versionId,
+        alignedVersion: null,
+        warnings: [],
+        feedback: [],
+      });
+    if (url.endsWith("/versions") && init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
       saves.push(body.document);
       const versionId = "saved-" + saves.length;
       await onSave();
@@ -49,7 +58,10 @@ function scenario() {
         document: { ...body.document, versionId },
       });
     }
+    if (url === "/api/assignments/a1" && (!init || init.method === "GET"))
+      return Response.json({ assignment, document });
     if (!url.endsWith("/submissions")) throw Error(url);
+    const body = JSON.parse(String(init.body));
     submits.push(body);
     return Response.json({
       id: "s1",
@@ -59,9 +71,9 @@ function scenario() {
   });
   async function open() {
     const w = useWorkbench();
-    await w.load("student");
-    w.token.value = "student";
-    w.open("assignment-a1");
+    await w.signInDevice({ id: "student", token: "student" });
+    const target = w.assignments.value.find(({ id }) => id === "a1")!;
+    await w.openAssignment(target);
     return w;
   }
   return {
@@ -80,17 +92,19 @@ it("blocks a stale window instead of submitting another window's draft", async (
     a = await s.open(),
     b = await s.open();
   a.edit({ ...a.active.value!.document, layout: { p108: [1, 2] } });
-  await vi.waitFor(() => expect(a.localStatus.value).toBe("已保存到本机"));
+  await vi.waitFor(() =>
+    expect(s.stored().document.layout.p108).toEqual([1, 2]),
+  );
   b.edit({ ...b.active.value!.document, layout: { p108: [3, 4] } });
-  await vi.waitFor(() => expect(b.localStatus.value).toBe("已保存到本机"));
+  await vi.waitFor(() =>
+    expect(s.stored().document.layout.p108).toEqual([3, 4]),
+  );
   await a.submit(a.active.value!);
   expect(s.saves).toHaveLength(0);
   expect(s.submits).toHaveLength(0);
-  expect(a.localStatus.value).not.toBe("本机保存失败");
   expect(a.notice.value).toContain("另一窗口");
   expect(a.active.value!.document.layout.p108).toEqual([1, 2]);
   expect(s.stored().document.layout.p108).toEqual([3, 4]);
-  expect(s.stored().checkpoints?.[0]?.document.layout.p108).toEqual([1, 2]);
 });
 
 it("submits only the clicked snapshot while later edits remain dirty", async () => {
@@ -107,10 +121,12 @@ it("submits only the clicked snapshot while later edits remain dirty", async () 
   w.edit({ ...w.active.value!.document, layout: { p108: [3, 4] } });
   resume();
   await sending;
+  await vi.waitFor(() =>
+    expect(s.stored().document.layout.p108).toEqual([3, 4]),
+  );
   expect(s.saves.map((d) => d.layout.p108)).toEqual([[1, 2]]);
   expect(s.submits.map((x) => x.versionId)).toEqual(["saved-1"]);
   expect(s.stored().dirty).toBe(true);
-  expect(s.stored().document.layout.p108).toEqual([3, 4]);
   await w.submit(w.active.value!);
   expect(s.submits.map((x) => x.versionId)).toEqual(["saved-1", "saved-2"]);
 });

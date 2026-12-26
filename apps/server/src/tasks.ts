@@ -3,14 +3,17 @@ import { isDeepStrictEqual as same } from "node:util";
 import { id, title, post, get, versionId } from "./http.ts";
 import { type Db, type Doc, requireThat, uid, valid, current } from "./db.ts";
 import { library, revision, checkNotation } from "./documents.ts";
-import { validate, question, documentInput } from "./validation.ts";
+import {
+  validate,
+  question,
+  documentInput,
+  publishable,
+} from "./validation.ts";
 import { distribute, targets, taskOwner } from "./invitations.ts";
 import { itemAccess, announce, owned, progress } from "./access.ts";
+import { autoFinalize } from "./autofinal.ts";
 export const policy = z.strictObject({
-  mode: z.enum(["demo", "practice"]),
-  feedback: z.enum(["live", "submitted", "manual"]),
-  grading: z.enum(["rules", "ai"]),
-  studentAI: z.boolean().default(false),
+  feedback: z.enum(["live", "submitted", "manual"]).default("submitted"),
   record: z.boolean().default(true),
 });
 export const from = z.union([
@@ -21,7 +24,6 @@ export const from = z.union([
 ]);
 const material = z.strictObject({
   from,
-  answer: from.optional(),
   deadline: z.iso.datetime().optional(),
 });
 export async function resolve(
@@ -58,6 +60,7 @@ async function addItem(
   b: z.infer<typeof material>,
   d: Doc,
   teaching?: z.infer<typeof policy>,
+  taskDeadline?: string,
 ) {
   const t = await taskOwner(db, task, user);
   if (t.owner_id !== user)
@@ -70,24 +73,32 @@ async function addItem(
       ).rowCount,
     );
   await checkNotation(db, d.notation);
-  valid(same(t.notation, d.notation) && t.teaching === !!b.answer);
+  valid(same(t.notation, d.notation), "notation");
+  if (t.teaching) {
+    requireThat(t.teacher === user);
+    valid(d.annotations.length > 0, "answer.annotations");
+    publishable(d);
+  }
+  const deadline = b.deadline ?? taskDeadline;
+  if (deadline) valid(Date.parse(deadline) > Date.now(), "deadline");
   const item = uid(),
     origin = "document" in b.from ? { upload: true } : b.from;
+  const clean = question(d);
+  // Teaching copies are independent clean documents with their own identity;
+  // the reference version stays in the teaching extension only.
+  if (t.teaching) clean.documentId = uid();
   await db.query(
     "insert into cases(id,task,question,stage,deadline,origin) values($1,$2,$3,$4,$5,$6)",
     [
       item,
       task,
-      question(d),
+      clean,
       t.workflow ? "cut" : "annotation",
-      b.deadline,
+      deadline ?? null,
       origin,
     ],
   );
-  if (b.answer) {
-    requireThat(t.teacher === user);
-    const answer = await resolve(db, user, b.answer);
-    valid(same(answer.source, d.source) && same(answer.notation, d.notation));
+  if (t.teaching) {
     const settings =
       teaching ??
       (
@@ -96,13 +107,70 @@ async function addItem(
           [task],
         )
       ).rows[0].policy;
+    // The annotated version selected by the teacher is the reference; students
+    // receive only a clean copy of the same source and notation.
     await db.query("insert into lessons(item,answer,policy) values($1,$2,$3)", [
       item,
-      answer,
+      d,
       settings,
     ]);
+    await db.query(
+      "insert into lesson_policy_history(item,changed,feedback,record) values($1,clock_timestamp(),$2,$3)",
+      [item, settings.feedback, settings.record],
+    );
   }
   return item;
+}
+
+const publishInput = z.strictObject({
+  title,
+  onBehalfOf: id.optional(),
+  workflow: z.boolean().default(false),
+  teaching: policy.optional(),
+  deadline: z.iso.datetime().optional(),
+  materials: z.array(material).min(1).max(100),
+  targets: targets.optional(),
+});
+type PublishInput = z.output<typeof publishInput>;
+
+export async function publishTask(db: Db, user: string, b: PublishInput) {
+  if (b.onBehalfOf) {
+    requireThat(!b.teaching);
+    const grant = (
+      await db.query(
+        "select * from delegations where owner_id=$1 and actor=$2 for share",
+        [b.onBehalfOf, user],
+      )
+    ).rows[0];
+    requireThat(grant?.create_task && grant.upload);
+  }
+  if (b.deadline) valid(Date.parse(b.deadline) > Date.now(), "deadline");
+  const task = uid(),
+    items: string[] = [];
+  for (const m of b.materials) {
+    const d = await resolve(db, user, m.from);
+    if (!items.length)
+      await db.query(
+        "insert into tasks(id,title,owner_id,delegate,workflow,teaching,notation,teacher) values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end)",
+        [
+          task,
+          b.title,
+          b.onBehalfOf ?? user,
+          b.onBehalfOf ? user : null,
+          b.workflow,
+          !!b.teaching,
+          d.notation,
+        ],
+      );
+    items.push(await addItem(db, task, user, m, d, b.teaching, b.deadline));
+  }
+  return {
+    id: task,
+    items,
+    invitations: b.targets
+      ? await distribute(db, task, user, items, b.targets)
+      : [],
+  };
 }
 export const tasks = [
   post(
@@ -128,55 +196,8 @@ export const tasks = [
       return { ok: true };
     },
   ),
-  post(
-    "/tasks",
-    "publishTask",
-    z.strictObject({
-      title,
-      onBehalfOf: id.optional(),
-      workflow: z.boolean().default(false),
-      teaching: policy.optional(),
-      materials: z.array(material).min(1).max(100),
-      targets: targets.optional(),
-    }),
-    async ({ db, user }, b) => {
-      if (b.onBehalfOf) {
-        requireThat(!b.teaching);
-        const grant = (
-          await db.query(
-            "select * from delegations where owner_id=$1 and actor=$2 for share",
-            [b.onBehalfOf, user],
-          )
-        ).rows[0];
-        requireThat(grant?.create_task && grant.upload);
-      }
-      const task = uid(),
-        items: string[] = [];
-      for (const m of b.materials) {
-        const d = await resolve(db, user, m.from);
-        if (!items.length)
-          await db.query(
-            "insert into tasks(id,title,owner_id,delegate,workflow,teaching,notation,teacher) values($1,$2,$3,$4,$5,$6,$7,case when $6 then $3 else null end)",
-            [
-              task,
-              b.title,
-              b.onBehalfOf ?? user,
-              b.onBehalfOf ? user : null,
-              b.workflow,
-              !!b.teaching,
-              d.notation,
-            ],
-          );
-        items.push(await addItem(db, task, user, m, d, b.teaching));
-      }
-      return {
-        id: task,
-        items,
-        invitations: b.targets
-          ? await distribute(db, task, user, items, b.targets)
-          : [],
-      };
-    },
+  post("/tasks", "publishTask", publishInput, ({ db, user }, b) =>
+    publishTask(db, user, b),
   ),
   post(
     "/tasks/:task/items",
@@ -321,6 +342,7 @@ export const tasks = [
         ],
       );
       await announce(db, c, b.action);
+      if (b.action === "close") await autoFinalize(db, c.id);
       return { epoch: c.epoch + 1 };
     },
   ),
