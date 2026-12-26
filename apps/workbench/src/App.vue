@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clearSearch } from "./searchKeys";
 import { vModalFocus } from "./modalFocus";
 import {
   computed,
@@ -179,7 +180,9 @@ const filteredDocuments = computed(() =>
   personalDocuments.value.filter(
     (entry) =>
       !query.value ||
-      entry.title.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()),
+      entry.title
+        .toLocaleLowerCase()
+        .includes(query.value.trim().toLocaleLowerCase()),
   ),
 );
 const recent = computed(() =>
@@ -215,6 +218,11 @@ const archiveHasErrors = computed(() =>
     diagnose(document).some(({ level }) => level === "error"),
   ),
 );
+const hiddenSelected = computed(() => {
+  if (!query.value.trim()) return 0;
+  const visible = new Set(filteredDocuments.value.map((entry) => entry.id));
+  return selectedDocs.value.filter((id) => !visible.has(id)).length;
+});
 const allVisibleSelected = computed(
   () =>
     filteredDocuments.value.length > 0 &&
@@ -2294,6 +2302,7 @@ onUnmounted(() => {
               <input
                 v-model="query"
                 type="search"
+                @keydown.esc="clearSearch"
                 aria-label="搜索文书"
                 placeholder="按文书名称搜索"
               />
@@ -2326,14 +2335,24 @@ onUnmounted(() => {
             aria-label="文书选择操作"
           >
             <span class="library-select-count"
-              >已选 {{ selectedDocs.length }} 份</span
+              >已选 {{ selectedDocs.length }} 份<small v-if="hiddenSelected"
+                >（其中 {{ hiddenSelected }} 份不在搜索结果中）</small
+              ></span
             >
             <button
               class="quiet btn-sm"
               :disabled="!filteredDocuments.length"
               @click="toggleAllVisible"
             >
-              {{ allVisibleSelected ? "取消全选" : "全选" }}
+              {{
+                query.trim()
+                  ? allVisibleSelected
+                    ? "取消选择搜索结果"
+                    : "全选搜索结果"
+                  : allVisibleSelected
+                    ? "取消全选"
+                    : "全选"
+              }}
             </button>
             <button
               class="quiet btn-sm"

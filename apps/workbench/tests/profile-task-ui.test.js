@@ -511,6 +511,21 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   memberCheckboxes[1].click();
   await nextTick();
   expect(root.textContent).toContain("已选 2 位成员");
+  const search = root.querySelector(".member-search");
+  search.value = "不存在的名字";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await nextTick();
+  expect(root.textContent).toContain("其中 2 位不在搜索结果中");
+  search.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await nextTick();
+  expect(search.value).toBe("");
+  expect(root.querySelectorAll(".member-row input")).toHaveLength(3);
   buttonByText("发送邀请（2）").click();
   await vi.waitFor(() =>
     expect(
