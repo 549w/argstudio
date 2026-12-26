@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
 import GradeDetails from "./GradeDetails.vue";
+import { stageLabel } from "./taskDisplay";
 
 const props = defineProps<{ token: string; assignmentId: string }>();
 const emit = defineEmits<{ unauthorized: [failure: ApiError] }>();
@@ -109,7 +110,7 @@ onMounted(refresh);
                 :key="entry.id"
                 :value="entry.id"
               >
-                {{ entry.stage }} · {{ entry.version }}
+                {{ stageLabel(entry.stage) }}阶段提交
               </option>
             </select>
           </label>

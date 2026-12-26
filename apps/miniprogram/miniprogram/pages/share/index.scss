@@ -1,44 +1,49 @@
-// pages/share/index.scss
-.share-desc {
-  color: var(--arg-ink);
-  font-size: 26rpx;
+.share-head {
+  padding: 12rpx 8rpx 28rpx;
+}
+
+.share-eyebrow {
+  margin-bottom: 10rpx;
+}
+
+.share-title {
+  font-size: 42rpx;
+}
+
+.share-intro {
+  margin-top: 14rpx;
   line-height: 1.7;
+}
+
+.invite-desc {
+  margin-top: 10rpx;
+  line-height: 1.65;
+}
+
+.invite-hint {
+  margin: 18rpx 0 16rpx;
+  line-height: 1.65;
+}
+
+.prepared-note {
+  margin: 18rpx 0 16rpx;
+}
+
+.item-error {
+  margin: 18rpx 0 0;
 }
 
 .share-hint {
-  color: var(--arg-muted);
+  padding: 8rpx 12rpx 0;
+  color: var(--arg-faint);
   font-size: 24rpx;
   line-height: 1.7;
-  margin-top: 14rpx;
+  text-align: center;
 }
 
-.share-note {
+.state-error {
   margin-top: 20rpx;
-  margin-bottom: 0;
-}
-
-.share-action {
-  margin-top: 20rpx;
-}
-
-.share-button {
-  margin: 20rpx 0 0;
-  padding: 0 32rpx;
-  height: 88rpx;
-  line-height: 86rpx;
-  background: var(--arg-surface);
-  color: var(--arg-accent);
-  border: 1rpx solid var(--arg-accent);
-  border-radius: 14rpx;
-  font-size: 28rpx;
-  font-weight: 500;
-}
-
-.share-button::after {
-  border: none;
-}
-
-.share-error {
-  margin-top: 20rpx;
-  margin-bottom: 0;
+  color: var(--arg-danger);
+  font-size: 26rpx;
+  line-height: 1.6;
 }

@@ -1,18 +1,47 @@
 {
   "pages": [
     "pages/index/index",
-    "pages/assignments/index",
-    "pages/assignment/index",
-    "pages/invitation/index",
     "pages/notifications/index",
+    "pages/me/index",
+    "pages/task/index",
+    "pages/invitation/index",
+    "pages/share/index",
     "pages/device-login/index",
-    "pages/share/index"
+    "pages/about/index",
+    "pages/assignment/index"
   ],
   "window": {
     "navigationBarTitleText": "ARG",
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "#f4f3ef",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#ffffff"
+    "backgroundColor": "#f4f3ef",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#8f9299",
+    "selectedColor": "#2d4a77",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "任务",
+        "iconPath": "assets/tab/tasks.png",
+        "selectedIconPath": "assets/tab/tasks-active.png"
+      },
+      {
+        "pagePath": "pages/notifications/index",
+        "text": "通知",
+        "iconPath": "assets/tab/notifications.png",
+        "selectedIconPath": "assets/tab/notifications-active.png"
+      },
+      {
+        "pagePath": "pages/me/index",
+        "text": "我的",
+        "iconPath": "assets/tab/me.png",
+        "selectedIconPath": "assets/tab/me-active.png"
+      }
+    ]
   },
   "style": "v2",
   "componentFramework": "glass-easel",

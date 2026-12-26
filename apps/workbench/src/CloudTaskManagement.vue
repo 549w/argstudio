@@ -3,12 +3,17 @@ import { computed, ref, watch } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
 import CloudAllocations from "./CloudAllocations.vue";
+import { roleLabel, stageLabel } from "./taskDisplay";
 
-const props = defineProps<{ token: string; tasks: ApiResult<"myTasks"> }>();
+const props = defineProps<{
+  token: string;
+  tasks: ApiResult<"myTasks">;
+  focusTask?: string;
+}>();
 const emit = defineEmits<{ unauthorized: [failure: ApiError]; changed: [] }>();
 const api = workbenchApi(props.token);
 const tasks = computed(() => props.tasks.filter((item) => item.canManage));
-const task = ref("");
+const task = ref(props.focusTask ?? "");
 const selectedTask = computed(() =>
   tasks.value.find(({ id }) => id === task.value),
 );
@@ -44,11 +49,27 @@ function clear() {
 }
 
 watch(tasks, (items) => {
+  if (props.focusTask) {
+    task.value = items.some(({ id }) => id === props.focusTask)
+      ? props.focusTask
+      : "";
+    return;
+  }
   if (task.value && !items.some(({ id }) => id === task.value)) {
     task.value = "";
     clear();
   }
 });
+
+watch(
+  () => props.focusTask,
+  (id) => {
+    if (!id) return;
+    task.value = id;
+    if (tasks.value.some((item) => item.id === id)) void refresh();
+  },
+  { immediate: true },
+);
 
 async function load() {
   const id = task.value;
@@ -108,7 +129,7 @@ function confirm() {
     const update = write.value;
     const accepted = await update.send(
       () => api.schedule(item, request),
-      ({ epoch }) => `阶段已更新 · ${item} · 阶段编号 ${epoch}`,
+      () => "阶段已更新",
       "阶段更新",
       "阶段已由其他人更新，请核对后重新确认",
     );
@@ -125,7 +146,7 @@ function withdraw() {
     const update = write.value;
     const accepted = await update.send(
       () => api.withdrawInvitation(id),
-      () => `已停止邀请 ${id} 的新接受`,
+      () => "已停止该邀请的新接受",
       "撤销邀请",
       "邀请已变化，请重新核对",
     );
@@ -144,12 +165,12 @@ function withdraw() {
         查看可管理任务的邀请、参与者与文书阶段，处理补派、截止与重开。
       </p>
     </div>
-    <label class="field"
+    <label v-if="!focusTask" class="field"
       >可管理的任务
       <select v-model="task" :disabled="busy" @change="refresh">
         <option value="">选择一项任务</option>
         <option v-for="item in tasks" :key="item.id" :value="item.id">
-          {{ item.title }} · {{ item.id }}
+          {{ item.title }}
         </option>
       </select>
     </label>
@@ -173,10 +194,9 @@ function withdraw() {
       <ul v-else>
         <li v-for="invitation in invitations" :key="invitation.id">
           {{ invitation.actor ? "定向邀请" : "群邀请" }} ·
-          {{ invitation.role }} · {{ invitation.item ?? "任务级" }} ·
+          {{ roleLabel(invitation.role) }} ·
+          {{ invitation.item ? "指定文书" : "任务级" }} ·
           {{ new Date(invitation.expiresAt).toLocaleString() }}
-          <br />
-          <code>{{ invitation.id }}</code>
           <small v-if="invitation.restricted">
             · 请从小程序私密消息入口分享</small
           >
@@ -194,9 +214,9 @@ function withdraw() {
         </li>
       </ul>
       <h3>文书阶段</h3>
-      <section v-for="row in rows" :key="row.id" class="inset">
+      <section v-for="(row, index) in rows" :key="row.id" class="inset">
         <p>
-          {{ row.id }} · {{ row.stage }} ·
+          文书 {{ index + 1 }} · {{ stageLabel(row.stage) }} ·
           {{ row.closed ? "已关闭" : "开放" }} · {{ row.submitted }}/{{
             row.assigned
           }}
@@ -207,7 +227,7 @@ function withdraw() {
           {{
             row.deadline ? new Date(row.deadline).toLocaleString() : "未设置"
           }}
-          · 定稿 {{ row.final ?? "无" }}</small
+          · {{ row.final ? "已定稿" : "未定稿" }}</small
         >
         <div class="dialog-actions">
           <button
@@ -248,7 +268,6 @@ function withdraw() {
                 ? "重开提交"
                 : "修改截止"
           }}
-          · {{ schedule.item }}
         </p>
         <label v-if="schedule.action === 'reschedule'"
           >新截止时间（留空清除）

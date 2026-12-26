@@ -15,6 +15,10 @@ export type Assignment = Pick<
       | "taskDocumentId"
       | "submittedVersionId"
       | "inviter"
+      | "deadline"
+      | "creator"
+      | "creatorId"
+      | "epoch"
     >
   >;
 
@@ -31,6 +35,10 @@ export function readAssignment({
   taskDocumentId,
   submittedVersionId,
   inviter,
+  deadline,
+  creator,
+  creatorId,
+  epoch,
 }: Assignment): Assignment {
   return {
     id,
@@ -40,6 +48,10 @@ export function readAssignment({
     versionId,
     ...(typeof closed === "boolean" ? { closed } : {}),
     ...(typeof stage === "string" ? { stage } : {}),
+    ...(deadline !== undefined ? { deadline } : {}),
+    ...(typeof creator === "string" ? { creator } : {}),
+    ...(typeof creatorId === "string" ? { creatorId } : {}),
+    ...(typeof epoch === "number" ? { epoch } : {}),
     actions,
     role,
     taskDocumentId,

@@ -61,7 +61,7 @@ export async function distribute(
       const prior = actor
         ? (
             await db.query(
-              "select id from invitations where task=$1 and item is not distinct from $2 and actor=$3 and duty=$4 and restricted=$5 and not revoked and expires>clock_timestamp() order by expires desc limit 1 for update",
+              "select id from invitations where task=$1 and item is not distinct from $2 and actor=$3 and duty=$4 and restricted=$5 and not revoked and expires>clock_timestamp() and not exists(select 1 from acceptances b where b.invitation=invitations.id and b.actor=$3 and b.declined) order by expires desc limit 1 for update",
               [task, item, actor, duty, restricted],
             )
           ).rows[0]
@@ -374,6 +374,36 @@ export const invitations = [
     (ctx, b) => {
       valid(!(b.proof && b.privateMessage));
       return preview(ctx, true, b.proof, false, b.privateMessage);
+    },
+  ),
+  post(
+    "/invitations/:id/decline",
+    "declineInvitation",
+    empty,
+    async ({ db, user, params: p }) => {
+      const i = (
+        await db.query(
+          "select i.id,i.actor,i.revoked,i.expires,t.archived from invitations i join tasks t on t.id=i.task where i.id=$1 for update of i",
+          [p.id],
+        )
+      ).rows[0];
+      requireThat(i && !i.archived, 410, "UNAVAILABLE");
+      requireThat(!i.actor || i.actor === user, 403, "FORBIDDEN");
+      const prior = (
+        await db.query(
+          "select revoked,declined from acceptances where invitation=$1 and actor=$2",
+          [p.id, user],
+        )
+      ).rows[0];
+      if (prior?.declined) return { ok: true };
+      requireThat(!prior?.revoked, 410, "UNAVAILABLE");
+      requireThat(!prior, 409, "VERSION_CONFLICT");
+      requireThat(!i.revoked && i.expires > new Date(), 410, "UNAVAILABLE");
+      await db.query(
+        "insert into acceptances(invitation,actor,revoked,declined) values($1,$2,true,true)",
+        [p.id, user],
+      );
+      return { ok: true };
     },
   ),
   post(

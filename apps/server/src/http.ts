@@ -49,7 +49,7 @@ export class OutsideTransaction<T> {
 }
 export interface Endpoint {
   path: string;
-  method: "get" | "post";
+  method: "get" | "post" | "delete";
   name: string;
   schema: z.ZodType;
   run: (ctx: Context, input: unknown) => Promise<unknown>;
@@ -80,3 +80,8 @@ export const post = <S extends z.ZodType>(
   schema: S,
   run: (ctx: Context, input: z.output<S>) => Promise<unknown>,
 ) => endpoint("post", path, name, schema, run);
+export const del = (
+  path: string,
+  name: string,
+  run: (ctx: Context) => Promise<unknown>,
+) => endpoint("delete", path, name, empty, run);

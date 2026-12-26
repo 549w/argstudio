@@ -1,129 +1,229 @@
 <!--pages/invitation/index.wxml-->
-<view class="page">
-  <view class="card loading-box" wx:if="{{state === 'loading'}}">
-    <t-loading theme="circular" size="40rpx" text="正在打开邀请…" />
+<view class="page invitation-page">
+  <view class="loading-box" wx:if="{{state === 'loading' || state === 'logging'}}">
+    <t-loading
+      theme="circular"
+      size="40rpx"
+      text="{{state === 'logging' ? '正在登录…' : '正在打开邀请…'}}"
+    />
   </view>
 
-  <view class="card loading-box" wx:if="{{state === 'logging'}}">
-    <t-loading theme="circular" size="40rpx" text="正在登录…" />
-  </view>
-
-  <block wx:if="{{state === 'login'}}">
-    <view class="head-card">
-      <view class="eyebrow">任务邀请</view>
-      <view class="page-title">请先完成微信登录</view>
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/lock.svg" />
+    <view class="state-title">请先微信登录</view>
+    <view class="state-copy">
+      你收到了一份任务邀请。登录微信后查看邀请内容，再由你决定是否接受；登录不会自动接受邀请。
     </view>
-    <view class="note">
-      登录状态已失效。邀请入口会保留，登录后再由你确认是否接受。
-    </view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
-      <t-button theme="primary" block bind:tap="loginAndReload">
-        微信登录后继续
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        loading="{{state === 'logging'}}"
+        disabled="{{state === 'logging'}}"
+        bind:tap="loginAndReload"
+      >
+        微信登录后查看
+      </t-button>
+      <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">前往我的任务</t-button>
+    </view>
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">{{failedTitle}}</view>
+    <view class="state-copy">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn" wx:if="{{canRetry}}" variant="outline" block="{{true}}" bind:tap="retry">
+        重试
+      </t-button>
+      <t-button class="action-btn"
+        theme="{{canRetry ? 'default' : 'primary'}}"
+        variant="{{canRetry ? 'text' : 'base'}}"
+        block="{{true}}"
+        bind:tap="openTasks"
+      >
+        前往我的任务
       </t-button>
     </view>
-  </block>
+  </view>
 
-  <block wx:if="{{state === 'failed'}}">
-    <view class="head-card">
-      <view class="eyebrow">任务邀请</view>
-      <view class="page-title">{{failedTitle}}</view>
+  <view class="state-panel" wx:if="{{state === 'declined'}}">
+    <image class="state-icon" src="/assets/icons/info.svg" />
+    <view class="state-title">已拒绝邀请</view>
+    <view class="state-copy">
+      这份邀请已失效，你不会加入{{view && view.title ? '「' + view.title + '」' : '这个任务'}}。
     </view>
-    <view class="notice-error">{{errorText}}</view>
     <view class="actions">
-      <t-button variant="outline" block bind:tap="load">重试</t-button>
+      <t-button class="action-btn" theme="primary" block="{{true}}" bind:tap="openTasks">前往我的任务</t-button>
     </view>
-  </block>
+  </view>
 
   <block
-    wx:if="{{state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'accepted'}}"
+    wx:if="{{state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'accepted' || state === 'declining'}}"
   >
-    <view class="head-card">
-      <view class="eyebrow">任务邀请</view>
-      <view class="page-title">{{view.title}}</view>
-      <view class="tag-row">
-        <t-tag theme="{{view.statusTheme}}" variant="light">
-          {{view.statusText}}
-        </t-tag>
-        <t-tag wx:if="{{view.closed}}" theme="warning" variant="light">
-          已结束
-        </t-tag>
-      </view>
-    </view>
-
-    <view class="card">
-      <view class="detail-row">
-        <view class="detail-label">邀请方</view>
-        <view class="detail-value">{{view.inviter}}</view>
-      </view>
-      <view class="detail-row">
-        <view class="detail-label">创建者</view>
-        <view class="detail-value">{{view.creator}}</view>
-      </view>
-      <view class="detail-row">
-        <view class="detail-label">职责</view>
-        <view class="detail-value">{{view.role}}</view>
-      </view>
-      <view class="detail-row">
-        <view class="detail-label">当前阶段</view>
-        <view class="detail-value">{{view.stage}}</view>
-      </view>
-      <view class="detail-row">
-        <view class="detail-label">截止时间</view>
-        <view class="detail-value">{{view.deadline}}</view>
-      </view>
-    </view>
-
-    <view class="note" wx:if="{{hint}}">{{hint}}</view>
-    <view class="notice-error" wx:if="{{errorText}}">{{errorText}}</view>
-
-    <view class="actions">
-      <view wx:if="{{state === 'accepted' && choices.length > 1}}" class="card">
-        <view class="card-head">
-          <view class="card-title">请选择要查看的分派</view>
+    <view class="card hero-card">
+      <view class="card-pad">
+        <view class="row-wrap">
+          <view class="chip chip-brand">任务邀请</view>
+          <view class="chip chip-{{view.statusTone}}">{{view.statusText}}</view>
+          <view class="chip chip-warning" wx:if="{{view.restricted}}">私密邀请</view>
         </view>
-        <t-cell-group>
-          <t-cell
-            wx:for="{{choices}}"
-            wx:key="id"
-            title="{{item.label}}"
-            note="查看"
-            arrow
-            hover
-            data-id="{{item.id}}"
-            bind:click="openChoice"
-          />
-        </t-cell-group>
+        <view class="t-heading invite-title">{{view.title}}</view>
+        <view class="invite-meta">
+          <view class="invite-meta-row">
+            <text class="t-meta meta-key">邀请方</text>
+            <text class="meta-value">{{view.inviter}}</text>
+          </view>
+          <view class="invite-meta-row" wx:if="{{view.creator && view.creator !== view.inviter}}">
+            <text class="t-meta meta-key">创建者</text>
+            <text class="meta-value">{{view.creator}}</text>
+          </view>
+          <view class="invite-meta-row">
+            <text class="t-meta meta-key">我的职责</text>
+            <text class="meta-value">{{view.role}}</text>
+          </view>
+          <view class="invite-meta-row">
+            <text class="t-meta meta-key">当前阶段</text>
+            <text class="meta-value">{{view.stage}}</text>
+          </view>
+          <view class="invite-meta-row">
+            <text class="t-meta meta-key">截止时间</text>
+            <view class="meta-value meta-value-stack">
+              <text>{{view.deadline.text}}</text>
+              <text
+                wx:if="{{view.deadline.relative}}"
+                class="deadline-relative tone-{{view.deadline.tone}}"
+              >
+                {{view.deadline.relative}}
+              </text>
+            </view>
+          </view>
+        </view>
       </view>
-      <t-button
-        wx:if="{{showPrimary}}"
-        theme="primary"
-        block
-        loading="{{primaryBusy}}"
-        disabled="{{primaryBusy}}"
-        bind:tap="primaryAction"
-      >
-        {{primaryText}}
-      </t-button>
-      <t-button
-        wx:if="{{state === 'accepted'}}"
-        variant="outline"
-        block
-        bind:tap="load"
-      >
-        刷新邀请状态
-      </t-button>
-      <t-button
-        wx:if="{{(state === 'ready' || state === 'accepted') && !view.restricted && !view.closed}}"
-        variant="text"
-        block
-        open-type="share"
-      >
-        转发给他人
-      </t-button>
     </view>
 
-    <view class="hint">
-      接受后，请在电脑端用同一账号从“我参与的任务”继续。手机和电脑看到的是同一份任务、同一个分派和同一份进度。
+    <view class="banner banner-warn" wx:if="{{hint}}">
+      <image class="icon icon-sm" src="/assets/icons/info.svg" />
+      <view class="grow">{{hint}}</view>
     </view>
+    <view class="banner banner-error" wx:if="{{errorText}}">
+      <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+      <view class="grow">{{errorText}}</view>
+    </view>
+
+    <block wx:if="{{state === 'accepted'}}">
+      <view class="banner banner-success">
+        <image class="icon icon-sm" src="/assets/icons/check-circle.svg" />
+        <view class="grow">
+          {{view.waiting ? '已接受邀请，正在等待创建者分派文书。' : '已接受邀请。'}}
+        </view>
+      </view>
+
+      <block wx:if="{{acceptedItems.length > 0}}">
+        <view class="section-title">
+          <text>任务文书</text>
+          <text>{{acceptedItems.length}} 份</text>
+        </view>
+        <view class="card accepted-card" wx:for="{{acceptedItems}}" wx:key="assignmentId">
+          <view class="card-pad">
+            <view class="row-top">
+              <view class="t-title grow">{{item.label}}</view>
+              <view class="chip chip-{{item.statusTone}}">{{item.statusText}}</view>
+            </view>
+            <view class="t-sub status-detail" wx:if="{{item.statusDetail}}">{{item.statusDetail}}</view>
+            <view class="deadline-row">
+              <image class="icon icon-sm" src="/assets/icons/calendar.svg" />
+              <text class="t-sub">{{item.deadlineText}}</text>
+              <text class="deadline-relative tone-{{item.deadlineTone}}">{{item.deadlineRelative}}</text>
+            </view>
+            <view class="section-actions">
+              <t-button
+                size="small"
+                variant="{{item.libraryState === 'added' || item.libraryState === 'already' ? 'text' : 'outline'}}"
+                disabled="{{item.libraryState === 'adding' || item.libraryState === 'added' || item.libraryState === 'already'}}"
+                loading="{{item.libraryState === 'adding'}}"
+                data-id="{{item.assignmentId}}"
+                bind:tap="putLibrary"
+              >
+                {{item.libraryState === 'adding' ? '正在放入…' : item.libraryState === 'added' || item.libraryState === 'already' ? '已在文书库' : item.libraryState === 'error' ? '重试放入文书库' : '放入我的文书库'}}
+              </t-button>
+            </view>
+            <view class="t-meta library-hint" wx:if="{{item.libraryHint}}">
+              {{item.libraryHint}}
+            </view>
+          </view>
+        </view>
+        <view class="t-meta library-note">
+          放入我的文书库会创建一份独立的个人文书，不影响任务中的提交与版本；暂不放入也可以继续参与任务。
+        </view>
+      </block>
+
+      <view class="actions">
+        <t-button class="action-btn"
+          wx:if="{{showPrimary}}"
+          theme="primary"
+          size="large"
+          block="{{true}}"
+          bind:tap="primaryAction"
+        >
+          {{primaryText}}
+        </t-button>
+        <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="openTasks">
+          前往我的任务
+        </t-button>
+      </view>
+      <view class="invite-note">
+        标注、提交与裁定请在电脑端用同一个微信账号完成。
+      </view>
+    </block>
+
+    <block wx:if="{{state !== 'accepted'}}">
+      <view class="actions" wx:if="{{(state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'declining') && view.canAccept && !restrictedBlocked}}">
+        <t-button class="action-btn"
+          theme="primary"
+          size="large"
+          block="{{true}}"
+          loading="{{state === 'accepting' || state === 'rechecking'}}"
+          disabled="{{state === 'accepting' || state === 'rechecking' || state === 'declining'}}"
+          bind:tap="accept"
+        >
+          {{state === 'accepting'
+            ? '正在接受…'
+            : state === 'rechecking'
+              ? '正在确认接受结果…'
+              : '接受邀请'}}
+        </t-button>
+        <t-button class="action-btn"
+          variant="text"
+          theme="danger"
+          block="{{true}}"
+          loading="{{state === 'declining'}}"
+          disabled="{{state === 'accepting' || state === 'rechecking' || state === 'declining'}}"
+          bind:tap="decline"
+        >
+          拒绝邀请
+        </t-button>
+      </view>
+      <view class="actions" wx:if="{{(state === 'ready' || state === 'declining') && restrictedBlocked}}">
+        <t-button class="action-btn"
+          variant="outline"
+          block="{{true}}"
+          loading="{{state === 'declining'}}"
+          disabled="{{state === 'declining'}}"
+          bind:tap="decline"
+        >
+          拒绝邀请
+        </t-button>
+        <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">前往我的任务</t-button>
+      </view>
+      <view class="actions" wx:if="{{state === 'ready' && !restrictedBlocked && !view.canAccept}}">
+        <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="openTasks">前往我的任务</t-button>
+      </view>
+      <view class="invite-note" wx:if="{{(state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'declining') && view.canAccept && !restrictedBlocked}}">
+        接受后，你可以在任务中查看关联文书与进度；标注、提交与裁定请在电脑端完成。
+      </view>
+    </block>
   </block>
 </view>

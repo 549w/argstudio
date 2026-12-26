@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
+import { roleLabel } from "./taskDisplay";
 
 const props = defineProps<{
   token: string;
@@ -98,7 +99,7 @@ function remove() {
     if (!actor || needsRead.value || uncertain.value) return;
     const result = await write.send(
       () => api.removeParticipant(props.task.id, actor),
-      () => `已撤销 ${actor} 的任务权限`,
+      () => "已撤销该参与者的任务权限",
       "撤销权限",
       "参与权限已变化，请重新核对",
     );
@@ -131,6 +132,11 @@ function allocate() {
     await write.read(load);
   });
 }
+function participantName(actor: string) {
+  return (
+    people.value?.find((person) => person.actor === actor)?.display || "参与者"
+  );
+}
 </script>
 
 <template>
@@ -139,7 +145,7 @@ function allocate() {
     <form class="stack" @submit.prevent="invite">
       <h4>新邀请</h4>
       <label
-        >定向账号 ID（多个用逗号分隔，留空创建群邀请） <input v-model="actors"
+        >参与者账号（多个用逗号分隔，留空创建群邀请） <input v-model="actors"
       /></label>
       <label class="check"
         ><input v-model="reviewer" type="checkbox" />邀请裁定人</label
@@ -152,10 +158,9 @@ function allocate() {
       >
       <fieldset>
         <legend>直接分派指定文书（留空时，接受后待分派）</legend>
-        <label v-for="item in items" :key="item.id" class="check"
-          ><input v-model="inviteItems" type="checkbox" :value="item.id" />{{
-            item.id
-          }}</label
+        <label v-for="(item, index) in items" :key="item.id" class="check"
+          ><input v-model="inviteItems" type="checkbox" :value="item.id" />文书
+          {{ index + 1 }}</label
         >
       </fieldset>
       <button :disabled="busy || needsRead || uncertain">创建邀请</button>
@@ -178,7 +183,7 @@ function allocate() {
               type="checkbox"
               :value="{ invitation: person.invitation, actor: person.actor }"
             />
-            {{ person.display }} · {{ person.actor }} · {{ person.role }} ·
+            {{ person.display || "参与者" }} · {{ roleLabel(person.role) }} ·
             {{
               person.assignments.length
                 ? `已有 ${person.assignments.length} 份`
@@ -188,12 +193,12 @@ function allocate() {
         </fieldset>
         <fieldset>
           <legend>补派文书</legend>
-          <label v-for="item in items" :key="item.id" class="check"
+          <label v-for="(item, index) in items" :key="item.id" class="check"
             ><input
               v-model="allocateItems"
               type="checkbox"
               :value="item.id"
-            />{{ item.id }}</label
+            />文书 {{ index + 1 }}</label
           >
         </fieldset>
         <button
@@ -223,7 +228,7 @@ function allocate() {
               :key="actor"
               :value="actor"
             >
-              {{ actor }}
+              {{ participantName(actor) }}
             </option>
           </select></label
         >

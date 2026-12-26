@@ -5,9 +5,28 @@ import { readAssignment, type Assignment } from "./taskParticipation";
 export type TaskOrigin = {
   taskId: string;
   taskTitle: string;
-  assignmentId: string;
+  assignmentId?: string;
   inviter?: string;
 };
+
+export type CloudRevision = {
+  id: string;
+  parent: string | null;
+  author: string;
+  created: string;
+};
+
+export type CloudMeta = {
+  id: string;
+  head: string;
+  origin: Record<string, unknown> | null;
+  metadata: Record<string, unknown>;
+  history: CloudRevision[];
+  created?: string;
+  updated?: string;
+};
+
+export type SyncState = "idle" | "saving" | "saved" | "error" | "offline";
 
 export type CheckpointTag =
   "initial" | "auto" | "manual" | "conflict" | "draft";
@@ -25,15 +44,24 @@ export type LocalEntry = {
   updated: number;
   assignment?: Assignment;
   origin?: TaskOrigin;
+  cloud?: CloudMeta;
   savedVersion?: string;
   dirty?: boolean;
+  sync?: SyncState;
+  syncError?: string;
   submission?: components["schemas"]["Submission"];
-  pendingSave?: { operationId: string; document: ArgumentDocument };
+  pendingSave?: {
+    operationId: string;
+    document: ArgumentDocument;
+    expectedHead?: string;
+  };
   pendingSubmission?: { operationId: string; versionId: string };
   conflict?: ArgumentDocument;
   checkpoints?: LocalCheckpoint[];
   storageRevision?: string;
   sample?: boolean;
+  trial?: boolean;
+  legacy?: boolean;
 };
 
 export type DesktopHost = {
@@ -88,7 +116,7 @@ function completed(transaction: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () =>
-      reject(transaction.error ?? new Error("本机文书保存已中止"));
+      reject(transaction.error ?? new Error("文书保存已中止"));
   });
 }
 

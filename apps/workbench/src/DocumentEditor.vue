@@ -98,6 +98,7 @@ const props = defineProps<{
   readonly?: boolean;
   readonlyHint?: string;
   allowReadonlyExport?: boolean;
+  disableExport?: boolean;
   docKey: string;
   notations?: NotationChoice[];
 }>();
@@ -164,7 +165,9 @@ let selectionFrame = 0;
 const autoPlacedRelations = new Set<string>();
 const canEdit = computed(() => !props.readonly);
 const canExport = computed(
-  () => canEdit.value || Boolean(props.allowReadonlyExport),
+  () =>
+    !props.disableExport &&
+    (canEdit.value || Boolean(props.allowReadonlyExport)),
 );
 const names = computed(() => displayNames(props.doc));
 const annotations = computed(() => orderedAnnotations(props.doc));
@@ -482,7 +485,7 @@ const composerPreview = computed(() => {
   const editor = relationComposer.value;
   if (!editor) return "";
   return `${editor.kind}(${editor.operands
-    .map((id) => names.value.get(id) ?? id)
+    .map((id) => elementName(id))
     .join(", ")})`;
 });
 
@@ -637,7 +640,7 @@ const menuItems = computed<MenuItem[]>(() => {
       icon: "link",
       children: relation.args.map((arg, index) => ({
         label: arg
-          ? `${operandLabel(relation, index)} · ${names.value.get(arg) ?? arg}`
+          ? `${operandLabel(relation, index)} · ${elementName(arg)}`
           : `${operandLabel(relation, index)} · 等待连接`,
         icon: arg ? "corner-down-right" : "circle-dot",
         disabled: !arg,
@@ -859,7 +862,14 @@ function onWindowScroll(event: Event) {
 }
 
 function elementName(id: string) {
-  return names.value.get(id) ?? id;
+  return (
+    names.value.get(id) ??
+    (annotationIds.value.has(id)
+      ? "命题"
+      : relationIds.value.has(id)
+        ? "关系"
+        : "标注对象")
+  );
 }
 
 function truncate(text: string, max = 18) {
@@ -1535,7 +1545,7 @@ function relationExpressionLabel(
   args: readonly (string | null)[],
 ) {
   return `${kind}(${args
-    .map((arg) => (arg ? (names.value.get(arg) ?? arg) : "□"))
+    .map((arg) => (arg ? elementName(arg) : "□"))
     .join(", ")})`;
 }
 
@@ -2352,7 +2362,7 @@ onBeforeUnmount(() => {
                 relation: relationIds.has(id),
                 [`tone-${toneFor(id)}`]: annotationIds.has(id),
               }"
-              >{{ names.get(id) ?? id }}</span
+              >{{ elementName(id) }}</span
             >
             <span v-if="!multiSelected.length" class="multi-hint"
               >点击列表行或复选框选择命题与关系，可跨标签页保留</span
@@ -2745,7 +2755,7 @@ onBeforeUnmount(() => {
                   relation: relationIds.has(id),
                   [`tone-${toneFor(id)}`]: annotationIds.has(id),
                 }"
-                >{{ names.get(id) ?? id }}</span
+                >{{ elementName(id) }}</span
               >
             </div>
             <div v-if="!multiMode" class="compact-actions">
@@ -3208,7 +3218,9 @@ onBeforeUnmount(() => {
       <template v-else-if="quickEditor.type === 'relation' && quickRelation">
         <div class="quick-editor-head">
           <strong>编辑关系</strong>
-          <span class="quick-editor-id">{{ names.get(quickRelation.id) }}</span>
+          <span class="quick-editor-id">{{
+            elementName(quickRelation.id)
+          }}</span>
           <button
             class="icon-btn xs"
             aria-label="关闭"
@@ -3319,7 +3331,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="relation-menu-operands" aria-label="操作数顺序">
         <span v-for="(id, index) in canvasRelationMenu.operands" :key="id">
-          <i>{{ index + 1 }}</i>{{ names.get(id) ?? id }}
+          <i>{{ index + 1 }}</i>{{ elementName(id) }}
         </span>
       </div>
       <div class="relation-menu-items" role="group" aria-label="关系类型">
@@ -3417,7 +3429,7 @@ onBeforeUnmount(() => {
           class="composer-operand-row"
         >
           <span class="compose-index">{{ index + 1 }}</span>
-          <span class="code-badge">{{ names.get(id) ?? id }}</span>
+          <span class="code-badge">{{ elementName(id) }}</span>
           <span class="composer-operand-detail">{{ operandDetail(id) }}</span>
           <button
             class="icon-btn xs"
@@ -3533,14 +3545,14 @@ onBeforeUnmount(() => {
           </select>
         </label>
         <label v-if="deriveChoice === '__custom__'" class="field"
-          >新规范版本标识
+          >新规范版本号
           <input v-model="deriveVersion" placeholder="例如 local-2026" />
         </label>
         <p v-if="deriveChoice === '__custom__'" class="muted small">
-          将沿用内置规范的定义，以新的版本标识绑定到新文书。
+          将沿用内置规范的定义，以新的版本号绑定到新文书。
         </p>
         <p v-if="!deriveNotationSpec" class="form-error" role="alert">
-          请填写规范版本标识
+          请填写规范版本号
         </p>
         <p v-else-if="deriveSameNotation" class="form-error" role="alert">
           与当前文书规范相同，请选择其他规范或新建自定义版本

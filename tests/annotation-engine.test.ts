@@ -80,6 +80,20 @@ describe("argument editing", () => {
     );
   });
 
+  it("never renders raw element ids when a name mapping is missing", () => {
+    expect(expression(document, "missing-internal-id")).toBe("?");
+    const cyclic: ArgumentDocument = {
+      ...document,
+      relations: [
+        ...document.relations,
+        { id: "cycle-id", kind: "I", args: ["cycle-id", "p1"] },
+      ],
+    };
+    const rendered = expression(cyclic, "cycle-id", new Map([["p1", "P1"]]));
+    expect(rendered).toContain("↻关系");
+    expect(rendered).not.toContain("cycle-id");
+  });
+
   it("reports overlapping spans without merging them or rejecting an unclassified operand", () => {
     const changed: ArgumentDocument = {
       ...document,

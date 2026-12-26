@@ -29,10 +29,24 @@ export function cloudReplay(result: ApiResult<"replay">): Replay {
     if (typeof kind !== "string" || typeof version !== "string") return [];
     const document = versions.get(version);
     const mark = document?.annotations.find(({ id }) => id === element);
+    const elementName =
+      typeof element === "string" && document
+        ? (displayNames(document).get(element) ?? (mark ? "命题" : "标注对象"))
+        : "";
+    const kindLabels: Record<string, string> = {
+      mark: "命题操作",
+      link: "关系操作",
+      delete: "删除",
+      undo: "撤销",
+      redo: "重做",
+      checkpoint: "保存版本",
+      move: "移动",
+      edit: "编辑",
+    };
     return [
       {
         at: atMs,
-        description: `${seq} · ${kind}${typeof element === "string" ? " · " + element : ""}`,
+        description: `${seq} · ${kindLabels[kind] ?? "编辑"}${elementName ? " · " + elementName : ""}`,
         fragments:
           document && mark ? [textAt(document.source.text, mark.span)] : [],
         document,

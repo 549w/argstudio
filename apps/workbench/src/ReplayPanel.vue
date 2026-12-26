@@ -55,7 +55,7 @@ onUnmounted(() => window.clearTimeout(timer));
       {{
         cloud
           ? `录制存在缺口${replay.missing ? "，缺少操作 " + replay.missing : ""}。以下只显示已收到的事件。`
-          : "较早的操作超过本机留存上限，回放从现有第一项开始。"
+          : "较早的操作超过留存上限，回放从现有第一项开始。"
       }}
     </p>
     <template v-if="event">

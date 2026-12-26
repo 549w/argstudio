@@ -1,14 +1,19 @@
 import { ApiError } from "./client";
 
+// A restricted invitation can only be accepted from its original private card.
+export function hasPrivateEntry(id: string): boolean {
+  const entry = wx.getEnterOptionsSync?.();
+  return Boolean(
+    entry?.shareTicket &&
+    entry.path === "pages/invitation/index" &&
+    entry.query?.id === id,
+  );
+}
+
 // The server must validate the encrypted activity against the original invitation.
 export async function privateProof(id: string): Promise<string | undefined> {
-  const entry = wx.getEnterOptionsSync?.();
-  if (
-    !entry?.shareTicket ||
-    entry.path !== "pages/invitation/index" ||
-    entry.query?.id !== id
-  )
-    return undefined;
+  if (!hasPrivateEntry(id)) return undefined;
+  const entry = wx.getEnterOptionsSync!();
   const unavailable = new ApiError("PROVIDER_UNAVAILABLE");
   if (!wx.authPrivateMessage) throw unavailable;
   return new Promise((resolve, reject) => {

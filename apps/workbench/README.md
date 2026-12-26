@@ -1,5 +1,7 @@
 # ARG Web 工作台
 
+> **状态说明（2026-12-25 联合集成审查补记）**：工作区 Web 工作台第二轮重构已改为纯云端文档与微信登录，移除本机文书库、`CloudPersonalLibrary`、`CloudResearchTask`、`TaskRoster`、`WorkflowLab` 等旧界面，并接入契约 0.12.0 的个人文书软删除 `DELETE /documents/{copy}`（迁移 020）与邀请拒绝端点。下文“连接真实服务 · 契约 0.11.0”及“按用户路径复测”“本地验收记录”等为历史阶段记录，部分已不适用于当前工作区实现；当前设计与实现状态见[设计基线](../../docs/design/design-baseline.md) §17.6 与 [SDD](../../docs/design/ARG-SDD-v0.2.md) §11.2。视觉验收与合并尚未完成。
+
 [第三轮验收记录](final-acceptance.md)记录回归命令、真实服务走查和外部依赖。
 
 本工作台与 [Electron 桌面端](../desktop/README.md)共用 Vue 3、TypeScript、Vite、AntV X6 和 elkjs。日常启动使用 Node.js 24.14 及以上的 24 系列或 26 系列和 pnpm 12.4.2。

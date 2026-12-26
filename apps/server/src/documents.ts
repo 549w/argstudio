@@ -11,7 +11,7 @@ import {
   requireThat,
   valid,
 } from "./db.ts";
-import { get, post, id, versionId } from "./http.ts";
+import { get, post, del, id, versionId } from "./http.ts";
 import { validate, documentInput } from "./validation.ts";
 export async function revision(
   db: Db,
@@ -101,8 +101,8 @@ export async function library(
   const record = (
     await db.query(
       write
-        ? "select * from library where id=$1 and owner_id=$2 and legacy_collection is null for update"
-        : "select * from library where id=$1 and owner_id=$2 and legacy_collection is null",
+        ? "select * from library where id=$1 and owner_id=$2 and legacy_collection is null and archived_at is null for update"
+        : "select * from library where id=$1 and owner_id=$2 and legacy_collection is null and archived_at is null",
       [copy, user],
     )
   ).rows[0];
@@ -159,7 +159,7 @@ export const documents = [
     async ({ db, user }) =>
       (
         await db.query(
-          "select l.id,l.head,l.origin,r.body->'metadata' as metadata from library l join revisions r on r.copy=l.id and r.id=l.head where l.legacy_collection is null and l.owner_id=$1",
+          "select l.id,l.head,l.origin,r.body->'metadata' as metadata from library l join revisions r on r.copy=l.id and r.id=l.head where l.legacy_collection is null and l.archived_at is null and l.owner_id=$1",
           [user],
         )
       ).rows,
@@ -277,6 +277,14 @@ export const documents = [
       });
     },
   ),
+  del("/documents/:copy", "deleteDocument", async ({ db, user, params: p }) => {
+    const l = await library(db, user, p.copy!, true);
+    await db.query(
+      "update library set archived_at=clock_timestamp() where id=$1 and archived_at is null",
+      [l.id],
+    );
+    return { ok: true };
+  }),
   post(
     "/notations",
     "publishNotation",

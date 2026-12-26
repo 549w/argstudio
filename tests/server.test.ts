@@ -53,15 +53,20 @@ import { assignmentApi } from "../apps/workbench/src/api.ts";
 import { wechatFixture, phone } from "./wechat-handoff.ts";
 import {
   acceptWithRecheck,
+  declineInvitation,
   listAssignments,
-  wechatLogin,
-  readSubscription,
-  updateSubscription,
+  listMyTasks,
+  listNotifications,
+  listPendingInvitations,
+  markNoticeRead,
   openAssignment,
   openNotice,
-  markNoticeRead,
-  listNotifications,
+  previewInvitation,
+  readSubscription,
+  updateSubscription,
+  wechatLogin,
 } from "../apps/miniprogram/miniprogram/services/api";
+import { putAssignmentIntoLibrary } from "../apps/miniprogram/miniprogram/services/library";
 import {
   privateProof,
   requestReminder,
@@ -2982,6 +2987,73 @@ pg(
 );
 
 pg(
+  "recipients can decline pending invitations without gaining access and can be invited again",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const me = "demo-student";
+    await call("/invitations/demo/decline", "other", {}, 403);
+    expect(await call("/invitations", me)).toEqual([
+      expect.objectContaining({ id: "demo" }),
+    ]);
+    expect(await call("/invitations/demo/decline", me, {})).toEqual({
+      ok: true,
+    });
+    expect(await call("/invitations/demo/decline", me, {})).toEqual({
+      ok: true,
+    });
+    expect(await call("/invitations", me)).toEqual([]);
+    await call("/invitations/demo", me, undefined, 410);
+    await call("/invitations/demo/accept", me, {}, 410);
+    expect(await call("/tasks", me)).toEqual([]);
+    expect(
+      (
+        await pool.query(
+          "select revoked,declined from acceptances where invitation='demo' and actor=$1",
+          [me],
+        )
+      ).rows,
+    ).toEqual([{ revoked: true, declined: true }]);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from notices where kind='accepted' and task='t1'",
+        )
+      ).rows[0].n,
+    ).toBe(0);
+
+    const [group] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ duty: "annotator" }],
+    });
+    const groupPath = "/invitations/" + group.id;
+    expect(await call("/invitations", me)).toEqual([]);
+    await call(groupPath + "/decline", "other", {});
+    expect(await call(groupPath, me)).toMatchObject({
+      status: "pending",
+      canAccept: true,
+    });
+    expect(await call(groupPath + "/accept", me, {})).toMatchObject({
+      status: "accepted",
+      allocation: "assigned",
+    });
+
+    const [reinvite] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    await call("/invitations/" + reinvite.id + "/decline", "other", {});
+    const [fresh] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    expect(fresh.id).not.toBe(reinvite.id);
+    await call("/invitations/" + fresh.id + "/accept", "other", {});
+    await call("/invitations/" + fresh.id + "/decline", "other", {}, 409);
+  },
+);
+
+pg(
   "private messages bind the invitation to the receiving WeChat session and verify only once",
   async ({ onTestFinished }) => {
     const { pool, call, close } = await setup();
@@ -3670,6 +3742,279 @@ pg(
         )
       ).rows[0].n,
     ).toBe(1);
+  },
+);
+
+pg(
+  "cross-end personal library copy and soft deletion keep task copies, assignments and history intact",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("VITE_ARG_API_BASE_URL", url);
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const api = assignmentApi(login.token);
+    const created = await api.createDocument({
+      operationId: "cross-library-1",
+      document: sample as unknown as Doc,
+    });
+    const edited = await api.saveDocument(created.documentId, {
+      operationId: "cross-library-save-1",
+      expectedHead: created.versionId,
+      document: {
+        ...created,
+        metadata: { ...created.metadata, title: "跨端云文书" },
+      },
+    });
+    expect(edited.versionId).not.toBe(created.versionId);
+    expect((await api.document(created.documentId)).document).toEqual(edited);
+    const task = await api.publishTask({
+      title: "跨端文书库任务",
+      materials: [
+        { from: { library: created.documentId, version: edited.versionId } },
+      ],
+    });
+    const [invite] = await api.allocateInvitations(task.id, {
+      items: task.items,
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const accepted = await acceptWithRecheck(client, invite!.id);
+    if (accepted.kind !== "accepted") throw accepted.error;
+    const assignment = accepted.invitation.assignments[0]!;
+    const workspace = await api.open(assignment.id);
+    const saved = await api.save(assignment.id, {
+      operationId: "cross-library-assignment-save",
+      document: workspace.document,
+    });
+    const submitted = await api.submit(assignment.id, {
+      operationId: "cross-library-assignment-submit",
+      versionId: saved.document.versionId,
+    });
+    expect(submitted.versionId).toBe(saved.document.versionId);
+    expect(
+      await putAssignmentIntoLibrary(
+        client,
+        assignment.id,
+        saved.document.versionId,
+      ),
+    ).toBe("added");
+    expect(
+      await putAssignmentIntoLibrary(
+        client,
+        assignment.id,
+        saved.document.versionId,
+      ),
+    ).toBe("already");
+    const listed = await api.documents();
+    const retained = listed.find(
+      (row) =>
+        row.origin &&
+        typeof row.origin === "object" &&
+        (row.origin as Record<string, unknown>).assignment === assignment.id,
+    );
+    expect(retained).toBeDefined();
+    expect(retained!.id).not.toBe(created.documentId);
+    expect(retained!.origin).toMatchObject({
+      task: task.id,
+      assignment: assignment.id,
+    });
+    expect(listed.some((row) => row.id === created.documentId)).toBe(true);
+
+    const personal = await api.document(retained!.id);
+    const personalSaved = await api.saveDocument(retained!.id, {
+      operationId: "cross-library-personal-save",
+      expectedHead: personal.document.versionId,
+      document: {
+        ...personal.document,
+        metadata: { ...personal.document.metadata, title: "个人保留副本" },
+      },
+    });
+    expect(personalSaved.versionId).not.toBe(personal.document.versionId);
+    expect((await api.open(assignment.id)).assignment.versionId).toBe(
+      saved.document.versionId,
+    );
+    expect((await api.document(created.documentId)).document.versionId).toBe(
+      edited.versionId,
+    );
+
+    const teacherDoc = await call("/documents", "teacher", {
+      document: sample,
+    });
+    const remove = async (id: string, user: string) => {
+      const res = await fetch(url + "/documents/" + id, {
+        method: "DELETE",
+        headers: {
+          authorization: "Bearer " + user,
+          "Content-Type": "application/json",
+        },
+      });
+      const data = await res.json();
+      assertPayload("/documents/" + id, "delete", res.status, data);
+      return { status: res.status, data };
+    };
+    expect(await remove(teacherDoc.documentId, login.token)).toEqual({
+      status: 403,
+      data: { code: "FORBIDDEN" },
+    });
+    expect((await remove(retained!.id, login.token)).data).toEqual({
+      ok: true,
+    });
+    expect((await api.documents()).some((row) => row.id === retained!.id)).toBe(
+      false,
+    );
+    await expect(api.document(retained!.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect((await remove(created.documentId, login.token)).data).toEqual({
+      ok: true,
+    });
+    expect((await api.documents()).map((row) => row.id)).not.toContain(
+      created.documentId,
+    );
+
+    const reopened = await api.open(assignment.id);
+    expect(reopened.assignment.versionId).toBe(saved.document.versionId);
+    expect(reopened.assignment.submittedVersionId).toBe(
+      saved.document.versionId,
+    );
+    expect(
+      (await api.assignmentHistory(assignment.id)).versions.length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from submissions where copy=$1",
+          [assignment.id],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from revisions where copy=$1",
+          [created.documentId],
+        )
+      ).rows[0].n,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      (await call("/documents", "teacher")).map(
+        (row: { id: string }) => row.id,
+      ),
+    ).toContain(teacherDoc.documentId);
+  },
+);
+
+pg(
+  "miniprogram decline stays consistent with notifications and task participation",
+  async ({ onTestFinished }) => {
+    const { pool, call, close, url } = await setup();
+    onTestFinished(close);
+    wechatFixture(onTestFinished);
+    const { client, state } = phone(url);
+    const login = await wechatLogin(client, "first");
+    state.token = login.token;
+    const task = await call("/tasks", "teacher", {
+      title: "拒绝邀请联调",
+      materials: [{ from: { document: sample } }],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const invitation = task.invitations[0];
+    expect(await listPendingInvitations(client)).toEqual([
+      expect.objectContaining({ id: invitation.id, title: "拒绝邀请联调" }),
+    ]);
+    expect(await listNotifications(client)).toEqual([
+      expect.objectContaining({ kind: "invited", taskId: task.id }),
+    ]);
+    expect(await previewInvitation(client, invitation.id)).toMatchObject({
+      status: "pending",
+      canAccept: true,
+      role: "annotator",
+    });
+    expect(await declineInvitation(client, invitation.id)).toEqual({
+      ok: true,
+    });
+    expect(await declineInvitation(client, invitation.id)).toEqual({
+      ok: true,
+    });
+    expect(await listPendingInvitations(client)).toEqual([]);
+    await expect(
+      previewInvitation(client, invitation.id),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    await expect(
+      acceptWithRecheck(client, invitation.id),
+    ).resolves.toMatchObject({
+      kind: "rejected",
+      error: { code: "UNAVAILABLE" },
+    });
+    expect(await listNotifications(client)).toEqual([]);
+    expect(await listMyTasks(client)).toEqual([]);
+    expect(
+      await call("/tasks/" + task.id + "/participants", "teacher"),
+    ).toEqual([]);
+    expect(
+      await call("/tasks/" + task.id + "/progress", "teacher"),
+    ).toMatchObject([{ assigned: 0, submitted: 0 }]);
+
+    const [reinforce] = await call(
+      "/tasks/" + task.id + "/invitations",
+      "teacher",
+      {
+        items: task.items,
+        targets: [{ actor: login.id, duty: "annotator" }],
+      },
+    );
+    expect(reinforce.id).not.toBe(invitation.id);
+    expect(await listPendingInvitations(client)).toEqual([
+      expect.objectContaining({ id: reinforce.id }),
+    ]);
+    expect(await listNotifications(client)).toEqual([
+      expect.objectContaining({ kind: "invited", taskId: task.id }),
+    ]);
+    const accepted = await acceptWithRecheck(client, reinforce.id);
+    if (accepted.kind !== "accepted") throw accepted.error;
+    expect(await listPendingInvitations(client)).toEqual([]);
+    expect(
+      await call("/tasks/" + task.id + "/participants", "teacher"),
+    ).toEqual([
+      expect.objectContaining({ actor: login.id, invitation: reinforce.id }),
+    ]);
+    expect(
+      await call("/tasks/" + task.id + "/progress", "teacher"),
+    ).toMatchObject([{ assigned: 1, submitted: 0 }]);
+    await expect(declineInvitation(client, reinforce.id)).rejects.toMatchObject(
+      { code: "VERSION_CONFLICT" },
+    );
+
+    const expiredTask = await call("/tasks", "teacher", {
+      title: "过期邀请联调",
+      materials: [{ from: { document: sample } }],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const expiredInvitation = expiredTask.invitations[0];
+    await pool.query(
+      "update invitations set expires=now() - interval '1 minute' where id=$1",
+      [expiredInvitation.id],
+    );
+    await expect(
+      declineInvitation(client, expiredInvitation.id),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+
+    const revokedTask = await call("/tasks", "teacher", {
+      title: "撤销邀请联调",
+      materials: [{ from: { document: sample } }],
+      targets: [{ actor: login.id, duty: "annotator" }],
+    });
+    const revokedInvitation = revokedTask.invitations[0];
+    await call(
+      "/invitations/" + revokedInvitation.id + "/revoke",
+      "teacher",
+      {},
+    );
+    await expect(
+      declineInvitation(client, revokedInvitation.id),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
   },
 );
 
@@ -4383,9 +4728,29 @@ pg(
     const first = await migrations();
     await migrate(pool);
     expect(await migrations()).toEqual(first);
-    expect(first).toHaveLength(18);
-    expect(first.at(-1)?.name).toBe("018.sql");
+    expect(first).toHaveLength(20);
+    expect(first.at(-1)?.name).toBe("020.sql");
     await verifyHistory(pool);
+    expect(
+      (
+        await pool.query(
+          "select invitation,actor,revoked,declined from acceptances where invitation='prior-link'",
+        )
+      ).rows,
+    ).toEqual([
+      {
+        invitation: "prior-link",
+        actor: "old",
+        revoked: false,
+        declined: false,
+      },
+    ]);
+    expect(
+      (await pool.query("select id,archived_at from library order by id")).rows,
+    ).toEqual([
+      { id: "joint", archived_at: null },
+      { id: "personal", archived_at: null },
+    ]);
     expect(await call("/subscriptions", "old")).toEqual({ allowed: true });
     expect(
       (await call("/assignments/old-copy", "old")).assignment,

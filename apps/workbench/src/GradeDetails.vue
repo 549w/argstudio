@@ -23,27 +23,27 @@ const reference = computed(() =>
 );
 
 function describe(document: ArgumentDocument | undefined, id: string) {
-  if (!document) return id;
+  if (!document) return "未匹配的标注对象";
   const mark = document.annotations.find((entry) => entry.id === id);
-  const name = displayNames(document).get(id) ?? id;
+  const name = displayNames(document).get(id) ?? "标注对象";
   if (mark)
     return `${name} · ${mark.label ?? "待分类"} · ${textAt(document.source.text, mark.span)}`;
   if (document.relations.some((entry) => entry.id === id))
     return `${name} · ${expression(document, id)}`;
-  return id;
+  return "标注对象";
 }
 </script>
 
 <template>
   <section class="stack" aria-label="评价内容">
     <DocumentSnapshot v-if="work" title="对应作答" :document="work" />
-    <p v-else>当前未取得对应作答快照 {{ report.workVersion }}。</p>
+    <p v-else>当前未取得对应的作答快照。</p>
     <DocumentSnapshot
       v-if="reference"
       title="当次参考答案"
       :document="reference"
     />
-    <p v-else>该评价未提供可核对的参考答案快照 {{ report.answerVersion }}。</p>
+    <p v-else>该评价未提供可核对的参考答案快照。</p>
     <template v-if="report.differences">
       <h4>边界差异</h4>
       <p>
@@ -75,7 +75,7 @@ function describe(document: ArgumentDocument | undefined, id: string) {
           v-for="id in report.differences.boundaries.review"
           :key="'review:' + id"
         >
-          待核对 {{ id }}
+          待核对项
         </li>
       </ul>
       <h4>标签差异</h4>

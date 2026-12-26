@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { createApp } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
+import labor from "../../../packages/contracts/examples/labor.json";
 
 vi.mock("../src/DocumentEditor.vue", async () => {
   const { defineComponent, h } = await import("vue");
@@ -16,9 +17,22 @@ vi.mock("../src/DocumentEditor.vue", async () => {
   };
 });
 
+vi.mock("../src/CloudExports.vue", async () => {
+  const { defineComponent } = await import("vue");
+  return {
+    __esModule: true,
+    default: defineComponent({
+      name: "CloudExportsStub",
+      setup() {
+        return () => null;
+      },
+    }),
+  };
+});
+
 import App from "../src/App.vue";
 
-const { document, window } = globalThis;
+const { document, window, Response } = globalThis;
 let app;
 let root;
 
@@ -31,8 +45,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function storage() {
-  const values = new Map();
+function storage(initial = {}) {
+  const values = new Map(Object.entries(initial));
   return {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => void values.set(key, String(value)),
@@ -41,9 +55,10 @@ function storage() {
   };
 }
 
-function mount() {
-  vi.stubGlobal("localStorage", storage());
-  vi.stubGlobal("sessionStorage", storage());
+function mount(options = {}) {
+  vi.stubGlobal("localStorage", storage(options.local));
+  vi.stubGlobal("sessionStorage", storage(options.session));
+  vi.stubGlobal("fetch", options.fetch ?? vi.fn(async () => Response.json([])));
   window.argDesktop = {
     readLibrary: async () => "[]",
     writeLibrary: async () => undefined,
@@ -77,38 +92,73 @@ async function go(label, ready) {
   await vi.waitFor(ready);
 }
 
-it("shows one ICP filing link in the global footer on every route and workspace", async () => {
-  window.location.hash = "#/";
+it("shows one ICP filing link on the landing page, trial experience and logged-in routes", async () => {
   mount();
-  await vi.waitFor(() => expect(buttonByLabel("我的文书")).toBeDefined());
-  expectSingleFilingLink();
-
-  await go("我的文书", () =>
-    expect(root.querySelector("#sample-heading")?.textContent).toBe("示例文书"),
+  await vi.waitFor(() =>
+    expect(root.textContent).toContain("体验内置劳务合同纠纷案例"),
   );
   expectSingleFilingLink();
-
-  await go("我的任务", () =>
-    expect(root.textContent).toContain("查看分派、提交成果需要微信登录"),
-  );
-  expectSingleFilingLink();
-
-  await go("通知", () =>
-    expect(root.textContent).toContain("微信登录后查看通知"),
-  );
-  expectSingleFilingLink();
-
-  await go("概览", () => expect(root.textContent).toContain("最近打开"));
-  expectSingleFilingLink();
-
-  await go("我的文书", () =>
-    expect(root.querySelector("#sample-heading")).not.toBeNull(),
-  );
-  root.querySelector(".sample-section .resource-title").click();
+  root.querySelector(".landing-case button").click();
   await vi.waitFor(() =>
     expect(root.querySelector(".editor-stub")?.textContent).toBe(
       "劳务合同纠纷案",
     ),
+  );
+  expectSingleFilingLink();
+  app.unmount();
+  root.remove();
+  window.history.replaceState(null, "", "#/");
+
+  const doc = {
+    ...labor,
+    documentId: "cloud-1",
+    versionId: "cloud-v1",
+    metadata: { ...labor.metadata, title: "我的劳务案" },
+  };
+  mount({
+    session: { "arg.session.token": "session-token" },
+    fetch: vi.fn(async (url) => {
+      if (url === "/api/me") return Response.json({ id: "student" });
+      if (url === "/api/documents")
+        return Response.json([
+          {
+            id: "cloud-1",
+            head: "cloud-v1",
+            origin: null,
+            metadata: doc.metadata,
+          },
+        ]);
+      if (url === "/api/documents/cloud-1")
+        return Response.json({
+          document: doc,
+          history: [
+            {
+              id: "cloud-v1",
+              parent: null,
+              author: "student",
+              created: "2026-01-01T00:00:00Z",
+            },
+          ],
+        });
+      return Response.json([]);
+    }),
+  });
+  await vi.waitFor(() => expect(buttonByLabel("我的文书")).not.toBeNull());
+  expectSingleFilingLink();
+  await go("我的文书", () => expect(root.textContent).toContain("我的劳务案"));
+  expectSingleFilingLink();
+  await go("我的任务", () =>
+    expect(root.textContent).toContain("我参与的任务"),
+  );
+  expectSingleFilingLink();
+  await go("通知", () => expect(root.textContent).toContain("通知中心"));
+  expectSingleFilingLink();
+  await go("概览", () => expect(root.textContent).toContain("最近打开"));
+  expectSingleFilingLink();
+  await go("我的文书", () => expect(root.textContent).toContain("我的劳务案"));
+  root.querySelector(".doc-row:not(.sample-row) .resource-title").click();
+  await vi.waitFor(() =>
+    expect(root.querySelector(".editor-stub")?.textContent).toBe("我的劳务案"),
   );
   expectSingleFilingLink();
 });

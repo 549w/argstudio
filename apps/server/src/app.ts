@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import {
   Controller,
+  Delete,
   Get,
   Post,
   Module,
@@ -86,7 +87,11 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
     desc = Object.getOwnPropertyDescriptor(proto, "run")!;
   Req()(proto, "run", 0);
   for (const decorator of [
-    route.method === "get" ? Get(route.path) : Post(route.path),
+    route.method === "get"
+      ? Get(route.path)
+      : route.method === "delete"
+        ? Delete(route.path)
+        : Post(route.path),
     HttpCode(200),
     Header("Cache-Control", "no-store"),
   ])

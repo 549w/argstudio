@@ -1,5 +1,12 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.12.0**　新增两个端点：受邀人拒绝待处理邀请 `POST /invitations/{id}/decline` 与个人文书软删除 `DELETE /documents/{copy}`，响应均为 `{ok:true}`。前者需迁移 019（`acceptances.declined`），后者需迁移 020（`library.archived_at`）；服务端升级前按顺序执行 019、020。文书 Schema、既有邀请接受/撤销/分派/提交/裁定权限与字段不变。
+
+- 调用者必须是受邀人本人：定向邀请（`actor` 非空）仅目标账号可拒绝，群邀请（`actor` 为空）按当前账号记录拒绝；不存在/已归档/已撤销/已过期邀请返回 410 `UNAVAILABLE`，非目标账号 403 `FORBIDDEN`，已接受返回 409 `VERSION_CONFLICT`，重复拒绝返回 `{ok:true}`。
+- 拒绝写入该账号的已撤销+拒绝记录：待接受列表不再返回、预览与接受返回 410，不授予任何任务或文书权限，不影响其他接收人；不产生新的通知事件。管理端重新邀请同一账号时不会复用已拒绝的定向邀请，会创建新的有效邀请并正常通知。
+- `DELETE /documents/{copy}` 仅适用于调用者本人的云端个人文书（非旧版共享资料且未归档）：服务端写入 `archived_at` 软删除，返回 `{ok:true}`；`GET /documents` 不再返回，读取/保存/复制/导出及作为任务素材均不可用。非本人、已删除或其他不可见文书返回 403 `FORBIDDEN`；不删除历史修订、任务副本、分派、提交或裁定引用，也不产生通知。回收站/保留期限与恢复接口待 T-33。
+- 小程序“放入我的文书库”继续复用既有 `POST /assignments/{id}/save-as` 与 `GET /documents`（来源字段）。通知未增加人物/摘要字段，任务说明与可读文书名称字段待后续契约协调（设计基线 T-40）。
+
 **契约 0.11.0**　正式采用“小程序扫码确认电脑登录”，仍使用迁移 018；文书 Schema 与既有权限边界不变。
 
 - 负责人已确定电脑端不采用微信开放平台网站应用 OAuth，也不要求 UnionID。`POST /sessions/device` 的响应新增 `qrImage`（`data:image/...;base64,...`）：服务端调用微信 `getwxacodeunlimit` 生成可直接被微信扫一扫打开 `pages/device-login/index` 的小程序码，`scene` 为一次性 `requestId`；不再返回仅编码 requestId 的普通二维码。

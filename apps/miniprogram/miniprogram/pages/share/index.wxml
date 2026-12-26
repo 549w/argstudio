@@ -1,108 +1,130 @@
 <!--pages/share/index.wxml-->
-<view class="page">
-  <view class="hero">
-    <view class="eyebrow">分享邀请</view>
-    <view class="page-title">可分享的邀请</view>
-    <view class="hero-copy">任务 {{task}}</view>
+<view class="page share-page">
+  <view class="share-head">
+    <view class="t-meta share-eyebrow">分享邀请</view>
+    <view class="t-heading share-title">{{taskTitle || '任务邀请'}}</view>
+    <view class="t-sub share-intro">
+      把邀请转发到微信好友或群聊，成员打开卡片并登录后，即可查看邀请并确认是否接受。
+    </view>
   </view>
 
-  <view class="card loading-box" wx:if="{{state === 'loading'}}">
+  <view class="loading-box" wx:if="{{state === 'loading'}}">
     <t-loading theme="circular" size="40rpx" text="正在读取可分享的邀请…" />
   </view>
 
-  <block wx:if="{{state === 'login'}}">
-    <view class="head-card">
-      <view class="eyebrow">分享邀请</view>
-      <view class="page-title">请先完成微信登录</view>
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/lock.svg" />
+    <view class="state-title">请先微信登录</view>
+    <view class="state-copy">
+      登录后会按当前账号权限读取可分享的邀请；无权管理时不会显示旧列表。
     </view>
-    <view class="note">
-      登录后会按当前账号权限重新读取可分享的邀请；无权管理时不会显示旧列表。
-    </view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
-      <t-button theme="primary" block bind:tap="loginAndReload">
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        loading="{{state === 'loading'}}"
+        bind:tap="loginAndReload"
+      >
         微信登录后继续
       </t-button>
+      <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
     </view>
-  </block>
+  </view>
 
-  <block wx:if="{{state === 'failed'}}">
-    <view class="head-card">
-      <view class="eyebrow">分享邀请</view>
-      <view class="page-title">{{failedTitle}}</view>
-    </view>
-    <view class="notice-error">{{errorText}}</view>
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">{{failedTitle}}</view>
+    <view class="state-copy">{{errorText}}</view>
     <view class="actions">
-      <t-button variant="outline" block bind:tap="load">重试</t-button>
-      <t-button variant="text" block bind:tap="openHome">返回首页</t-button>
+      <t-button class="action-btn" wx:if="{{canRetry}}" variant="outline" block="{{true}}" bind:tap="retry">
+        重新加载
+      </t-button>
+      <t-button class="action-btn"
+        theme="{{canRetry ? 'default' : 'primary'}}"
+        variant="{{canRetry ? 'text' : 'base'}}"
+        block="{{true}}"
+        bind:tap="openTasks"
+      >
+        返回任务
+      </t-button>
     </view>
-  </block>
+  </view>
 
   <block wx:if="{{state === 'ready'}}">
-    <view class="card" wx:if="{{items.length === 0}}">
-      <t-empty
-        icon="share"
-        description="这个任务暂时没有可分享的有效邀请。被接受或已过期的定向邀请不会列出，群邀请可重复转发。"
-      />
+    <view class="state-panel" wx:if="{{items.length === 0}}">
+      <image class="state-icon" src="/assets/icons/share.svg" />
+      <view class="state-title">暂无可分享的邀请</view>
+      <view class="state-copy">
+        可在电脑工作台创建或补充邀请。已接受、已过期或已结束的文书邀请不会显示。
+      </view>
+      <view class="actions">
+        <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="loadAgain">刷新</t-button>
+        <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
+      </view>
     </view>
 
     <block wx:if="{{items.length > 0}}">
-      <view class="card" wx:for="{{items}}" wx:key="id">
-        <view class="card-head">
-          <view class="card-title">{{item.title}}</view>
-          <view class="card-meta">{{item.restricted ? '需私密分享' : '普通邀请'}}</view>
-        </view>
+      <view class="card invite-card" wx:for="{{items}}" wx:key="id">
         <view class="card-pad">
-          <view class="share-desc">{{item.description}}</view>
-
-          <view wx:if="{{item.restricted && preparedId === item.id}}">
-            <view class="note share-note">
-              已准备私密分享，有效期至 {{preparedExpiresText}}。转发路径只带邀请 ID，不会公开。
+          <view class="row-top">
+            <view class="t-title grow">{{item.title}}</view>
+            <view class="chip {{item.restricted ? 'chip-warning' : 'chip-success'}}">
+              {{item.restricted ? '仅私发' : '可转发'}}
             </view>
-            <button
-              class="share-button"
-              open-type="share"
-              data-id="{{item.id}}"
-            >
+          </view>
+          <view class="t-sub invite-desc">{{item.description}}</view>
+
+          <block wx:if="{{item.restricted && preparedId === item.id && preparedValid}}">
+            <view class="banner banner-success prepared-note">
+              <image class="icon icon-sm" src="/assets/icons/check-circle.svg" />
+              <view class="grow">
+                已准备私密分享，有效期至 {{preparedExpiresText}}。转发时只能发给指定微信好友，不可二次转发。
+              </view>
+            </view>
+            <button class="share-button" open-type="share" data-id="{{item.id}}">
+              <image class="icon icon-sm" src="/assets/icons/share.svg" />
               转发私密邀请
             </button>
-          </view>
-          <view wx:if="{{item.restricted && preparedId !== item.id}}">
-            <view class="share-hint">
-              受限邀请需要先准备私密分享，再转发到指定微信会话；准备失败或过期不会改为公开分享。
+          </block>
+
+          <block wx:if="{{item.restricted && !(preparedId === item.id && preparedValid)}}">
+            <view class="t-sub invite-hint">
+              私密邀请需先准备，再转发到指定微信好友；准备失败或过期不会改为公开转发。
             </view>
-            <view class="share-action">
-              <t-button
-                variant="outline"
-                block
-                data-id="{{item.id}}"
-                loading="{{prepareBusyId === item.id}}"
-                disabled="{{!!prepareBusyId}}"
-                bind:tap="prepare"
-              >
-                准备私密分享
-              </t-button>
-            </view>
-          </view>
-          <view wx:if="{{!item.restricted}}">
+            <t-button class="action-btn"
+              variant="outline"
+              block="{{true}}"
+              data-id="{{item.id}}"
+              loading="{{prepareBusyId === item.id}}"
+              disabled="{{!!prepareBusyId}}"
+              bind:tap="prepare"
+            >
+              准备私密分享
+            </t-button>
+          </block>
+
+          <block wx:if="{{!item.restricted}}">
             <button
               class="share-button"
               open-type="share"
               data-id="{{item.id}}"
+              disabled="{{!!prepareBusyId}}"
             >
-              转发给他人
+              <image class="icon icon-sm" src="/assets/icons/share.svg" />
+              转发给好友或群聊
             </button>
-          </view>
+          </block>
 
-          <view
-            class="notice-error share-error"
-            wx:if="{{itemErrorId === item.id && shareError}}"
-          >
-            {{shareError}}
+          <view class="banner banner-error item-error" wx:if="{{itemErrorId === item.id && shareError}}">
+            <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+            <view class="grow">{{shareError}}</view>
           </view>
         </view>
       </view>
-      <view class="hint">
-        列表只包含当前仍有效的邀请：任务级（item 为空）和单文书邀请分开显示；定向邀请被接受后不再列出，群邀请可复用。普通接收人仍从“待接受的邀请”进入。下拉可刷新。
+      <view class="share-hint">
+        成员接受邀请后会加入任务；你也可以随时在任务详情中查看参与与提交情况。下拉可刷新。
       </view>
     </block>
   </block>

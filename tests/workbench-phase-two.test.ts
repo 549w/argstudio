@@ -49,6 +49,8 @@ function deviceWorkspace(identity: string, logout?: () => Promise<Response>) {
         return Response.json({ id: identity });
       case "/api/tasks":
       case "/api/assignments":
+      case "/api/invitations":
+      case "/api/documents":
         return Response.json([]);
       case "/api/sessions/logout":
         return logout ? logout() : Response.json({ ok: true });
@@ -60,38 +62,37 @@ function deviceWorkspace(identity: string, logout?: () => Promise<Response>) {
   return { workbench: useWorkbench(), readLibrary, send };
 }
 
-it("keeps the guest workspace when approval and /me name different users", async () => {
-  const { workbench, readLibrary } = deviceWorkspace("different-student");
-  await workbench.load("local");
+it("rejects a device approval whose identity differs without opening a session", async () => {
+  const { workbench } = deviceWorkspace("different-student");
   await workbench.signInDevice(session);
-  expect(readLibrary.mock.calls).toEqual([["local"]]);
-  expect(workbench.owner.value).toBe("local");
+  expect(workbench.owner.value).toBe("");
   expect(workbench.token.value).toBe("");
   expect(workbench.notice.value).toContain("设备会话身份不一致");
 });
 
-it("revokes the authenticated desktop session and restores the guest workspace", async () => {
+it("opens a cloud workspace after device approval and clears it on logout", async () => {
   const { workbench, send } = deviceWorkspace(session.id);
   await workbench.signInDevice(session);
   expect(workbench.owner.value).toBe(session.id);
   expect(workbench.token.value).toBe(session.token);
+  expect(workbench.initialized.value).toBe(false);
   await workbench.signOut();
   expect(send.mock.calls.at(-1)?.[0]).toBe("/api/sessions/logout");
-  expect(workbench.owner.value).toBe("local");
+  expect(workbench.owner.value).toBe("");
   expect(workbench.token.value).toBe("");
+  expect(workbench.library.value).toEqual([]);
   expect(workbench.notice.value).toBe("");
 });
 
 it("closes the signed-in workspace when offline logout cannot reach the server", async () => {
-  let localAtLogout = false;
+  let clearedAtLogout = false;
   const { workbench } = deviceWorkspace(session.id, async () => {
-    localAtLogout =
-      workbench.token.value === "" && workbench.owner.value === "local";
+    clearedAtLogout = workbench.token.value === "";
     throw new TypeError("offline");
   });
   await workbench.signInDevice(session);
   await workbench.signOut();
-  expect(localAtLogout).toBe(true);
+  expect(clearedAtLogout).toBe(true);
   expect(workbench.notice.value).toContain("服务端会话注销未确认");
 });
 
@@ -149,6 +150,8 @@ it("keeps a device session across reload and drops it on logout or expiry", asyn
         return Response.json({ id: session.id });
       case "/api/tasks":
       case "/api/assignments":
+      case "/api/invitations":
+      case "/api/documents":
         return Response.json([]);
       case "/api/sessions/logout":
         return Response.json({ ok: true });
@@ -159,7 +162,6 @@ it("keeps a device session across reload and drops it on logout or expiry", asyn
   vi.stubGlobal("fetch", send);
 
   const first = useWorkbench();
-  await first.load("local");
   await first.signInDevice(session);
   expect(storage.get("arg.session.token")).toBe(session.token);
 
@@ -170,17 +172,15 @@ it("keeps a device session across reload and drops it on logout or expiry", asyn
   await restored.signOut();
   expect(storage.has("arg.session.token")).toBe(false);
   expect(restored.token.value).toBe("");
-  expect(restored.owner.value).toBe("local");
+  expect(restored.owner.value).toBe("");
 
   storage.set("arg.session.token", session.token);
   server.expire = true;
-  readLibrary.mockClear();
   const expired = useWorkbench();
   await expired.restore();
   expect(storage.has("arg.session.token")).toBe(false);
   expect(expired.token.value).toBe("");
-  expect(expired.owner.value).toBe("local");
-  expect(readLibrary).toHaveBeenCalledWith("local");
+  expect(expired.owner.value).toBe("");
 });
 
 it("stores an Electron session through the encrypted desktop bridge", async () => {
@@ -213,6 +213,8 @@ it("stores an Electron session through the encrypted desktop bridge", async () =
         return Response.json({ id: session.id });
       case "/api/tasks":
       case "/api/assignments":
+      case "/api/invitations":
+      case "/api/documents":
         return Response.json([]);
       case "/api/sessions/logout":
         return Response.json({ ok: true });

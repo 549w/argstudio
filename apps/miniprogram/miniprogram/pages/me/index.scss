@@ -1,0 +1,114 @@
+.profile-card {
+  margin-top: 8rpx;
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding-top: 36rpx;
+  padding-bottom: 36rpx;
+}
+
+.profile-status {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 10rpx;
+  color: var(--arg-success);
+  font-size: 26rpx;
+}
+
+.status-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: var(--arg-success);
+}
+
+.menu-card {
+  padding: 0 4rpx;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 28rpx 26rpx;
+}
+
+.menu-row-static {
+  align-items: flex-start;
+}
+
+.menu-title {
+  color: var(--arg-ink);
+  font-size: 30rpx;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.menu-chevron {
+  transition: transform 0.18s ease;
+  margin-top: 4rpx;
+}
+
+.menu-chevron-open {
+  transform: rotate(90deg);
+}
+
+.menu-divider {
+  height: 1rpx;
+  margin: 0 26rpx 0 76rpx;
+  background: var(--arg-line-soft);
+}
+
+.device-help {
+  margin: 0 26rpx 24rpx;
+  padding: 22rpx 24rpx;
+  background: var(--arg-subtle);
+  border-radius: 14rpx;
+}
+
+.help-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  color: var(--arg-text-2);
+  font-size: 26rpx;
+  line-height: 1.65;
+}
+
+.help-step + .help-step {
+  margin-top: 14rpx;
+}
+
+.step-no {
+  flex: 0 0 auto;
+  width: 34rpx;
+  height: 34rpx;
+  margin-top: 4rpx;
+  border-radius: 50%;
+  background: var(--arg-accent-soft);
+  color: var(--arg-accent);
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 34rpx;
+  text-align: center;
+}
+
+.me-footer {
+  margin-top: 36rpx;
+  padding: 0 16rpx;
+  color: var(--arg-faint);
+  font-size: 24rpx;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.state-error {
+  margin-top: 20rpx;
+  color: var(--arg-danger);
+  font-size: 26rpx;
+  line-height: 1.6;
+}

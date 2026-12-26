@@ -1,11 +1,14 @@
 import {
   createPrivateActivity,
+  listMyTasks,
   listShareableInvitations,
+  listTaskProgress,
 } from "../../services/api";
 import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
+import { switchToTab } from "../../services/ui";
 import { clearPrivateShare, preparePrivateShare } from "../../services/wechat";
 import {
   describeLoginError,
@@ -13,7 +16,7 @@ import {
   describePrivateShareError,
   describeShareListError,
   describeShareableInvitation,
-  formatTime,
+  formatDateTime,
   isExpiredAt,
   type ShareableInvitationView,
 } from "../../services/view";
@@ -25,7 +28,7 @@ type ShareMenuState =
 let requestSeq = 0;
 
 const CLEANUP_PENDING_TEXT =
-  "正在清理私密分享配置，请稍后再次点击转发；清理完成前不会按普通模式分享。";
+  "正在清理私密分享配置，请稍后再次点击转发；清理完成前不会按普通方式转发。";
 
 const neutralShare = () => ({
   title: "ARG",
@@ -33,39 +36,74 @@ const neutralShare = () => ({
   imageUrl: "/assets/share-cover.png",
 });
 
+function backOrTasks() {
+  const pages = typeof getCurrentPages === "function" ? getCurrentPages() : [];
+  if (pages.length > 1 && typeof wx.navigateBack === "function") {
+    wx.navigateBack({ delta: 1 });
+  } else {
+    switchToTab("/pages/index/index");
+  }
+}
+
 Page({
   data: {
     task: "",
+    taskTitle: "",
     state: "loading" as ShareState,
     items: [] as ShareableInvitationView[],
     shareMenuState: "clean" as ShareMenuState,
     preparedId: "",
     preparedExpiresAt: "",
     preparedExpiresText: "",
+    preparedValid: false,
     prepareBusyId: "",
     itemErrorId: "",
     shareError: "",
-    failedTitle: "无法列出可分享的邀请",
+    failedTitle: "无法读取分享邀请",
     errorText: "",
+    canRetry: true,
   },
   shareMenuCleanup: null as Promise<boolean> | null,
   pendingMenuPrepare: null as Promise<void> | null,
   loginBusy: false,
   onLoad(query: Record<string, string | undefined>) {
     const task = query.task;
+    const title = typeof query.title === "string" ? query.title : "";
+    wx.hideShareMenu?.({});
     if (!task) {
       this.setData({
         state: "failed",
-        failedTitle: "无法打开分享管理",
-        errorText: "链接不完整，缺少任务标识。",
+        failedTitle: "无法打开分享",
+        errorText: "缺少任务信息，请返回任务后重试。",
+        canRetry: false,
       });
       return;
     }
-    wx.hideShareMenu?.({});
-    this.setData({ task });
+    this.setData({ task, taskTitle: title });
   },
   onShow() {
-    if (this.data.task && !this.loginBusy) void this.load();
+    if (!this.data.task || this.loginBusy) return;
+    if (this.data.state === "login" && !client.getToken()) return;
+    if (this.data.preparedId && this.data.state === "ready") {
+      const expired =
+        !this.data.preparedValid ||
+        isExpiredAt(this.data.preparedExpiresAt) ||
+        this.data.shareMenuState !== "private";
+      if (expired) {
+        const id = this.data.preparedId;
+        void this.releasePrepared().then((released: boolean) => {
+          if (!released) return;
+          this.setData({
+            itemErrorId: id,
+            shareError: "私密分享已过期，请重新准备后再转发。",
+          });
+        });
+      }
+      return;
+    }
+    if (this.data.state === "loading" && this.data.items.length > 0) return;
+    if (this.data.state !== "ready" && this.data.state !== "failed")
+      void this.load();
   },
   onUnload() {
     requestSeq += 1;
@@ -78,6 +116,15 @@ Page({
       }
       await clearPrivateShare();
     })().catch(() => undefined);
+  },
+  onPullDownRefresh() {
+    if (this.loginBusy) {
+      wx.stopPullDownRefresh();
+      return Promise.resolve();
+    }
+    return this.load().finally(() => {
+      wx.stopPullDownRefresh();
+    });
   },
   forceClearShareMenu(): Promise<boolean> {
     if (this.shareMenuCleanup) return this.shareMenuCleanup;
@@ -98,10 +145,11 @@ Page({
           preparedId: "",
           preparedExpiresAt: "",
           preparedExpiresText: "",
+          preparedValid: false,
         });
         return true;
       } catch {
-        this.setData({ shareMenuState: "unclean" });
+        this.setData({ shareMenuState: "unclean", preparedValid: false });
         return false;
       }
     })();
@@ -124,12 +172,14 @@ Page({
     if (
       this.data.preparedId ||
       this.data.preparedExpiresAt ||
-      this.data.preparedExpiresText
+      this.data.preparedExpiresText ||
+      this.data.preparedValid
     )
       this.setData({
         preparedId: "",
         preparedExpiresAt: "",
         preparedExpiresText: "",
+        preparedValid: false,
       });
     return this.clearShareMenu();
   },
@@ -137,12 +187,14 @@ Page({
     if (
       this.data.preparedId ||
       this.data.preparedExpiresAt ||
-      this.data.preparedExpiresText
+      this.data.preparedExpiresText ||
+      this.data.preparedValid
     )
       this.setData({
         preparedId: "",
         preparedExpiresAt: "",
         preparedExpiresText: "",
+        preparedValid: false,
       });
     this.setData({ itemErrorId: id, shareError: CLEANUP_PENDING_TEXT });
     void this.clearShareMenu().then((cleaned: boolean) => {
@@ -166,15 +218,17 @@ Page({
       preparedId: "",
       preparedExpiresAt: "",
       preparedExpiresText: "",
+      preparedValid: false,
       prepareBusyId: "",
       itemErrorId: "",
       shareError: "",
+      canRetry: true,
       failedTitle:
         error.code === "FORBIDDEN"
-          ? "无法管理该任务的邀请"
+          ? "无法管理这个任务的邀请"
           : error.code === "UNAUTHENTICATED"
             ? "登录状态已失效"
-            : "无法列出可分享的邀请",
+            : "无法读取分享邀请",
       errorText: login ? "" : describeShareListError(error),
     });
     await this.clearShareMenu();
@@ -185,40 +239,72 @@ Page({
     const seq = ++requestSeq;
     const token = client.getToken();
     void this.releasePrepared();
+    if (!token) {
+      clearToken();
+      this.setData({ state: "login", items: [] });
+      return;
+    }
     this.setData({
       state: "loading",
       items: [],
       preparedId: "",
       preparedExpiresAt: "",
       preparedExpiresText: "",
+      preparedValid: false,
       prepareBusyId: "",
       itemErrorId: "",
       shareError: "",
-      failedTitle: "无法列出可分享的邀请",
+      failedTitle: "无法读取分享邀请",
       errorText: "",
+      canRetry: true,
     });
     try {
       const invitations = await listShareableInvitations(client, task);
+      const [tasksResult, progressResult] = await Promise.allSettled([
+        listMyTasks(client),
+        listTaskProgress(client, task),
+      ]);
       if (seq !== requestSeq || client.getToken() !== token) return;
+      for (const result of [tasksResult, progressResult]) {
+        if (
+          result.status === "rejected" &&
+          requiresWechatLogin(result.reason)
+        ) {
+          clearToken();
+          this.setData({ state: "login", items: [] });
+          await this.clearShareMenu();
+          return;
+        }
+      }
+      const tasks = tasksResult.status === "fulfilled" ? tasksResult.value : [];
+      const progress =
+        progressResult.status === "fulfilled" ? progressResult.value : [];
+      const title =
+        tasks.find((item) => item.id === task)?.title || this.data.taskTitle;
+      const items = invitations
+        .map((invitation) => describeShareableInvitation(invitation, progress))
+        .filter((item) => !item.expired);
       this.setData({
-        items: invitations.map(describeShareableInvitation),
         state: "ready",
+        items,
+        taskTitle: title,
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
       if (requiresWechatLogin(error)) {
         clearToken();
         this.setData({ state: "login", items: [] });
+        await this.clearShareMenu();
         return;
       }
+      const code = error instanceof ApiError ? error.code : "UNKNOWN";
       this.setData({
         state: "failed",
         items: [],
         failedTitle:
-          error instanceof ApiError && error.code === "FORBIDDEN"
-            ? "无法管理该任务的邀请"
-            : "无法列出可分享的邀请",
+          code === "FORBIDDEN" ? "无法管理这个任务的邀请" : "无法读取分享邀请",
         errorText: describeShareListError(error),
+        canRetry: code !== "FORBIDDEN" && code !== "UNAVAILABLE",
       });
     }
   },
@@ -233,8 +319,7 @@ Page({
       } catch (error) {
         if (seq !== requestSeq) return;
         this.setData({
-          state: "failed",
-          failedTitle: "微信登录未完成",
+          state: "login",
           errorText: describeLoginError(error),
         });
         return;
@@ -244,13 +329,6 @@ Page({
       this.loginBusy = false;
     }
     await this.load();
-  },
-  async onPullDownRefresh() {
-    if (!this.loginBusy) await this.load();
-    wx.stopPullDownRefresh();
-  },
-  openHome() {
-    wx.reLaunch?.({ url: "/pages/index/index" });
   },
   async prepare(event: WechatMiniprogram.BaseEvent) {
     if (this.data.state !== "ready" || this.data.prepareBusyId) return;
@@ -263,8 +341,8 @@ Page({
     if (
       this.data.preparedId === id &&
       this.data.shareMenuState === "private" &&
-      !isExpiredAt(this.data.preparedExpiresAt) &&
-      !isExpiredAt(item.expiresAt)
+      this.data.preparedValid &&
+      !isExpiredAt(this.data.preparedExpiresAt)
     )
       return;
     const seq = ++requestSeq;
@@ -273,6 +351,7 @@ Page({
       preparedId: "",
       preparedExpiresAt: "",
       preparedExpiresText: "",
+      preparedValid: false,
       prepareBusyId: id,
       itemErrorId: "",
       shareError: "",
@@ -320,7 +399,8 @@ Page({
         shareMenuState: "private",
         preparedId: id,
         preparedExpiresAt: activity.expiresAt,
-        preparedExpiresText: formatTime(activity.expiresAt),
+        preparedExpiresText: formatDateTime(activity.expiresAt),
+        preparedValid: !isExpiredAt(activity.expiresAt),
         prepareBusyId: "",
       });
     } catch (error) {
@@ -343,6 +423,7 @@ Page({
         preparedId: "",
         preparedExpiresAt: "",
         preparedExpiresText: "",
+        preparedValid: false,
         prepareBusyId: "",
         itemErrorId: id,
         shareError: describePrivateShareError(error),
@@ -364,7 +445,9 @@ Page({
     if (!item) return neutralShare();
     if (item.restricted) {
       const expired =
-        isExpiredAt(this.data.preparedExpiresAt) || isExpiredAt(item.expiresAt);
+        !this.data.preparedValid ||
+        isExpiredAt(this.data.preparedExpiresAt) ||
+        isExpiredAt(item.expiresAt);
       if (
         this.data.preparedId !== id ||
         this.data.shareMenuState !== "private" ||
@@ -375,14 +458,14 @@ Page({
           this.setData({
             itemErrorId: id,
             shareError: expired
-              ? "私密分享已过期或尚未准备，请重新准备后再转发；不会改为公开分享。"
-              : "私密分享配置不可用，请重新准备后再转发；不会改为公开分享。",
+              ? "私密分享已过期或尚未准备，请重新准备后再转发。"
+              : "私密分享配置不可用，请重新准备后再转发。",
           });
         }
         return neutralShare();
       }
       return {
-        title: "ARG 任务邀请（需身份核验）",
+        title: "ARG 任务邀请",
         path: "/pages/invitation/index?id=" + encodeURIComponent(id),
         imageUrl: "/assets/share-cover.png",
       };
@@ -396,5 +479,14 @@ Page({
       path: "/pages/invitation/index?id=" + encodeURIComponent(id),
       imageUrl: "/assets/share-cover.png",
     };
+  },
+  openTasks() {
+    backOrTasks();
+  },
+  retry() {
+    void this.load();
+  },
+  loadAgain() {
+    void this.load();
   },
 });

@@ -108,7 +108,7 @@ async function start() {
     if (previous) void api.cancelDeviceLogin(previous).catch(() => {});
     message.value =
       error instanceof ApiError && error.status === 503
-        ? "电脑端微信登录暂不可用。你仍可导入和编辑本机文书。"
+        ? "电脑端微信登录暂不可用，请稍后重试。"
         : "无法发起微信登录，请稍后重试。";
   } finally {
     starting.value = false;

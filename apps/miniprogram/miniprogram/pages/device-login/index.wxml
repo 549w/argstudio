@@ -1,86 +1,103 @@
 <!--pages/device-login/index.wxml-->
-<view class="page">
-  <view class="card loading-box" wx:if="{{state === 'loading'}}">
-    <t-loading theme="circular" size="40rpx" text="正在读取电脑登录请求…" />
+<view class="page device-page">
+  <view class="loading-box" wx:if="{{state === 'loading' || state === 'logging'}}">
+    <t-loading
+      theme="circular"
+      size="40rpx"
+      text="{{state === 'logging' ? '正在登录…' : '正在读取电脑登录请求…'}}"
+    />
   </view>
 
-  <view class="card loading-box" wx:if="{{state === 'logging'}}">
-    <t-loading theme="circular" size="40rpx" text="正在登录…" />
-  </view>
-
-  <block wx:if="{{state === 'login'}}">
-    <view class="head-card">
-      <view class="eyebrow">电脑登录确认</view>
-      <view class="page-title">请先完成微信登录</view>
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/lock.svg" />
+    <view class="state-title">请先微信登录</view>
+    <view class="state-copy">
+      需要用本机微信登录后核对这次电脑登录；登录成功后仍需你手动选择同意或拒绝。
     </view>
-    <view class="note">
-      需要用本机微信登录后才能核对这次电脑登录；登录成功后仍需你手动选择同意或拒绝。
-    </view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
-      <t-button theme="primary" block bind:tap="loginAndReload">
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        bind:tap="loginAndReload"
+      >
         微信登录后继续
       </t-button>
+      <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
     </view>
-  </block>
+  </view>
 
-  <block wx:if="{{state === 'failed'}}">
-    <view class="head-card">
-      <view class="eyebrow">电脑登录确认</view>
-      <view class="page-title">{{failedTitle}}</view>
-    </view>
-    <view class="notice-error">{{errorText}}</view>
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">{{failedTitle}}</view>
+    <view class="state-copy">{{errorText}}</view>
+    <view class="state-failed-hint" wx:if="{{failedHint}}">{{failedHint}}</view>
     <view class="actions">
-      <t-button wx:if="{{canRetry}}" variant="outline" block bind:tap="load">
+      <t-button class="action-btn" wx:if="{{canRetry}}" variant="outline" block="{{true}}" bind:tap="retry">
         重试
       </t-button>
-      <t-button variant="text" block bind:tap="openHome">
-        返回首页
+      <t-button class="action-btn"
+        theme="{{canRetry ? 'default' : 'primary'}}"
+        variant="{{canRetry ? 'text' : 'base'}}"
+        block="{{true}}"
+        bind:tap="openTasks"
+      >
+        返回任务
       </t-button>
     </view>
-  </block>
+  </view>
 
   <block wx:if="{{state === 'ready' || state === 'deciding'}}">
-    <view class="head-card">
-      <view class="eyebrow">电脑登录确认</view>
-      <view class="page-title">确认电脑登录</view>
-      <view class="tag-row">
-        <t-tag theme="default" variant="light">{{clientText}}</t-tag>
+    <view class="card hero-card">
+      <view class="card-pad">
+        <view class="row-wrap">
+          <view class="chip chip-brand">电脑登录确认</view>
+          <view class="chip chip-muted">{{clientText}}</view>
+        </view>
+        <view class="t-heading device-title">确认电脑登录</view>
+        <view class="t-sub device-copy">
+          请核对电脑屏幕上显示的设备类型与六位确认码，只有你明确同意后，电脑才会登录。
+        </view>
       </view>
     </view>
 
-    <view class="card">
-      <view class="detail-row">
-        <view class="detail-label">设备类型</view>
-        <view class="detail-value">{{clientText}}</view>
-      </view>
-      <view class="detail-row">
-        <view class="detail-label">六位确认码</view>
-        <view class="detail-value device-code">{{code}}</view>
-      </view>
-      <view class="detail-row">
-        <view class="detail-label">有效期至</view>
-        <view class="detail-value">{{expiresAt}}</view>
+    <view class="card code-card">
+      <view class="card-pad code-pad">
+        <view class="t-meta code-label">六位确认码</view>
+        <view class="device-code">{{code}}</view>
+        <view class="code-expiry">
+          <image class="icon icon-sm" src="/assets/icons/clock.svg" />
+          <text class="t-sub">有效期至 {{expiresAt}}</text>
+        </view>
       </view>
     </view>
 
-    <view class="note">
-      请先核对电脑屏幕上显示的设备类型和六位确认码。只有你明确点击“同意登录”后，电脑才会获得登录会话；不是你本人发起的请求请选择拒绝。
+    <view class="banner banner-info">
+      <image class="icon icon-sm" src="/assets/icons/info.svg" />
+      <view class="grow">
+        如果是你本人发起的登录，请核对确认码后同意；不是你本人发起的请求请选择拒绝。
+      </view>
     </view>
-    <view class="notice-error" wx:if="{{errorText}}">{{errorText}}</view>
+    <view class="banner banner-error" wx:if="{{errorText}}">
+      <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
+      <view class="grow">{{errorText}}</view>
+    </view>
 
     <view class="actions">
-      <t-button
+      <t-button class="action-btn"
         theme="primary"
-        block
+        size="large"
+        block="{{true}}"
         loading="{{state === 'deciding' && decision === 'approve'}}"
         disabled="{{state === 'deciding'}}"
         bind:tap="approve"
       >
         同意登录
       </t-button>
-      <t-button
+      <t-button class="action-btn"
         variant="outline"
-        block
+        block="{{true}}"
         loading="{{state === 'deciding' && decision === 'reject'}}"
         disabled="{{state === 'deciding'}}"
         bind:tap="reject"
@@ -89,23 +106,26 @@
       </t-button>
     </view>
 
-    <view class="hint">
-      电脑完成登录后，可在两端检查“当前身份”是否为同一内部 ID。手机和电脑各自退出登录互不影响。
+    <view class="device-hint">
+      登录成功后，电脑端会显示与你手机相同的账号。手机和电脑各自退出登录互不影响。
     </view>
   </block>
 
-  <block wx:if="{{state === 'done'}}">
-    <view class="head-card">
-      <view class="eyebrow">电脑登录确认</view>
-      <view class="page-title">
-        {{decision === 'approve' ? '已同意登录' : '已拒绝登录'}}
-      </view>
+  <view class="state-panel" wx:if="{{state === 'done'}}">
+    <image
+      class="state-icon"
+      src="{{decision === 'approve' ? '/assets/icons/check-circle.svg' : '/assets/icons/info.svg'}}"
+    />
+    <view class="state-title">
+      {{decision === 'approve' ? '已同意登录' : '已拒绝登录'}}
     </view>
-    <view class="note">
-      {{decision === 'approve' ? '请回到电脑继续操作；如果电脑没有显示登录成功，可能已过期或被取消，请在电脑上重新发起。' : '电脑端不会登录，可以关闭本页面。'}}
+    <view class="state-copy">
+      {{decision === 'approve'
+        ? '请回到电脑继续操作。如果电脑没有显示登录成功，可能已过期或被取消，请在电脑上重新发起。'
+        : '电脑端不会登录，可以关闭本页面。'}}
     </view>
     <view class="actions">
-      <t-button variant="outline" block bind:tap="openHome">返回首页</t-button>
+      <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
     </view>
-  </block>
+  </view>
 </view>

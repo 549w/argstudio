@@ -25,12 +25,12 @@ export class ApiError extends Error {
   ) {
     super(
       {
-        UNAUTHENTICATED: "会话已失效，请重新微信登录",
-        FORBIDDEN: "当前用户无权操作，请刷新分派或核对微信身份",
+        UNAUTHENTICATED: "登录已失效，请重新微信登录",
+        FORBIDDEN: "当前用户无权操作，请刷新后重试",
         CLOSED: "当前阶段已关闭，请在开放后刷新分派再提交",
-        NOT_FOUND: "分派或目标版本已不可用",
+        NOT_FOUND: "目标文书或版本已不可用",
         UNAVAILABLE: "邀请已失效",
-        VERSION_CONFLICT: "云端已经有较新的版本，本机草稿已保留",
+        VERSION_CONFLICT: "云端已有较新的版本，请刷新后重试",
         OPERATION_CONFLICT: "此操作编号已用于不同内容",
         INVALID_REQUEST: "服务无法接受这份数据，请检查诊断",
         INVALID_SYNTAX: "文书结构有误，请修复后再导出或定稿",
@@ -228,6 +228,33 @@ export function workbenchApi(token: string) {
       request<ApiResult<"readRevision">>(
         `/documents/${segment(id)}/versions/${segment(version)}`,
       ),
+    saveDocument: (id: string, body: ApiBody<"saveDocument">) =>
+      request<ApiResult<"saveDocument">>(
+        `/documents/${segment(id)}/versions`,
+        body,
+      ),
+    copyDocument: (id: string, body: ApiBody<"copyDocument">) =>
+      request<ApiResult<"copyDocument">>(
+        `/documents/${segment(id)}/copy`,
+        body,
+      ),
+    deleteDocument: (id: string) =>
+      request<ApiResult<"deleteDocument">>(
+        `/documents/${segment(id)}`,
+        undefined,
+        "DELETE",
+      ),
+    documentReceipt: (id: string, operation: string) =>
+      request<ApiResult<"documentReceipt">>(
+        `/documents/${segment(id)}/operations/${segment(operation)}`,
+      ),
+    retainCopy: (id: string, body: ApiBody<"retainCopy">) =>
+      request<ApiResult<"retainCopy">>(
+        `/assignments/${segment(id)}/save-as`,
+        body,
+      ),
+    pendingInvitations: () =>
+      request<ApiResult<"pendingInvitations">>("/invitations"),
     assignmentHistory: (id: string) =>
       request<ApiResult<"assignmentHistory">>(route(id) + "/history"),
     assignmentVersion: (id: string, version: string) =>

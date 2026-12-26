@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.11.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.12.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -283,6 +283,7 @@ const responses: Record<string, unknown> = {
   previewInvitation: ref("Invitation"),
   privateActivity: shape({ activityId: str, expiresAt: str }),
   acceptInvitation: ref("Invitation"),
+  declineInvitation: ok,
   listMyAssignments: arr(ref("Assignment")),
   openAssignment: ref("Workspace"),
   saveVersion: ref("Workspace"),
@@ -333,6 +334,7 @@ const responses: Record<string, unknown> = {
   readRevision: doc,
   saveDocument: doc,
   copyDocument: doc,
+  deleteDocument: ok,
   publishNotation: shape({ labels: obj, relations: obj, version: str }),
   notations: arr(obj),
   assignmentHistory: shape({

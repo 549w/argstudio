@@ -1,0 +1,116 @@
+<!--pages/me/index.wxml-->
+<view class="page me-page">
+  <view class="loading-box" wx:if="{{state === 'loading'}}">
+    <t-loading theme="circular" size="40rpx" text="正在读取账号…" />
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'login'}}">
+    <image class="state-icon" src="/assets/icons/user.svg" />
+    <view class="state-title">登录后管理账号</view>
+    <view class="state-copy">
+      通过微信登录即可接收任务邀请、查看进度与通知，无需另外注册账号。
+    </view>
+    <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn"
+        theme="primary"
+        size="large"
+        block="{{true}}"
+        loading="{{loginBusy}}"
+        disabled="{{loginBusy}}"
+        bind:tap="login"
+      >
+        微信登录
+      </t-button>
+    </view>
+  </view>
+
+  <view class="state-panel" wx:if="{{state === 'failed'}}">
+    <image class="state-icon" src="/assets/icons/alert-circle.svg" />
+    <view class="state-title">暂时无法读取账号</view>
+    <view class="state-copy">{{errorText}}</view>
+    <view class="actions">
+      <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">重新加载</t-button>
+    </view>
+  </view>
+
+  <block wx:if="{{state === 'ready'}}">
+    <view class="card profile-card fade-in">
+      <view class="card-pad profile-row">
+        <view class="avatar avatar-lg">{{initial}}</view>
+        <view class="grow">
+          <view class="t-title">{{displayName}}</view>
+          <view class="profile-status">
+            <view class="status-dot"></view>
+            <text>已通过微信登录</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="card menu-card">
+      <view class="menu-row menu-row-static" bind:tap="toggleDeviceHelp">
+        <image class="icon" src="/assets/icons/desktop.svg" />
+        <view class="grow">
+          <view class="menu-title">电脑端登录</view>
+          <view class="t-meta">用手机微信确认电脑登录</view>
+        </view>
+        <image
+          class="icon icon-sm menu-chevron {{showDeviceHelp ? 'menu-chevron-open' : ''}}"
+          src="/assets/icons/chevron-right.svg"
+        />
+      </view>
+      <view class="device-help fade-in" wx:if="{{showDeviceHelp}}">
+        <view class="help-step">
+          <text class="step-no">1</text>
+          <text class="grow">在电脑上打开 ARG 工作台，选择微信扫码登录。</text>
+        </view>
+        <view class="help-step">
+          <text class="step-no">2</text>
+          <text class="grow">用手机微信扫描电脑上的小程序码。</text>
+        </view>
+        <view class="help-step">
+          <text class="step-no">3</text>
+          <text class="grow">在手机上核对设备类型与六位确认码，由你决定同意或拒绝。</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="card menu-card">
+      <view class="menu-row" data-section="about" bind:tap="openAbout">
+        <image class="icon" src="/assets/icons/info.svg" />
+        <view class="grow menu-title">关于 ARG</view>
+        <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+      </view>
+      <view class="menu-divider"></view>
+      <view class="menu-row" data-section="privacy" bind:tap="openAbout">
+        <image class="icon" src="/assets/icons/lock.svg" />
+        <view class="grow menu-title">隐私政策</view>
+        <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+      </view>
+      <view class="menu-divider"></view>
+      <view class="menu-row" data-section="terms" bind:tap="openAbout">
+        <image class="icon" src="/assets/icons/document.svg" />
+        <view class="grow menu-title">用户协议</view>
+        <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
+      </view>
+    </view>
+
+    <view class="actions">
+      <t-button class="action-btn"
+        variant="outline"
+        theme="danger"
+        block="{{true}}"
+        loading="{{loggingOut}}"
+        disabled="{{loggingOut}}"
+        bind:tap="logout"
+      >
+        退出登录
+      </t-button>
+    </view>
+
+    <view class="me-footer">
+      小程序用于接收邀请、查看任务与通知。标注、提交与裁定请在电脑端完成。
+    </view>
+  </block>
+</view>
