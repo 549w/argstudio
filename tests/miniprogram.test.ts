@@ -3955,3 +3955,14 @@ test("share page resolves scanned scene into the task share list", async ({
   expect(page.data.items).toHaveLength(1);
   expect(requests).toContain("/shares/scene-1");
 });
+
+test("release date belongs to the installed WeChat version only", async () => {
+  const { releaseLabel } =
+    await import("../apps/miniprogram/miniprogram/services/release");
+  const records = { "1.1.0": "2026-12-27T08:10:00+08:00" };
+  expect(releaseLabel("1.1.0", records)).toBe(
+    "上线时间 2026-12-27 08:10（北京时间）",
+  );
+  expect(releaseLabel("1.0.0", records)).toBe("");
+  expect(releaseLabel("1.1.0", "offline")).toBe("");
+});

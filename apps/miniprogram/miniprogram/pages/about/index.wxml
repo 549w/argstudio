@@ -3,6 +3,10 @@
   <view class="about-head">
     <view class="t-meta about-eyebrow">{{eyebrow}}</view>
     <view class="t-heading">{{title}}</view>
+    <block wx:if="{{section === 'about'}}">
+      <view class="t-sub">{{buildLabel}}</view>
+      <view wx:if="{{releasedAt}}" class="t-meta">{{releasedAt}}</view>
+    </block>
     <view class="t-sub about-intro">{{intro}}</view>
   </view>
 
