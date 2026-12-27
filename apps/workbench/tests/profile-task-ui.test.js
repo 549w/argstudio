@@ -31,19 +31,12 @@ vi.mock("../src/CloudExports.vue", async () => {
 });
 
 import App from "../src/App.vue";
-import ProfilePage from "../src/ProfilePage.vue";
+import ConnectedApps from "../src/ConnectedApps.vue";
+import ActionInbox from "../src/ActionInbox.vue";
 import TaskCreateDialog from "../src/TaskCreateDialog.vue";
 
-const {
-  document,
-  window,
-  Response,
-  Event,
-  KeyboardEvent,
-  File,
-  navigator,
-  atob,
-} = globalThis;
+const { document, window, Response, Event, KeyboardEvent, navigator } =
+  globalThis;
 let app;
 let root;
 
@@ -182,9 +175,9 @@ it("shows a real profile entry, quiet status, icon-only refresh and a minimal ne
   await vi.waitFor(() =>
     expect(root.querySelector(".profile-page")).not.toBeNull(),
   );
-  expect(root.textContent).toContain("个人资料");
+  expect(root.textContent).not.toContain("个人资料");
   expect(root.textContent).toContain("已连接的应用");
-  expect(root.textContent).toContain("关于");
+  expect(root.textContent).not.toContain("关于");
   expect(root.textContent).toContain("退出登录");
   expect(window.location.hash).toBe("#/me");
 
@@ -206,7 +199,19 @@ it("shows a real profile entry, quiet status, icon-only refresh and a minimal ne
   expect(dialog.textContent).not.toContain("派生");
   expect(dialog.textContent).not.toContain("说明");
   expect(buttonByText("取消")).toBeUndefined();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(document.activeElement.closest('[aria-modal="true"]')).toBeTruthy();
+  document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      isComposing: true,
+    }),
+  );
+  await nextTick();
+  expect(root.querySelector(".source-grid")).toBeTruthy();
+  document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
   await vi.waitFor(() => expect(root.querySelector(".source-grid")).toBeNull());
 });
 
@@ -506,6 +511,21 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   memberCheckboxes[1].click();
   await nextTick();
   expect(root.textContent).toContain("已选 2 位成员");
+  const search = root.querySelector(".member-search");
+  search.value = "不存在的名字";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await nextTick();
+  expect(root.textContent).toContain("其中 2 位不在搜索结果中");
+  search.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await nextTick();
+  expect(search.value).toBe("");
+  expect(root.querySelectorAll(".member-row input")).toHaveLength(3);
   buttonByText("发送邀请（2）").click();
   await vi.waitFor(() =>
     expect(
@@ -529,7 +549,7 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   );
 });
 
-it("edits profile, validates avatar files, lists connected apps and confirms pending operations", async () => {
+it("keeps account controls out of the inbox, lists grants and confirms pending operations", async () => {
   const calls = [];
   const fetchMock = vi.fn(async (url, init) => {
     const method = init?.method ?? "GET";
@@ -573,26 +593,7 @@ it("edits profile, validates avatar files, lists connected apps and confirms pen
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
-  const updates = [];
-  const identity = reactive({
-    id: "student",
-    displayName: "林同学",
-    avatar: null,
-  });
-  mount(ProfilePage, {
-    token: "session",
-    identity,
-    busy: false,
-    updateProfile: async (body) => {
-      updates.push(body);
-      if (body.displayName !== undefined)
-        identity.displayName = body.displayName;
-      if (body.avatar !== undefined) identity.avatar = body.avatar;
-      return { ...identity };
-    },
-    onLogout: () => undefined,
-    onUnauthorized: () => undefined,
-  });
+  mount(ActionInbox, { token: "session", onUnauthorized: () => undefined });
   await vi.waitFor(() => expect(root.textContent).toContain("外部标注助手"));
   await vi.waitFor(() =>
     expect(root.textContent).toContain("向 1 位成员发送任务邀请"),
@@ -600,43 +601,7 @@ it("edits profile, validates avatar files, lists connected apps and confirms pen
   expect(root.textContent).toContain("任务：组合关系练习");
   expect(root.textContent).toContain("来自应用：外部标注助手");
   expect(root.textContent).not.toContain("c1");
-  const nameInput = root.querySelector('input[placeholder="设置显示名称"]');
-  nameInput.value = "新名字";
-  nameInput.dispatchEvent(new Event("input"));
-  buttonByText("保存资料").click();
-  await vi.waitFor(() => expect(updates).toEqual([{ displayName: "新名字" }]));
-  await vi.waitFor(() => expect(root.textContent).toContain("已保存个人资料"));
-  // Reject wrong avatar type.
-  const fileInput = root.querySelector('input[type="file"]');
-  const bad = new File(["hello"], "a.txt", { type: "text/plain" });
-  Object.defineProperty(fileInput, "files", {
-    value: [bad],
-    configurable: true,
-  });
-  fileInput.dispatchEvent(new Event("change"));
-  await vi.waitFor(() =>
-    expect(root.textContent).toContain("头像仅支持 PNG、JPEG 或 WebP 图片"),
-  );
-  // Accept a valid PNG data URL through the file reader.
-  const png = Uint8Array.from(
-    atob(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-    ),
-    (char) => char.charCodeAt(0),
-  );
-  const good = new File([png], "avatar.png", { type: "image/png" });
-  Object.defineProperty(fileInput, "files", {
-    value: [good],
-    configurable: true,
-  });
-  fileInput.dispatchEvent(new Event("change"));
-  await vi.waitFor(() =>
-    expect(root.querySelector(".profile-avatar-img")).not.toBeNull(),
-  );
-  buttonByText("保存资料").click();
-  await vi.waitFor(() =>
-    expect(updates.at(-1)?.avatar).toMatch(/^data:image\/png;base64,/),
-  );
+  expect(root.querySelector("input")).toBeNull();
   // Confirm a pending agent operation explicitly.
   buttonByText("确认执行").click();
   await vi.waitFor(() =>
@@ -650,7 +615,10 @@ it("edits profile, validates avatar files, lists connected apps and confirms pen
         call.body.decision === "approve",
     ),
   ).toBe(true);
-  // Revoke a connected app with an in-page confirmation step.
+  app.unmount();
+  mount(ConnectedApps, { token: "session" });
+  await vi.waitFor(() => expect(root.textContent).toContain("外部标注助手"));
+  expect(root.textContent).toContain("MCP");
   buttonByText("撤销").click();
   await nextTick();
   buttonByText("确认撤销").click();
@@ -664,4 +632,86 @@ it("edits profile, validates avatar files, lists connected apps and confirms pen
     ),
   ).toBe(true);
   expect(root.textContent).toContain("已撤销该应用的访问权限");
+});
+
+it("navigates to a page with one task deadline and separates member controls", async () => {
+  const { default: TaskPage } = await import("../src/TaskPage.vue");
+  const { parseRoute, hashForRoute } = await import("../src/routing");
+  const task = {
+    id: "test-task",
+    title: "论证练习",
+    created: true,
+    canManage: true,
+  };
+  const route = { name: "tasks", view: "created", id: task.id };
+  expect(parseRoute(hashForRoute(route))).toEqual(route);
+  const items = ["裁定书", "判决书"].map((kind, i) => ({
+    kind,
+    id: String(i),
+    stage: "annotation",
+    epoch: 0,
+    closed: false,
+    participants: [],
+    deadline: null,
+    assigned: 0,
+    submitted: 0,
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) =>
+      Response.json(String(url).endsWith("/progress") ? items : []),
+    ),
+  );
+  mount(TaskPage, { token: "test", tasks: [task], task });
+  await vi.waitFor(() => expect(root.textContent).toContain("判决书"));
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(root.textContent.match(/截止时间/g)).toHaveLength(1);
+  expect(root.textContent).not.toContain("刷新");
+  buttonByText("设置").click();
+  await nextTick();
+  expect(root.querySelectorAll('input[type="datetime-local"]')).toHaveLength(1);
+  buttonByText("参与者与邀请").click();
+  await vi.waitFor(() => expect(root.textContent).toContain("邀请成员"));
+  expect(root.querySelector('input[type="datetime-local"]')).toBeNull();
+  expect(root.textContent).not.toContain("刷新参与者");
+});
+
+it("keeps a failed notification available for retry and respects later navigation", async () => {
+  const item = {
+    id: "n1",
+    taskId: "t1",
+    kind: "accepted",
+    createdAt: "2026-01-01T00:00:00Z",
+    read: true,
+  };
+  let finish;
+  let attempts = 0;
+  const { fetchMock } = signedInFetch({
+    "GET /api/notifications": () => Response.json([item]),
+    "GET /api/notifications/n1": () => {
+      if (++attempts === 1) throw new Error("offline");
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  window.history.replaceState(null, "", "#/notifications");
+  mountApp(fetchMock, { session: { "arg.session.token": "session-token" } });
+  const row = () => root.querySelector(".notice-row");
+  await vi.waitFor(() => expect(row()).toBeTruthy());
+  row().click();
+  await vi.waitFor(() => expect(attempts).toBe(1));
+  await vi.waitFor(() =>
+    expect(row()?.getAttribute("aria-busy")).toBe("false"),
+  );
+  row().click();
+  row().click();
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  expect(attempts).toBe(2);
+  buttonByLabel("我的文书").click();
+  finish(Response.json(item));
+  await nextTick();
+  await vi.waitFor(() =>
+    expect(root.querySelector(".search-box")).toBeTruthy(),
+  );
 });

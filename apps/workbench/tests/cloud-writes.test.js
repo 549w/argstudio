@@ -284,8 +284,8 @@ it("lets a manager switch tasks during persistent read failure without losing th
   await ready("关闭提交");
   button("关闭提交").click();
   await nextTick();
-  button("确认更新阶段").click();
-  await textShown("阶段已更新，最新状态加载失败");
+  button("确认").click();
+  await textShown("提交安排已更新，最新状态加载失败");
   expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
   const select = root.querySelector("select");
   expect(select.disabled).toBe(false);
@@ -293,7 +293,7 @@ it("lets a manager switch tasks during persistent read failure without losing th
   select.dispatchEvent(new Event("change"));
   await ready("关闭提交");
   selectTask();
-  await textShown("阶段已更新，最新状态加载失败");
+  await textShown("提交安排已更新，最新状态加载失败");
   expect(findButton("关闭提交")).toBeUndefined();
   expect(write).toHaveBeenCalledOnce();
 });
@@ -341,18 +341,18 @@ it.each(["success", "conflict", "lost"])(
     await ready("关闭提交");
     button("关闭提交").click();
     await nextTick();
-    button("确认更新阶段").click();
+    button("确认").click();
     await textShown("最新状态加载失败");
     const expected = {
-      success: "阶段已更新",
+      success: "提交安排已更新",
       conflict: "阶段已由其他人更新",
       lost: "阶段更新结果未确认",
     };
     await textShown(expected[outcome]);
     expect(changed).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
-    expect(findButton("确认更新阶段")).toBeUndefined();
+    expect(findButton("确认")).toBeUndefined();
     reads.fail = false;
-    button("刷新邀请与阶段").click();
+    selectTask();
     await vi.waitFor(() =>
       expect(
         findButton(outcome === "conflict" ? "关闭提交" : "重开提交"),
@@ -363,7 +363,7 @@ it.each(["success", "conflict", "lost"])(
     ).toBe(outcome === "lost");
     expect(writes).toEqual([{ action: "close", epoch: 7 }]);
     reads.denied = true;
-    button("刷新邀请与阶段").click();
+    selectTask();
     await textShown("当前用户无权操作");
     expect(root.textContent).not.toContain(invitation.id);
     expect(findButton("关闭提交")).toBeUndefined();

@@ -5308,54 +5308,35 @@
 
 /* Floating circular global create entry */
 .fab-wrap {
-  position: fixed;
-  right: clamp(18px, 2.4vw, 30px);
-  bottom: 48px;
-  z-index: 40;
-  display: flex;
-  justify-content: flex-end;
+  margin: 6px 12px 10px;
+}
+.sidebar-collapsed .fab-wrap {
+  margin-inline: 8px;
 }
 .fab {
-  width: 56px;
-  height: 56px;
-  padding: 0;
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
+  border-radius: 10px;
   background: var(--accent);
-  color: #fff;
-  box-shadow:
-    0 14px 30px rgba(45, 74, 119, 0.32),
-    0 3px 8px rgba(24, 24, 22, 0.16);
-  transition:
-    transform 0.16s var(--ease),
-    background-color 0.16s ease,
-    box-shadow 0.16s ease;
+  color: white;
+  font-weight: 600;
 }
-.fab:hover:not(:disabled) {
-  background: var(--accent-hover);
-  transform: translateY(-2px);
-  box-shadow:
-    0 18px 34px rgba(45, 74, 119, 0.36),
-    0 4px 10px rgba(24, 24, 22, 0.18);
-}
-.fab:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
-  background: var(--accent-active);
-}
-.fab:focus-visible {
-  outline: 3px solid var(--accent-ring);
-  outline-offset: 3px;
-}
+.fab:hover:not(:disabled),
 .fab.active {
-  background: var(--accent-active);
-  transform: rotate(45deg);
+  background: var(--accent-hover);
+  color: white;
 }
 .fab-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 14px);
+  position: fixed;
+  left: 10px;
+  top: 102px;
+  bottom: auto;
+  right: auto;
   width: min(300px, calc(100vw - 32px));
   max-height: none;
   overflow: visible;
@@ -5616,14 +5597,6 @@
 @media (max-width: 760px) {
   .task-teaching-grid {
     grid-template-columns: 1fr;
-  }
-  .fab-wrap {
-    right: 16px;
-    bottom: 40px;
-  }
-  .fab {
-    width: 50px;
-    height: 50px;
   }
 }
 
@@ -5999,4 +5972,116 @@
 .icon-btn.has-tip:focus-visible::after {
   opacity: 1;
   transform: translateY(0);
+}
+
+.profile-head h1 {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.profile-head {
+  flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+.task-card.creator-row {
+  padding: 0;
+  overflow: hidden;
+}
+.creator-open {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 16px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 18px 20px;
+  white-space: normal;
+  height: auto;
+  color: inherit;
+}
+.creator-open:hover:not(:disabled) {
+  background: var(--accent-soft, #f1f5fa);
+}
+.creator-open:focus-visible {
+  outline-offset: -3px;
+}
+.creator-open strong {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.creator-open small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.55;
+  font-weight: 400;
+  white-space: normal;
+}
+.task-page .task-back {
+  align-self: flex-start;
+  justify-self: start;
+}
+.task-page h1 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.task-page .page-tabs {
+  overflow-x: auto;
+}
+.task-page .panel {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+.task-date,
+.progress-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.progress-entry > :first-child {
+  flex: 1;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+.progress-entry p {
+  margin: 4px 0 0;
+}
+.task-date button {
+  margin-left: auto;
+}
+.task-disclosure {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0 10px;
+}
+.task-disclosure summary {
+  list-style: none;
+  padding: 12px 4px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.task-disclosure summary::after {
+  content: "＋";
+  float: right;
+}
+.task-disclosure[open] > summary::after {
+  content: "−";
+}
+.task-disclosure ul {
+  list-style: none;
+  padding: 0;
+}
+.task-disclosure li {
+  padding: 10px 0;
 }

@@ -1,3 +1,4 @@
+import { currentBuild, readRelease } from "../../services/release";
 import { setNavigationTitle } from "../../services/ui";
 
 type Section = "about" | "privacy" | "terms";
@@ -48,7 +49,7 @@ const PAGES: Record<
         heading: "我们使用哪些信息",
         paragraphs: [
           "登录与身份：微信登录标识，用于识别你的 ARG 账号。",
-          "头像与显示名称：可在“我的”中修改，用于在任务协作中辨认参与者；显示名称不用于登录鉴权。",
+          "头像与显示名称：可在首次确认时选择提供，用于在任务协作中辨认参与者；显示名称不用于登录鉴权。",
           "协作记录：任务邀请、参与关系、分派、提交状态与通知记录，用于展示进度和发送提醒。",
           "任务内容：任务名称、任务文书的基本信息及截止安排，仅用于任务协作与进度展示。",
         ],
@@ -127,6 +128,8 @@ function resolveSection(value: string | undefined): Section {
 
 Page({
   data: {
+    buildLabel: "",
+    releasedAt: "",
     section: "about" as Section,
     title: "",
     eyebrow: "",
@@ -134,6 +137,14 @@ Page({
     blocks: [] as Block[],
   },
   onLoad(query: Record<string, string | undefined>) {
+    const build = currentBuild();
+    this.setData({ buildLabel: build.label });
+    if (build.version)
+      void readRelease(build.version)
+        .then((releasedAt) => this.setData({ releasedAt }))
+        .catch(() => {
+          /* Keep the version visible offline. */
+        });
     const section = resolveSection(query.section);
     const page = PAGES[section];
     setNavigationTitle(page.title);

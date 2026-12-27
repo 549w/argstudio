@@ -42,19 +42,21 @@ Page({
     displayName: "",
     initial: "·",
     avatar: "",
-    editing: false,
+    needsIdentity: false,
+    skip: false,
     editName: "",
     editAvatar: "",
-    saving: false,
-    profileNotice: "",
     profileError: "",
+
+    saving: false,
+
     loginBusy: false,
     loggingOut: false,
     errorText: "",
     showDeviceHelp: false,
   },
   onShow() {
-    if (this.data.loginBusy || this.data.loggingOut) return;
+    if (this.data.saving || this.data.loginBusy || this.data.loggingOut) return;
     void this.load();
   },
   onUnload() {
@@ -68,14 +70,18 @@ Page({
       displayName: "",
       initial: "·",
       avatar: "",
-      editing: false,
+      needsIdentity: false,
+      skip: false,
+      editName: "",
+      editAvatar: "",
+      profileError: "",
       errorText: "",
       loggingOut: false,
     });
     setUnreadBadge(0);
   },
   async load() {
-    if (this.data.loginBusy || this.data.loggingOut) return;
+    if (this.data.saving || this.data.loginBusy || this.data.loggingOut) return;
     const seq = ++requestSeq;
     const token = client.getToken();
     if (!token) {
@@ -91,6 +97,8 @@ Page({
       const name = accountName(identity);
       this.setData({
         state: "ready",
+        needsIdentity: name === "微信用户" && !identity.avatar,
+        skip: this.data.skip && this.data.state === "ready",
         displayName: name,
         initial: initialOf(name),
         avatar: identity.avatar || "",
@@ -156,110 +164,108 @@ Page({
       displayName: "",
       initial: "·",
       avatar: "",
-      editing: false,
+      needsIdentity: false,
+      skip: false,
+      editName: "",
+      editAvatar: "",
+      profileError: "",
       errorText: "",
     });
     showToast("已退出登录");
   },
-  startEdit() {
+  skipIdentity() {
     this.setData({
-      editing: true,
-      editName: this.data.displayName,
-      editAvatar: this.data.avatar,
-      profileNotice: "",
+      skip: true,
+      editName: "",
+      editAvatar: "",
       profileError: "",
     });
-  },
-  cancelEdit() {
-    this.setData({ editing: false, profileError: "" });
   },
   onNameInput(event: WechatMiniprogram.Input) {
     this.setData({ editName: event.detail.value });
   },
-  chooseAvatar() {
-    wx.chooseImage({
-      count: 1,
-      sizeType: ["compressed"],
-      sourceType: ["album", "camera"],
-      success: (chosen) => {
-        const filePath = chosen.tempFilePaths?.[0];
-        if (!filePath) return;
-        wx.getImageInfo({
-          src: filePath,
-          success: (info) => {
-            const mime = AVATAR_TYPES[(info.type || "").toLowerCase()];
-            if (!mime) {
-              this.setData({
-                profileError: "头像仅支持 PNG、JPEG 或 WebP 图片",
-              });
+  acceptWechatAvatar(event: { detail: { avatarUrl: string } }) {
+    if (!this.data.needsIdentity || this.data.saving) return;
+    const filePath = event.detail.avatarUrl;
+    if (!filePath) return;
+    const token = client.getToken();
+    const current = () =>
+      token === client.getToken() && this.data.needsIdentity && !this.data.skip;
+    wx.getImageInfo({
+      src: filePath,
+      success: (info) => {
+        if (!current()) return;
+        const mime = AVATAR_TYPES[(info.type || "").toLowerCase()];
+        if (!mime) {
+          this.setData({
+            profileError: "头像仅支持 PNG、JPEG 或 WebP 图片",
+          });
+          return;
+        }
+        wx.getFileSystemManager().readFile({
+          filePath,
+          success: (file) => {
+            if (!current()) return;
+            const data = file.data;
+            if (!(data instanceof ArrayBuffer)) {
+              this.setData({ profileError: "无法读取头像文件" });
               return;
             }
-            wx.getFileSystemManager().readFile({
-              filePath,
-              success: (file) => {
-                const data = file.data;
-                if (!(data instanceof ArrayBuffer)) {
-                  this.setData({ profileError: "无法读取头像文件" });
-                  return;
-                }
-                if (data.byteLength === 0) {
-                  this.setData({ profileError: "头像文件为空" });
-                  return;
-                }
-                if (data.byteLength > AVATAR_MAX) {
-                  this.setData({ profileError: "头像不能超过 256 KB" });
-                  return;
-                }
-                const base64 = wx.arrayBufferToBase64(data);
-                this.setData({
-                  editAvatar: `data:${mime};base64,${base64}`,
-                  profileError: "",
-                });
-              },
-              fail: () => this.setData({ profileError: "无法读取头像文件" }),
+            if (data.byteLength === 0) {
+              this.setData({ profileError: "头像文件为空" });
+              return;
+            }
+            if (data.byteLength > AVATAR_MAX) {
+              this.setData({ profileError: "头像不能超过 256 KB" });
+              return;
+            }
+            const base64 = wx.arrayBufferToBase64(data);
+            this.setData({
+              editAvatar: `data:${mime};base64,${base64}`,
+              profileError: "",
             });
           },
-          fail: () => this.setData({ profileError: "无法读取头像文件" }),
+          fail: () =>
+            current() && this.setData({ profileError: "无法读取头像文件" }),
         });
       },
+      fail: () =>
+        current() && this.setData({ profileError: "无法读取头像文件" }),
     });
   },
-  removeAvatar() {
-    this.setData({ editAvatar: "", profileError: "" });
-  },
-  async saveProfile() {
-    if (this.data.saving) return;
+  async confirmIdentity() {
+    if (this.data.saving || !this.data.needsIdentity || this.data.skip) return;
     const name = String(this.data.editName || "").trim();
     if (!name) {
-      this.setData({ profileError: "请填写显示名称" });
+      this.setData({ profileError: "请选择微信昵称" });
       return;
     }
     if (Array.from(name).length > 40) {
-      this.setData({ profileError: "显示名称不能超过 40 个字" });
+      this.setData({ profileError: "昵称不能超过 40 个字" });
       return;
     }
-    const body: { displayName?: string; avatar?: string | null } = {};
-    if (name !== this.data.displayName) body.displayName = name;
-    const nextAvatar = this.data.editAvatar || null;
-    if (nextAvatar !== (this.data.avatar || null)) body.avatar = nextAvatar;
-    if (!body.displayName && body.avatar === undefined) {
-      this.setData({ editing: false, profileError: "" });
+    if (!this.data.editAvatar) {
+      this.setData({ profileError: "请选择微信头像" });
       return;
     }
+    const body = { displayName: name, avatar: this.data.editAvatar };
     const seq = ++requestSeq;
     const token = client.getToken();
-    this.setData({ saving: true, profileError: "", profileNotice: "" });
+    this.setData({ saving: true, profileError: "" });
     try {
       const identity = await updateProfile(client, body);
       if (seq !== requestSeq || client.getToken() !== token) return;
       const display = accountName(identity);
       this.setData({
         saving: false,
-        editing: false,
+        needsIdentity: false,
+        skip: false,
+        editName: "",
+        editAvatar: "",
+        profileError: "",
         displayName: display,
         initial: initialOf(display),
         avatar: identity.avatar || "",
-        profileNotice: "已保存个人资料",
       });
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;

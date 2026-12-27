@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clearSearch } from "./searchKeys";
 import {
   computed,
   nextTick,
@@ -3357,6 +3358,7 @@ onBeforeUnmount(() => {
         <input
           v-model="relationComposer.query"
           type="search"
+          @keydown.esc="clearSearch"
           class="composer-search"
           placeholder="搜索编号、标签、原文或关系表达式"
           aria-label="搜索可添加的操作数"

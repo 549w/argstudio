@@ -3,11 +3,16 @@
   <view class="about-head">
     <view class="t-meta about-eyebrow">{{eyebrow}}</view>
     <view class="t-heading">{{title}}</view>
+    <block wx:if="{{section === 'about'}}">
+      <view class="t-sub">{{buildLabel}}</view>
+      <view wx:if="{{releasedAt}}" class="t-meta">{{releasedAt}}</view>
+    </block>
     <view class="t-sub about-intro">{{intro}}</view>
   </view>
 
   <view class="about-links">
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="link-action {{section === 'about' ? 'about-link-active' : ''}}"
       data-section="about"
       bind:tap="switchDoc"
@@ -16,6 +21,7 @@
     </view>
     <view class="about-link-sep">·</view>
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="link-action {{section === 'privacy' ? 'about-link-active' : ''}}"
       data-section="privacy"
       bind:tap="switchDoc"
@@ -24,6 +30,7 @@
     </view>
     <view class="about-link-sep">·</view>
     <view
+      aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
       class="link-action {{section === 'terms' ? 'about-link-active' : ''}}"
       data-section="terms"
       bind:tap="switchDoc"

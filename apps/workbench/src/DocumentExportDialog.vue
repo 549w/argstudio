@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vModalFocus } from "./modalFocus";
 import { computed, nextTick, ref } from "vue";
 import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
 import AppIcon from "./AppIcon.vue";
@@ -82,6 +83,7 @@ async function exportSingle() {
     <section
       class="dialog stack export-doc-dialog"
       role="dialog"
+      v-modal-focus="close"
       aria-modal="true"
       aria-label="导出文书"
     >

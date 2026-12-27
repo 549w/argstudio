@@ -128,8 +128,8 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       const names = (
         await pool.query("select name from migrations order by name")
       ).rows.map((row: { name: string }) => row.name);
-      expect(names).toHaveLength(27);
-      expect(names.at(-1)).toBe("027.sql");
+      expect(names).toHaveLength(28);
+      expect(names.at(-1)).toBe("028.sql");
       expect(
         (await pool.query("select name from migrations order by name")).rows,
       ).toEqual(
@@ -200,7 +200,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       await migrate(empty);
       expect(
         (await empty.query("select count(*)::int n from migrations")).rows[0].n,
-      ).toBe(27);
+      ).toBe(28);
     } finally {
       await pool.query("drop schema if exists " + schema + " cascade");
       await pool.query("drop schema if exists " + emptySchema + " cascade");
@@ -337,7 +337,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       ).toBeInstanceOf(Date);
       expect(
         (await pool.query("select count(*)::int n from migrations")).rows[0].n,
-      ).toBe(27);
+      ).toBe(28);
     } finally {
       await pool.query("drop schema if exists " + schema + " cascade");
       await pool.end();
@@ -422,7 +422,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       await migrate(pool);
       expect(
         (await pool.query("select count(*)::int n from migrations")).rows[0].n,
-      ).toBe(27);
+      ).toBe(28);
     } finally {
       await pool.query("drop schema if exists " + schema + " cascade");
       await pool.end();

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { clearSearch } from "./searchKeys";
+import { vModalFocus } from "./modalFocus";
 import {
   computed,
   defineAsyncComponent,
@@ -14,7 +16,7 @@ import {
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 import AppIcon from "./AppIcon.vue";
-import { demoEnabled, workbenchApi, type ApiResult } from "./api";
+import { ApiError, demoEnabled, workbenchApi, type ApiResult } from "./api";
 import { originSummary } from "./cloudDocuments";
 import {
   download,
@@ -52,9 +54,8 @@ const DocumentExportDialog = defineAsyncComponent(
 const TaskCreateDialog = defineAsyncComponent(
   () => import("./TaskCreateDialog.vue"),
 );
-const TaskDetailDialog = defineAsyncComponent(
-  () => import("./TaskDetailDialog.vue"),
-);
+const TaskPage = defineAsyncComponent(() => import("./TaskPage.vue"));
+const ActionInbox = defineAsyncComponent(() => import("./ActionInbox.vue"));
 const ProfilePage = defineAsyncComponent(() => import("./ProfilePage.vue"));
 
 type TaskCreatePreset = {
@@ -179,7 +180,9 @@ const filteredDocuments = computed(() =>
   personalDocuments.value.filter(
     (entry) =>
       !query.value ||
-      entry.title.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()),
+      entry.title
+        .toLocaleLowerCase()
+        .includes(query.value.trim().toLocaleLowerCase()),
   ),
 );
 const recent = computed(() =>
@@ -215,6 +218,11 @@ const archiveHasErrors = computed(() =>
     diagnose(document).some(({ level }) => level === "error"),
   ),
 );
+const hiddenSelected = computed(() => {
+  if (!query.value.trim()) return 0;
+  const visible = new Set(filteredDocuments.value.map((entry) => entry.id));
+  return selectedDocs.value.filter((id) => !visible.has(id)).length;
+});
 const allVisibleSelected = computed(
   () =>
     filteredDocuments.value.length > 0 &&
@@ -519,7 +527,12 @@ function toggleSidebar() {
 function currentRoute(): WorkbenchRoute {
   if (active.value?.sample) return { name: "experience" };
   if (activeId.value) return { name: "document", id: activeId.value };
-  if (page.value === "tasks") return { name: "tasks", view: taskView.value };
+  if (page.value === "tasks")
+    return {
+      name: "tasks",
+      view: taskView.value,
+      id: taskDetailId.value ?? undefined,
+    };
   return { name: page.value };
 }
 
@@ -555,6 +568,7 @@ function leaveTrial() {
 
 function applyRoute(hash: string) {
   const route = parseRoute(hash);
+  taskDetailId.value = route.name === "tasks" ? (route.id ?? null) : null;
   if (route.name === "experience") {
     openTrialCase();
     return;
@@ -605,7 +619,21 @@ function onHashChange() {
   applyRoute(location.hash);
 }
 
+async function refreshWechatIdentity() {
+  const session = token.value;
+  if (!session || !identity.value || identity.value.avatar) return;
+  try {
+    const me = await workbenchApi(session).myIdentity();
+    if (token.value === session && identity.value?.id === me.id)
+      identity.value = me;
+  } catch (e) {
+    if (token.value === session && e instanceof ApiError && e.status === 401)
+      workbench.reportCloudError(e);
+  }
+}
 function go(next: WorkbenchPage) {
+  if (next === "me") void refreshWechatIdentity();
+  taskDetailId.value = null;
   activeId.value = null;
   page.value = next;
   closeCreateMenu();
@@ -662,10 +690,17 @@ watch(activeId, (id) => {
   } else writeRoute(currentRoute(), true);
 });
 
+const inbox = ref<{
+  refresh: () => Promise<void>;
+  confirmations: unknown[];
+  loading: boolean;
+  message: string;
+}>();
 async function refreshNotifications() {
   const session = token.value;
   if (!session) return;
   try {
+    void inbox.value?.refresh();
     const rows = await workbenchApi(session).notifications();
     if (session === token.value) cloudNotifications.value = rows;
   } catch (failure) {
@@ -673,40 +708,85 @@ async function refreshNotifications() {
   }
 }
 
+const openingNotice = ref("");
+let noticeRequest = 0;
+watch(
+  [page, token, activeId],
+  () => {
+    openingNotice.value = "";
+  },
+  { flush: "sync" },
+);
 async function openNotification(id: string) {
+  if (openingNotice.value) return;
   const session = token.value;
+  openingNotice.value = id;
+  const request = ++noticeRequest;
+  const current = () =>
+    session === token.value &&
+    request === noticeRequest &&
+    openingNotice.value === id &&
+    page.value === "notifications";
+  let loaded = false;
   try {
-    const noticeItem = await workbenchApi(session).notification(id);
-    if (session !== token.value) return;
+    const api = workbenchApi(session);
+    const noticeItem = await api.notification(id);
+    if (!current()) return;
+    loaded = true;
     if (!noticeItem.read) {
-      cloudNotifications.value = cloudNotifications.value.map((item) =>
-        item.id === id ? { ...item, read: true } : item,
-      );
-      void workbenchApi(session)
+      void api
         .markNotificationRead(id)
-        .catch(() => undefined);
+        .then(() => {
+          if (session === token.value)
+            cloudNotifications.value = cloudNotifications.value.map((item) =>
+              item.id === id ? { ...item, read: true } : item,
+            );
+        })
+        .catch(() => {
+          /* Keep the unread marker until the server confirms. */
+        });
     }
     await workbench.refreshTasks();
-    if (session !== token.value) return;
+    if (!current()) return;
     const assignment = assignments.value.find(
-      ({ id }) => id === noticeItem.assignmentId,
+      (item) => item.id === noticeItem.assignmentId,
     );
     if (assignment) {
       await workbench.openAssignment(assignment);
       return;
     }
-    go("tasks");
+    const task = cloudTasks.value.find((item) => item.id === noticeItem.taskId);
+    if (task?.canManage) {
+      taskView.value = "created";
+      page.value = "tasks";
+      openTaskDetail(task);
+    } else goTasks();
   } catch (failure) {
-    if (session !== token.value) return;
-    cloudNotifications.value = cloudNotifications.value.filter(
-      (item) => item.id !== id,
-    );
+    if (!current()) return;
+    if (
+      !loaded &&
+      failure instanceof ApiError &&
+      [403, 404, 410].includes(failure.status)
+    )
+      cloudNotifications.value = cloudNotifications.value.filter(
+        (item) => item.id !== id,
+      );
     workbench.reportCloudError(failure);
+  } finally {
+    if (current()) openingNotice.value = "";
   }
 }
 
 function openRecent(entry: LocalEntry) {
   workbench.open(entry.id);
+}
+
+function leaveCreateMenu(event: FocusEvent) {
+  if (
+    event.relatedTarget instanceof Node &&
+    !(event.currentTarget as HTMLElement).contains(event.relatedTarget)
+  )
+    closeCreateMenu();
 }
 
 function toggleCreateMenu() {
@@ -1308,10 +1388,12 @@ async function onBatchUndone() {
 
 function openTaskDetail(task: { id: string }) {
   taskDetailId.value = task.id;
+  writeRoute(currentRoute());
 }
 
 async function onTaskCreated(task: ApiResult<"publishTask">) {
   void task;
+  taskDetailId.value = null;
   await workbench.refreshTasks();
   page.value = "tasks";
   taskView.value = "created";
@@ -1324,7 +1406,6 @@ function openNewTaskFromTeaching(preset: {
   learners?: string[];
   material?: string;
 }) {
-  taskDetailId.value = null;
   openTaskCreate({
     type: "teaching",
     title: "再练习",
@@ -1334,7 +1415,6 @@ function openNewTaskFromTeaching(preset: {
 }
 
 function openTaskExport() {
-  taskDetailId.value = null;
   cloudExportsOpen.value = true;
 }
 
@@ -1349,9 +1429,16 @@ function openTaskAssignment(assignment: (typeof assignments.value)[number]) {
 }
 
 function keys(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    event.defaultPrevented ||
+    document.querySelector('[aria-modal="true"]')
+  )
+    return;
   if (event.key === "Escape") {
     if (createMenuOpen.value) {
       createMenuOpen.value = false;
+      document.querySelector<HTMLButtonElement>(".fab")?.focus();
       return;
     }
     if (rowMenu.value) {
@@ -1364,10 +1451,6 @@ function keys(event: KeyboardEvent) {
     }
     if (detailId.value) {
       detailId.value = null;
-      return;
-    }
-    if (taskDetailId.value) {
-      taskDetailId.value = null;
       return;
     }
     if (taskCreateOpen.value) {
@@ -1422,13 +1505,6 @@ watch([notice, noticeAction], ([text, action]) => {
     action ? 7000 : 4500,
   );
 });
-watch(taskDetailId, (id) => {
-  if (!id) return;
-  if (!cloudTasks.value.some((task) => task.id === id)) {
-    taskDetailId.value = null;
-    return;
-  }
-});
 onMounted(() => {
   void workbench
     .restore()
@@ -1449,6 +1525,7 @@ onMounted(() => {
     .catch(error);
   window.addEventListener("keydown", keys);
   window.addEventListener("pointerdown", onAppPointerDown, true);
+  window.addEventListener("focus", refreshWechatIdentity);
   window.addEventListener("hashchange", onHashChange);
   menuCommandCleanup = window.argDesktop?.onMenuCommand?.((command) => {
     if (command === "save-version") void saveVersion();
@@ -1461,6 +1538,7 @@ onUnmounted(() => {
   window.clearTimeout(noticeTimer);
   window.removeEventListener("keydown", keys);
   window.removeEventListener("pointerdown", onAppPointerDown, true);
+  window.removeEventListener("focus", refreshWechatIdentity);
   window.removeEventListener("hashchange", onHashChange);
   menuCommandCleanup?.();
   menuCommandCleanup = undefined;
@@ -1678,6 +1756,60 @@ onUnmounted(() => {
             <span class="brand-sub">Argument Studio</span>
           </span>
         </button>
+      </div>
+      <div
+        class="fab-wrap"
+        :class="{ open: createMenuOpen }"
+        @focusout="leaveCreateMenu"
+      >
+        <button
+          class="fab"
+          :class="{ active: createMenuOpen }"
+          aria-label="新建"
+          aria-haspopup="menu"
+          :aria-expanded="createMenuOpen"
+          title="新建文书或任务"
+          :disabled="!initialized || importing"
+          @click="toggleCreateMenu"
+        >
+          <AppIcon name="plus" :size="18" /><span class="side-label">新建</span>
+        </button>
+        <div
+          v-if="createMenuOpen"
+          class="context-menu create-menu fab-menu"
+          role="menu"
+          aria-label="新建"
+          @pointerdown.stop
+        >
+          <button
+            class="create-menu-item"
+            type="button"
+            role="menuitem"
+            @click="startCreateDocument"
+          >
+            <span class="create-menu-icon">
+              <AppIcon name="file-text" :size="17" />
+            </span>
+            <span class="create-menu-copy">
+              <strong>新建文书</strong>
+            </span>
+            <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
+          </button>
+          <button
+            class="create-menu-item"
+            type="button"
+            role="menuitem"
+            @click="requestCreateTask()"
+          >
+            <span class="create-menu-icon">
+              <AppIcon name="layers" :size="17" />
+            </span>
+            <span class="create-menu-copy">
+              <strong>新建任务</strong>
+            </span>
+            <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
+          </button>
+        </div>
       </div>
       <nav class="side-nav" aria-label="主导航">
         <button
@@ -2170,6 +2302,7 @@ onUnmounted(() => {
               <input
                 v-model="query"
                 type="search"
+                @keydown.esc="clearSearch"
                 aria-label="搜索文书"
                 placeholder="按文书名称搜索"
               />
@@ -2202,14 +2335,24 @@ onUnmounted(() => {
             aria-label="文书选择操作"
           >
             <span class="library-select-count"
-              >已选 {{ selectedDocs.length }} 份</span
+              >已选 {{ selectedDocs.length }} 份<small v-if="hiddenSelected"
+                >（其中 {{ hiddenSelected }} 份不在搜索结果中）</small
+              ></span
             >
             <button
               class="quiet btn-sm"
               :disabled="!filteredDocuments.length"
               @click="toggleAllVisible"
             >
-              {{ allVisibleSelected ? "取消全选" : "全选" }}
+              {{
+                query.trim()
+                  ? allVisibleSelected
+                    ? "取消选择搜索结果"
+                    : "全选搜索结果"
+                  : allVisibleSelected
+                    ? "取消全选"
+                    : "全选"
+              }}
             </button>
             <button
               class="quiet btn-sm"
@@ -2462,7 +2605,24 @@ onUnmounted(() => {
             </button>
           </div>
         </template>
-        <template v-if="page === 'tasks'">
+        <TaskPage
+          v-if="page === 'tasks' && taskDetailTask && token"
+          :key="taskDetailTask.id"
+          :token="token"
+          :task="taskDetailTask"
+          :tasks="cloudTasks"
+          @close="go('tasks')"
+          @changed="workbench.refreshTasks()"
+          @export="openTaskExport"
+          @new-task="openNewTaskFromTeaching"
+          @unauthorized="
+            (failure) => {
+              taskDetailId = null;
+              workbench.reportCloudError(failure);
+            }
+          "
+        />
+        <template v-else-if="page === 'tasks'">
           <div class="section-heading page-head">
             <div><h1>我的任务</h1></div>
             <button
@@ -2527,9 +2687,25 @@ onUnmounted(() => {
               <AppIcon name="rotate-ccw" :size="16" />
             </button>
           </div>
+          <ActionInbox
+            ref="inbox"
+            v-if="token"
+            :key="token"
+            :token="token"
+            @unauthorized="workbench.reportCloudError"
+          />
           <p v-if="!token" class="empty-message">微信登录后查看通知。</p>
-          <p v-else-if="!cloudNotifications.length" class="empty-message">
-            暂无可查看的通知。
+          <p
+            v-else-if="
+              !cloudNotifications.length &&
+              inbox &&
+              !inbox.loading &&
+              !inbox.confirmations.length &&
+              !inbox.message
+            "
+            class="empty-message"
+          >
+            暂无消息
           </p>
           <div v-else class="list-rows">
             <button
@@ -2537,6 +2713,8 @@ onUnmounted(() => {
               :key="item.id"
               class="resource-row notice-row"
               :class="{ unread: !item.read }"
+              :aria-busy="openingNotice === item.id"
+              :aria-disabled="!!openingNotice"
               @click="openNotification(item.id)"
             >
               <span class="resource-icon">
@@ -2553,20 +2731,22 @@ onUnmounted(() => {
                   {{ new Date(item.createdAt).toLocaleString() }}</small
                 >
               </span>
-              <span v-if="!item.read" class="notice-unread">未读</span>
+              <span v-if="openingNotice === item.id" role="status"
+                >正在打开…</span
+              ><span v-else-if="!item.read" class="notice-unread">未读</span>
               <AppIcon name="chevron-right" :size="15" class="row-arrow" />
             </button>
           </div>
         </template>
         <template v-if="page === 'me'">
           <ProfilePage
-            v-if="token && identity"
+            :key="token"
             :token="token"
+            @unauthorized="workbench.reportCloudError"
+            v-if="token && identity"
             :identity="identity"
-            :update-profile="workbench.updateProfile"
             :busy="requestBusy"
             @logout="requestLogout"
-            @unauthorized="workbench.reportCloudError"
           />
           <div v-else class="empty-panel task-login-panel">
             <p>登录后查看个人资料。</p>
@@ -2593,56 +2773,6 @@ onUnmounted(() => {
         >
       </footer>
     </div>
-    <div class="fab-wrap" :class="{ open: createMenuOpen }">
-      <div
-        v-if="createMenuOpen"
-        class="context-menu create-menu fab-menu"
-        role="menu"
-        aria-label="新建"
-        @pointerdown.stop
-      >
-        <button
-          class="create-menu-item"
-          type="button"
-          role="menuitem"
-          @click="startCreateDocument"
-        >
-          <span class="create-menu-icon">
-            <AppIcon name="file-text" :size="17" />
-          </span>
-          <span class="create-menu-copy">
-            <strong>新建文书</strong>
-          </span>
-          <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
-        </button>
-        <button
-          class="create-menu-item"
-          type="button"
-          role="menuitem"
-          @click="requestCreateTask()"
-        >
-          <span class="create-menu-icon">
-            <AppIcon name="layers" :size="17" />
-          </span>
-          <span class="create-menu-copy">
-            <strong>新建任务</strong>
-          </span>
-          <AppIcon name="chevron-right" :size="14" class="menu-chevron" />
-        </button>
-      </div>
-      <button
-        class="fab"
-        :class="{ active: createMenuOpen }"
-        aria-label="新建"
-        aria-haspopup="menu"
-        :aria-expanded="createMenuOpen"
-        title="新建文书或任务"
-        :disabled="!initialized || importing"
-        @click="toggleCreateMenu"
-      >
-        <AppIcon name="plus" :size="24" />
-      </button>
-    </div>
   </div>
   <div
     v-if="dialog === 'login'"
@@ -2652,6 +2782,7 @@ onUnmounted(() => {
     <section
       class="dialog stack"
       role="dialog"
+      v-modal-focus="closeDialog"
       aria-modal="true"
       aria-label="微信登录"
     >
@@ -2737,6 +2868,7 @@ onUnmounted(() => {
         'dialog-wide': dialog === 'archive',
       }"
       role="dialog"
+      v-modal-focus="closeDialog"
       aria-modal="true"
       :aria-label="dialogLabel"
     >
@@ -3018,6 +3150,7 @@ onUnmounted(() => {
     <section
       class="dialog stack detail-dialog"
       role="dialog"
+      v-modal-focus="() => (detailId = null)"
       aria-modal="true"
       :aria-label="`文书详情 ${detailEntry.title}`"
     >
@@ -3082,6 +3215,7 @@ onUnmounted(() => {
     <section
       class="dialog stack"
       role="dialog"
+      v-modal-focus="() => (deleteDocId = null)"
       aria-modal="true"
       aria-label="确认删除文书"
     >
@@ -3183,23 +3317,6 @@ onUnmounted(() => {
     @unauthorized="
       (failure) => {
         taskCreateOpen = false;
-        workbench.reportCloudError(failure);
-      }
-    "
-  />
-  <TaskDetailDialog
-    v-if="taskDetailTask && token"
-    :key="taskDetailTask.id"
-    :token="token"
-    :task="taskDetailTask"
-    :tasks="cloudTasks"
-    @close="taskDetailId = null"
-    @changed="workbench.refreshTasks()"
-    @export="openTaskExport"
-    @new-task="openNewTaskFromTeaching"
-    @unauthorized="
-      (failure) => {
-        taskDetailId = null;
         workbench.reportCloudError(failure);
       }
     "

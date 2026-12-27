@@ -458,12 +458,12 @@ it("renders the task center as participating and created task lists without inte
   await vi.waitFor(() => expect(root.textContent).toContain("我参与的任务"));
   await vi.waitFor(() => expect(root.textContent).toContain("劳务案练习"));
   expect(root.textContent).toContain("张老师");
-  expect(root.textContent).toContain("邀请状态：已接受");
-  expect(root.textContent).toContain("截止");
+  expect(root.textContent).toContain("不限期");
   buttonByText("我创建的任务").click();
-  await vi.waitFor(() => expect(root.textContent).toContain("李同学"));
-  expect(root.textContent).toContain("已提交");
-  expect(root.textContent).toContain("原始判决书");
+  await vi.waitFor(() => expect(root.textContent).toContain("已提交"));
+  expect(root.textContent).not.toContain("李同学");
+  expect(root.textContent).not.toContain("原始判决书");
+  expect(root.querySelectorAll(".creator-open")).toHaveLength(1);
   expect(root.textContent).not.toContain("云端教学");
   expect(buttonByText("创建科研任务")).toBeUndefined();
   expect(buttonByText("创建教学任务")).toBeUndefined();

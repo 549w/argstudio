@@ -6,7 +6,17 @@
   margin-bottom: 24rpx;
 }
 
+.direct-share {
+  width: 100%;
+  background: #304d7b;
+  color: white;
+  font-size: 32rpx;
+  border-radius: 20rpx;
+  min-height: 88rpx;
+}
 .creator-share {
+  flex-direction: column;
+  align-items: center;
   margin: 0 0 24rpx;
 }
 
@@ -104,14 +114,6 @@
 .doc-error {
   margin-top: 12rpx;
   color: var(--arg-warning);
-}
-
-.deadline-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  margin-top: 18rpx;
 }
 
 .deadline-relative {

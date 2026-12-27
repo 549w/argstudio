@@ -641,10 +641,14 @@ async function main() {
     );
     await capture("03-workspace");
     await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("account", () => bodyIncludes(cdp!, "退出登录"));
+    await cdp.eval(
+      `document.querySelector('button[aria-label="通知"]').click()`,
+    );
     await waitFor(
-      "profile page",
+      "notifications",
       async () =>
-        (await bodyIncludes(cdp!, "个人资料")) &&
+        (await bodyIncludes(cdp!, "待确认的操作")) &&
         (await bodyIncludes(cdp!, "浏览器验收应用")),
     );
     // Confirm and deny pending agent actions with readable app identity.
@@ -1021,7 +1025,8 @@ async function main() {
     await cdp.eval(
       `document.querySelector('button[aria-label="打开任务 浏览器教学任务"]').click()`,
     );
-    await waitFor("task detail teaching", () => bodyIncludes(cdp!, "教学管理"));
+    await waitFor("task detail teaching", () => bodyIncludes(cdp!, "练习反馈"));
+    assert.ok(await clickButton(cdp, "练习反馈"));
     await waitFor("learning query button", () =>
       bodyIncludes(cdp!, "筛选当前阶段学情"),
     );
@@ -1030,7 +1035,7 @@ async function main() {
       "learning row",
       () =>
         cdp!.eval<boolean>(`(() => {
-          const dialog = document.querySelector(".task-detail-dialog");
+          const dialog = document.querySelector(".task-page");
           if (!dialog) return false;
           return [...dialog.querySelectorAll("li")].some(
             (item) =>
@@ -1046,7 +1051,7 @@ async function main() {
     assert.ok(learningRow);
     await capture("11-teaching-learning");
     const exerciseEntry = await cdp.eval<boolean>(`(() => {
-      const dialog = document.querySelector(".task-detail-dialog");
+      const dialog = document.querySelector(".task-page");
       const row = [...dialog.querySelectorAll("li")].find(
         (item) => item.textContent.includes("李同学") && item.textContent.includes("已提交"),
       );
@@ -1073,8 +1078,25 @@ async function main() {
     );
     assert.ok(prefilled, "targeted exercise dialog not prefilled");
     await capture("12-targeted-exercise-prefill");
-    await cdp.eval(
-      `document.querySelector('.task-create-dialog .dialog-head .icon-btn').click()`,
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+      const panel = document.querySelector(".task-create-dialog");
+      if (!panel.contains(document.activeElement)) return false;
+      panel.focus();
+      const press = (key,shiftKey=false) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key,shiftKey,bubbles:true,cancelable:true}));
+      press("Tab",true);
+      const last = document.activeElement;
+      press("Tab");
+      const first = document.activeElement;
+      press("Tab",true);
+      const wrapped = first !== last && panel.contains(first) && document.activeElement === last;
+      press("Escape");
+      return wrapped;
+    })()`),
+      "dialog focus should wrap in both directions",
+    );
+    await waitFor("close exercise with Escape", () =>
+      cdp!.eval<boolean>('!document.querySelector(".task-create-dialog")'),
     );
 
     console.log("8. 连接应用撤销、窄窗口与键盘");

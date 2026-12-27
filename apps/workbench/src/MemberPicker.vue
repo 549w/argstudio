@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clearSearch } from "./searchKeys";
 import { computed, onMounted, ref, watch } from "vue";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
 
@@ -55,6 +56,11 @@ const visiblePeople = computed(() => {
   return list;
 });
 
+const hiddenSelected = computed(() => {
+  if (!query.value.trim()) return 0;
+  const visible = new Set(visiblePeople.value.map((entry) => entry));
+  return local.value.filter((id) => !visible.has(id)).length;
+});
 const allVisibleSelected = computed(
   () =>
     visiblePeople.value.length > 0 &&
@@ -118,6 +124,7 @@ onMounted(() => {
       <input
         v-model="query"
         type="search"
+        @keydown.esc="clearSearch"
         class="member-search"
         aria-label="搜索成员名称"
         placeholder="按名称搜索"
@@ -128,7 +135,15 @@ onMounted(() => {
         :disabled="!visiblePeople.length"
         @click="toggleAll"
       >
-        {{ allVisibleSelected ? "取消全选" : "全选" }}
+        {{
+          query.trim()
+            ? allVisibleSelected
+              ? "取消选择搜索结果"
+              : "全选搜索结果"
+            : allVisibleSelected
+              ? "取消全选"
+              : "全选"
+        }}
       </button>
     </div>
     <p v-if="error" class="form-error" role="status">
@@ -175,7 +190,9 @@ onMounted(() => {
       </section>
     </div>
     <p v-if="local.length" class="muted small">
-      已选 {{ local.length }} 位成员
+      已选 {{ local.length }} 位成员<small v-if="hiddenSelected"
+        >（其中 {{ hiddenSelected }} 位不在搜索结果中）</small
+      >
     </p>
   </div>
 </template>

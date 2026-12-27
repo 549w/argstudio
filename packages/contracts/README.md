@@ -1,6 +1,6 @@
 # 手机接受邀请，电脑继续标注
 
-**契约 0.14.0**　对应设计基线 v0.63 与 SDD v0.2.7，沿用迁移 021–026，本轮无需新增迁移。变更摘要：
+**契约 0.15.0**　迁移至 028。任务统一设置截止时间，素材不能指定日期。通过任一开放文书改期时，服务端在同一事务更新全部文书并使旧轮次失效。
 
 - **分享与邀请**：`POST /tasks/{task}/share-code` 默认仅生成创建者扫码入口，不再自动创建开放邀请；只有显式 `{"open":true}`（例如用户点击复制邀请链接）才创建或复用普通开放邀请并返回接收链接。新增 `POST /tasks/{task}/open-invitation` 供创建者在小程序分享准备页主动开放分享。`GET /shares/{scene}` 的 `invitation` 可为空。生成小程序码或链接任一成功即可返回可用结果；新建的开放邀请在链接生成失败、任务关闭、权限失效或两者皆失败时撤销或回滚，不扩大参与资格。
 - **教学过程记录**：`POST /assignments/{id}/events` 响应新增 `discarded`，服务端按版本创建时的可信策略历史判断，丢弃关闭记录期间或引用无效版本的旧事件，不再信任客户端事件时间；`GET /items/{item}/replay/{copy}` 新增 `paused` 关闭记录时段列表，并只返回合法记录的事件及关联版本。
@@ -10,7 +10,7 @@
 
 - **账号资料**：`GET /me`、`POST /me/profile` 返回 `{id, displayName, avatar}`（`avatar` 为可空 `data:image/(png|jpeg|webp);base64,...`，服务端校验类型、真实字节与 256 KiB 上限）；小程序与工作台共用该接口。新增 `GET /history-members`（按当前账号可见任务分组并跨任务去重的历史成员）、`GET /me/connections`、`POST /me/connections/{id}/revoke`、`GET /me/confirmations`、`POST /me/confirmations/{id}`（`{decision:"approve"|"deny"}`）。
 - **文书复制**：`POST /documents/{copy}/copy` 新增可选 `title`、`includeAnnotations`（默认 `true`）与取消标注时的 `notation`；带标注复制重新映射内部引用，取消复制只保留原文与案例信息。
-- **任务与教学**：`POST /tasks` 与素材项支持可选 `deadline`；教学任务的 `teaching` 仅保留 `{feedback, record}`（`feedback` 默认 `submitted`），素材不再提供独立 `answer`，所选已标注版本即参考答案，学生副本为独立干净副本。`Differences` 与 `GradeReport` 新增 `metrics`（分项匹配率、计数、样本量、依据）与 `assumptions` 临时口径；`Decision` 新增 `method`（`manual`/`automatic`）与 `epoch`，自动入库执行者记为系统。`Event.action.kind` 增加 `agent`。`GradeReport.method` 仅保留 `rules`，移除 `evaluation`。
+- **任务与教学**：`POST /tasks` 支持可选 `deadline`；教学任务的 `teaching` 仅保留 `{feedback, record}`（`feedback` 默认 `submitted`），素材不再提供独立 `answer`，所选已标注版本即参考答案，学生副本为独立干净副本。`Differences` 与 `GradeReport` 新增 `metrics`（分项匹配率、计数、样本量、依据）与 `assumptions` 临时口径；`Decision` 新增 `method`（`manual`/`automatic`）与 `epoch`，自动入库执行者记为系统。`Event.action.kind` 增加 `agent`。`GradeReport.method` 仅保留 `rules`，移除 `evaluation`。
 - **移除内置模型**：删除 `POST /assignments/{id}/suggestions`、`POST /documents/{copy}/suggestions` 与错误码 `AI_PAUSED`；教学策略中的 `mode`、`grading`、`studentAI` 已移除，历史数据由迁移 022 就地规范化。
 - **分享**：新增 `POST /tasks/{task}/share-code`（返回群邀请、短 scene、小程序码与允许分享的 URL Link，任一平台能力可用即可）与 `GET /shares/{scene}`（仅任务管理者可解析，定位到小程序分享页）。
 - **远程 MCP**：新增动态客户端注册 `POST /oauth/register`、授权同意 `POST /oauth/consent`、令牌 `POST /oauth/token`（授权码 + PKCE S256、刷新轮换）、撤销 `POST /oauth/revoke`，以及授权页辅助端点 `POST /oauth/device/start|poll|cancel`、`GET /oauth/account`。同源提供 `/.well-known/oauth-protected-resource`、`/.well-known/oauth-authorization-server` 与 Streamable HTTP `POST /mcp`（非 JSON 契约路由，按 MCP JSON-RPC 协议处理，令牌校验、Origin 校验、请求大小/批次/频率限制与写入预览/确认在服务端实现）。
@@ -129,7 +129,7 @@ curl -H "$auth" "$url/assignments/a1"
 ## 邀请、分派与恢复
 
 1. POST /tasks/{task}/invitations 的 targets 每项填写 duty，可带 actor 定向邀请，省略 actor 即多人分别接受。指定 items 时按文书各自发邀请，可按 kind 筛选。省略 items 表示先接受任务、后分派文书。restricted 为 true 时，首次接受还需私密消息凭据和服务端资格核验。未配置时默认拒绝。对同任务、条目、人员、职责及限制相同的有效定向邀请，传 expires 更新原链接的绝对到期时间，省略则保持。相同请求不重复发通知。到期只阻止首次接受。
-2. GET /invitations/{id} 查询本人的 Invitation。按 canAccept 控制确认按钮，向用户展示 inviter、creator、role、stage、deadline。任务级预览的 stage 为 task，具体期限以 assignments 内每篇文书为准。点击确认才 POST /invitations/{id}/accept。**接受与重查统一返回 Invitation**。小程序的 acceptInvitation 和 acceptWithRecheck 共用一个解析函数。先检查身份与邀请仍是发请求时的组合，再读 allocation 和 assignments。单份直达 assignments[0].id，移除旧版直接读取响应顶层 id 的逻辑。首次接受已关闭标注邀请时原样返回 HTTP 409 和 `{"code":"CLOSED"}`，不分派。裁定职责可在关闭后补派。
+2. GET /invitations/{id} 查询本人的 Invitation。按 canAccept 控制确认按钮，向用户展示 inviter、creator、role、stage、deadline。任务级预览的 stage 为 task，所有文书共享任务截止时间。点击确认才 POST /invitations/{id}/accept。**接受与重查统一返回 Invitation**。小程序的 acceptInvitation 和 acceptWithRecheck 共用一个解析函数。先检查身份与邀请仍是发请求时的组合，再读 allocation 和 assignments。单份直达 assignments[0].id，移除旧版直接读取响应顶层 id 的逻辑。首次接受已关闭标注邀请时原样返回 HTTP 409 和 `{"code":"CLOSED"}`，不分派。裁定职责可在关闭后补派。
 3. 冷启动或响应丢失均先 GET 原邀请。allocation 为 pending 时尚未接受，waiting 时显示待分派，assigned 时读取 assignments。多份时展示供选择，按 taskDocumentId 和分派 id 续接。不要用标题、列表顺序或仅凭 taskId 选第一份。已接受后无须再次验证群资格。撤回入口不撤销已接受的工作。撤销分派或参与资格后须重查。
 4. 创建者 GET /tasks/{task}/participants 查看确认者。POST /tasks/{task}/allocations 批量提交 items 和 participants，每项含原任务级 invitation、actor 和可选 kind。邀请的职责沿用至分派。微信端和电脑端均可 GET /tasks 查看已接受但未分派的任务，GET /assignments 读取有效分派列表。按 actions 控制保存、提交、比对和裁定入口。GET /notifications 取 taskId、invitationId、assignmentId，点击时重新请求对应资源，禁止从通知推导权限。
 5. versionId 是当前保存版，submittedVersionId 是本阶段正式提交版，空值表示未交。标识按原串回传，允许 `v:7`，路径段用 encodeURIComponent 编码一次。版本 ID 按 Unicode 码点计 1 到 200，拒绝控制字符、孤立代理项和会被 URL 规范化的独立 `.`、`..`。请求收到明确拒绝时保留原稿。提交结果未知时 GET /operations/{operationId}，未找到可用原操作号、原内容重发。重开后主动重交使用新操作号。关闭请求重试沿用原 epoch，过期事件冲突须刷新进度。

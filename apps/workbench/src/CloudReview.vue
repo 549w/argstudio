@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vModalFocus } from "./modalFocus";
 import { pendingDisputes, agreementText } from "./cloudRules";
 import { computed, onMounted, ref, watch } from "vue";
 import {
@@ -286,6 +287,7 @@ onMounted(refresh);
     <section
       class="dialog dialog-wide stack"
       role="dialog"
+      v-modal-focus="() => !busy && emit('close')"
       aria-modal="true"
       aria-label="工作流"
     >

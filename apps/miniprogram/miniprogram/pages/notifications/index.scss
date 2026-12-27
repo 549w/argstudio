@@ -6,6 +6,9 @@
 }
 
 .summary-action {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   padding: 10rpx 0 10rpx 20rpx;
   color: var(--arg-accent);
   font-size: 26rpx;
@@ -52,6 +55,7 @@
 }
 
 .notice-top {
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -77,16 +81,6 @@
   font-size: 26rpx;
   line-height: 1.5;
   word-break: break-word;
-}
-
-.notice-foot {
-  margin-top: 10rpx;
-}
-
-.notice-unread-tag {
-  color: var(--arg-accent);
-  font-size: 24rpx;
-  font-weight: 500;
 }
 
 .state-error {

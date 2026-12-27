@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import { useCloudWrite } from "./cloudWrite";
 import MemberPicker from "./MemberPicker.vue";
-import { roleLabel } from "./taskDisplay";
+import { roleLabel, kindLabels, participantStatuses } from "./taskDisplay";
 
 const props = defineProps<{
   token: string;
@@ -131,47 +131,64 @@ function participantName(actor: string) {
     people.value?.find((person) => person.actor === actor)?.display || "参与者"
   );
 }
+const labels = computed(() => kindLabels(props.items));
+const members = computed(() =>
+  participantStatuses(props.items, people.value ?? []),
+);
+onMounted(() => run(() => write.read(load)));
 </script>
 
 <template>
-  <details class="inset">
-    <summary>邀请与批量分派</summary>
-    <form class="stack" @submit.prevent="invite">
-      <h4>新邀请</h4>
-      <MemberPicker
-        v-model="actors"
-        :token="token"
-        @unauthorized="emit('unauthorized', $event)"
-      />
-      <label class="check"
-        ><input v-model="reviewer" type="checkbox" />邀请裁定人</label
-      >
-      <label class="check"
-        ><input
-          v-model="restricted"
-          type="checkbox"
-        />仅允许小程序私密入口分享</label
-      >
-      <p v-if="!actors.length" class="muted small">
-        不选择成员时创建可分享的群邀请。
-      </p>
-      <fieldset>
-        <legend>直接分派指定文书（留空时，接受后待分派）</legend>
-        <label v-for="(item, index) in items" :key="item.id" class="check"
-          ><input v-model="inviteItems" type="checkbox" :value="item.id" />文书
-          {{ index + 1 }}</label
-        >
-      </fieldset>
-      <button :disabled="busy || needsRead || uncertain">创建邀请</button>
-    </form>
-    <div class="stack">
-      <h4>已接受的参与者</h4>
-      <button :disabled="busy" @click="run(() => write.read(load))">
-        刷新参与者
-      </button>
+  <div class="stack">
+    <div v-if="members.length">
+      <div class="progress-entry" v-for="(member, i) in members" :key="i">
+        <strong>{{ member.name }}</strong><span>{{ member.role }}</span
+        ><span>{{ member.statusText }} {{ member.statusDetail }}</span>
+      </div>
+    </div>
+    <p class="muted" v-else-if="people">还没有人加入任务</p>
+    <button v-else-if="!busy" @click="run(() => write.read(load))">重试</button>
+    <details class="task-disclosure">
+      <summary>邀请成员</summary>
+      <form class="stack" @submit.prevent="invite">
+        <MemberPicker
+          v-model="actors"
+          :token="token"
+          @unauthorized="emit('unauthorized', $event)"
+        />
+        <details class="task-disclosure">
+          <summary>角色、分享限制与分派</summary>
+          <label class="check"
+            ><input v-model="reviewer" type="checkbox" />邀请裁定人</label
+          >
+          <label class="check"
+            ><input
+              v-model="restricted"
+              type="checkbox"
+            />仅通过微信私密卡片加入</label
+          >
+          <p v-if="!actors.length" class="muted small"></p>
+          <fieldset>
+            <legend>随邀请分派文书（可稍后分派）</legend>
+            <label v-for="(item, index) in items" :key="item.id" class="check"
+              ><input
+                v-model="inviteItems"
+                type="checkbox"
+                :value="item.id"
+              />{{ labels[index] }}</label
+            >
+          </fieldset>
+        </details>
+        <button class="primary" :disabled="busy || needsRead || uncertain">
+          {{ actors.length ? "邀请所选成员" : "创建群邀请" }}
+        </button>
+      </form>
+    </details>
+    <details class="task-disclosure" v-if="people?.length">
+      <summary>分派文书</summary>
       <form v-if="people?.length" class="stack" @submit.prevent="allocate">
         <fieldset>
-          <legend>选择待补派人员</legend>
+          <legend>选择参与者</legend>
           <label
             v-for="person in people"
             :key="person.invitation + ':' + person.actor"
@@ -197,7 +214,7 @@ function participantName(actor: string) {
               v-model="allocateItems"
               type="checkbox"
               :value="item.id"
-            />文书 {{ index + 1 }}</label
+            />{{ labels[index] }}</label
           >
         </fieldset>
         <button
@@ -209,36 +226,34 @@ function participantName(actor: string) {
             !allocateItems.length
           "
         >
-          确认批量补派
+          分派所选文书
         </button>
       </form>
-      <p v-else-if="people">暂无已接受的参与者。</p>
-      <template v-if="people?.length">
-        <label
-          >撤销任务访问<select
-            v-model="removing"
-            :disabled="busy || needsRead || uncertain"
-          >
-            <option value="">选择参与者</option>
-            <option
-              v-for="actor in [
-                ...new Set(people.map((person) => person.actor)),
-              ]"
-              :key="actor"
-              :value="actor"
-            >
-              {{ participantName(actor) }}
-            </option>
-          </select></label
+    </details>
+    <details class="task-disclosure" v-if="people?.length">
+      <summary>移除参与者</summary>
+      <label
+        >撤销任务访问<select
+          v-model="removing"
+          :disabled="busy || needsRead || uncertain"
         >
-        <div v-if="removing" class="inset stack">
-          <p>确认撤销此账号在当前任务的全部分派访问。</p>
-          <button :disabled="busy || needsRead || uncertain" @click="remove">
-            确认撤销参与权限
-          </button>
-        </div>
-      </template>
-    </div>
+          <option value="">选择参与者</option>
+          <option
+            v-for="actor in [...new Set(people.map((person) => person.actor))]"
+            :key="actor"
+            :value="actor"
+          >
+            {{ participantName(actor) }}
+          </option>
+        </select></label
+      >
+      <div v-if="removing" class="inset stack">
+        <p>确认撤销此账号在当前任务的全部分派访问。</p>
+        <button :disabled="busy || needsRead || uncertain" @click="remove">
+          确认撤销参与权限
+        </button>
+      </div>
+    </details>
     <p v-if="status" role="status">{{ status }}</p>
     <button
       v-if="uncertain && !needsRead"
@@ -248,5 +263,5 @@ function participantName(actor: string) {
       已核对邀请和分派
     </button>
     <p v-if="message" role="status">{{ message }}</p>
-  </details>
+  </div>
 </template>

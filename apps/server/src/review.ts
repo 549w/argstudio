@@ -304,7 +304,7 @@ export const review = [
       );
       if (cut) {
         await db.query(
-          "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=false,deadline=null where id=$2",
+          "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=coalesce(deadline<=clock_timestamp(),false) where id=$2",
           [result, c.id],
         );
         const copies = await db.query(

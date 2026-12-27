@@ -36,46 +36,32 @@
 
   <block wx:if="{{state === 'ready'}}">
     <view class="card profile-card fade-in">
-      <view class="card-pad profile-row">
-        <image wx:if="{{avatar}}" class="avatar avatar-lg avatar-img" src="{{avatar}}" mode="aspectFill" />
-        <view wx:else class="avatar avatar-lg">{{initial}}</view>
-        <view class="grow">
-          <view class="t-title">{{displayName}}</view>
-          <view class="profile-actions-row">
-            <text class="t-meta">已通过微信登录</text>
-            <view wx:if="{{!editing}}" class="link-action" bind:tap="startEdit">编辑资料</view>
-          </view>
-        </view>
-      </view>
-      <view wx:if="{{editing}}" class="card-pad edit-panel fade-in">
-        <view class="edit-field">
-          <view class="t-meta edit-label">显示名称</view>
-          <input
-            class="edit-input"
-            value="{{editName}}"
-            maxlength="40"
-            placeholder="设置显示名称"
-            bindinput="onNameInput"
-          />
-        </view>
-        <view class="edit-avatar-actions">
-          <view class="link-action" bind:tap="chooseAvatar">更换头像</view>
-          <view wx:if="{{editAvatar}}" class="link-action link-action-danger" bind:tap="removeAvatar">移除头像</view>
-        </view>
-        <view class="t-meta">头像支持 PNG、JPEG、WebP，不超过 256 KB。</view>
-        <view class="edit-error" wx:if="{{profileError}}">{{profileError}}</view>
-        <view class="actions-row edit-actions">
-          <t-button size="small" theme="primary" loading="{{saving}}" disabled="{{saving}}" bind:tap="saveProfile">
-            保存资料
-          </t-button>
-          <t-button size="small" variant="outline" disabled="{{saving}}" bind:tap="cancelEdit">取消</t-button>
-        </view>
-      </view>
-      <view wx:if="{{profileNotice}}" class="profile-notice">{{profileNotice}}</view>
-    </view>
-
+<view wx:if="{{needsIdentity && !skip}}" class="card-pad edit-panel">
+<view class="t-title">使用微信头像和昵称</view>
+<view class="t-sub">让协作成员认出你，也会显示在电脑端。</view>
+<button open-type="chooseAvatar" bindchooseavatar="acceptWechatAvatar" class="wechat-avatar" disabled="{{saving}}">
+<image wx:if="{{editAvatar}}" class="avatar avatar-lg" src="{{editAvatar}}" mode="aspectFill"/>
+<text wx:else>选择微信头像</text></button>
+<input type="nickname" class="edit-input" maxlength="40" placeholder="使用微信昵称" value="{{editName}}" bindinput="onNameInput" bindblur="onNameInput" disabled="{{saving}}"/>
+<view wx:if="{{profileError}}" class="edit-error">{{profileError}}</view>
+<view class="actions-row"><t-button loading="{{saving}}" disabled="{{saving}}" theme="primary" bind:tap="confirmIdentity">使用微信身份</t-button>
+<t-button variant="text" disabled="{{saving}}" bind:tap="skipIdentity">暂时跳过</t-button></view></view>
+<view class="card-pad profile-row">
+<image wx:if="{{avatar}}" class="avatar avatar-lg avatar-img" src="{{avatar}}" mode="aspectFill"/>
+<view wx:else class="avatar avatar-lg">{{initial}}</view>
+<view class="grow t-title">{{displayName}}</view>
+        <t-button class="action-btn"
+          size="small"
+          variant="outline"
+          loading="{{loggingOut}}"
+          disabled="{{loggingOut || saving}}"
+          bind:tap="logout"
+        >
+          退出登录
+        </t-button>
+</view></view>
     <view class="card menu-card">
-      <view class="menu-row menu-row-static" bind:tap="toggleDeviceHelp">
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="menu-row menu-row-static" bind:tap="toggleDeviceHelp">
         <image class="icon" src="/assets/icons/desktop.svg" />
         <view class="grow">
           <view class="menu-title">电脑端登录</view>
@@ -103,29 +89,12 @@
     </view>
 
     <view class="card menu-card">
-      <view class="menu-row" bind:tap="openAbout">
+      <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80" class="menu-row" bind:tap="openAbout">
         <image class="icon" src="/assets/icons/info.svg" />
         <view class="grow menu-title">关于 ARG</view>
         <image class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
       </view>
     </view>
 
-    <view class="card account-card">
-      <view class="card-pad account-row">
-        <view class="grow">
-          <view class="menu-title">账号信息</view>
-          <view class="t-meta">{{displayName}} · 微信登录</view>
-        </view>
-        <t-button class="action-btn"
-          size="small"
-          variant="outline"
-          loading="{{loggingOut}}"
-          disabled="{{loggingOut}}"
-          bind:tap="logout"
-        >
-          退出登录
-        </t-button>
-      </view>
-    </view>
   </block>
 </view>

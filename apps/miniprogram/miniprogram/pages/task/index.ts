@@ -1,4 +1,5 @@
 import {
+  createOpenInvitation,
   listAssignments,
   listDocuments,
   listMyTasks,
@@ -651,7 +652,55 @@ Page({
   retry() {
     void this.load();
   },
-  openShare() {
+  onShareAppMessage(event?: {
+    from?: string;
+    target?: { dataset?: { kind?: string } };
+  }) {
+    const fallback = {
+      title: "ARG",
+      path: "/pages/index/index",
+      imageUrl: "/assets/share-cover.png",
+    };
+    const task = this.data.taskIdInternal,
+      token = client.getToken();
+    const active = () =>
+      this.data.state === "ready" &&
+      this.data.viewRole === "creator" &&
+      task === this.data.taskIdInternal &&
+      token === client.getToken();
+    if (
+      event?.from !== "button" ||
+      event.target?.dataset?.kind !== "invite" ||
+      !token ||
+      !task ||
+      !active()
+    )
+      return fallback;
+    const promise = createOpenInvitation(client, task)
+      .then((i) => {
+        if (
+          !active() ||
+          !i.id ||
+          i.task !== task ||
+          i.actor ||
+          i.item ||
+          i.restricted ||
+          (i.role !== "annotator" && i.role !== "student")
+        )
+          return fallback;
+        return {
+          ...fallback,
+          title: "ARG 任务邀请",
+          path: "/pages/invitation/index?id=" + encodeURIComponent(i.id),
+        };
+      })
+      .catch(() => {
+        if (active()) showToast("邀请生成失败，请重试");
+        return fallback;
+      });
+    return { ...fallback, promise };
+  },
+  openPrivateShare() {
     const id = this.data.taskIdInternal as string;
     if (!id) return;
     navigateToPage(
