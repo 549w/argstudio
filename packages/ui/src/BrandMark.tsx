@@ -22,7 +22,7 @@ export function BrandMark({
       className={className ? `brand-glyph ${className}` : "brand-glyph"}
       width={size}
       height={size}
-      viewBox="0 0 144 144"
+      viewBox="34 32 66 80"
       fill="currentColor"
       aria-hidden="true"
     >

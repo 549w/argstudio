@@ -90,7 +90,7 @@ export function Sidebar({
           title="ARG · 法律论证工作台"
           onClick={onBrand}
         >
-          {collapsed ? <BrandMark size={26} /> : <BrandWordmark />}
+          {collapsed ? <BrandMark size={20} /> : <BrandWordmark />}
         </button>
       </div>
       <div
