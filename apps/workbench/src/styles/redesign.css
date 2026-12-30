@@ -307,3 +307,311 @@ button.wechat-login:disabled {
   margin: 0;
   flex: 0 0 auto;
 }
+
+/* Overview welcome page */
+.welcome-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: grid;
+  gap: 20px;
+}
+
+.welcome-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  grid-template-areas:
+    "start recent"
+    "guide tasks";
+  gap: 24px 32px;
+  align-items: start;
+}
+
+.welcome-start {
+  grid-area: start;
+}
+.welcome-recent {
+  grid-area: recent;
+}
+.welcome-tasks {
+  grid-area: tasks;
+}
+.welcome-guide {
+  grid-area: guide;
+}
+
+.welcome-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.welcome-section > h2,
+.welcome-section .section-heading h2 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: 0.02em;
+}
+
+.welcome-actions {
+  display: grid;
+  gap: 2px;
+}
+
+.welcome-actions button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+}
+
+.welcome-actions button:hover,
+.welcome-actions button:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
+.welcome-action-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-2);
+}
+
+.welcome-actions button > span:last-child {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.welcome-actions strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.welcome-actions small {
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.welcome-page .resource-row {
+  width: 100%;
+}
+
+.welcome-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.welcome-task:hover,
+.welcome-task:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--border);
+  outline: none;
+}
+
+.welcome-task.completed {
+  opacity: 0.78;
+}
+
+.welcome-task-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.welcome-task-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.welcome-task-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.welcome-task-state {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.welcome-task-state.success {
+  color: var(--success);
+}
+
+.welcome-task-state.muted {
+  color: var(--text-3);
+}
+
+.welcome-task-work {
+  font-weight: 600;
+}
+
+.welcome-task-work.tone-warning {
+  color: var(--warning);
+}
+
+.welcome-task-work.tone-success {
+  color: var(--success);
+}
+
+.welcome-task-next {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.welcome-guide .resource-row {
+  border: 1px solid var(--border);
+  background: #fff;
+}
+
+@media (max-width: 860px) {
+  .welcome-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "start"
+      "recent"
+      "tasks"
+      "guide";
+  }
+}
+
+/* MCP onboarding */
+.mcp-guide-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.mcp-guide-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.mcp-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.mcp-status-dot.ok {
+  background: var(--success);
+}
+
+.mcp-status-dot.unavailable {
+  background: var(--warning);
+}
+
+.mcp-endpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-paper);
+}
+
+.mcp-endpoint code,
+.mcp-config code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.mcp-endpoint code {
+  overflow-wrap: anywhere;
+}
+
+.mcp-clients {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mcp-clients button {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.mcp-clients button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.mcp-clients button.active {
+  background: var(--accent-soft);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mcp-config {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.mcp-note {
+  margin: 0;
+}
+
+.mcp-guide-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}

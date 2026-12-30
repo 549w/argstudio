@@ -25,6 +25,7 @@ export type WorkbenchDialog =
   | "submit"
   | "archive"
   | "metadata"
+  | "mcp"
   | "logout-confirm"
   | null;
 

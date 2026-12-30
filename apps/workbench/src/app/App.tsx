@@ -44,6 +44,7 @@ import { TaskCreateDialog } from "../features/tasks/TaskCreateDialog";
 import { TaskPage } from "../features/tasks/TaskPage";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { ProfilePage } from "../features/settings/ProfilePage";
+import { McpGuide } from "../features/settings/McpGuide";
 import { LandingPage } from "./LandingPage";
 import { TrialShell } from "./TrialShell";
 import { LoginDialog } from "./LoginDialog";
@@ -194,8 +195,18 @@ export function App() {
         .toLocaleLowerCase()
         .includes(query.trim().toLocaleLowerCase()),
   );
+  const recentOrder = workbench.recentOpened.value;
   const recent = [...cloudDocuments]
-    .sort((a, b) => b.updated - a.updated)
+    .sort((a, b) => {
+      const left = recentOrder.indexOf(a.id);
+      const right = recentOrder.indexOf(b.id);
+      if (left >= 0 || right >= 0) {
+        if (left < 0) return 1;
+        if (right < 0) return -1;
+        return left - right;
+      }
+      return b.updated - a.updated;
+    })
     .slice(0, 5);
   const activeTeaching = Boolean(
     cloudTasks.find(({ id }) => id === active?.assignment?.taskId)?.teaching,
@@ -489,6 +500,11 @@ export function App() {
   function chooseImportFiles() {
     setDialog(null);
     fileInput.current?.click();
+  }
+
+  function importDocuments() {
+    if (!requireLogin({ mode: "document" })) return;
+    chooseImportFiles();
   }
 
   function openPasteDialog() {
@@ -1603,6 +1619,15 @@ export function App() {
         onClose={closeDialog}
         onSubmit={() => void archive()}
       />
+    ) : dialog === "mcp" ? (
+      <McpGuide
+        token={token ?? ""}
+        onClose={closeDialog}
+        onManageConnections={() => {
+          setDialog(null);
+          go("me");
+        }}
+      />
     ) : dialog === "logout-confirm" ? (
       <LogoutConfirmDialog
         busy={requestBusy}
@@ -2304,9 +2329,28 @@ export function App() {
             <div className="page-content">
               {page === "welcome" ? (
                 <WelcomePage
+                  token={token ?? ""}
                   recent={recent}
+                  tasks={cloudTasks}
+                  assignments={assignments}
                   onOpen={openDoc}
                   onGoLibrary={() => go("library")}
+                  onGoTasks={goTasks}
+                  onPaste={openPasteDialog}
+                  onImport={importDocuments}
+                  onCreateResearch={() =>
+                    requestCreateTask({ type: "research" })
+                  }
+                  onCreateTeaching={() =>
+                    requestCreateTask({ type: "teaching" })
+                  }
+                  onOpenAssignment={openTaskAssignment}
+                  onOpenManagedTask={(task) => {
+                    setTaskView("created");
+                    setPage("tasks");
+                    openTaskDetail(task);
+                  }}
+                  onOpenMcpGuide={() => setDialog("mcp")}
                 />
               ) : null}
               {page === "library" ? (

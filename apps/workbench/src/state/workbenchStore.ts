@@ -80,6 +80,7 @@ export function createWorkbenchStore() {
   const assignments = ref<Assignment[]>([]);
   const cloudTasks = ref<ApiResult<"myTasks">>([]);
   const pendingInvites = ref<ApiResult<"pendingInvitations">>([]);
+  const recentOpened = ref<string[]>([]);
   const histories = reactive(new Map<string, History>());
   const notice = ref("");
   const recordingFailures = reactive(new Map<string, string>());
@@ -268,9 +269,47 @@ export function createWorkbenchStore() {
     });
   }
 
+  function recentStorageKey(account: string) {
+    return "arg.recent-opened." + account;
+  }
+
+  function readRecentOpened(account: string) {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(recentStorageKey(account)) ?? "[]",
+      );
+      return Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function recordRecentOpened(id: string) {
+    const account = owner.value;
+    if (!account) return;
+    const entry = library.value.find((item) => item.id === id);
+    if (!entry?.cloud || entry.assignment || entry.sample) return;
+    const next = [
+      id,
+      ...recentOpened.value.filter((item) => item !== id),
+    ].slice(0, 12);
+    recentOpened.value = next;
+    try {
+      localStorage.setItem(
+        recentStorageKey(account),
+        JSON.stringify(next),
+      );
+    } catch {
+      /* Recent history is a convenience; ignore storage failures. */
+    }
+  }
+
   function open(id: string) {
     if (!tabs.value.includes(id)) tabs.value.push(id);
     activeId.value = id;
+    recordRecentOpened(id);
     const entry = library.value.find((item) => item.id === id);
     if (entry && isCloudEntry(entry)) return ensureEditLock(entry);
     return Promise.resolve(true);
@@ -1398,6 +1437,7 @@ export function createWorkbenchStore() {
     releaseAllEditLocks();
     editLocks.clear();
     owner.value = me.id;
+    recentOpened.value = readRecentOpened(me.id);
     identity.value = me;
     token.value = credential;
     sessionExpired.value = false;
@@ -1491,6 +1531,7 @@ export function createWorkbenchStore() {
     assignments.value = [];
     cloudTasks.value = [];
     pendingInvites.value = [];
+    recentOpened.value = [];
     library.value = [];
     tabs.value = [];
     activeId.value = null;
@@ -2330,6 +2371,7 @@ export function createWorkbenchStore() {
     assignments,
     cloudTasks,
     pendingInvites,
+    recentOpened,
     active,
     history,
     saveStatus,
