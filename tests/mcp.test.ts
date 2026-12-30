@@ -2805,7 +2805,7 @@ pg(
 
     // Another independently authorized app is unaffected.
     const bTools = await listedTools(server.url, appB.access);
-    expect(bTools).toHaveLength(43);
+    expect(bTools).toHaveLength(50);
     expect(bTools).toContain("create_document");
     const bCreated = await callTool(
       server.url,
@@ -2854,7 +2854,7 @@ pg(
         })
       ).status,
     ).toBe(400);
-    expect(await listedTools(server.url, appB.access)).toHaveLength(43);
+    expect(await listedTools(server.url, appB.access)).toHaveLength(50);
   },
   90000,
 );
@@ -3924,6 +3924,563 @@ pg(
       { assignment: reviewerCopy.id },
     );
     expect(deniedUnrelated.body.structuredContent?.error).toBeTruthy();
+  },
+  90000,
+);
+
+pg(
+  "MCP end-to-end research workflow covers editing source/metadata, cutting comparison, unified cut, annotation, review, human-confirmed finalization, final export and permissions",
+  async () => {
+    const server = await setup();
+    onTestFinished(server.close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    await prepareWechatAccounts(server.pool, {}, server.url);
+    const client = await registerClient(
+      server.url,
+      "http://127.0.0.1:9972/cb-research",
+      "科研全流程应用",
+    );
+    const teacherApp = await authorize(server.url, client, "mp-teacher");
+    const otherApp = await authorize(server.url, client, "mp-other");
+    const demoApp = await authorize(server.url, client, "mp-demo-student");
+    const reviewerApp = await authorize(server.url, client, "mp-reviewer");
+    const unrelatedApp = await authorize(server.url, client, "mp-unrelated");
+    const run = async (access: string, name: string, args: unknown = {}) => {
+      const result = await callTool(server.url, access, name, args);
+      return result.body.structuredContent as Record<string, any>;
+    };
+    const approve = async (actor: string, confirmationId: string) => {
+      const result = await sessionCall(
+        server.url,
+        "/me/confirmations/" + confirmationId,
+        { token: "mp-" + actor, body: { decision: "approve" } },
+      );
+      expect(result.status).toBe("applied");
+      return result.result as Record<string, any>;
+    };
+
+    // Scenario 1: create document, propositions, nested relation, metadata
+    // and source revision, diagnose and export verified content.
+    const created = await run(teacherApp.access, "create_document", {
+      operationId: "research-doc-1",
+      title: "MCP 科研原文",
+      text: "甲向乙支付货款。乙方应当履行义务。丙承担保证责任。",
+    });
+    const library = created.documentId as string;
+    const firstVersion = created.versionId as string;
+    const editPreview = await run(teacherApp.access, "preview_document_edits", {
+      library,
+      operations: [
+        {
+          op: "update_metadata",
+          metadata: { caseNumber: "MCP-2026-001", court: "测试法院" },
+        },
+        {
+          op: "revise_source",
+          text: "甲向乙支付货款。乙方应当履行义务。丙承担保证责任。",
+        },
+        { op: "add_annotation", id: "a1", span: [0, 8], label: "GM-L" },
+        { op: "add_annotation", id: "a2", span: [8, 17], label: "SM" },
+        { op: "add_annotation", id: "a3", span: [17, 25], label: "SM" },
+        { op: "add_relation", id: "r1", kind: "S", args: ["a2", "a1"] },
+        { op: "add_relation", id: "r2", kind: "S", args: ["a3", "a2"] },
+      ],
+    });
+    expect(editPreview.valid).toBe(true);
+    expect(editPreview.summary.metadataChanged).toBe(true);
+    const editApplied = await run(teacherApp.access, "apply_document_edits", {
+      previewId: editPreview.previewId,
+      operationId: "research-edit-1",
+    });
+    expect(editApplied.applied).toBe(true);
+    const editedVersion = editApplied.resultVersion as string;
+    expect(editedVersion).not.toBe(firstVersion);
+    const editedDoc = await run(teacherApp.access, "get_document", {
+      library,
+    });
+    expect(editedDoc.document.metadata).toMatchObject({
+      caseNumber: "MCP-2026-001",
+      court: "测试法院",
+      kind: "原始判决书",
+    });
+    expect(editedDoc.document.annotations).toHaveLength(3);
+    expect(editedDoc.document.relations).toHaveLength(2);
+    const diagnosed = await run(teacherApp.access, "diagnose_document", {
+      library,
+    });
+    expect(diagnosed.valid).toBe(true);
+    const exported = await run(teacherApp.access, "export_document", {
+      library,
+      version: editedVersion,
+      name: "mcp-library-export",
+      format: "json",
+    });
+    expect(exported.state).toBe("ready");
+    const downloaded = await run(teacherApp.access, "download_export", {
+      jobId: exported.jobId,
+    });
+    const exportedDoc = JSON.parse(
+      Buffer.from(downloaded.base64 as string, "base64").toString("utf8"),
+    );
+    expect(exportedDoc.metadata.caseNumber).toBe("MCP-2026-001");
+    expect(exportedDoc.annotations).toHaveLength(3);
+    expect(exportedDoc.relations.map((r: { id: string }) => r.id)).toEqual([
+      "r1",
+      "r2",
+    ]);
+
+    // Scenario 2: research task created by MCP, document added, invitation
+    // confirmed by teacher, members accept and receive own copies.
+    const taskRequest = await run(teacherApp.access, "create_task", {
+      operationId: "research-task-1",
+      title: "MCP 科研全流程",
+      type: "research",
+      workflow: true,
+      materials: [{ library, version: editedVersion }],
+    });
+    expect(taskRequest.status).toBe("confirmation_required");
+    const createdTask = await approve(
+      "teacher",
+      taskRequest.confirmationId as string,
+    );
+    const taskId = createdTask.id as string;
+    const item = createdTask.items[0] as string;
+    expect(taskId).toBeTruthy();
+    expect(item).toBeTruthy();
+    const statusAfterCreate = await run(
+      teacherApp.access,
+      "get_confirmation_status",
+      { operationId: "research-task-1" },
+    );
+    expect(statusAfterCreate.status).toBe("applied");
+
+    const secondDoc = await run(teacherApp.access, "create_document", {
+      operationId: "research-doc-2",
+      title: "MCP 追加文书",
+      text: "追加的第二份文书。",
+    });
+    const added = await run(teacherApp.access, "add_task_document", {
+      task: taskId,
+      library: secondDoc.documentId,
+      version: secondDoc.versionId,
+    });
+    expect(typeof added.id).toBe("string");
+
+    const inviteRequest = await run(teacherApp.access, "invite_participants", {
+      operationId: "research-invite-1",
+      task: taskId,
+      items: [item],
+      targets: [
+        { actor: "other", duty: "annotator" },
+        { actor: "demo-student", duty: "annotator" },
+        { actor: "reviewer", duty: "reviewer" },
+      ],
+    });
+    expect(inviteRequest.status).toBe("confirmation_required");
+    const inviteResult = await approve(
+      "teacher",
+      inviteRequest.confirmationId as string,
+    );
+    const invitations = inviteResult.invitations as Array<{
+      id: string;
+      actor: string;
+    }>;
+    expect(invitations).toHaveLength(3);
+    const inviteFor = (actor: string) =>
+      invitations.find((row) => row.actor === actor)!.id;
+    const acceptedOther = await run(otherApp.access, "respond_invitation", {
+      invitation: inviteFor("other"),
+      decision: "accept",
+    });
+    const acceptedDemo = await run(demoApp.access, "respond_invitation", {
+      invitation: inviteFor("demo-student"),
+      decision: "accept",
+    });
+    const acceptedReviewer = await run(
+      reviewerApp.access,
+      "respond_invitation",
+      {
+        invitation: inviteFor("reviewer"),
+        decision: "accept",
+      },
+    );
+    const otherAssignment = acceptedOther.assignments[0].id as string;
+    const demoAssignment = acceptedDemo.assignments[0].id as string;
+    const reviewerAssignment = acceptedReviewer.assignments[0].id as string;
+    expect(otherAssignment).not.toBe(demoAssignment);
+
+    // Scenario 3: independent cutting, comparison, review comment and
+    // unified cut through human ARG confirmation.
+    const otherDoc = await run(otherApp.access, "get_document", {
+      assignment: otherAssignment,
+    });
+    const otherCutPreview = await run(
+      otherApp.access,
+      "preview_document_edits",
+      {
+        assignment: otherAssignment,
+        baseVersion: otherDoc.document.versionId,
+        operations: [
+          { op: "add_annotation", id: "o1", span: [0, 8], label: null },
+          { op: "add_annotation", id: "o2", span: [8, 17], label: null },
+        ],
+      },
+    );
+    const otherCutApplied = await run(otherApp.access, "apply_document_edits", {
+      previewId: otherCutPreview.previewId,
+      operationId: "other-cut-edit",
+    });
+    const otherCutSubmitted = await run(otherApp.access, "submit_assignment", {
+      assignment: otherAssignment,
+      versionId: otherCutApplied.resultVersion,
+      operationId: "other-cut-submit",
+    });
+    const demoDoc = await run(demoApp.access, "get_document", {
+      assignment: demoAssignment,
+    });
+    const demoCutPreview = await run(demoApp.access, "preview_document_edits", {
+      assignment: demoAssignment,
+      baseVersion: demoDoc.document.versionId,
+      operations: [
+        { op: "add_annotation", id: "d1", span: [0, 8], label: null },
+        { op: "add_annotation", id: "d2", span: [8, 17], label: null },
+      ],
+    });
+    const demoCutApplied = await run(demoApp.access, "apply_document_edits", {
+      previewId: demoCutPreview.previewId,
+      operationId: "demo-cut-edit",
+    });
+    await run(demoApp.access, "submit_assignment", {
+      assignment: demoAssignment,
+      versionId: demoCutApplied.resultVersion,
+      operationId: "demo-cut-submit",
+    });
+    const reviewerDoc = await run(reviewerApp.access, "get_document", {
+      assignment: reviewerAssignment,
+    });
+    const reviewerCutPreview = await run(
+      reviewerApp.access,
+      "preview_document_edits",
+      {
+        assignment: reviewerAssignment,
+        baseVersion: reviewerDoc.document.versionId,
+        operations: [
+          { op: "add_annotation", id: "cut-1", span: [0, 8], label: null },
+          { op: "add_annotation", id: "cut-2", span: [8, 17], label: null },
+        ],
+      },
+    );
+    const reviewerCutApplied = await run(
+      reviewerApp.access,
+      "apply_document_edits",
+      {
+        previewId: reviewerCutPreview.previewId,
+        operationId: "reviewer-cut-edit",
+      },
+    );
+    const workflowBeforeCut = await run(
+      otherApp.access,
+      "get_assignment_workflow",
+      { assignment: otherAssignment },
+    );
+    expect(workflowBeforeCut).toMatchObject({
+      workflow: true,
+      stage: "cut",
+    });
+    const reviewSource = await run(reviewerApp.access, "get_review_source", {
+      assignment: reviewerAssignment,
+      submission: otherCutSubmitted.id,
+    });
+    expect(reviewSource.body.annotations).toHaveLength(2);
+    const cutComparison = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerAssignment,
+    });
+    expect(cutComparison).toMatchObject({ stage: "cut", ready: true });
+    expect(cutComparison.rows).toHaveLength(2);
+    const cutTargets = (cutComparison.rows as { id: string }[])
+      .map((row) => row.id)
+      .sort();
+    expect(cutComparison.agreement).toHaveLength(1);
+    // Permission check: annotator cannot decide.
+    const deniedDecision = await callTool(
+      server.url,
+      otherApp.access,
+      "decide_case",
+      {
+        operationId: "denied-decision",
+        assignment: otherAssignment,
+        epoch: cutComparison.epoch,
+        targets: cutTargets,
+        expectedFinal: cutComparison.current,
+        version: otherCutApplied.resultVersion,
+        reason: "越权定稿",
+      },
+    );
+    expect(deniedDecision.body.isError).toBe(true);
+    const cutDecisionRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "unified-cut-1",
+      assignment: reviewerAssignment,
+      epoch: cutComparison.epoch,
+      targets: cutTargets,
+      expectedFinal: cutComparison.current,
+      version: reviewerCutApplied.resultVersion,
+      reason: "统一切割边界",
+    });
+    expect(cutDecisionRequest.status).toBe("confirmation_required");
+    expect(cutDecisionRequest.summary.heading).toContain("统一切割");
+    expect(
+      (
+        await run(reviewerApp.access, "get_comparison", {
+          assignment: reviewerAssignment,
+        })
+      ).decisions,
+    ).toHaveLength(0);
+    const cutApproved = await approve(
+      "reviewer",
+      cutDecisionRequest.confirmationId as string,
+    );
+    expect(cutApproved.result.versionId).toBeTruthy();
+    const cutStatus = await run(reviewerApp.access, "get_confirmation_status", {
+      operationId: "unified-cut-1",
+    });
+    expect(cutStatus).toMatchObject({
+      status: "applied",
+      action: "decide_case",
+    });
+    expect(cutStatus.result.id).toBe(cutApproved.id);
+    // Replaying the same operation is idempotent and never creates another decision.
+    const replayedCut = await run(reviewerApp.access, "decide_case", {
+      operationId: "unified-cut-1",
+      assignment: reviewerAssignment,
+      epoch: cutComparison.epoch,
+      targets: cutTargets,
+      expectedFinal: cutComparison.current,
+      version: reviewerCutApplied.resultVersion,
+      reason: "统一切割边界",
+    });
+    expect(replayedCut).toMatchObject({ status: "applied", replayed: true });
+    const afterCutWorkflow = await run(
+      otherApp.access,
+      "get_assignment_workflow",
+      { assignment: otherAssignment },
+    );
+    expect(afterCutWorkflow.stage).toBe("annotation");
+    expect(afterCutWorkflow.alignedVersion).toBe(cutApproved.result.versionId);
+
+    // Annotation stage: annotators edit the aligned cut version and submit;
+    // reviewer edits own adjudication draft, records a dispute and resolves it.
+    const annotate = async (
+      appAccess: string,
+      assignment: string,
+      idSuffix: string,
+    ) => {
+      const opened = await run(appAccess, "get_document", { assignment });
+      expect(opened.document.annotations).toHaveLength(2);
+      const preview = await run(appAccess, "preview_document_edits", {
+        assignment,
+        baseVersion: opened.document.versionId,
+        operations: [
+          {
+            op: "update_annotation",
+            id: opened.document.annotations[0].id,
+            label: "GM-L",
+          },
+          {
+            op: "update_annotation",
+            id: opened.document.annotations[1].id,
+            label: "SM",
+          },
+          {
+            op: "add_relation",
+            id: `r-${idSuffix}`,
+            kind: "S",
+            args: [
+              opened.document.annotations[1].id,
+              opened.document.annotations[0].id,
+            ],
+          },
+        ],
+      });
+      expect(preview.valid).toBe(true);
+      const applied = await run(appAccess, "apply_document_edits", {
+        previewId: preview.previewId,
+        operationId: `annotate-${idSuffix}`,
+      });
+      const submitted = await run(appAccess, "submit_assignment", {
+        assignment,
+        versionId: applied.resultVersion,
+        operationId: `submit-${idSuffix}`,
+      });
+      return {
+        version: applied.resultVersion as string,
+        submission: submitted.id as string,
+      };
+    };
+    const otherAnnotated = await annotate(
+      otherApp.access,
+      otherAssignment,
+      "other",
+    );
+    const demoAnnotated = await annotate(
+      demoApp.access,
+      demoAssignment,
+      "demo",
+    );
+
+    const reviewerOpen = await run(reviewerApp.access, "get_document", {
+      assignment: reviewerAssignment,
+    });
+    const reviewerFinalPreview = await run(
+      reviewerApp.access,
+      "preview_document_edits",
+      {
+        assignment: reviewerAssignment,
+        baseVersion: reviewerOpen.document.versionId,
+        operations: [
+          {
+            op: "update_annotation",
+            id: reviewerOpen.document.annotations[0].id,
+            label: "GM-L",
+          },
+          {
+            op: "update_annotation",
+            id: reviewerOpen.document.annotations[1].id,
+            label: "SM",
+          },
+          {
+            op: "add_relation",
+            id: "r-reviewer",
+            kind: "S",
+            args: [
+              reviewerOpen.document.annotations[1].id,
+              reviewerOpen.document.annotations[0].id,
+            ],
+          },
+        ],
+      },
+    );
+    expect(reviewerFinalPreview.valid).toBe(true);
+    const reviewerFinalApplied = await run(
+      reviewerApp.access,
+      "apply_document_edits",
+      {
+        previewId: reviewerFinalPreview.previewId,
+        operationId: "reviewer-annotate-1",
+      },
+    );
+    const reviewerFinalVersion = reviewerFinalApplied.resultVersion as string;
+    const finalComparison = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerAssignment,
+    });
+    expect(finalComparison.stage).toBe("annotation");
+    expect(finalComparison.rows).toHaveLength(2);
+    const finalTargets = (finalComparison.rows as { id: string }[])
+      .map((row) => row.id)
+      .sort();
+    const dispute = await run(reviewerApp.access, "record_case_review", {
+      assignment: reviewerAssignment,
+      category: "label",
+      reason: "标签存在分歧",
+      targets: finalTargets,
+      outcome: "disputed",
+    });
+    const resolved = await run(reviewerApp.access, "record_case_review", {
+      assignment: reviewerAssignment,
+      category: "label",
+      reason: "已核对一致",
+      targets: finalTargets,
+      outcome: "resolved",
+      resolves: dispute.id,
+    });
+    expect(resolved.id).toBeTruthy();
+    const finalWithNotes = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerAssignment,
+    });
+    expect(finalWithNotes.notes.length).toBeGreaterThanOrEqual(2);
+
+    // Scenario 4: formal finalization requires explicit reviewer confirmation
+    // in ARG, then final result and export are readable and complete.
+    const finalRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "final-decision-1",
+      assignment: reviewerAssignment,
+      epoch: finalComparison.epoch,
+      targets: finalTargets,
+      expectedFinal: finalComparison.current,
+      version: reviewerFinalVersion,
+      reason: "人工确认定稿",
+    });
+    expect(finalRequest.status).toBe("confirmation_required");
+    expect(finalRequest.summary.heading).toContain("正式定稿");
+    const beforeFinal = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerAssignment,
+    });
+    expect(beforeFinal.current).toBeNull();
+    const finalApproved = await approve(
+      "reviewer",
+      finalRequest.confirmationId as string,
+    );
+    expect(finalApproved.result.annotations).toHaveLength(2);
+    const caseFinalBeforeExport = await run(
+      teacherApp.access,
+      "get_case_final",
+      { item },
+    );
+    expect(caseFinalBeforeExport).toMatchObject({
+      final: { id: finalApproved.id, reviewer: "reviewer" },
+      exported: false,
+    });
+    expect(caseFinalBeforeExport.result.annotations[0].label).toBe("GM-L");
+    const annotatorFinal = await run(otherApp.access, "get_assignment_final", {
+      assignment: otherAssignment,
+    });
+    expect(annotatorFinal.result.annotations).toHaveLength(2);
+    expect(annotatorFinal.differences).not.toBeNull();
+    const finalExport = await run(teacherApp.access, "export_case_result", {
+      item,
+      name: "mcp-final-result",
+      format: "json",
+    });
+    expect(finalExport.state).toBe("ready");
+    const finalDownload = await run(teacherApp.access, "download_export", {
+      jobId: finalExport.jobId,
+    });
+    const finalExportDoc = JSON.parse(
+      Buffer.from(finalDownload.base64 as string, "base64").toString("utf8"),
+    );
+    expect(finalExportDoc.annotations).toHaveLength(2);
+    expect(finalExportDoc.relations).toHaveLength(1);
+    const caseFinalAfterExport = await run(
+      teacherApp.access,
+      "get_case_final",
+      { item },
+    );
+    expect(caseFinalAfterExport.exported).toBe(true);
+    expect(caseFinalAfterExport.exportedFinal).toBe(finalApproved.id);
+    const exports = await run(teacherApp.access, "list_exports");
+    expect(
+      exports.exports.some(
+        (row: { id: string; state: string }) =>
+          row.id === finalExport.jobId && row.state === "ready",
+      ),
+    ).toBe(true);
+    // Unrelated and underprivileged accounts cannot read final data or decide.
+    const deniedFinal = await callTool(
+      server.url,
+      unrelatedApp.access,
+      "get_case_final",
+      { item },
+    );
+    expect(deniedFinal.body.isError).toBe(true);
+    const deniedSource = await callTool(
+      server.url,
+      otherApp.access,
+      "get_review_source",
+      { assignment: reviewerAssignment, submission: otherAnnotated.submission },
+    );
+    expect(deniedSource.body.isError).toBe(true);
+    expect(otherAnnotated.submission).not.toBe(demoAnnotated.submission);
+    expect(cutApproved.result.versionId).not.toBe(finalApproved.id);
   },
   90000,
 );

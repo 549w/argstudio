@@ -20,6 +20,7 @@ import {
   gradeSubmission,
   releaseLessonFeedback,
 } from "./teaching.ts";
+import { decideCase, decisionInput, prepareDecision } from "./review.ts";
 import { publishable } from "./validation.ts";
 import type { TeachingPolicy } from "@arg/domain";
 
@@ -592,6 +593,112 @@ const gradeExecutor: Executor<Payload> = async (db, actor, payload) => {
   );
 };
 
+async function decisionDisplays(db: Db, actors: string[]) {
+  if (!actors.length) return new Map<string, string>();
+  const rows = (
+    await db.query<{ id: string; display: string }>(
+      "select id,display from people where id=any($1::text[]) for share",
+      [actors],
+    )
+  ).rows;
+  return new Map(rows.map((row) => [row.id, row.display]));
+}
+
+function decisionPayload(payload: Payload) {
+  return decisionInput.parse({
+    epoch: payload.epoch,
+    targets: payload.targets,
+    expectedFinal: payload.expectedFinal ?? null,
+    version: payload.version,
+    reason: payload.reason,
+  });
+}
+
+const decisionBuilder: Builder<Payload> = async (db, actor, payload) => {
+  const input = decisionPayload(payload);
+  const prepared = await prepareDecision(
+    db,
+    actor,
+    payload.assignment as string,
+    input,
+  );
+  const { item: c, assignment: a, rows, cut, doc } = prepared;
+  const title = docTitle(c.question);
+  const displays = await decisionDisplays(
+    db,
+    rows.map((row) => row.actor),
+  );
+  const contentDigest = digest(
+    JSON.stringify(
+      canonical({
+        action: "decide_case",
+        assignment: a.id,
+        epoch: input.epoch,
+        targets: input.targets,
+        expectedFinal: input.expectedFinal,
+        version: input.version,
+        reason: input.reason,
+        item: {
+          id: c.id,
+          task: c.task,
+          stage: c.stage,
+          epoch: c.epoch,
+          currentFinal: c.current_final,
+        },
+        submissions: rows
+          .map((row) => ({
+            id: row.id,
+            actor: row.actor,
+            version: row.body.versionId,
+          }))
+          .sort((left, right) => left.id.localeCompare(right.id)),
+      }),
+    ),
+  );
+  const stage = cut ? "统一切割" : "正式定稿";
+  const lines = [
+    `任务：${c.title}`,
+    `文书：《${title}》`,
+    `审核提交：${rows
+      .map(
+        (row) =>
+          `${displays.get(row.actor) ?? row.actor}（${row.body.annotations.length} 项命题）`,
+      )
+      .join("、")}`,
+    `裁定理由：${input.reason}`,
+  ];
+  if (cut)
+    lines.push(
+      "确认后进入结构化标注阶段：生成统一起始版本，保留原提交历史并同步活跃成员副本。",
+    );
+  else
+    lines.push(
+      "确认后成为当前定稿并关闭本阶段提交；后续可在成果导出中获取当前定稿。",
+    );
+  lines.push(
+    "需由有权裁定者本人在 ARG 中明确确认，智能体不能代为确认或跳过人工授权。",
+  );
+  return {
+    action: "decide_case",
+    target: a.id,
+    contentDigest,
+    summary: {
+      heading: `${stage}《${title}》`,
+      lines,
+    },
+  };
+};
+
+const decisionExecutor: Executor<Payload> = async (db, actor, payload) => {
+  const input = decisionPayload(payload);
+  return (await decideCase(
+    db,
+    actor,
+    payload.assignment as string,
+    input,
+  )) as unknown as Record<string, unknown>;
+};
+
 type ActionDefinition = {
   normalize: (input: Payload) => Payload;
   builder: Builder<Payload>;
@@ -682,6 +789,27 @@ const actions: Record<string, ActionDefinition> = {
     }),
     builder: gradeBuilder,
     executor: gradeExecutor,
+  },
+  decide_case: {
+    normalize: (input) => {
+      const parsed = decisionInput.parse({
+        epoch: input.epoch,
+        targets: input.targets,
+        expectedFinal: input.expectedFinal ?? null,
+        version: input.version,
+        reason: input.reason,
+      });
+      return {
+        assignment: input.assignment as string,
+        epoch: parsed.epoch,
+        targets: [...new Set(parsed.targets)].sort(),
+        expectedFinal: parsed.expectedFinal,
+        version: parsed.version,
+        reason: parsed.reason,
+      };
+    },
+    builder: decisionBuilder,
+    executor: decisionExecutor,
   },
 };
 

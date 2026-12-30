@@ -2,6 +2,7 @@ import {
   defaultNotation,
   diagnose,
   removeElements,
+  reviseTextTo,
 } from "@arg/annotation-engine";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -206,6 +207,24 @@ const editOp = z.discriminatedUnion("op", [
     ),
     replace: z.boolean().default(false),
   }),
+  z.strictObject({
+    op: z.literal("update_metadata"),
+    metadata: z.record(
+      z.string().min(1).max(200),
+      z.union([
+        z.string().max(4000),
+        z.array(z.string().min(1).max(4000)).max(200),
+      ]),
+    ),
+    replace: z.boolean().default(false),
+  }),
+  z.strictObject({
+    op: z.literal("revise_source"),
+    text: z.string().min(1).max(500_000),
+    reasoningSpan: z
+      .tuple([z.int().nonnegative(), z.int().nonnegative()])
+      .optional(),
+  }),
 ]);
 type EditOp = z.output<typeof editOp>;
 
@@ -262,10 +281,30 @@ function applyEdits(doc: Doc, ops: EditOp[]) {
       if (!next.relations.some((item) => item.id === op.id))
         throw new Failure(404, "NOT_FOUND", ["relation not found: " + op.id]);
       next = removeElements(next, new Set([op.id]));
-    } else {
+    } else if (op.op === "set_layout") {
       next.layout = op.replace
         ? { ...op.positions }
         : { ...next.layout, ...op.positions };
+    } else if (op.op === "update_metadata") {
+      next.metadata = (
+        op.replace ? { ...op.metadata } : { ...next.metadata, ...op.metadata }
+      ) as Doc["metadata"];
+    } else {
+      const revised = reviseTextTo(next, op.text, uid());
+      const length = Array.from(op.text).length;
+      const reasoning = op.reasoningSpan ?? revised.source.reasoningSpan;
+      if (
+        reasoning[0] < 0 ||
+        reasoning[1] <= reasoning[0] ||
+        reasoning[1] > length
+      )
+        throw new Failure(400, "INVALID_REQUEST", [
+          "reasoningSpan must be a non-empty range within the revised text",
+        ]);
+      next = {
+        ...revised,
+        source: { ...revised.source, reasoningSpan: reasoning },
+      };
     }
   }
   return next;
@@ -291,6 +330,10 @@ function summarizeChanges(before: Doc, after: Doc) {
     relations: count(before.relations, after.relations),
     layoutChanged:
       JSON.stringify(before.layout) !== JSON.stringify(after.layout),
+    metadataChanged:
+      JSON.stringify(before.metadata) !== JSON.stringify(after.metadata),
+    sourceChanged:
+      JSON.stringify(before.source) !== JSON.stringify(after.source),
   };
 }
 
@@ -493,6 +536,26 @@ const toolsInput = {
       .max(1000)
       .default([]),
     resolves: id.optional(),
+  }),
+  get_assignment_workflow: z.strictObject({ assignment: id }),
+  get_assignment_final: z.strictObject({ assignment: id }),
+  get_case_final: z.strictObject({ item: id }),
+  get_review_source: z.strictObject({ assignment: id, submission: id }),
+  list_exports: z.strictObject({}),
+  export_case_result: z.strictObject({
+    item: id,
+    decision: id.optional(),
+    name: z.string().regex(/^[\p{L}\p{N}_-]{1,80}$/u),
+    format: z.enum(["json", "zip"]),
+  }),
+  decide_case: z.strictObject({
+    operationId: id,
+    assignment: id,
+    epoch: z.int().min(0),
+    targets: z.array(id).min(1).max(100),
+    expectedFinal: id.nullable(),
+    version: versionId,
+    reason: z.string().trim().min(1).max(4000),
   }),
 };
 
@@ -896,8 +959,65 @@ export const toolSpecs: ToolSpec[] = [
     scopes: ["arg:write"],
     title: "Record case review",
     description:
-      "Reviewer only: record categorized review comments or dispute resolutions for authorized submissions. Does not finalize a case.",
+      "Reviewer only: record categorized review comments or dispute resolutions for authorized submissions. Formal unified cut or finalization uses decide_case with ARG confirmation.",
     schema: toolsInput.record_case_review,
+  },
+  {
+    name: "get_assignment_workflow",
+    scopes: ["arg:read"],
+    title: "Read assignment workflow",
+    description:
+      "Read stage, workflow, aligned cut version, warnings and reviewer feedback for the caller's own assignment copy.",
+    schema: toolsInput.get_assignment_workflow,
+  },
+  {
+    name: "get_assignment_final",
+    scopes: ["arg:read"],
+    title: "Read own final version",
+    description:
+      "Annotator only: read the current final annotation result for the caller's own submission, with differences to the submitted work when available.",
+    schema: toolsInput.get_assignment_final,
+  },
+  {
+    name: "get_case_final",
+    scopes: ["arg:read"],
+    title: "Read case final result",
+    description:
+      "Manager, task reviewer or active participant with permitted item access: read the current finalized result, reviewer, reason and exported state of one case.",
+    schema: toolsInput.get_case_final,
+  },
+  {
+    name: "get_review_source",
+    scopes: ["arg:read"],
+    title: "Read review source submission",
+    description:
+      "Reviewer only: read one authorized effective submission body for comparison or decision, with independent submission protection.",
+    schema: toolsInput.get_review_source,
+  },
+  {
+    name: "list_exports",
+    scopes: ["arg:read"],
+    title: "List export jobs",
+    description:
+      "List the account's export jobs with format, state, fixed source references and download history.",
+    schema: toolsInput.list_exports,
+  },
+  {
+    name: "export_case_result",
+    scopes: ["arg:read"],
+    title: "Export case final result",
+    description:
+      "Create and build an authorized export job from a finalized case result (current final or an explicit authorized decision), json or zip.",
+    schema: toolsInput.export_case_result,
+  },
+  {
+    name: "decide_case",
+    scopes: readWrite,
+    title: "Decide unified cut or finalize case",
+    description:
+      "Reviewer only: request a formal unified cut (when stage is cut) or final annotation decision. The request is prepared and recorded as pending; a human reviewer must explicitly approve it in ARG before the formal service executes, and the agent polls get_confirmation_status for the final state. Never bypasses human confirmation or reviewer permissions.",
+    schema: toolsInput.decide_case,
+    dangerous: true,
   },
 ];
 
@@ -1273,7 +1393,8 @@ const handlers: Record<
       if (input.baseVersion && input.baseVersion !== head) current(false);
       const baseVersion = input.baseVersion ?? head;
       const result = applyEdits(currentDoc, input.operations);
-      validate(result, locked);
+      if (target.kind === "library") validate(result);
+      else validate(result, locked);
       const issues = issueList(result);
       const key = uid();
       const expires = new Date(Date.now() + 15 * 60 * 1000);
@@ -1314,6 +1435,8 @@ const handlers: Record<
           annotations: result.annotations,
           relations: result.relations,
           layout: result.layout,
+          metadata: result.metadata,
+          source: result.source,
         },
         expiresAt: expires.toISOString(),
       };
@@ -1376,7 +1499,7 @@ const handlers: Record<
         const l = await library(db, base.user, target.id, true);
         if (l.head !== preview.base_version) current(false);
         previous = await revision(db, l.id, l.head);
-        validate(result, previous);
+        validate(result);
         valid(result.documentId === l.id, "documentId");
         const next = { ...result, documentId: l.id, versionId: uid() };
         await append(db, l.id, base.user, next, l.head);
@@ -2004,6 +2127,139 @@ const handlers: Record<
       { task: input.task },
       { actor: input.actor, enabled: input.enabled },
     )) as Record<string, unknown>;
+  },
+  async get_assignment_workflow(base, input: { assignment: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "assignmentWorkflow",
+      { id: input.assignment },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async get_assignment_final(base, input: { assignment: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "readFinal",
+      { id: input.assignment },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async get_case_final(base, input: { item: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "itemFinalResult",
+      { item: input.item },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async get_review_source(
+    base,
+    input: { assignment: string; submission: string },
+  ) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "reviewSource",
+      { id: input.assignment, submission: input.submission },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async list_exports(base) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return {
+      exports: await runDomain(base, "listExports", {}, {}),
+    };
+  },
+  async export_case_result(
+    base,
+    input: {
+      item: string;
+      decision?: string;
+      name: string;
+      format: "json" | "zip";
+    },
+  ) {
+    const requested = (await runDomain(
+      base,
+      "requestExport",
+      {},
+      {
+        format: input.format,
+        entries: [
+          {
+            name: input.name,
+            source: {
+              item: input.item,
+              ...(input.decision ? { decision: input.decision } : {}),
+            },
+          },
+        ],
+      },
+    )) as { id: string; state: string };
+    try {
+      await runDomain(base, "buildExport", { job: requested.id }, {});
+    } catch {
+      /* The export job records its own failure state for retrieval. */
+    }
+    const status = (await runDomain(
+      base,
+      "exportStatus",
+      { job: requested.id },
+      {},
+    )) as {
+      state: string;
+      progress: number;
+      failureCode: string | null;
+      retryable: boolean;
+    };
+    return { jobId: requested.id, ...status };
+  },
+  async decide_case(
+    base,
+    input: {
+      operationId: string;
+      assignment: string;
+      epoch: number;
+      targets: string[];
+      expectedFinal: string | null;
+      version: string;
+      reason: string;
+    },
+  ) {
+    return transaction(base.pool, async (db) => {
+      const outcome = await requestSensitiveAction(
+        db,
+        {
+          actor: base.user,
+          client: base.client,
+          grant: base.grant,
+          tokenScope: base.scope,
+        },
+        "decide_case",
+        input.operationId,
+        input as unknown as Record<string, unknown>,
+      );
+      if (outcome.status === "applied")
+        return {
+          status: "applied",
+          ...outcome.result,
+          replayed: outcome.replayed,
+        };
+      return outcome as unknown as Record<string, unknown>;
+    });
   },
   async record_case_review(
     base,

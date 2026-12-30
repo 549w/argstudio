@@ -55,6 +55,144 @@ function verify(expected: string[], ids: string[]) {
 function spans(doc: Doc) {
   return doc.annotations.map((a) => a.span.join(":")).sort();
 }
+export const decisionInput = z.strictObject({
+  epoch: z.int(),
+  targets,
+  expectedFinal: id.nullable(),
+  version: versionId,
+  reason,
+});
+export type DecisionInput = z.infer<typeof decisionInput>;
+
+export async function prepareDecision(
+  db: Db,
+  user: string,
+  id: string,
+  b: DecisionInput,
+) {
+  const { item: c, a } = await owned(db, user, id);
+  requireThat(a.duty === "reviewer");
+  await requireIndependentSubmission(db, c, user);
+  const rows = await reviewed(db, c);
+  const ready = await stageReadyForReview(db, c);
+  current(
+    ready &&
+      c.epoch === b.epoch &&
+      c.current_final === b.expectedFinal &&
+      b.version === a.head,
+  );
+  requireThat(rows.length > 0, 409, "VERSION_CONFLICT");
+  verify(
+    b.targets,
+    rows.map((r) => r.id),
+  );
+  // Cutting remains a collaborative stage; final annotation accepts one or
+  // more effective submissions through explicit human confirmation.
+  if (c.stage === "cut" && !c.teaching)
+    valid(rows.length >= 2, "Two independent submissions required");
+  const cut = c.stage === "cut";
+  const d = await revision(db, a.id, b.version);
+  if (!cut) {
+    publishable(d);
+    await checkNotation(db, d.notation);
+    if (c.current_final) {
+      const prior = (
+        await db.query("select result from decisions where id=$1", [
+          c.current_final,
+        ])
+      ).rows[0].result;
+      current(!same({ ...prior, versionId: d.versionId }, d));
+    }
+  } else valid(d.annotations.length > 0);
+  return { item: c, assignment: a, rows, cut, doc: d };
+}
+
+export async function decideCase(
+  db: Db,
+  user: string,
+  id: string,
+  b: DecisionInput,
+) {
+  const { item: c, rows, cut, doc: d } = await prepareDecision(db, user, id, b);
+  const result = cut
+    ? {
+        ...d,
+        versionId: uid(),
+        annotations: d.annotations.map((x) => ({ ...x, label: null })),
+        relations: [],
+        layout: {},
+      }
+    : d;
+  const key = uid();
+  await db.query(
+    "insert into decisions(id,item,stage,reviewer,reviewed,result,reason,previous,agreement,method,epoch) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'manual',$10)",
+    [
+      key,
+      c.id,
+      c.stage,
+      user,
+      b.targets,
+      result,
+      b.reason,
+      c.current_final,
+      cut ? JSON.stringify(agreement(rows)) : null,
+      c.epoch,
+    ],
+  );
+  if (cut) {
+    const taskState = (
+      await db.query<{ submission_closed: boolean; deadline: Date | null }>(
+        "select submission_closed,deadline from tasks where id=$1",
+        [c.task],
+      )
+    ).rows[0]!;
+    const closedAfter =
+      taskState.submission_closed ||
+      Boolean(
+        (c.deadline && c.deadline.getTime() <= Date.now()) ||
+        (taskState.deadline && taskState.deadline.getTime() <= Date.now()),
+      );
+    await db.query(
+      "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=$3 where id=$2",
+      [result, c.id, closedAfter],
+    );
+    const copies = await db.query(
+      "select id,head from assignments where item=$1 and active",
+      [c.id],
+    );
+    await appendCopies(
+      db,
+      copies.rows.map((r) => ({ copy: r.id, user, parent: r.head })),
+      result,
+      "annotation",
+    );
+    await db.query("update assignments set head=$1 where item=$2 and active", [
+      result.versionId,
+      c.id,
+    ]);
+    await notifyAligned(db, {
+      task: c.task,
+      item: c.id,
+      initiator: user,
+    });
+    await syncReviewReady(db, c.task);
+    await syncDueNotices(db, c.task);
+  } else {
+    await db.query(
+      "update cases set current_final=$1,closed=true,last_close=case when closed then last_close else epoch end,epoch=epoch+1 where id=$2",
+      [key, c.id],
+    );
+    await notifyFinalized(db, {
+      task: c.task,
+      item: c.id,
+      initiator: user,
+    });
+    await syncReviewReady(db, c.task);
+    await syncDueNotices(db, c.task);
+  }
+  return { id: key, result, epoch: c.epoch + 1 };
+}
+
 export const review = [
   get(
     "/assignments/:id/workflow",
@@ -254,126 +392,7 @@ export const review = [
       return { id: key };
     },
   ),
-  post(
-    "/assignments/:id/decisions",
-    "decideCase",
-    z.strictObject({
-      epoch: z.int(),
-      targets,
-      expectedFinal: id.nullable(),
-      version: versionId,
-      reason,
-    }),
-    async (ctx, b) => {
-      const { db, user } = ctx;
-      const { a, item: c, rows } = await authority(ctx);
-      const ready = await stageReadyForReview(db, c);
-      current(
-        ready &&
-          c.epoch === b.epoch &&
-          c.current_final === b.expectedFinal &&
-          b.version === a.head,
-      );
-      requireThat(rows.length > 0, 409, "VERSION_CONFLICT");
-      verify(
-        b.targets,
-        rows.map((r) => r.id),
-      );
-      // Cutting remains a collaborative stage; final annotation accepts one or
-      // more effective submissions through explicit human confirmation.
-      if (c.stage === "cut" && !c.teaching)
-        valid(rows.length >= 2, "Two independent submissions required");
-      const cut = c.stage === "cut";
-      const d = await revision(db, a.id, b.version);
-      if (!cut) {
-        publishable(d);
-        await checkNotation(db, d.notation);
-        if (c.current_final) {
-          const prior = (
-            await db.query("select result from decisions where id=$1", [
-              c.current_final,
-            ])
-          ).rows[0].result;
-          current(!same({ ...prior, versionId: d.versionId }, d));
-        }
-      } else valid(d.annotations.length > 0);
-      const result = cut
-        ? {
-            ...d,
-            versionId: uid(),
-            annotations: d.annotations.map((x) => ({ ...x, label: null })),
-            relations: [],
-            layout: {},
-          }
-        : d;
-      const key = uid();
-      await db.query(
-        "insert into decisions(id,item,stage,reviewer,reviewed,result,reason,previous,agreement,method,epoch) values($1,$2,$3,$4,$5,$6,$7,$8,$9,'manual',$10)",
-        [
-          key,
-          c.id,
-          c.stage,
-          user,
-          b.targets,
-          result,
-          b.reason,
-          c.current_final,
-          cut ? JSON.stringify(agreement(rows)) : null,
-          c.epoch,
-        ],
-      );
-      if (cut) {
-        const taskState = (
-          await db.query<{ submission_closed: boolean; deadline: Date | null }>(
-            "select submission_closed,deadline from tasks where id=$1",
-            [c.task],
-          )
-        ).rows[0]!;
-        const closedAfter =
-          taskState.submission_closed ||
-          Boolean(
-            (c.deadline && c.deadline.getTime() <= Date.now()) ||
-            (taskState.deadline && taskState.deadline.getTime() <= Date.now()),
-          );
-        await db.query(
-          "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=$3 where id=$2",
-          [result, c.id, closedAfter],
-        );
-        const copies = await db.query(
-          "select id,head from assignments where item=$1 and active",
-          [c.id],
-        );
-        await appendCopies(
-          db,
-          copies.rows.map((r) => ({ copy: r.id, user, parent: r.head })),
-          result,
-          "annotation",
-        );
-        await db.query(
-          "update assignments set head=$1 where item=$2 and active",
-          [result.versionId, c.id],
-        );
-        await notifyAligned(db, {
-          task: c.task,
-          item: c.id,
-          initiator: user,
-        });
-        await syncReviewReady(db, c.task);
-        await syncDueNotices(db, c.task);
-      } else {
-        await db.query(
-          "update cases set current_final=$1,closed=true,last_close=case when closed then last_close else epoch end,epoch=epoch+1 where id=$2",
-          [key, c.id],
-        );
-        await notifyFinalized(db, {
-          task: c.task,
-          item: c.id,
-          initiator: user,
-        });
-        await syncReviewReady(db, c.task);
-        await syncDueNotices(db, c.task);
-      }
-      return { id: key, result, epoch: c.epoch + 1 };
-    },
+  post("/assignments/:id/decisions", "decideCase", decisionInput, (ctx, b) =>
+    decideCase(ctx.db, ctx.user, ctx.params.id!, b),
   ),
 ];
