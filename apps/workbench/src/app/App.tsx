@@ -218,22 +218,6 @@ export function App() {
     !active || !active.cloud || active.assignment || active.sample
       ? "owned"
       : workbench.editAccess(active.id);
-  const pageTitle = (() => {
-    switch (page) {
-      case "welcome":
-        return "概览";
-      case "library":
-        return "我的文书";
-      case "tasks":
-        return "我的任务";
-      case "notifications":
-        return "通知";
-      case "me":
-        return "我的";
-      default:
-        return "工作台";
-    }
-  })();
   const notationChoices = buildNotationChoices(personalDocuments);
   const copySource = personalDocuments.find(
     ({ id }) => id === copySourceId,
@@ -1871,9 +1855,7 @@ export function App() {
                   })}
                 </div>
               </div>
-            ) : (
-              <div className="workspace-title">{pageTitle}</div>
-            )}
+            ) : null}
           </header>
           {activeEntry ? (
             <>
@@ -2402,11 +2384,6 @@ export function App() {
                 />
               ) : page === "tasks" ? (
                 <>
-                  <div className="section-heading page-head">
-                    <div>
-                      <h1>我的任务</h1>
-                    </div>
-                  </div>
                   {!token && !cloudTasks.length ? (
                     <div className="empty-panel task-login-panel">
                       <p>查看任务与创建任务需要微信登录。</p>

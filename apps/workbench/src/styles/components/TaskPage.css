@@ -171,7 +171,7 @@
   flex-wrap: wrap;
   padding: 2px 0 6px;
 }
-.task-page .task-progress-strip .phase-bar {
+.task-page .task-progress-strip .arg-task-progress {
   flex: 1 1 100%;
   min-width: 0;
 }

@@ -1,6 +1,24 @@
 import { researchDocumentProgress } from "@arg/domain";
+import { DocumentProgress } from "@arg/workbench-ui";
 import type { Assignment } from "../../taskParticipation";
-import "../../styles/components/DocumentPhaseBar.css";
+
+function conciseStatus(assignment: Assignment) {
+  const assigned = assignment.assignedCount ?? 0;
+  const submitted = assignment.submittedCount ?? 0;
+  const effective = assignment.effectiveSubmittedCount ?? submitted;
+  if (assignment.finalized)
+    return assignment.exported ? "已导出" : "已定稿";
+  if (!assigned) return "尚未分配标注人员";
+  if (assignment.reviewReady) return "等待裁定";
+  if (assignment.stage === "cut") {
+    if (assignment.closed) return "等待统一切割";
+  } else if (assignment.closed) {
+    return effective > 0 ? "等待裁定" : "提交已结束";
+  }
+  return submitted >= assigned
+    ? `${submitted}/${assigned} 已提交`
+    : `提交开放中 · ${submitted}/${assigned} 已提交`;
+}
 
 export function DocumentPhaseBar({ assignment }: { assignment: Assignment }) {
   const progress = researchDocumentProgress({
@@ -14,44 +32,12 @@ export function DocumentPhaseBar({ assignment }: { assignment: Assignment }) {
     effectiveSubmitted: assignment.effectiveSubmittedCount ?? 0,
     exported: Boolean(assignment.exported),
   });
-  const assigned = assignment.assignedCount ?? 0;
-  const countsText = !assigned
-    ? "尚未分配标注人员"
-    : `应提交 ${assigned} 人 · 已提交 ${
-        assignment.submittedCount ?? 0
-      } 人 · 有效提交 ${assignment.effectiveSubmittedCount ?? 0} 人`;
 
   return (
-    <section className="doc-phase-bar" aria-label="文书阶段进度">
-      <ol className="doc-phase-steps">
-        {progress.steps.map((step, index) => (
-          <li
-            key={step.key}
-            className={`doc-phase-step is-${step.state}${
-              index === progress.activeStep ? " current" : ""
-            }`}
-          >
-            <span className="doc-phase-marker" aria-hidden="true">
-              {step.state === "done" ? (
-                <svg viewBox="0 0 16 16">
-                  <path d="m3.5 8.5 3 3 6-6.5" />
-                </svg>
-              ) : (
-                <i></i>
-              )}
-            </span>
-            <span className="doc-phase-name">{step.label}</span>
-            {index ? (
-              <span className="doc-phase-link" aria-hidden="true"></span>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-      <div className="doc-phase-meta">
-        <strong>{progress.statusText}</strong>
-        <small>{countsText}</small>
-      </div>
-    </section>
+    <DocumentProgress
+      steps={progress.steps}
+      statusText={conciseStatus(assignment)}
+    />
   );
 }
 
