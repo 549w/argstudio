@@ -6,18 +6,18 @@ page {
   --td-brand-color-focus: #ededed;
   --td-brand-color-light: #ededed;
   --td-brand-color-light-active: #dedede;
-  --td-success-color: #5d5d5d;
-  --td-success-color-active: #4c4c4c;
-  --td-success-color-focus: #f1f1f1;
-  --td-success-color-light: #f1f1f1;
-  --td-error-color: #242424;
-  --td-error-color-active: #000000;
-  --td-error-color-focus: #f0f0f0;
-  --td-error-color-light: #f0f0f0;
-  --td-warning-color: #606060;
-  --td-warning-color-active: #505050;
-  --td-warning-color-focus: #f3f3f3;
-  --td-warning-color-light: #f3f3f3;
+  --td-success-color: #26835b;
+  --td-success-color-active: #1f6e4b;
+  --td-success-color-focus: #e8f4ee;
+  --td-success-color-light: #e8f4ee;
+  --td-error-color: #c74747;
+  --td-error-color-active: #b23a3a;
+  --td-error-color-focus: #fbeeee;
+  --td-error-color-light: #fbeeee;
+  --td-warning-color: #b7791f;
+  --td-warning-color-active: #9c6619;
+  --td-warning-color-focus: #fcf4e3;
+  --td-warning-color-light: #fcf4e3;
   --td-bg-color-page: #f5f5f5;
   --td-bg-color-container: #ffffff;
   --td-bg-color-secondarycontainer: #fafafa;
@@ -31,6 +31,25 @@ page {
   --td-button-large-height: 92rpx;
   --td-button-default-outline-border-color: #d2d2d2;
   --td-button-default-outline-color: var(--arg-ink);
+  --td-button-default-color: #171717;
+  --td-button-default-bg-color: #ffffff;
+  --td-button-default-border-color: #d2d2d2;
+  --td-button-default-active-bg-color: #f2f2f2;
+  --td-button-default-active-border-color: #bfbfbf;
+  --td-button-default-disabled-color: #a4a4a4;
+  --td-button-default-disabled-bg: #f5f5f5;
+  --td-button-default-disabled-border-color: #e2e2e2;
+  --td-button-primary-color: #171717;
+  --td-button-primary-bg-color: #ffffff;
+  --td-button-primary-border-color: #c9c9c9;
+  --td-button-primary-active-bg-color: #efefef;
+  --td-button-primary-active-border-color: #bdbdbd;
+  --td-button-primary-disabled-color: #a4a4a4;
+  --td-button-primary-disabled-bg: #f5f5f5;
+  --td-button-primary-disabled-border-color: #e2e2e2;
+  --td-button-primary-outline-color: #171717;
+  --td-button-primary-text-color: #171717;
+  --td-button-primary-text-active-bg-color: #f1f1f1;
 
   --arg-bg: #f5f5f5;
   --arg-surface: #ffffff;
@@ -45,15 +64,15 @@ page {
   --arg-accent: #181818;
   --arg-accent-soft: #ededed;
   --arg-accent-border: #929292;
-  --arg-success: #5d5d5d;
-  --arg-success-soft: #f1f1f1;
-  --arg-success-line: #dedede;
-  --arg-warning: #606060;
-  --arg-warning-soft: #f3f3f3;
-  --arg-warning-line: #d8d8d8;
-  --arg-danger: #242424;
-  --arg-danger-soft: #f0f0f0;
-  --arg-danger-line: #d4d4d4;
+  --arg-success: #26835b;
+  --arg-success-soft: #e8f4ee;
+  --arg-success-line: #cfe6da;
+  --arg-warning: #b7791f;
+  --arg-warning-soft: #fcf4e3;
+  --arg-warning-line: #efddba;
+  --arg-danger: #c74747;
+  --arg-danger-soft: #fbeeee;
+  --arg-danger-line: #edcccc;
   --arg-note-bg: #f7f7f7;
   --arg-note-ink: #535353;
   --arg-radius-card: 20rpx;
@@ -440,22 +459,28 @@ button.t-button.t-button--outline.t-button--danger {
   margin: 0;
   padding: 0 32rpx;
   box-sizing: border-box;
-  background: var(--arg-accent);
-  color: #ffffff;
+  background: var(--arg-surface);
+  color: var(--arg-ink);
   font-size: 30rpx;
   font-weight: 600;
-  border: none;
+  border: 1rpx solid #c9c9c9;
   border-radius: var(--arg-radius-control);
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.08);
 }
 
 .share-button::after {
   border: none;
 }
 
+.share-button.button-hover {
+  background: #f2f2f2;
+  border-color: #bdbdbd;
+}
+
 .share-button-outline {
   background: var(--arg-surface);
-  color: var(--arg-accent);
-  border: 1rpx solid var(--arg-accent-border);
+  color: var(--arg-ink);
+  border: 1rpx solid #c9c9c9;
 }
 
 .share-button[disabled] {
