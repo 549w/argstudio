@@ -10,13 +10,14 @@ import { documents } from "./documents.ts";
 import { deviceLogin } from "./device-login.ts";
 import { identity } from "./identity.ts";
 import { profile } from "./profile.ts";
-import { members } from "./members.ts";
+import { collaborators, members } from "./members.ts";
 import { oauth } from "./oauth.ts";
 import { agentBatches } from "./agentBatches.ts";
 export const routes = [
   ...identity,
   ...profile,
   ...members,
+  ...collaborators,
   ...oauth,
   ...agentBatches,
   ...deviceLogin,

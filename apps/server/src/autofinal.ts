@@ -2,6 +2,7 @@ import { identicalDocuments } from "@arg/domain";
 import { type Db, uid } from "./db.ts";
 import { diagnostics } from "./validation.ts";
 import { effectiveSubmissions } from "./effectiveSubmissions.ts";
+import { notifyFinalized } from "./noticeModel.ts";
 
 type ClosedCase = {
   id: string;
@@ -68,11 +69,6 @@ export async function autoFinalize(db: Db, item: string) {
     await db.query("delete from decisions where id=$1", [key]);
     return null;
   }
-  await db.query(
-    `insert into notices(id,actor,task,kind,copy)
-     select gen_random_uuid()::text,a.actor,$2,'finalized',a.id from assignments a
-     where a.item=$1 and a.active`,
-    [c.id, c.task],
-  );
+  await notifyFinalized(db, { task: c.task, item: c.id, initiator: null });
   return key;
 }

@@ -6,29 +6,45 @@ import {
 import type { Pool } from "pg";
 import { transaction } from "./db.ts";
 import { clearExpiredKeys } from "./identity.ts";
-import { announce } from "./access.ts";
 import { autoFinalize } from "./autofinal.ts";
+import {
+  notifyTaskClosed,
+  syncDueNotices,
+  syncReviewReady,
+} from "./noticeModel.ts";
 // Poll current rows, not timer snapshots. Rescheduling advances epoch under the same lock.
 export async function deadlines(pool: Pool) {
   return transaction(pool, async (db) => {
     const cases = await db.query(
-      "select * from cases where not closed and deadline<=clock_timestamp()+interval '24 hours' and (deadline<=clock_timestamp() or reminded_epoch is distinct from epoch) order by id limit 50 for update skip locked",
+      `select c.* from cases c join tasks t on t.id=c.task
+       where not t.archived and not c.closed and c.deadline is not null
+         and c.deadline<=clock_timestamp()+interval '24 hours'
+         and (c.deadline<=clock_timestamp() or c.reminded_epoch is distinct from c.epoch)
+       order by c.id limit 50 for update of c skip locked`,
     );
+    const closedTasks = new Set<string>();
+    const remindedTasks = new Set<string>();
     for (const c of cases.rows) {
       if (c.deadline.getTime() <= Date.now()) {
         await db.query(
           "update cases set closed=true,epoch=epoch+1,last_close=epoch where id=$1",
           [c.id],
         );
-        await announce(db, c, "closed");
+        closedTasks.add(c.task as string);
         await autoFinalize(db, c.id);
       } else {
         await db.query("update cases set reminded_epoch=epoch where id=$1", [
           c.id,
         ]);
-        await announce(db, c, "due");
+        remindedTasks.add(c.task as string);
       }
     }
+    for (const task of closedTasks) {
+      await notifyTaskClosed(db, task, null);
+      await syncReviewReady(db, task);
+      await syncDueNotices(db, task);
+    }
+    for (const task of remindedTasks) await syncDueNotices(db, task);
     return cases.rowCount;
   });
 }
@@ -116,17 +132,27 @@ export async function deliver(
   const claimed = await transaction(pool, async (db) => {
     const row = (
       await db.query(
-        `select n.id,p.wechat,t.title,c.deadline,g.template from notices n join people p on p.id=n.actor
- join tasks t on t.id=n.task
- join assignments a on a.id=n.copy and a.actor=n.actor and a.active and a.duty<>'reviewer'
- join cases c on c.id=a.item and c.task=n.task and c.epoch=n.due_epoch and not c.closed
- join deadline_grants g on g.copy=a.id and g.actor=n.actor and g.epoch=c.epoch and g.template=$1
- join subscriptions s on s.actor=n.actor and s.allowed
- where n.kind='due' and c.deadline>clock_timestamp() and c.deadline<=now()+interval '24 hours'
- and not exists(select 1 from submissions sub where sub.copy=a.id and sub.stage=c.stage)
- and n.delivery='pending' and n.next_try<=now() and p.wechat is not null
- and exists(select from visible_notices v where v.id=n.id)
- order by n.next_try limit 1 for update of n skip locked`,
+        `select n.id,p.wechat,t.title,d.deadline,d.template
+         from notices n
+         join people p on p.id=n.actor
+         join tasks t on t.id=n.task and not t.archived and not t.submission_closed
+         join subscriptions s on s.actor=n.actor and s.allowed
+         join lateral (
+           select min(c.deadline) deadline, min(g.template) template
+           from assignments a
+           join cases c on c.id=a.item
+           join deadline_grants g
+             on g.copy=a.id and g.actor=n.actor and g.epoch=c.epoch and g.template=$1
+           where c.task=n.task and a.actor=n.actor and a.active and a.duty='annotator'
+             and not c.closed and c.current_final is null
+             and c.deadline is not null
+             and c.deadline>clock_timestamp() and c.deadline<=now()+interval '24 hours'
+             and not exists(select 1 from submissions sub where sub.copy=a.id and sub.stage=c.stage)
+         ) d on d.deadline is not null
+         where n.kind='due' and n.delivery='pending' and n.next_try<=now()
+           and n.resolved_at is null and p.wechat is not null
+           and exists(select from visible_notices v where v.id=n.id)
+         order by n.next_try limit 1 for update of n skip locked`,
         [templateId],
       )
     ).rows[0];

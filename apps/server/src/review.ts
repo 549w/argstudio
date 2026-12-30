@@ -5,11 +5,17 @@ import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
 import {
   type Item,
   owned,
-  announce,
   requireIndependentSubmission,
   stageReadyForReview,
   stageSubmissionState,
 } from "./access.ts";
+import {
+  notifyAligned,
+  notifyFinalized,
+  notifyReview,
+  syncDueNotices,
+  syncReviewReady,
+} from "./noticeModel.ts";
 import { appendCopies, revision, checkNotation } from "./documents.ts";
 import { get, post, id, versionId, type Context } from "./http.ts";
 import { compare } from "./matching.ts";
@@ -238,12 +244,13 @@ export const review = [
           b.feedback,
         ],
       );
-      await announce(
-        ctx.db,
-        item,
-        "review",
-        b.feedback ? { submission: b.targets[0] } : { reviewers: true },
-      );
+      await notifyReview(ctx.db, {
+        task: item.task,
+        item: item.id,
+        initiator: ctx.user,
+        targets: b.targets,
+        feedback: b.feedback ?? null,
+      });
       return { id: key };
     },
   ),
@@ -260,7 +267,7 @@ export const review = [
     async (ctx, b) => {
       const { db, user } = ctx;
       const { a, item: c, rows } = await authority(ctx);
-      const ready = c.teaching ? c.closed : await stageReadyForReview(db, c);
+      const ready = await stageReadyForReview(db, c);
       current(
         ready &&
           c.epoch === b.epoch &&
@@ -316,9 +323,21 @@ export const review = [
         ],
       );
       if (cut) {
+        const taskState = (
+          await db.query<{ submission_closed: boolean; deadline: Date | null }>(
+            "select submission_closed,deadline from tasks where id=$1",
+            [c.task],
+          )
+        ).rows[0]!;
+        const closedAfter =
+          taskState.submission_closed ||
+          Boolean(
+            (c.deadline && c.deadline.getTime() <= Date.now()) ||
+            (taskState.deadline && taskState.deadline.getTime() <= Date.now()),
+          );
         await db.query(
-          "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=coalesce(deadline<=clock_timestamp(),false) where id=$2",
-          [result, c.id],
+          "update cases set epoch=epoch+1,stage='annotation',starting_point=$1,closed=$3 where id=$2",
+          [result, c.id, closedAfter],
         );
         const copies = await db.query(
           "select id,head from assignments where item=$1 and active",
@@ -334,12 +353,26 @@ export const review = [
           "update assignments set head=$1 where item=$2 and active",
           [result.versionId, c.id],
         );
-      } else
+        await notifyAligned(db, {
+          task: c.task,
+          item: c.id,
+          initiator: user,
+        });
+        await syncReviewReady(db, c.task);
+        await syncDueNotices(db, c.task);
+      } else {
         await db.query(
           "update cases set current_final=$1,closed=true,last_close=case when closed then last_close else epoch end,epoch=epoch+1 where id=$2",
           [key, c.id],
         );
-      await announce(db, c, cut ? "aligned" : "finalized");
+        await notifyFinalized(db, {
+          task: c.task,
+          item: c.id,
+          initiator: user,
+        });
+        await syncReviewReady(db, c.task);
+        await syncDueNotices(db, c.task);
+      }
       return { id: key, result, epoch: c.epoch + 1 };
     },
   ),

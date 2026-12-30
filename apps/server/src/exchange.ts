@@ -14,7 +14,12 @@ import {
   valid,
   requireThat,
 } from "./db.ts";
-import { itemAccess, owned, markExported } from "./access.ts";
+import {
+  itemAccess,
+  owned,
+  markExported,
+  requireItemFinalAccess,
+} from "./access.ts";
 import {
   OutsideTransaction,
   zipLimit,
@@ -261,11 +266,93 @@ export const exchange = [
           );
           for (const entry of m.entries) {
             if ("item" in entry.source)
-              await markExported(fresh, entry.source.item);
+              await markExported(
+                fresh,
+                entry.source.item,
+                entry.source.decision ?? null,
+              );
           }
           return done;
         },
       );
+    },
+  ),
+  get("/exports", "listExports", async ({ db, user }) => {
+    const jobs = (
+      await db.query<{
+        id: string;
+        manifest: Manifest;
+        state: string;
+        failure_code: string | null;
+        created: Date;
+      }>(
+        "select id,manifest,state,failure_code,created from exports where actor=$1 order by created desc,id desc limit 100",
+        [user],
+      )
+    ).rows;
+    const result = [];
+    for (const jobRow of jobs) {
+      const downloads = (
+        await db.query<{ actor: string; created: Date }>(
+          "select actor,created from downloads where job=$1 order by created",
+          [jobRow.id],
+        )
+      ).rows.map((row) => ({
+        actor: row.actor,
+        created: row.created.toISOString(),
+      }));
+      result.push({
+        id: jobRow.id,
+        format: jobRow.manifest.format,
+        state: jobRow.state,
+        failureCode: jobRow.failure_code,
+        createdAt: jobRow.created.toISOString(),
+        entries: jobRow.manifest.entries.map((entry) => ({
+          name: entry.name,
+          source: entry.source,
+        })),
+        downloads,
+      });
+    }
+    return result;
+  }),
+  get(
+    "/items/:item/final",
+    "itemFinalResult",
+    async ({ db, user, params: p }) => {
+      const c = await requireItemFinalAccess(db, p.item!, user);
+      requireThat(c.current_final, 404, "NOT_FOUND");
+      const decision = (
+        await db.query<{
+          id: string;
+          method: "manual" | "automatic";
+          reviewer: string;
+          reason: string;
+          created: Date;
+          result: Doc;
+        }>(
+          "select id,method,reviewer,reason,created,result from decisions where id=$1 and item=$2 and stage<>'cut'",
+          [c.current_final, c.id],
+        )
+      ).rows[0];
+      requireThat(decision, 404, "NOT_FOUND");
+      return {
+        itemId: c.id,
+        taskId: c.task,
+        stage: c.stage,
+        final: {
+          id: decision.id,
+          method: decision.method,
+          reviewer: decision.reviewer,
+          reason: decision.reason,
+          created: decision.created.toISOString(),
+        },
+        result: decision.result,
+        exported: Boolean(
+          c.current_final && c.exported_final === c.current_final,
+        ),
+        exportedFinal: c.exported_final ?? null,
+      };
     },
   ),
   get("/exports/:job", "exportStatus", async ({ db, user, params: p }) => {

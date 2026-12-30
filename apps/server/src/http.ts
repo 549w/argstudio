@@ -29,6 +29,7 @@ export type Context = {
   db: Db;
   user: string;
   params: Record<string, string>;
+  query?: Record<string, unknown>;
   token: string;
   origin?: string;
 };

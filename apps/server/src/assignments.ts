@@ -11,7 +11,12 @@ import {
   uid,
   valid,
 } from "./db.ts";
-import { list, owned, summary, notify, announce } from "./access.ts";
+import { list, owned, summary } from "./access.ts";
+import {
+  notificationRows,
+  syncDueNotices,
+  syncReviewReady,
+} from "./noticeModel.ts";
 import { append, revision, history, put } from "./documents.ts";
 import { validate, documentInput } from "./validation.ts";
 import { get, post, empty, id, versionId, type Context } from "./http.ts";
@@ -82,8 +87,8 @@ async function write(
       [result.id, a.id, d.versionId, item.stage],
     );
     await automatic(db, item, d, result.id);
-    await notify(db, item.task, item.owner_id, "submitted");
-    await announce(db, item, "review-ready", { reviewers: true });
+    await syncDueNotices(db, item.task);
+    if (!item.teaching) await syncReviewReady(db, item.task);
   }
   await db.query("insert into operations values($1,$2,$3,$4,$5)", [
     user,
@@ -95,12 +100,7 @@ async function write(
   return result;
 }
 async function notices(db: Db, user: string, key?: string) {
-  return (
-    await db.query(
-      `select id,task as "taskId",kind,copy as "assignmentId",invitation as "invitationId",seen as read,created as "createdAt" from visible_notices where actor=$1 and ($2::text is null or id=$2) order by created desc`,
-      [user, key],
-    )
-  ).rows;
+  return notificationRows(db, user, key, Boolean(key));
 }
 export const assignments = [
   get(
@@ -194,6 +194,18 @@ export const assignments = [
     return n;
   }),
   post(
+    "/notifications/read-all",
+    "markAllRead",
+    empty,
+    async ({ db, user }) => {
+      const result = await db.query(
+        "update notices set seen=true where actor=$1 and not seen and resolved_at is null and exists(select from visible_notices v where v.id=notices.id and v.actor=$1)",
+        [user],
+      );
+      return { ok: true, count: result.rowCount ?? 0 };
+    },
+  ),
+  post(
     "/notifications/:id/read",
     "markRead",
     empty,
@@ -253,20 +265,14 @@ export const assignments = [
         );
         const state = await summary(db, item, a);
         current(!state.submittedVersionId);
-        // A late acceptance may have missed the case-wide deadline poll.
-        // owned() holds the case lock, so the poll cannot race this insert.
-        await db.query(
-          `insert into notices(id,actor,task,kind,copy,due_epoch)
-          select gen_random_uuid()::text,$1,task,'due',$2,epoch from cases
-          where id=$3 and reminded_epoch=epoch and deadline<=now()+interval '24 hours'
-          on conflict do nothing`,
-          [user, assignmentId, item.id],
-        );
         current(
           !(
             await db.query(
-              "select 1 from notices where copy=$1 and due_epoch=$2 and kind='due' and delivery<>'pending'",
-              [assignmentId, epoch],
+              `select 1 from notices
+               where actor=$1 and task=$2 and kind='due' and resolved_at is null
+                 and delivery<>'pending'
+                 and (copy=$3 or data->'copies' ? $3)`,
+              [user, item.task, assignmentId],
             )
           ).rowCount,
         );
@@ -274,6 +280,9 @@ export const assignments = [
           "insert into deadline_grants(copy,actor,epoch,template) values($1,$2,$3,$4) on conflict(copy) do update set epoch=excluded.epoch,template=excluded.template,actor=excluded.actor",
           [assignmentId, user, epoch, templateId],
         );
+        // A late acceptance may have missed the case-wide deadline poll;
+        // aggregate/resolve in-app due reminders from current grants/copies.
+        await syncDueNotices(db, item.task);
       }
       return { allowed: b.allowed };
     },

@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.19.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.20.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -168,6 +168,7 @@ Object.assign(api.components.schemas, {
   Invitation: {
     ...shape({
       ...common,
+      item: nullable,
       status: { type: "string", enum: ["accepted", "pending"] },
       allocation: { type: "string", enum: ["pending", "waiting", "assigned"] },
       assignments: arr(ref("Assignment")),
@@ -181,10 +182,20 @@ Object.assign(api.components.schemas, {
     id: str,
     kind: str,
     taskId: str,
+    taskTitle: str,
     assignmentId: nullable,
     invitationId: nullable,
     read: bool,
+    count: num,
+    initiator: { anyOf: [ref("NoticeInitiator"), { type: "null" }] },
+    deadline: nullable,
+    resolved: bool,
     createdAt: str,
+    updatedAt: str,
+    target: shape({
+      type: { type: "string", enum: ["task", "assignment", "invitation"] },
+      id: str,
+    }),
   }),
   Participant: shape({ ...assignment, actor: str }),
   AcceptedParticipant: shape({
@@ -193,8 +204,16 @@ Object.assign(api.components.schemas, {
     display: str,
     avatar: nullable,
     taskReviewer: bool,
+    reviewer: bool,
+    manager: bool,
+    creator: bool,
+    annotator: bool,
+    roles: arr({ type: "string", enum: ["manager", "annotator", "reviewer"] }),
     role,
     assignments: arr(str),
+    canToggleManager: bool,
+    canToggleReviewer: bool,
+    canRemove: bool,
   }),
   Agreement: shape({ actors: arr(str), ratio, warn: bool }),
   Decision: shape({
@@ -335,6 +354,32 @@ Object.assign(api.components.schemas, {
     version: nullable,
     report: { anyOf: [ref("GradeReport"), { type: "null" }] },
   }),
+  TaskCapabilities: shape({
+    isCreator: bool,
+    manage: bool,
+    manageManagers: bool,
+    invite: bool,
+    addDocuments: bool,
+    allocate: bool,
+    manageReviewers: bool,
+    manageSchedule: bool,
+    manageSubmissions: bool,
+    removeParticipants: bool,
+    review: bool,
+  }),
+  NoticeInitiator: shape({
+    id: str,
+    displayName: str,
+    avatar: nullable,
+  }),
+  DocumentProgress: shape({
+    phase: str,
+    detail: str,
+    detailLabel: str,
+    statusText: str,
+    steps: arr(shape({ key: str, label: str, state: str })),
+    activeStep: { type: ["integer", "null"] },
+  }),
 });
 const learning = arr(
   shape({
@@ -346,6 +391,35 @@ const learning = arr(
     graded: num,
   }),
 );
+const createdAssignment = arr(shape({ actor: str, item: str, copy: str }));
+const assignedPlan = arr(shape({ actor: str, item: str }));
+const skippedItem = arr(shape({ item: str, reason: str }));
+const actorCounts = arr(
+  shape({ actor: str, before: num, added: num, total: num }),
+);
+const allocationTotals = shape({
+  items: num,
+  slots: num,
+  additions: num,
+  skippedItems: num,
+  preview: bool,
+});
+const taskSchedule = shape({
+  taskId: str,
+  deadline: nullable,
+  submissionClosed: bool,
+  expired: bool,
+  open: bool,
+  epoch: num,
+  counts: shape({
+    items: num,
+    openItems: num,
+    closedItems: num,
+    finalizedItems: num,
+    exportedItems: num,
+  }),
+  capabilities: ref("TaskCapabilities"),
+});
 const responses: Record<string, unknown> = {
   compareLearning: arr(ref("LearningObservation")),
   saveRoster: key,
@@ -448,11 +522,30 @@ const responses: Record<string, unknown> = {
   openAssignment: ref("Workspace"),
   saveVersion: ref("Workspace"),
   submitVersion: ref("Submission"),
-  assignAnnotators: ok,
+  assignAnnotators: shape({
+    ok: bool,
+    created: createdAssignment,
+    skipped: skippedItem,
+    counts: actorCounts,
+    totals: allocationTotals,
+  }),
+  allocateBatch: shape({
+    mode: { type: "string", enum: ["all", "balanced"] },
+    preview: bool,
+    created: createdAssignment,
+    planned: assignedPlan,
+    skipped: skippedItem,
+    counts: actorCounts,
+    totals: allocationTotals,
+  }),
   balancedAllocation: shape({
-    created: arr(shape({ actor: str, item: str, copy: str })),
+    created: createdAssignment,
+    planned: assignedPlan,
     skipped: arr(str),
-    counts: arr(shape({ actor: str, before: num, added: num, total: num })),
+    skippedDetails: skippedItem,
+    counts: actorCounts,
+    totals: allocationTotals,
+    preview: bool,
   }),
   assignMemberRole: ok,
   listManagers: arr(
@@ -530,6 +623,11 @@ const responses: Record<string, unknown> = {
   resolveShare: shape({
     task: str,
     title: str,
+    creator: str,
+    inviter: str,
+    deadline: nullable,
+    closed: bool,
+    targeted: bool,
     invitation: nullable,
     expiresAt: str,
   }),
@@ -561,8 +659,9 @@ const responses: Record<string, unknown> = {
     restricted: bool,
     expiresAt: str,
   }),
-  myTasks: arr(
-    shape({
+  myTasks: arr({
+    type: "object",
+    properties: {
       id: str,
       title: str,
       creatorId: str,
@@ -573,8 +672,25 @@ const responses: Record<string, unknown> = {
       created: bool,
       teaching: bool,
       workflow: bool,
-    }),
-  ),
+      targeted: bool,
+      deadline: nullable,
+      submissionClosed: bool,
+      expired: bool,
+      capabilities: ref("TaskCapabilities"),
+    },
+    required: [
+      "id",
+      "title",
+      "creatorId",
+      "creator",
+      "creatorAvatar",
+      "participating",
+      "canManage",
+      "created",
+      "teaching",
+      "workflow",
+    ],
+  }),
   taskProgress: arr(
     shape({
       id: str,
@@ -591,6 +707,8 @@ const responses: Record<string, unknown> = {
       submitted: num,
       effectiveSubmitted: num,
       reviewers: num,
+      reviewReady: bool,
+      progress: ref("DocumentProgress"),
       exported: bool,
       lesson: {
         anyOf: [
@@ -604,6 +722,60 @@ const responses: Record<string, unknown> = {
   pendingInvitations: arr(ref("PendingInvitation")),
   revokeAccess: ok,
   changeSchedule: epoch,
+  readTaskSchedule: taskSchedule,
+  setTaskSchedule: taskSchedule,
+  readTaskShare: shape({
+    taskId: str,
+    title: str,
+    creator: str,
+    deadline: nullable,
+    closed: bool,
+    targeted: bool,
+    openInvitation: {
+      anyOf: [shape({ id: str, expiresAt: str }), { type: "null" }],
+    },
+    shareActive: bool,
+  }),
+  stopTaskShare: shape({ ok: bool, revoked: num }),
+  collaborators: shape({
+    people: arr(
+      shape({
+        actor: str,
+        display: str,
+        avatar: nullable,
+        lastCollaboratedAt: str,
+        sharedTaskCount: num,
+      }),
+    ),
+    nextCursor: nullable,
+  }),
+  markAllRead: shape({ ok: bool, count: num }),
+  itemFinalResult: shape({
+    itemId: str,
+    taskId: str,
+    stage: str,
+    final: shape({
+      id: str,
+      method: { type: "string", enum: ["manual", "automatic"] },
+      reviewer: str,
+      reason: str,
+      created: str,
+    }),
+    result: doc,
+    exported: bool,
+    exportedFinal: nullable,
+  }),
+  listExports: arr(
+    shape({
+      id: str,
+      format: { type: "string", enum: ["json", "zip"] },
+      state: str,
+      failureCode: nullable,
+      createdAt: str,
+      entries: arr(shape({ name: str, source: obj })),
+      downloads: arr(shape({ actor: str, created: str })),
+    }),
+  ),
   assignmentWorkflow: shape({
     workflow: bool,
     stage: str,

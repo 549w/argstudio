@@ -5,10 +5,11 @@ import { id, versionId, get, post, empty, type Context } from "./http.ts";
 import {
   itemAccess,
   owned,
-  announce,
+  requireIndependentAcrossTask,
   requireIndependentSubmission,
   type Item,
 } from "./access.ts";
+import { notifyLessonReleased, notifyStudentReview } from "./noticeModel.ts";
 import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
 import { compare } from "./matching.ts";
@@ -72,7 +73,16 @@ export async function gradeSubmission(
   if (review) {
     const old = await latestReport(db, s.id);
     valid(old);
-    return record(db, s.id, user, { ...old.report, review });
+    const saved = await record(db, s.id, user, { ...old.report, review });
+    const visible = l.policy.feedback !== "manual" || l.released;
+    if (visible)
+      await notifyStudentReview(db, {
+        task: c.task,
+        item: c.id,
+        initiator: user,
+        submission: s.id,
+      });
+    return saved;
   }
   return record(db, s.id, user, await grade(l, s.body));
 }
@@ -86,7 +96,11 @@ export async function releaseLessonFeedback(
   valid(l.policy.feedback === "manual");
   if (!l.released) {
     await db.query("update lessons set released=true where item=$1", [c.id]);
-    await announce(db, c, "released");
+    await notifyLessonReleased(db, {
+      task: c.task,
+      item: c.id,
+      initiator: user,
+    });
   }
   return { released: true };
 }
@@ -263,6 +277,7 @@ async function classLearning(
     [p.task, user],
   );
   requireThat(authorized.rowCount);
+  await requireIndependentAcrossTask(db, p.task!, user);
   const result = await db.query(
     `select c.id item,c.stage,c.question->'metadata' metadata,
  coalesce(jsonb_agg(jsonb_build_object('actor',a.actor,'copy',a.copy,'submission',a.submission,
@@ -289,6 +304,8 @@ export const teaching = [
         [ids, user],
       );
       requireThat(granted.rowCount === ids.length);
+      for (const task of ids)
+        await requireIndependentAcrossTask(db, task, user);
       return (
         await db.query(
           `select c.task,c.id item,
@@ -308,6 +325,7 @@ export const teaching = [
     "currentAnswer",
     async ({ db, user, params: p }) => {
       const c = await itemAccess(db, p.item!, user, "teacher");
+      await requireIndependentSubmission(db, c, user);
       const l = await lesson(db, c);
       return { answerRef: l.answer_ref, answer: l.answer };
     },
@@ -319,6 +337,7 @@ export const teaching = [
     async ({ db, user, params: p }, b) => {
       const c = await itemAccess(db, p.item!, user, "teacher"),
         l = await lesson(db, c);
+      await requireIndependentSubmission(db, c, user);
       current(l.answer_ref === b.expected);
       const d = await resolve(db, user, b.answer);
       valid(
@@ -464,6 +483,7 @@ export const teaching = [
     "replay",
     async ({ db, user, params: p }) => {
       const c = await itemAccess(db, p.item!, user, "teacher");
+      await requireIndependentSubmission(db, c, user);
       await lesson(db, c);
       requireThat(
         (

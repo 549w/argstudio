@@ -16,10 +16,16 @@ import {
   targets,
   taskOwner,
 } from "./invitations.ts";
-import { itemAccess, announce, owned, progress } from "./access.ts";
+import { itemAccess, owned, progress } from "./access.ts";
 import { lessonProgress } from "./lessonProgress.ts";
 import { withdrawUnstartedTeachingWork } from "./assignments.ts";
 import { autoFinalize } from "./autofinal.ts";
+import {
+  notifyTaskClosed,
+  notifyTaskSchedule,
+  syncDueNotices,
+  syncReviewReady,
+} from "./noticeModel.ts";
 export const policy = z.strictObject({
   feedback: z.enum(["live", "submitted", "manual"]).default("submitted"),
   record: z.boolean().default(true),
@@ -81,6 +87,8 @@ async function addItem(
     publishable(d);
   }
   const deadline = t.deadline;
+  const expired = deadline ? new Date(deadline).getTime() <= Date.now() : false;
+  const closed = Boolean(t.submission_closed || expired);
   const item = uid(),
     origin = "document" in b.from ? { upload: true } : b.from;
   const clean = question(d);
@@ -88,7 +96,7 @@ async function addItem(
   // the reference version stays in the teaching extension only.
   if (t.teaching) clean.documentId = uid();
   await db.query(
-    "insert into cases(id,task,question,stage,deadline,origin) values($1,$2,$3,$4,$5,$6)",
+    "insert into cases(id,task,question,stage,deadline,origin,closed) values($1,$2,$3,$4,$5,$6,$7)",
     [
       item,
       task,
@@ -96,6 +104,7 @@ async function addItem(
       t.workflow ? "cut" : "annotation",
       deadline ?? null,
       origin,
+      closed,
     ],
   );
   if (t.teaching) {
@@ -131,7 +140,7 @@ async function addItem(
       reviewer.actor,
       "reviewer",
     );
-  if (t.teaching) await allocateTeachingNewItem(db, task, item);
+  if (t.teaching) await allocateTeachingNewItem(db, task, item, user);
   return item;
 }
 
@@ -141,6 +150,7 @@ const publishInput = z.strictObject({
   creatorReviews: z.boolean().optional(),
   workflow: z.boolean().default(false),
   teaching: policy.optional(),
+  targeted: z.boolean().default(false),
   deadline: z.iso.datetime().optional(),
   materials: z.array(material).max(100).default([]),
   targets: targets.optional(),
@@ -148,11 +158,12 @@ const publishInput = z.strictObject({
 type PublishInput = z.output<typeof publishInput>;
 
 export async function publishTask(db: Db, user: string, b: PublishInput) {
+  valid(!b.targeted || Boolean(b.teaching), "targeted");
   if (b.deadline) valid(Date.parse(b.deadline) > Date.now(), "deadline");
   const task = uid(),
     items: string[] = [];
   await db.query(
-    "insert into tasks(id,title,owner_id,workflow,teaching,notation,teacher,deadline,lesson_defaults,creator_reviews) values($1,$2,$3,$4,$5,null,case when $5 then $3 else null end,$6,$7,$8)",
+    "insert into tasks(id,title,owner_id,workflow,teaching,notation,teacher,deadline,lesson_defaults,creator_reviews,targeted) values($1,$2,$3,$4,$5,null,case when $5 then $3 else null end,$6,$7,$8,$9)",
     [
       task,
       b.title,
@@ -162,6 +173,7 @@ export async function publishTask(db: Db, user: string, b: PublishInput) {
       b.deadline ?? null,
       b.teaching ?? null,
       !!b.creatorReviews,
+      !!b.targeted,
     ],
   );
   if (b.creatorReviews)
@@ -178,6 +190,265 @@ export async function publishTask(db: Db, user: string, b: PublishInput) {
       : [],
   };
 }
+
+type ScheduleTask = {
+  id: string;
+  owner_id: string;
+  workflow: boolean;
+  teaching: boolean;
+  targeted: boolean;
+  deadline: Date | null;
+  submission_closed: boolean;
+  schedule_epoch: number;
+  manager?: boolean;
+};
+
+export type TaskCapabilities = {
+  isCreator: boolean;
+  manage: boolean;
+  manageManagers: boolean;
+  invite: boolean;
+  addDocuments: boolean;
+  allocate: boolean;
+  manageReviewers: boolean;
+  manageSchedule: boolean;
+  manageSubmissions: boolean;
+  removeParticipants: boolean;
+  review: boolean;
+};
+
+export async function capabilitiesFor(
+  db: Db,
+  task: Pick<ScheduleTask, "id" | "owner_id" | "manager">,
+  user: string,
+): Promise<TaskCapabilities> {
+  const isCreator = task.owner_id === user;
+  const manage = isCreator || Boolean(task.manager);
+  const review = Boolean(
+    (
+      await db.query(
+        "select 1 from task_reviewers where task=$1 and actor=$2",
+        [task.id, user],
+      )
+    ).rowCount,
+  );
+  return {
+    isCreator,
+    manage,
+    manageManagers: isCreator,
+    invite: manage,
+    addDocuments: manage,
+    allocate: manage,
+    manageReviewers: manage,
+    manageSchedule: manage,
+    manageSubmissions: manage,
+    removeParticipants: manage,
+    review,
+  };
+}
+
+async function scheduleState(db: Db, task: ScheduleTask) {
+  const counts = (
+    await db.query<{
+      items: number;
+      openItems: number;
+      closedItems: number;
+      finalizedItems: number;
+      exportedItems: number;
+    }>(
+      `select count(*)::int items,
+        count(*) filter (where not (c.closed or $2::boolean or (c.deadline is not null and c.deadline<=clock_timestamp())))::int "openItems",
+        count(*) filter (where (c.closed or $2::boolean or (c.deadline is not null and c.deadline<=clock_timestamp())))::int "closedItems",
+        count(*) filter (where c.current_final is not null)::int "finalizedItems",
+        count(*) filter (where c.current_final is not null and c.exported_final=c.current_final)::int "exportedItems"
+       from cases c where c.task=$1`,
+      [task.id, task.submission_closed],
+    )
+  ).rows[0]!;
+  const expired = Boolean(
+    task.deadline && task.deadline.getTime() <= Date.now(),
+  );
+  return {
+    taskId: task.id,
+    deadline: task.deadline ? task.deadline.toISOString() : null,
+    submissionClosed: task.submission_closed,
+    expired,
+    open: !task.submission_closed && !expired,
+    epoch: task.schedule_epoch,
+    counts,
+  };
+}
+
+async function readableTaskSchedule(db: Db, task: string, user: string) {
+  const row = (
+    await db.query<ScheduleTask>(
+      `select t.id,t.owner_id,t.workflow,t.teaching,t.targeted,t.deadline,t.submission_closed,t.schedule_epoch,
+              task_manager(t,$2) manager
+       from tasks t where t.id=$1 and not t.archived`,
+      [task, user],
+    )
+  ).rows[0];
+  requireThat(row);
+  const participant = await db.query(
+    "select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=$1 and b.actor=$2 and not b.revoked",
+    [task, user],
+  );
+  requireThat(row.manager || participant.rowCount);
+  return row;
+}
+
+type ScheduleAction = "reschedule" | "close" | "reopen";
+
+async function mutateTaskSchedule(
+  db: Db,
+  user: string,
+  task: string,
+  action: ScheduleAction,
+  deadline: string | null | undefined,
+  expectedEpoch?: number,
+) {
+  const t = (await taskOwner(db, task, user)) as ScheduleTask;
+  if (action === "close" && t.submission_closed) {
+    return { state: await scheduleState(db, t), changed: false };
+  }
+  if (expectedEpoch !== undefined) current(t.schedule_epoch === expectedEpoch);
+  if (action === "reschedule") valid(deadline !== undefined, "deadline");
+  if (action === "close" && deadline !== undefined) valid(false, "deadline");
+  if (deadline !== undefined && deadline !== null) {
+    valid(Number.isFinite(Date.parse(deadline)), "deadline");
+    valid(Date.parse(deadline) > Date.now(), "deadline");
+  }
+  const oldDeadline = t.deadline;
+  let nextDeadline: Date | null;
+  if (action === "reschedule") {
+    nextDeadline = deadline ? new Date(deadline) : null;
+  } else if (action === "reopen" && deadline !== undefined) {
+    nextDeadline = deadline ? new Date(deadline) : null;
+  } else if (
+    action === "reopen" &&
+    oldDeadline &&
+    oldDeadline.getTime() <= Date.now()
+  ) {
+    nextDeadline = null;
+  } else {
+    nextDeadline = oldDeadline;
+  }
+  const nextClosed =
+    action === "close"
+      ? true
+      : action === "reopen"
+        ? false
+        : t.submission_closed;
+  const deadlineChanged =
+    (oldDeadline?.getTime() ?? null) !== (nextDeadline?.getTime() ?? null);
+  const stateChanged = nextClosed !== t.submission_closed || deadlineChanged;
+  const nextEpoch = stateChanged ? t.schedule_epoch + 1 : t.schedule_epoch;
+  const cases = (
+    await db.query<{
+      id: string;
+      closed: boolean;
+      epoch: number;
+      current_final: string | null;
+      deadline: Date | null;
+      stage: string;
+      teaching: boolean;
+    }>(
+      `select c.id,c.closed,c.epoch,c.current_final,c.deadline,c.stage,t.teaching
+       from cases c join tasks t on t.id=c.task
+       where c.task=$1 order by c.id for update of c`,
+      [task],
+    )
+  ).rows;
+  const expiredAfter = Boolean(
+    nextDeadline && nextDeadline.getTime() <= Date.now(),
+  );
+  const newlyClosed: string[] = [];
+  const taskClosedNow = nextClosed || expiredAfter;
+  for (const c of cases) {
+    const finalized = c.current_final !== null;
+    const desiredClosed = finalized || taskClosedNow;
+    const wasDeadline = c.deadline?.getTime() ?? null;
+    const deadlineForCase = nextDeadline?.getTime() ?? null;
+    if (finalized) {
+      const bump =
+        stateChanged && (action === "reopen" || action === "reschedule");
+      if (deadlineForCase !== wasDeadline || bump) {
+        await db.query(
+          "update cases set deadline=$1,epoch=epoch+$2 where id=$3",
+          [nextDeadline, bump ? 1 : 0, c.id],
+        );
+      }
+      continue;
+    }
+    const caseDeadlineChanged = deadlineForCase !== wasDeadline;
+    const closedChanged = desiredClosed !== c.closed;
+    if (!closedChanged && !caseDeadlineChanged) continue;
+    const epoch = c.epoch + 1;
+    if (desiredClosed && !c.closed) newlyClosed.push(c.id);
+    await db.query(
+      `update cases set deadline=$2,closed=$3,epoch=$4,
+         last_close=case when $3 and not closed then epoch else last_close end
+       where id=$1`,
+      [c.id, nextDeadline, desiredClosed, epoch],
+    );
+  }
+  if (stateChanged) {
+    await db.query(
+      "update tasks set deadline=$2,submission_closed=$3,schedule_epoch=$4 where id=$1",
+      [task, nextDeadline, nextClosed, nextEpoch],
+    );
+  }
+  if (action === "close") {
+    for (const c of cases) {
+      if (c.current_final === null) {
+        const fresh = await db.query<{ closed: boolean }>(
+          "select closed from cases where id=$1",
+          [c.id],
+        );
+        if (fresh.rows[0]?.closed) {
+          const final = await autoFinalize(db, c.id);
+          if (final) newlyClosed.push(c.id);
+        }
+      }
+    }
+  }
+  if (!stateChanged && action !== "reschedule" && !newlyClosed.length) {
+    return {
+      state: await scheduleState(db, {
+        ...t,
+        deadline: nextDeadline,
+        submission_closed: nextClosed,
+        schedule_epoch: nextEpoch,
+      }),
+      changed: false,
+    };
+  }
+  if (action === "close") {
+    await notifyTaskClosed(db, task, user);
+  } else if (action === "reopen") {
+    await notifyTaskSchedule(db, { task, kind: "reopen", initiator: user });
+  } else {
+    await notifyTaskSchedule(db, {
+      task,
+      kind: "reschedule",
+      initiator: user,
+      deadline: nextDeadline,
+    });
+  }
+  await syncReviewReady(db, task);
+  await syncDueNotices(db, task);
+  const updated = {
+    ...t,
+    deadline: nextDeadline,
+    submission_closed: nextClosed,
+    schedule_epoch: nextEpoch,
+  };
+  return {
+    state: await scheduleState(db, updated),
+    changed: true,
+  };
+}
+
 export const tasks = [
   get(
     "/tasks/:task/managers",
@@ -198,6 +469,7 @@ export const tasks = [
     z.strictObject({ actor: id, enabled: z.boolean() }),
     async ({ db, user, params: p }, b) => {
       const t = await taskOwner(db, p.task!, user);
+      requireThat(t.owner_id === user);
       requireThat(b.actor !== t.owner_id);
       if (b.enabled) {
         requireThat(
@@ -215,7 +487,6 @@ export const tasks = [
         if (t.teaching)
           await withdrawUnstartedTeachingWork(db, p.task!, b.actor);
       } else {
-        requireThat(t.owner_id === user);
         await db.query("delete from task_managers where task=$1 and actor=$2", [
           p.task,
           b.actor,
@@ -239,26 +510,83 @@ export const tasks = [
     "/tasks/:task/invitations",
     "allocate",
     z.strictObject({
-      items: z.array(id).max(100).default([]),
+      items: z.array(id).max(2000).default([]),
       targets,
       expires: z.iso.datetime().optional(),
     }),
     ({ db, user, params: p }, b) =>
       distribute(db, p.task!, user, b.items, b.targets, b.expires),
   ),
-  get(
-    "/tasks",
-    "myTasks",
-    async ({ db, user }) =>
-      (
-        await db.query(
-          `select t.id,t.title,t.owner_id as "creatorId",p.display creator,p.avatar as "creatorAvatar",t.owner_id=$1 as created,t.teaching,t.workflow,
+  get("/tasks", "myTasks", async ({ db, user }) => {
+    const rows = (
+      await db.query(
+        `select t.id,t.title,t.owner_id as "creatorId",p.display creator,p.avatar as "creatorAvatar",t.owner_id=$1 as created,t.teaching,t.workflow,t.targeted,
+ t.deadline,t.submission_closed as "submissionClosed",
+ (t.deadline is not null and t.deadline<=clock_timestamp()) expired,
  exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=t.id and b.actor=$1 and not b.revoked) participating,
- task_manager(t,$1) as "canManage"
+ task_manager(t,$1) as "canManage",
+ t.owner_id=$1 as "isCreator",
+ exists(select 1 from task_reviewers r where r.task=t.id and r.actor=$1) as review
  from tasks t join people p on p.id=t.owner_id where not t.archived and (task_manager(t,$1) or exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=t.id and b.actor=$1 and not b.revoked))`,
-          [user],
-        )
-      ).rows,
+        [user],
+      )
+    ).rows;
+    return rows.map((row) => {
+      const isCreator = Boolean(row.isCreator);
+      const manage = Boolean(row.canManage);
+      return {
+        ...row,
+        deadline: row.deadline ? new Date(row.deadline).toISOString() : null,
+        capabilities: {
+          isCreator,
+          manage,
+          manageManagers: isCreator,
+          invite: manage,
+          addDocuments: manage,
+          allocate: manage,
+          manageReviewers: manage,
+          manageSchedule: manage,
+          manageSubmissions: manage,
+          removeParticipants: manage,
+          review: Boolean(row.review),
+        },
+      };
+    });
+  }),
+  get(
+    "/tasks/:task/schedule",
+    "readTaskSchedule",
+    async ({ db, user, params: p }) => {
+      const row = await readableTaskSchedule(db, p.task!, user);
+      return {
+        ...(await scheduleState(db, row)),
+        capabilities: await capabilitiesFor(db, row, user),
+      };
+    },
+  ),
+  post(
+    "/tasks/:task/schedule",
+    "setTaskSchedule",
+    z.strictObject({
+      expectedEpoch: z.int().min(0),
+      action: z.enum(["close", "reopen", "reschedule"]),
+      deadline: z.iso.datetime().nullable().optional(),
+    }),
+    async ({ db, user, params: p }, b) => {
+      await mutateTaskSchedule(
+        db,
+        user,
+        p.task!,
+        b.action,
+        b.deadline,
+        b.expectedEpoch,
+      );
+      const row = await readableTaskSchedule(db, p.task!, user);
+      return {
+        ...(await scheduleState(db, row)),
+        capabilities: await capabilitiesFor(db, row, user),
+      };
+    },
   ),
   get(
     "/tasks/:task/progress",
@@ -295,15 +623,19 @@ export const tasks = [
     "removeParticipant",
     z.strictObject({}),
     async ({ db, user, params: p }) => {
-      await taskOwner(db, p.task!, user);
-      requireThat(
-        !(
-          await db.query(
-            "select 1 from tasks where id=$1 and task_manager(tasks,$2)",
-            [p.task, p.actor],
-          )
-        ).rowCount,
-      );
+      const t = await taskOwner(db, p.task!, user);
+      requireThat(p.actor !== t.owner_id);
+      const targetManager = (
+        await db.query(
+          "select 1 from task_managers where task=$1 and actor=$2",
+          [p.task, p.actor],
+        )
+      ).rowCount;
+      if (targetManager) requireThat(t.owner_id === user);
+      await db.query("delete from task_managers where task=$1 and actor=$2", [
+        p.task,
+        p.actor,
+      ]);
       await db.query("delete from task_reviewers where task=$1 and actor=$2", [
         p.task,
         p.actor,
@@ -329,6 +661,8 @@ export const tasks = [
         "update assignments set active=false where actor=$2 and item in(select id from cases where task=$1)",
         [p.task, p.actor],
       );
+      await syncReviewReady(db, p.task!);
+      await syncDueNotices(db, p.task!);
       return { ok: true };
     },
   ),
@@ -342,6 +676,16 @@ export const tasks = [
         [p.item],
       );
       const c = await itemAccess(db, p.item!, user, "schedule");
+      if (b.actor === c.owner_id) requireThat(user === c.owner_id);
+      else {
+        const targetManager = (
+          await db.query(
+            "select 1 from task_managers where task=$1 and actor=$2",
+            [c.task, b.actor],
+          )
+        ).rowCount;
+        if (targetManager) requireThat(c.owner_id === user);
+      }
       await db.query(
         "update invitations set revoked=true where item=$1 and actor=$2",
         [c.id, b.actor],
@@ -354,6 +698,8 @@ export const tasks = [
         "insert into acceptances(invitation,actor,revoked) select id,$1,true from invitations where item=$2 and (actor is null or actor=$1) on conflict(invitation,actor) do update set revoked=true",
         [b.actor, c.id],
       );
+      await syncReviewReady(db, c.task);
+      await syncDueNotices(db, c.task);
       return { ok: true };
     },
   ),
@@ -374,75 +720,29 @@ export const tasks = [
         requireThat(lock.rowCount);
       }
       const c = await itemAccess(db, p.item!, user, "schedule");
-      if (
-        b.action === "close" &&
-        c.closed &&
-        c.epoch === b.epoch + 1 &&
-        c.last_close === b.epoch
-      )
-        return { epoch: c.epoch };
-      current(c.epoch === b.epoch);
-      if (b.action === "reschedule")
-        valid(!c.closed && b.deadline !== undefined);
-      if (b.deadline) valid(Date.parse(b.deadline) > Date.now());
-      if (b.action === "close" && c.closed) return { epoch: c.epoch };
-      if (b.action !== "reschedule") {
-        const siblings = await db.query(
-          "select id from cases where task=$1 and id<>$2 order by id for update",
-          [c.task, c.id],
-        );
-        for (const { id } of siblings.rows) {
-          const other = await itemAccess(db, id, user, "schedule");
-          const close = b.action === "close";
-          if (other.closed === close || (!close && other.current_final))
-            continue;
-          await db.query(
-            "update cases set epoch=epoch+1,closed=$2,last_close=case when $2 then epoch end where id=$1",
-            [id, close],
-          );
-          await announce(db, other, b.action);
-          if (close) await autoFinalize(db, id);
-        }
+      if (b.action === "close") {
+        if (c.closed && c.epoch === b.epoch + 1 && c.last_close === b.epoch)
+          return { epoch: c.epoch };
+        current(c.epoch === b.epoch);
+        if (c.closed) return { epoch: c.epoch };
+      } else {
+        current(c.epoch === b.epoch);
+        if (b.action === "reschedule")
+          valid(!c.closed && b.deadline !== undefined);
       }
-      // The item identifies the editor's observed epoch. A date change
-      // invalidates every sibling epoch, including reminders and stale edits.
-      const expired = c.deadline && c.deadline.getTime() <= Date.now();
-      const next =
-        b.action === "close"
-          ? c.deadline
-          : b.deadline !== undefined
-            ? b.deadline
-            : expired
-              ? null
-              : c.deadline;
-      if (
-        b.action === "reschedule" ||
-        (b.action === "reopen" && (expired || b.deadline !== undefined))
-      ) {
-        const siblings = await db.query(
-          "select id from cases where task=$1 and id<>$2 order by id for update",
-          [c.task, c.id],
-        );
-        for (const row of siblings.rows) {
-          const sibling = await itemAccess(db, row.id, user, "schedule");
-          await db.query(
-            "update cases set deadline=$1,epoch=epoch+1 where id=$2",
-            [next, row.id],
-          );
-          if (!sibling.closed) await announce(db, sibling, "reschedule");
-        }
-        await db.query("update tasks set deadline=$1 where id=$2", [
-          next,
-          c.task,
-        ]);
-      }
-      await db.query(
-        "update cases set epoch=epoch+1,closed=$2,deadline=$3,last_close=case when $2 then epoch end where id=$1",
-        [c.id, b.action === "close", next],
+      await mutateTaskSchedule(
+        db,
+        user,
+        c.task,
+        b.action,
+        b.deadline,
+        undefined,
       );
-      await announce(db, c, b.action);
-      if (b.action === "close") await autoFinalize(db, c.id);
-      return { epoch: c.epoch + 1 };
+      const fresh = await db.query<{ epoch: number }>(
+        "select epoch from cases where id=$1",
+        [c.id],
+      );
+      return { epoch: fresh.rows[0]!.epoch };
     },
   ),
 ];

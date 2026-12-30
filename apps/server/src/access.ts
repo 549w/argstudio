@@ -1,6 +1,16 @@
-import { type Db, type Doc, uid, requireThat, type Model } from "./db.ts";
-import type { Role, Stage } from "@arg/domain";
+import { type Db, type Doc, requireThat, type Model } from "./db.ts";
+import {
+  researchDocumentProgress,
+  reviewReadiness,
+  type Role,
+  type Stage,
+} from "@arg/domain";
 import { autoFinalize } from "./autofinal.ts";
+import {
+  notifyTaskClosed,
+  syncDueNotices,
+  syncReviewReady,
+} from "./noticeModel.ts";
 export type Item = {
   id: string;
   task: string;
@@ -21,6 +31,7 @@ export type Item = {
   reminded_epoch: number | null;
   current_final: string | null;
   exported_final: string | null;
+  submission_closed: boolean;
 };
 export type Copy = {
   id: string;
@@ -38,7 +49,7 @@ export async function itemAccess(
 ): Promise<Item> {
   const result = (
     await db.query(
-      "select c.*,t.title,t.owner_id,t.teacher,t.workflow,t.teaching,task_manager(t,$2) manager,p.display creator from cases c join tasks t on c.task=t.id join people p on p.id=t.owner_id where c.id=$1 and not t.archived for update of c",
+      "select c.*,t.title,t.owner_id,t.teacher,t.workflow,t.teaching,t.submission_closed,task_manager(t,$2) manager,p.display creator from cases c join tasks t on c.task=t.id join people p on p.id=t.owner_id where c.id=$1 and not t.archived for update of c",
       [item, user],
     )
   ).rows[0];
@@ -60,9 +71,11 @@ export async function itemAccess(
     result.closed = true;
     result.last_close = result.epoch;
     result.epoch++;
-    await announce(db, result, "closed");
+    await notifyTaskClosed(db, result.task, null);
     const final = await autoFinalize(db, result.id);
     if (final) result.current_final = final;
+    await syncReviewReady(db, result.task);
+    await syncDueNotices(db, result.task);
   }
   return result;
 }
@@ -97,6 +110,44 @@ export function details(item: Item, duty: Role, inviter: string) {
     closed: item.closed,
   };
 }
+export type SubmissionCounts = {
+  assigned: number;
+  submitted: number;
+  effectiveSubmitted: number;
+};
+export async function documentCounts(
+  db: Db,
+  item: string,
+  stage: string,
+): Promise<SubmissionCounts> {
+  const row = (
+    await db.query<{ assigned: number; submitted: number }>(
+      `select
+        (select count(distinct actor)::int from assignments
+         where item=$1 and active and duty='annotator') assigned,
+        (select count(distinct a.actor)::int from assignments a
+         where a.item=$1 and a.active and a.duty='annotator' and exists(
+           select 1 from submissions s where s.copy=a.id and s.stage=$2)) submitted`,
+      [item, stage],
+    )
+  ).rows[0]!;
+  return {
+    assigned: row.assigned,
+    submitted: row.submitted,
+    effectiveSubmitted: row.submitted,
+  };
+}
+function readinessInput(item: Item, counts: SubmissionCounts) {
+  return {
+    teaching: item.teaching,
+    stage: item.stage,
+    final: item.current_final,
+    closed: item.closed,
+    assigned: counts.assigned,
+    submitted: counts.submitted,
+    effectiveSubmitted: counts.effectiveSubmitted,
+  };
+}
 export async function summary(
   db: Db,
   item: Item,
@@ -108,11 +159,20 @@ export async function summary(
       [a.id, item.stage],
     )
   ).rows[0];
-  const stats = await itemProgressStats(db, item);
+  const counts = await documentCounts(db, item.id, item.stage);
+  const input = readinessInput(item, counts);
+  const canDecide =
+    item.teaching && item.stage !== "cut"
+      ? item.closed
+      : reviewReadiness({ ...input, teaching: false }, true);
+  const reviewReady = a.duty === "reviewer" ? reviewReadiness(input) : false;
+  const exported = Boolean(
+    item.current_final && item.exported_final === item.current_final,
+  );
   return {
     ...details(item, a.duty, a.inviter),
     id: a.id,
-    actions: actions(a.duty, item.closed),
+    actions: actions(a.duty, item.closed, canDecide),
     epoch: item.epoch,
     documentId: item.question.documentId,
     taskDocumentId: item.id,
@@ -120,87 +180,63 @@ export async function summary(
     submittedVersionId: last?.version ?? null,
     workflow: item.workflow,
     finalized: item.current_final !== null,
-    reviewReady: a.duty === "reviewer" && (await reviewReadyValue(db, item)),
-    ...stats,
+    reviewReady,
+    assignedCount: counts.assigned,
+    submittedCount: counts.submitted,
+    effectiveSubmittedCount: counts.effectiveSubmitted,
+    exported,
   };
 }
-
-async function effectiveAnnotatorCount(db: Db, item: string, stage: string) {
-  return (
-    await db.query<{ n: number }>(
-      `select count(distinct a.actor)::int n from assignments a
-       where a.item=$1 and a.active and a.duty<>'reviewer' and exists(
-         select 1 from submissions s where s.copy=a.id and s.stage=$2)`,
-      [item, stage],
-    )
-  ).rows[0]!.n;
-}
-
 export async function stageSubmissionState(db: Db, item: Item) {
-  return (
-    await db.query<{ assigned: number; submitted: number }>(
-      `select
-        (select count(distinct actor)::int from assignments
-         where item=$1 and active and duty='annotator') assigned,
-        (select count(distinct a.actor)::int from assignments a
-         where a.item=$1 and a.active and a.duty='annotator' and exists(
-           select 1 from submissions s where s.copy=a.id and s.stage=$2)) submitted`,
-      [item.id, item.stage],
-    )
-  ).rows[0]!;
+  const counts = await documentCounts(db, item.id, item.stage);
+  return { assigned: counts.assigned, submitted: counts.submitted };
 }
-
 export async function stageReadyForReview(db: Db, item: Item) {
-  if (item.closed) return true;
-  if (item.teaching) return false;
-  const state = await stageSubmissionState(db, item);
-  return state.assigned > 0 && state.submitted >= state.assigned;
-}
-
-export async function reviewReadyValue(db: Db, item: Item) {
-  if (item.teaching || item.current_final) return false;
-  const count = await effectiveAnnotatorCount(db, item.id, item.stage);
-  const minimum = item.stage === "cut" ? 2 : 1;
-  if (item.closed) return count >= minimum;
-  const state = await stageSubmissionState(db, item);
-  return (
-    state.assigned > 0 && state.submitted >= state.assigned && count >= minimum
+  if (item.teaching && item.stage !== "cut") return item.closed;
+  const counts = await documentCounts(db, item.id, item.stage);
+  return reviewReadiness(
+    { ...readinessInput(item, counts), teaching: false },
+    true,
   );
 }
+export async function reviewReadyValue(db: Db, item: Item) {
+  const counts = await documentCounts(db, item.id, item.stage);
+  return reviewReadiness(readinessInput(item, counts));
+}
 export async function itemProgressStats(db: Db, item: Item) {
-  const counts = (
-    await db.query<{ assignedCount: number; submittedCount: number }>(
-      `select
-        (select count(distinct actor)::int from assignments
-         where item=$1 and active and duty='annotator') "assignedCount",
-        (select count(distinct a.actor)::int from assignments a
-         where a.item=$1 and a.active and a.duty='annotator' and exists(
-           select 1 from submissions s where s.copy=a.id and s.stage=$2)) "submittedCount"`,
-      [item.id, item.stage],
-    )
-  ).rows[0]!;
+  const counts = await documentCounts(db, item.id, item.stage);
   return {
-    ...counts,
-    effectiveSubmittedCount: counts.submittedCount,
+    assignedCount: counts.assigned,
+    submittedCount: counts.submitted,
+    effectiveSubmittedCount: counts.effectiveSubmitted,
     exported: Boolean(
       item.current_final && item.exported_final === item.current_final,
     ),
   };
 }
-
-export async function markExported(db: Db, item: string) {
-  await db.query(
-    "update cases set exported_final=current_final where id=$1 and current_final is not null",
-    [item],
-  );
+export async function markExported(
+  db: Db,
+  item: string,
+  decision?: string | null,
+) {
+  if (decision) {
+    await db.query(
+      "update cases set exported_final=$2 where id=$1 and current_final=$2",
+      [item, decision],
+    );
+  } else {
+    await db.query(
+      "update cases set exported_final=current_final where id=$1 and current_final is not null",
+      [item],
+    );
+  }
 }
-
-export function actions(role: Role, closed: boolean) {
+export function actions(role: Role, closed: boolean, canDecide = false) {
   return {
     save: true,
     submit: role !== "reviewer" && !closed,
     compare: role === "reviewer",
-    decide: role === "reviewer" && closed,
+    decide: role === "reviewer" && canDecide,
   };
 }
 // A single snapshot for the participating list and exact invitation recovery.
@@ -219,12 +255,12 @@ async function assignmentRows(
       `select a.id,a.actor,a.head,a.duty,p.display inviter,t.id task,t.title,t.owner_id,t.workflow,t.teaching,o.display creator,
  c.id item,c.question->>'documentId' document,c.deadline,c.stage,c.epoch,c.current_final final,
  (select count(distinct a2.actor)::int from assignments a2
-  where a2.item=c.id and a2.active and a2.duty<>'reviewer' and exists(
+  where a2.item=c.id and a2.active and a2.duty='annotator' and exists(
     select 1 from submissions s where s.copy=a2.id and s.stage=c.stage)) "effectiveCount",
  (select count(distinct a2.actor)::int from assignments a2
   where a2.item=c.id and a2.active and a2.duty='annotator') "assignedCount",
  coalesce(c.current_final is not null and c.exported_final=c.current_final, false) exported,
- c.closed or coalesce(c.deadline<=clock_timestamp(),false) closed,
+ (c.closed or t.submission_closed or (c.deadline is not null and c.deadline<=clock_timestamp())) closed,
  (select version from submissions where copy=a.id and stage=c.stage order by seq desc limit 1) submitted
  from assignments a join cases c on c.id=a.item join tasks t on t.id=c.task join people p on p.id=a.sender join people o on o.id=t.owner_id
  where (($3::text is null and a.actor=$1) or (t.id=$3 and task_manager(t,$1))) and a.active and not t.archived and ($2::text is null or exists
@@ -237,6 +273,19 @@ async function assignmentRows(
 function assignmentSummary(
   r: Awaited<ReturnType<typeof assignmentRows>>[number],
 ): Model["Assignment"] {
+  const input = {
+    teaching: r.teaching,
+    stage: r.stage,
+    final: r.final,
+    closed: r.closed,
+    assigned: r.assignedCount,
+    submitted: r.effectiveCount,
+    effectiveSubmitted: r.effectiveCount,
+  };
+  const canDecide =
+    r.teaching && r.stage !== "cut"
+      ? r.closed
+      : reviewReadiness({ ...input, teaching: false }, true);
   return {
     ...details(r, r.duty, r.inviter),
     id: r.id,
@@ -244,19 +293,11 @@ function assignmentSummary(
     documentId: r.document,
     versionId: r.head,
     submittedVersionId: r.submitted,
-    actions: actions(r.duty, r.closed),
+    actions: actions(r.duty, r.closed, canDecide),
     epoch: r.epoch,
     workflow: r.workflow,
     finalized: r.final !== null,
-    reviewReady:
-      r.duty === "reviewer" &&
-      !r.teaching &&
-      !r.final &&
-      (r.closed
-        ? r.effectiveCount >= (r.stage === "cut" ? 2 : 1)
-        : r.assignedCount > 0 &&
-          r.effectiveCount >= r.assignedCount &&
-          r.effectiveCount >= (r.stage === "cut" ? 2 : 1)),
+    reviewReady: r.duty === "reviewer" && reviewReadiness(input),
     assignedCount: r.assignedCount,
     submittedCount: r.effectiveCount,
     effectiveSubmittedCount: r.effectiveCount,
@@ -277,25 +318,64 @@ export async function progress(db: Db, user: string, task: string) {
     groups.set(row.item, group);
   }
   const cases = await db.query(
-    `select id,stage,deadline,epoch,closed or coalesce(deadline<=clock_timestamp(),false) closed,current_final final,
- coalesce(current_final is not null and exported_final=current_final, false) exported,
- question->>'documentId' as "documentId",coalesce(question->'metadata','{}'::jsonb) metadata,
- coalesce(question->'metadata'->>'kind', question->>'kind', '') kind from cases where task=$1 order by id`,
+    `select c.id,c.stage,c.deadline,c.epoch,
+ coalesce(c.closed or t.submission_closed or (c.deadline is not null and c.deadline<=clock_timestamp()),false) closed,
+ c.current_final final,
+ coalesce(c.current_final is not null and c.exported_final=c.current_final, false) exported,
+ c.question->>'documentId' as "documentId",coalesce(c.question->'metadata','{}'::jsonb) metadata,
+ coalesce(c.question->'metadata'->>'kind', c.question->>'kind', '') kind,
+ t.workflow,t.teaching
+ from cases c join tasks t on t.id=c.task where c.task=$1 order by c.id`,
     [task],
   );
   return cases.rows.map((c) => {
     const participants = groups.get(c.id) ?? [];
     const editors = participants.filter((a) => a.role !== "reviewer");
+    const assignedActors = new Set(editors.map((a) => a.actor));
     const submittedActors = new Set(
       editors.filter((a) => a.submittedVersionId !== null).map((a) => a.actor),
     );
+    const assigned = assignedActors.size;
+    const submitted = submittedActors.size;
+    const input = {
+      teaching: c.teaching,
+      workflow: c.workflow,
+      stage: c.stage,
+      closed: c.closed,
+      final: c.final,
+      assigned,
+      submitted,
+      effectiveSubmitted: submitted,
+      exported: c.exported,
+    };
+    const docProgress = researchDocumentProgress(input);
+    const reviewReady = reviewReadiness({
+      teaching: c.teaching,
+      stage: c.stage,
+      final: c.final,
+      closed: c.closed,
+      assigned,
+      submitted,
+      effectiveSubmitted: submitted,
+    });
     return {
-      ...c,
+      id: c.id,
+      stage: c.stage,
+      deadline: c.deadline,
+      epoch: c.epoch,
+      closed: c.closed,
+      final: c.final,
+      exported: c.exported,
+      documentId: c.documentId,
+      metadata: c.metadata,
+      kind: c.kind,
       participants,
-      assigned: editors.length,
-      submitted: submittedActors.size,
-      effectiveSubmitted: submittedActors.size,
+      assigned,
+      submitted,
+      effectiveSubmitted: submitted,
       reviewers: participants.length - editors.length,
+      reviewReady,
+      progress: docProgress,
       lesson: null as {
         feedback: string;
         released: boolean;
@@ -304,47 +384,6 @@ export async function progress(db: Db, user: string, task: string) {
     };
   });
 }
-export async function notify(
-  db: Db,
-  task: string,
-  actor: string,
-  kind: string,
-  copy?: string,
-  invitation?: string,
-) {
-  await db.query(
-    "insert into notices(id,actor,task,kind,copy,invitation) values($1,$2,$3,$4,$5,$6)",
-    [uid(), actor, task, kind, copy, invitation],
-  );
-}
-export async function announce(
-  db: Db,
-  item: Item,
-  kind: string,
-  audience: {
-    submission?: string;
-    copies?: string[];
-    reviewers?: boolean;
-  } = {},
-) {
-  await db.query(
-    `insert into notices(id,actor,task,kind,copy,due_epoch)
-    select gen_random_uuid()::text,a.actor,$2,$3,a.id,$7 from assignments a
-    where a.item=$1 and a.active and ($5::text[] is null or a.id=any($5))
-    and (not $6::boolean or a.duty='reviewer') and ($4::text is null or exists(
-      select 1 from submissions s where s.id=$4 and s.copy=a.id))`,
-    [
-      item.id,
-      item.task,
-      kind,
-      audience.submission,
-      audience.copies,
-      audience.reviewers ?? false,
-      kind === "due" ? item.epoch : null,
-    ],
-  );
-}
-
 // During independent work a second role must not reveal the other copies.
 export async function requireIndependentSubmission(
   db: Db,
@@ -357,4 +396,38 @@ export async function requireIndependentSubmission(
     [item.id, user, item.stage],
   );
   requireThat(!pending.rowCount);
+}
+
+export async function requireIndependentAcrossTask(
+  db: Db,
+  task: string,
+  user: string,
+) {
+  const pending = await db.query(
+    `select 1 from assignments a join cases c on c.id=a.item
+     where c.task=$1 and a.actor=$2 and a.active and a.duty='annotator'
+       and not c.closed and c.current_final is null
+       and not exists(select 1 from submissions s where s.copy=a.id and s.stage=c.stage)`,
+    [task, user],
+  );
+  requireThat(!pending.rowCount);
+}
+
+export async function requireItemFinalAccess(
+  db: Db,
+  item: string,
+  user: string,
+) {
+  const c = await itemAccess(db, item, user);
+  if (!c.manager) {
+    const row = await db.query(
+      `select 1 from task_reviewers r where r.task=$1 and r.actor=$2
+       union all
+       select 1 from assignments a where a.item=$3 and a.actor=$2 and a.active
+       limit 1`,
+      [c.task, user, c.id],
+    );
+    requireThat(row.rowCount);
+  }
+  return c;
 }

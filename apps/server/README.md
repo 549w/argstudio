@@ -2,7 +2,7 @@
 
 NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
 
-[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.14.0](../../packages/contracts/README.md)。身份与资料在 identity.ts/profile.ts，电脑确认在 device-login.ts，分享与扫码入口在 invitations.ts，历史回执在 assignments.ts，小程序码与分享链接在 wechat-code.ts，远程 MCP 与 OAuth 在 oauth.ts/mcp.ts/agentTools.ts，自动入库判同在 autofinal.ts 与 packages/domain。
+[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.20.0](../../packages/contracts/README.md)。身份与资料在 identity.ts/profile.ts，电脑确认在 device-login.ts，分享与扫码入口在 invitations.ts，历史回执在 assignments.ts，小程序码与分享链接在 wechat-code.ts，远程 MCP 与 OAuth 在 oauth.ts/mcp.ts/agentTools.ts，自动入库判同在 autofinal.ts 与 packages/domain。
 
 ## 从空库启动
 
@@ -19,7 +19,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.19.0 沿用迁移 021 至 031（本轮新增迁移 029–031：统一角色与管理者/裁定者授权、任务级裁定覆盖后续文书、教学旧角色归一化、案例导出定稿记录）：021 增加账号头像列，022 将既有教学策略中的旧开关移除并补齐默认值、增加自动入库方式与轮次，023 增加 OAuth 客户端、授权、授权码与令牌表，024 增加 Agent 预览、批次、确认与操作幂等表，025 增加小程序分享码场景表，026 增加 Agent 绑定应用/授权列与教学记录策略历史并放宽分享场景邀请约束，027 增加邀请激活时间列（既有邀请保持有效）并索引待激活开放邀请。全部为向前附加或就地规范化，保留既有业务数据；迁移在单一事务内执行，失败会整体回滚。历史迁移 001 至 026 不可改写。开放分享链接现在先在待激活状态（`revoked=true` 且 `activated_at is null`）准备邀请，链接成功后原子激活，所有并发请求失败时清理；不改变 200 响应字段。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
+契约 0.20.0 沿用迁移 021 至 032（本轮新增迁移 029–032：统一角色与管理者/裁定者授权、任务级裁定覆盖后续文书、教学旧角色归一化、案例导出定稿记录、任务级提交与截止状态/针对性教学任务/通知聚合模型）：021 增加账号头像列，022 将既有教学策略中的旧开关移除并补齐默认值、增加自动入库方式与轮次，023 增加 OAuth 客户端、授权、授权码与令牌表，024 增加 Agent 预览、批次、确认与操作幂等表，025 增加小程序分享码场景表，026 增加 Agent 绑定应用/授权列与教学记录策略历史并放宽分享场景邀请约束，027 增加邀请激活时间列（既有邀请保持有效）并索引待激活开放邀请。全部为向前附加或就地规范化，保留既有业务数据；迁移在单一事务内执行，失败会整体回滚。历史迁移 001 至 026 不可改写。开放分享链接现在先在待激活状态（`revoked=true` 且 `activated_at is null`）准备邀请，链接成功后原子激活，所有并发请求失败时清理；不改变 200 响应字段。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
@@ -31,6 +31,18 @@ pnpm --filter @arg/server start
 - 只给导入路径放宽限制。按字节配置时包含 JSON 包装，直接设置 32 MiB 会截断上限处的合法请求。ZIP 本身压缩前、压缩后分别不得超过 24 MiB。导入时把下载响应的 base64 原样放入 zip 字段。
 - POST /exports 创建图示包仍走普通限额。客户端按 UTF-8 序列化后的请求体字节数判断是否需要拆批。HTTP 413 可由代理或框架直接返回，优先读 HTTP 状态，不能假定错误体中有 code。不要把传输层拒绝当成已创建的 failed 任务。
 - 检查顺序为直连应用、经过实际代理、核对两边响应。用同一个大包验证导入成功且生成独立文书，再把同样大小的请求发到普通接口确认 413。边界验证与[实测字节数](acceptance.md#开发代理与应用限额)可供部署后复测。
+
+## 第二轮 A 线整改（契约 0.20.0 / 迁移 032）
+
+- 角色：仅创建者可设置/取消管理者；普通管理者可邀请、加文书、分配、设置裁定者、调整时间与提交开关、移除普通成员；仅裁定者不可管理；管理者不自动获得裁定权。`GET /tasks` 与 `GET /tasks/{task}/participants` 返回统一 `capabilities` / 角色行字段。任务级裁定者邀请接受与 `POST /tasks/{task}/roles` 语义一致，覆盖已有与未来文书，撤销保留历史。
+- 任务级时间/提交：`GET/POST /tasks/{task}/schedule`（`reschedule|close|reopen`，空任务可用）；`deadline:null` 不限期；追加文书继承任务状态；已定稿/已导出文书永不通过重开/改期/批量重开/截止处理重新开放；旧 `/items/{item}/schedule` 兼容。
+- 进度/就绪：`packages/domain/progress.ts` 提供共享纯函数；`GET /tasks/{task}/progress` 返回 `reviewReady` 与 `progress`；全员提交而任务开放也可裁定；关闭但切割有效提交不足 2 份不可裁定；已定稿移除标注者仍为成果输出。
+- 批量分配：`POST /tasks/{task}/allocations/batch`（`mode:all|balanced`，`preview`；items ≤2000、actors ≤100、新增 ≤20000）返回 `created/planned/skipped/counts/totals`；关闭/定稿跳过、并发与重试幂等；支持 101 份全部分配与 500×20 均衡分配；旧批量接口兼容升级。
+- 教学针对性任务：`POST /tasks` 支持 `targeted:true`；拒绝群邀请/开放分享/分享码；新增练习不自动扩张；普通教学任务保持自动分配。
+- 分享与最近合作人员：`GET /tasks/{task}/share`、`POST /tasks/{task}/share/stop`、`open-invitation/share-code` 的 `rotate`；`GET /collaborators` 服务端去重/排序/搜索/游标分页/任务排除与权限边界。
+- 通知：`noticeModel.ts` 统一聚合与真实发起人；`Notification` 新字段与 `POST /notifications/read-all`；待裁定/临近截止/定稿/时间调整按任务聚合；教学提交不产生科研待裁定；已处理待办 `resolved` 自动消解；旧通知兼容降级。
+- 导出：`GET /items/{item}/final` 返回定稿结构与布局供工作台 X6 出图；`GET /exports` 返回导出历史；导出成功状态只标记对应当前定稿的成功导出。
+- 独立提交保护：兼任标注者的管理者/裁定者在未完成本人独立提交前，服务端拒绝比对、证据、答案、学情、回放、成绩与批改等内容接口。
 
 ## 联调与复现
 

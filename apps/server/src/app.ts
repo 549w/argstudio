@@ -40,6 +40,7 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
         const token =
           /^Bearer ([^ ]+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
         const params = req.params as Record<string, string>;
+        const query = req.query as Record<string, unknown>;
         valid(
           Object.entries(params).every(([name, v]) =>
             name === "version"
@@ -52,7 +53,15 @@ function controller(pool: Pool, route: Endpoint, providers: Providers) {
             ? ""
             : await identify(db, token, route.name === "logout");
           return route.run(
-            { db, user, token, params, providers, origin: publicOrigin(req) },
+            {
+              db,
+              user,
+              token,
+              params,
+              query,
+              providers,
+              origin: publicOrigin(req),
+            },
             req.body ?? {},
           );
         });
