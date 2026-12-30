@@ -27,7 +27,9 @@ function shareErrorMessage(failure: unknown) {
     return "任务当前已结束或已关闭，无法继续生成分享邀请";
   }
   if (failure instanceof ApiError && failure.status === 403) {
-    return "当前账号已无权管理这个任务的邀请";
+    return failure.issues?.includes("targeted")
+      ? "针对性任务仅支持定向邀请成员，不提供微信分享"
+      : "当前账号已无权管理这个任务的邀请";
   }
   return failure instanceof Error ? failure.message : "无法生成分享码";
 }
@@ -203,6 +205,25 @@ export function TaskInviteDialog({
             />
             <p className="invite-hint">微信扫码，在手机上发送任务卡片</p>
           </div>
+        ) : share?.link ? (
+          <div className="invite-qr invite-link-only">
+            <span className="invite-link-icon" aria-hidden="true">
+              <Icon name="link" size={22} />
+            </span>
+            <p className="invite-hint">
+              当前无法显示小程序码，可在微信中打开分享设置发送私密任务卡片。
+            </p>
+            <div className="invite-share-actions">
+              <a
+                className="invite-copy"
+                href={share.link}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                在微信中打开分享设置
+              </a>
+            </div>
+          </div>
         ) : shareError ? (
           <div className="invite-qr invite-link-only">
             <span className="invite-link-icon" aria-hidden="true">
@@ -218,7 +239,7 @@ export function TaskInviteDialog({
             <p className="invite-hint">当前任务暂未生成可分享的二维码。</p>
           </div>
         )}
-        {!loading && !share?.qrImage ? (
+        {!loading && !share?.qrImage && !shareError ? (
           <div className="invite-share-actions">
             <button
               type="button"

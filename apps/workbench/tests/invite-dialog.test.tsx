@@ -176,3 +176,40 @@ it("shows share generation errors only in the share area and keeps member invite
     requests.filter((row) => row.method === "POST").length,
   ).toBeGreaterThanOrEqual(2);
 });
+
+it("offers a real manager link when the code is unavailable and explains targeted tasks", async () => {
+  const linkFetch = inviteFetch({
+    share: {
+      task: "task-1",
+      scene: "scene-1",
+      qrImage: null,
+      link: "https://wxaurl.cn/fixture?path=pages/share/index",
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+  });
+  const linkView = renderDialog(linkFetch.fetchMock);
+  await waitFor(() =>
+    expect(linkView.container.querySelector("a.invite-copy")).not.toBeNull(),
+  );
+  const anchor = linkView.container.querySelector(
+    "a.invite-copy",
+  ) as HTMLAnchorElement;
+  expect(anchor.getAttribute("href")).toBe(
+    "https://wxaurl.cn/fixture?path=pages/share/index",
+  );
+  expect(anchor.textContent).toContain("在微信中打开分享设置");
+  expect(
+    linkView.container.querySelector('img[alt="ARG 小程序分享码"]'),
+  ).toBeNull();
+  cleanup();
+
+  const targetedFetch = vi.fn(async () =>
+    Response.json({ code: "FORBIDDEN", issues: ["targeted"] }, { status: 403 }),
+  );
+  const targetedView = renderDialog(targetedFetch);
+  await waitFor(() =>
+    expect(targetedView.container.textContent).toContain(
+      "针对性任务仅支持定向邀请成员",
+    ),
+  );
+});
