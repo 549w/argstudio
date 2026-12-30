@@ -1,5 +1,19 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.20.0**　迁移至 032。本轮整改角色权限、任务级截止与提交、统一进度/就绪、批量分配、教学针对性边界、通知聚合、分享控制、最近合作人员与导出定稿数据（详细规则与分节说明以 `docs/design/design-baseline.md` v0.68 与本文件下方“0.20.0”为准）：
+
+- **角色与能力**：仅创建者可设置/取消管理者；`GET /tasks` 新增 `targeted/deadline/submissionClosed/expired/capabilities`；`GET /tasks/{task}/participants` 每行新增 `manager/creator/reviewer/annotator/roles/canToggleManager/canToggleReviewer/canRemove`；任务级裁定者邀请接受与 `POST /tasks/{task}/roles` 任务级授予语义一致，覆盖已有与后续文书；支持撤销并保留历史决定与成果。`POST /tasks/{task}/managers` 仅创建者可用。
+- **任务级时间与提交**：新增 `GET/POST /tasks/{task}/schedule`（`reschedule|close|reopen`，`deadline: null` 表示不限期，任务级 `epoch` 并发校验），空任务可用；追加文书继承任务截止时间与任务级状态；已定稿及已导出文书不可通过普通重开/改期/批量重开/截止处理重新开放；已结束任务可追加文书与任务级裁定者邀请；旧 `/items/{item}/schedule` 保留兼容并遵循相同规则。
+- **统一进度与就绪**：`GET /tasks/{task}/progress` 每行新增 `reviewReady` 与 `progress { phase, detail, detailLabel, statusText, steps, activeStep }`；共享纯函数位于 `@arg/domain`。全员提交但任务开放时可显示待统一切割/待定稿；关闭但有效切割不足 2 份不得显示可统一切割；已定稿后移除标注者仍为成果输出；`submitted` 与 `effectiveSubmitted` 同义（当前阶段不同活跃标注者的有效提交人数）。
+- **批量分配**：新增 `POST /tasks/{task}/allocations/batch`（`mode: all|balanced`，`preview`，`items` 1–2000，`actors` 1–100，单次预计新增 ≤20000），返回 `{mode, preview, created, planned, skipped:[{item,reason}], counts, totals}`；事务与任务/文书锁、重复幂等、多管理者串行、保留既有分工与历史、关闭/定稿跳过；旧 `/annotators`、`/allocations/balanced`、`/allocations` 兼容升级。
+- **教学与针对性练习**：`POST /tasks` 新增 `targeted?: boolean`；针对性教学任务只允许指定账号邀请，拒绝群邀请/开放分享/分享码，不接受新学生加入或新练习自动扩张；普通教学任务保持任务级学生默认分配与后续新增分配（排除管理者/裁定者）。
+- **分享与邀请**：新增 `GET /tasks/{task}/share`、`POST /tasks/{task}/share/stop`；`POST /tasks/{task}/open-invitation` 与 `POST /tasks/{task}/share-code` 支持可选 `rotate` 重新生成分享入口；`GET /shares/{scene}` 新增 `creator/inviter/deadline/closed/targeted`；`GET /invitations/{id}` 等 `Invitation` 新增 `item: string|null`；扫码与预览不隐式加入，停止分享不撤销已接受成员；界面不再维护逐条有效邀请列表。
+- **最近合作人员**：新增 `GET /collaborators?q=&limit=&cursor=&task=`，按稳定账号去重、最近实际合作时间倒序、默认 20 最多 50、服务端搜索与不透明游标分页、可排除当前任务参与者；只返回与请求者共享可访问任务的人员，不形成全站目录。
+- **通知重构**：`Notification` 新增 `taskTitle/count/initiator{id,displayName,avatar}|null/deadline/resolved/updatedAt/target{type,id}`；新增 `POST /notifications/read-all`。服务端在真实触发逻辑中聚合与去重：定向邀请通知被邀请人；普通加入不通知创建者；分配按批次合并；科研待裁定仅在变为可裁定时产生并按任务聚合、处理/失效后 `resolved`；统一切割后通知续标者；反馈/意见、截止调整/关闭/重开按任务聚合显示真实操作者；定稿按任务合并；教学提交不产生科研待裁定，教学反馈开放通知学生，教师不被逐份作业刷屏；排除本人操作通知；历史通知缺失发起人时 `initiator:null` 诚实降级。
+- **导出与定稿**：新增 `GET /items/{item}/final`（有权管理者/裁定者/活跃分派者读取当前定稿结构与布局）与 `GET /exports`（本人导出历史与下载记录）；导出成功状态仅标记实际成功且对应当前定稿的导出，导入旧导出不改变新定稿状态；图示 PNG 由工作台复用 X6 渲染后通过 ZIP `diagram` 字段提交，后端不建立第二套图形模型。
+- **迁移 032**：`tasks.submission_closed/schedule_epoch/created_at/targeted`、通知聚合列 `initiator/count/group_key/updated/data/resolved_at`、重建 `visible_notices` 支持聚合与参与者可见性、旧 `due` 唯一索引替换为 `(actor,group_key)` 唯一索引；历史任务/通知按诚实降级兼容。迁移 001–031 不改写。
+- **独立提交保护**：管理者或裁定者兼任标注者且当前阶段未完成本人独立提交时，比对、原始证据、评审、裁定、答案、学情、回放、成绩历史与教师批改等内容路径均由服务端拒绝（403），提交后或关闭后恢复。
+
 **契约 0.19.0**　迁移至 031。补齐角色、分配、进度、裁定就绪与教学默认分配的共享语义：
 
 - **任务进度与文书进度**：`GET /tasks/{task}/progress` 每行新增 `metadata`（任务快照中的案例属性）、`effectiveSubmitted`、`exported`（当前定稿已有完成导出）与 `lesson`（教学任务的反馈时机、是否发布、已批改学生数）。`Assignment` 新增 `workflow`、`finalized`、`reviewReady`、`assignedCount`、`submittedCount`、`effectiveSubmittedCount`、`exported`。
