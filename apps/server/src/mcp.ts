@@ -82,8 +82,11 @@ function htmlPage(title: string, body: string, script = "") {
   .qr { display:flex; gap:16px; align-items:center; margin:16px 0; }
   .qr img { width: 180px; height: 180px; border:1px solid #e2e2e2; border-radius:10px; background:#fff; }
 
-  button { font: inherit; padding: 9px 18px; border-radius: 9px; border: 1px solid #d3d3d3; background:#fff; cursor:pointer; }
-  button.primary { background:#101010; color:#fff; border-color:#101010; }
+  button { font: inherit; padding: 9px 18px; border-radius: 10px; border: 1px solid #d3d3d3; background:#fff; cursor:pointer; transition: background .12s ease, border-color .12s ease; }
+  button:hover { background:#f5f5f5; border-color:#c0c0c0; }
+  button:focus-visible { outline: 2px solid #888; outline-offset: 1px; }
+  button.primary { background:#fff; color:#171717; border-color:#c9c9c9; font-weight:600; box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  button.primary:hover { background:#f2f2f2; border-color:#b3b3b3; }
   button.danger { background:#fff; color:#434343; border-color:#bebebe; }
   .actions { display:flex; gap:10px; margin-top:18px; flex-wrap: wrap; }
   .error { color:#434343; margin-top: 10px; }

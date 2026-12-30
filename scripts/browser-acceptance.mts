@@ -43,9 +43,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         : input.url;
   if (url.startsWith("https://api.weixin.qq.com/")) {
     if (url.includes("/wxa/getwxacodeunlimit")) {
-      return new Response(Buffer.from("mini-code"), {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="430" height="430" viewBox="0 0 430 430"><rect width="430" height="430" fill="#fff"/><g fill="#171717"><rect x="42" y="42" width="118" height="118"/><rect x="70" y="70" width="62" height="62" fill="#fff"/><rect x="90" y="90" width="22" height="22"/><rect x="270" y="42" width="118" height="118"/><rect x="298" y="70" width="62" height="62" fill="#fff"/><rect x="318" y="90" width="22" height="22"/><rect x="42" y="270" width="118" height="118"/><rect x="70" y="298" width="62" height="62" fill="#fff"/><rect x="90" y="318" width="22" height="22"/><rect x="190" y="60" width="24" height="24"/><rect x="190" y="110" width="24" height="24"/><rect x="230" y="150" width="24" height="24"/><rect x="190" y="200" width="24" height="24"/><rect x="270" y="210" width="24" height="24"/><rect x="320" y="230" width="24" height="24"/><rect x="190" y="270" width="24" height="24"/><rect x="240" y="310" width="24" height="24"/><rect x="310" y="300" width="24" height="24"/><rect x="350" y="350" width="24" height="24"/><rect x="250" y="370" width="24" height="24"/></g></svg>`;
+      return new Response(svg, {
         status: 200,
-        headers: { "Content-Type": "image/png" },
+        headers: { "Content-Type": "image/svg+xml" },
       });
     }
     if (url.includes("/wxa/generate_urllink")) {
@@ -712,7 +713,7 @@ async function main() {
     await waitFor("row menu", () => bodyIncludes(cdp!, "复制文书"));
     await cdp.eval(`(() => {
       const item = [...document.querySelectorAll(".row-menu .menu-item")].find(
-        (el) => el.textContent.includes("复制文书"),
+        (el) => el.textContent.includes("复制选项"),
       );
       item.click();
     })()`);
@@ -972,17 +973,26 @@ async function main() {
       ),
     );
     assert.ok(await clickButton(cdp, "创建任务"));
-    await waitFor("task preview", () => bodyIncludes(cdp!, "确认创建任务"));
-    await capture("09-task-preview");
-    assert.ok(await clickButton(cdp, "确认创建"));
     await waitFor(
-      "task created and share step",
+      "task created and opened",
       async () =>
-        (await bodyIncludes(cdp!, "任务已创建")) &&
-        (await bodyIncludes(cdp!, "微信扫码分享")),
+        (await bodyIncludes(cdp!, "浏览器新建任务")) &&
+        (await bodyIncludes(cdp!, "邀请成员")),
       12000,
     );
-    // Share section auto-loads code/link for a non-targeted task.
+    await capture("09-task-created");
+    const createdTasks = await api("/tasks", "mp-teacher");
+    const createdTask = createdTasks.find(
+      (row: { title: string }) => row.title === "浏览器新建任务",
+    );
+    assert.ok(createdTask);
+    assert.ok(await clickButton(cdp, "邀请成员"));
+    await waitFor("invite dialog", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".task-invite-dialog"))`,
+      ),
+    );
+    // Loading the creator QR alone must not create an open invitation.
     await waitFor(
       "share code ready",
       () =>
@@ -991,12 +1001,6 @@ async function main() {
         ),
       8000,
     );
-    const createdTasks = await api("/tasks", "mp-teacher");
-    const createdTask = createdTasks.find(
-      (row: { title: string }) => row.title === "浏览器新建任务",
-    );
-    assert.ok(createdTask);
-    // Loading the creator QR alone must not create an open invitation.
     assert.deepEqual(
       await api(`/tasks/${createdTask.id}/invitations`, "mp-teacher"),
       [],
@@ -1016,12 +1020,17 @@ async function main() {
     await waitFor(
       "link action finished",
       async () =>
-        (await bodyIncludes(cdp!, "复制分享链接")) ||
+        (await bodyIncludes(cdp!, "已复制邀请链接")) ||
         (await bodyIncludes(cdp!, "无法自动复制")),
       8000,
     );
     await capture("10b-task-open-link");
-    assert.ok(await clickButton(cdp, "完成"));
+    await cdp.eval(
+      `document.querySelector('.task-invite-dialog button[aria-label="关闭"]')?.click()`,
+    );
+    await waitFor("invite dialog closed", () =>
+      cdp!.eval<boolean>('!document.querySelector(".task-invite-dialog")'),
+    );
 
     console.log("6b. 任务阶段、参与者与均衡分配");
     await cdp.eval(
@@ -1169,43 +1178,39 @@ async function main() {
     );
     await waitFor("task detail teaching", () => bodyIncludes(cdp!, "练习反馈"));
     assert.ok(await clickButton(cdp, "练习反馈"));
-    await waitFor("learning query button", () =>
-      bodyIncludes(cdp!, "筛选当前阶段学情"),
+    await waitFor("learning table", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".learning-table"))`,
+      ),
     );
-    assert.ok(await clickButton(cdp, "筛选当前阶段学情"));
-    const learningRow = await waitFor(
-      "learning row",
-      () =>
-        cdp!.eval<boolean>(`(() => {
-          const dialog = document.querySelector(".task-page");
-          if (!dialog) return false;
-          return [...dialog.querySelectorAll("li")].some(
-            (item) =>
-              item.textContent.includes("李同学") &&
-              item.textContent.includes("已提交") &&
-              [...item.querySelectorAll("button")].some(
-                (button) => button.textContent.trim() === "布置练习",
-              ),
-          );
-        })()`),
+    await waitFor("learning row", () =>
+      cdp!.eval<boolean>(`(() => {
+        const table = document.querySelector(".learning-table");
+        if (!table) return false;
+        return [...table.querySelectorAll("tbody tr")].some(
+          (row) =>
+            row.textContent.includes("李同学") &&
+            row.textContent.includes("已提交"),
+        );
+      })()`),
       12000,
     );
-    assert.ok(learningRow);
     await capture("11-teaching-learning");
     const exerciseEntry = await cdp.eval<boolean>(`(() => {
-      const dialog = document.querySelector(".task-page");
-      const row = [...dialog.querySelectorAll("li")].find(
+      const table = document.querySelector(".learning-table");
+      const row = [...(table?.querySelectorAll("tbody tr") ?? [])].find(
         (item) => item.textContent.includes("李同学") && item.textContent.includes("已提交"),
       );
-      if (!row) return false;
-      const button = [...row.querySelectorAll("button")].find(
-        (item) => item.textContent.trim() === "布置练习",
-      );
-      if (!button) return false;
-      button.click();
+      const box = row?.querySelector('input[type="checkbox"]');
+      if (!box) return false;
+      box.click();
       return true;
     })()`);
-    assert.ok(exerciseEntry, "targeted exercise entry missing");
+    assert.ok(exerciseEntry, "learning checkbox missing");
+    await waitFor("learning followup bar", () =>
+      bodyIncludes(cdp!, "已选 1 位学生"),
+    );
+    assert.ok(await clickButton(cdp, "布置练习"));
     const prefilled = await waitFor(
       "targeted exercise dialog prefilled",
       () =>
