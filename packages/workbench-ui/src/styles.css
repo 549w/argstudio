@@ -383,6 +383,18 @@
   line-height: 1.65;
 }
 
+.arg-feedback-review {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e4e4e7);
+  border-left: 3px solid var(--accent, #171717);
+  border-radius: 8px;
+  background: var(--bg-subtle, #fafafa);
+}
+.arg-feedback-review h4 {
+  margin: 0;
+}
 .arg-feedback-snapshot {
   border: 1px solid var(--border, #e4e4e7);
   border-radius: 10px;

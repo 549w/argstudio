@@ -145,7 +145,7 @@ it("renders every showcase component from fixed sample data without network call
   expect(feedback.textContent).toContain("边界差异");
   expect(feedback.textContent).toContain("标签差异");
   expect(feedback.textContent).toContain("关系差异");
-  expect(feedback.textContent).toContain("人工复核");
+  expect(feedback.textContent).toContain("教师评语");
   expect(feedback.textContent).toContain("命题切分基本准确");
   expect(feedback.textContent).toContain("对应作答");
   expect(feedback.textContent).toContain("当次参考答案");

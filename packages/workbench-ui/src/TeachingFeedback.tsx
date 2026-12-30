@@ -83,6 +83,12 @@ export function TeachingFeedback({
       ) : (
         <p>该评价未提供可核对的参考答案快照。</p>
       )}
+      {report.review ? (
+        <div className="arg-feedback-review" role="note" aria-label="教师评语">
+          <h4>教师评语</h4>
+          <p>{report.review}</p>
+        </div>
+      ) : null}
       {report.differences ? (
         <>
           {metrics ? (
@@ -198,12 +204,6 @@ export function TeachingFeedback({
               ))}
             </ul>
           ) : null}
-        </>
-      ) : null}
-      {report.review ? (
-        <>
-          <h4>人工复核</h4>
-          <p>{report.review}</p>
         </>
       ) : null}
     </section>
