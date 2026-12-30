@@ -10,7 +10,7 @@
   font-size: 21px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   padding-left: 0.06em;
   color: var(--text, #202124);
   user-select: none;
@@ -22,7 +22,7 @@
 }
 
 .user-name {
-  color: var(--user, #6a005f);
+  color: var(--user, #161616);
   font-weight: 650;
 }
 

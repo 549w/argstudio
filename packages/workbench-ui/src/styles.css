@@ -103,9 +103,9 @@
 }
 
 .mode-pill.active {
-  background: var(--accent-soft, #f8eff7);
-  border-color: var(--accent-border, #ccaac8);
-  color: var(--accent, #6a005f);
+  background: var(--accent-soft, #eeeeee);
+  border-color: var(--accent-border, #cccccc);
+  color: var(--accent, #161616);
 }
 
 .arg-annotated-text {
@@ -143,8 +143,8 @@
 
 .arg-mark.focused {
   background: var(--tone-hover, rgba(45, 74, 119, 0.16));
-  border-bottom-color: var(--tone-ink, #6a005f);
-  box-shadow: 0 0 0 1px var(--tone-line, #ccaac8);
+  border-bottom-color: var(--tone-ink, #161616);
+  box-shadow: 0 0 0 1px var(--tone-line, #cccccc);
 }
 
 .arg-mark.overlap {
@@ -233,8 +233,8 @@
 
 .arg-proposition.selected button,
 .arg-relation.selected button {
-  background: var(--accent-soft, #f8eff7);
-  border-color: var(--accent-border, #ccaac8);
+  background: var(--accent-soft, #eeeeee);
+  border-color: var(--accent-border, #cccccc);
 }
 
 .arg-proposition-head {
@@ -266,8 +266,8 @@
   height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--accent-soft, #f8eff7);
-  color: var(--accent, #6a005f);
+  background: var(--accent-soft, #eeeeee);
+  color: var(--accent, #161616);
   font-size: 11px;
   font-weight: 600;
 }
@@ -444,15 +444,15 @@
 }
 
 .arg-phase-step.state-active .arg-phase-node {
-  border-color: var(--accent, #6a005f);
-  background: var(--accent-soft, #f8eff7);
+  border-color: var(--accent, #161616);
+  background: var(--accent-soft, #eeeeee);
 }
 
 .arg-phase-step.state-active .arg-phase-node i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent, #6a005f);
+  background: var(--accent, #161616);
 }
 
 .arg-phase-label {
@@ -540,8 +540,8 @@
 }
 
 .arg-task-badge.tone-brand {
-  background: var(--accent-soft, #f8eff7);
-  color: var(--accent, #6a005f);
+  background: var(--accent-soft, #eeeeee);
+  color: var(--accent, #161616);
 }
 
 .arg-task-creator {
@@ -614,7 +614,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  color: var(--link, #6a005f);
+  color: var(--link, #161616);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -693,15 +693,15 @@
 }
 
 .arg-doc-step.state-active .arg-doc-node {
-  border-color: var(--accent, #6a005f);
-  background: var(--accent-soft, #f8eff7);
+  border-color: var(--accent, #161616);
+  background: var(--accent-soft, #eeeeee);
 }
 
 .arg-doc-step.state-active .arg-doc-node i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent, #6a005f);
+  background: var(--accent, #161616);
 }
 
 .arg-doc-status {

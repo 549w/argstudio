@@ -29,13 +29,13 @@
 }
 
 .student-steps li.is-done .step-marker {
-  background: var(--accent, #6a005f);
-  border-color: var(--accent, #6a005f);
+  background: var(--accent, #161616);
+  border-color: var(--accent, #161616);
 }
 
 .student-steps li.is-active .step-marker {
-  border-color: var(--accent, #6a005f);
-  box-shadow: inset 0 0 0 2px var(--accent, #6a005f);
+  border-color: var(--accent, #161616);
+  box-shadow: inset 0 0 0 2px var(--accent, #161616);
 }
 
 .student-steps strong {

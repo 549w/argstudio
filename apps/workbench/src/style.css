@@ -29,17 +29,17 @@
   --border-soft: #efeff1;
   --border-strong: #d9d9de;
 
-  --accent: #6a005f;
-  --accent-hover: #57004e;
-  --accent-active: #480040;
-  --accent-soft: #f8eff7;
-  --accent-soft-strong: #f1e0ef;
-  --accent-border: #ccaac8;
-  --accent-ring: rgba(106, 0, 95, 0.18);
-  --link: #6a005f;
-  --user: #6a005f;
-  --user-soft: #f8eff7;
-  --user-border: #e2cce0;
+  --accent: #161616;
+  --accent-hover: #111111;
+  --accent-active: #000000;
+  --accent-soft: #eeeeee;
+  --accent-soft-strong: #e5e5e5;
+  --accent-border: #cccccc;
+  --accent-ring: rgba(0, 0, 0, 0.18);
+  --link: #161616;
+  --user: #161616;
+  --user-soft: #eeeeee;
+  --user-border: #dcdcdc;
 
   --success: #26835b;
   --success-soft: #e8f4ee;
@@ -145,7 +145,7 @@
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid #888;
     outline-offset: 1px;
   }
 
@@ -343,21 +343,21 @@
 
 @layer components {
   button.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
+    background: #fff;
+    border-color: var(--border-strong);
+    color: var(--accent);
     font-weight: 600;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   button.primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
   }
 
   button.primary:active:not(:disabled) {
-    background: var(--accent-active);
-    border-color: var(--accent-active);
+    background: var(--accent-soft-strong);
+    border-color: var(--accent-border);
   }
 
   button.primary:disabled {
@@ -1481,7 +1481,7 @@
   }
 
   .statusbar-beian:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid #888;
     outline-offset: 1px;
     border-radius: 3px;
   }
@@ -3959,7 +3959,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text);
   font-size: 13px;
   font-weight: 500;
   box-shadow: none;
@@ -5567,7 +5567,7 @@
   box-shadow: 0 1px 5px #25252521;
 }
 .task-type-picker label:has(:focus-visible) {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #888;
 }
 .task-type-picker input {
   position: absolute;
