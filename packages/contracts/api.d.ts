@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/collaborators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["collaborators"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/oauth/register": {
         parameters: {
             query?: never;
@@ -468,6 +484,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readTaskShare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/share/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["stopTaskShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/{scene}": {
         parameters: {
             query?: never;
@@ -606,6 +654,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["assignAnnotators"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/allocations/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["allocateBatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -948,6 +1012,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["markAllRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications/{id}/read": {
         parameters: {
             query?: never;
@@ -1038,6 +1118,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["addTaskItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readTaskSchedule"];
+        put?: never;
+        post: operations["setTaskSchedule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1419,7 +1515,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["listExports"];
         put?: never;
         post: operations["requestExport"];
         delete?: never;
@@ -1438,6 +1534,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["buildExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{item}/final": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["itemFinalResult"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1540,6 +1652,7 @@ export interface components {
             deadline: string | null;
             stage: string;
             closed: boolean;
+            item: string | null;
             /** @enum {string} */
             status: "accepted" | "pending";
             /** @enum {string} */
@@ -1593,10 +1706,21 @@ export interface components {
             id: string;
             kind: string;
             taskId: string;
+            taskTitle: string;
             assignmentId: string | null;
             invitationId: string | null;
             read: boolean;
+            count: number;
+            initiator: components["schemas"]["NoticeInitiator"] | null;
+            deadline: string | null;
+            resolved: boolean;
             createdAt: string;
+            updatedAt: string;
+            target: {
+                /** @enum {string} */
+                type: "task" | "assignment" | "invitation";
+                id: string;
+            };
         };
         Identity: {
             id: string;
@@ -1646,9 +1770,17 @@ export interface components {
             display: string;
             avatar: string | null;
             taskReviewer: boolean;
+            reviewer: boolean;
+            manager: boolean;
+            creator: boolean;
+            annotator: boolean;
+            roles: ("manager" | "annotator" | "reviewer")[];
             /** @enum {string} */
             role: "reviewer" | "annotator";
             assignments: string[];
+            canToggleManager: boolean;
+            canToggleReviewer: boolean;
+            canRemove: boolean;
         };
         Agreement: {
             actors: string[];
@@ -1861,6 +1993,36 @@ export interface components {
                 layoutChanged: boolean;
             };
             changes: string[];
+        };
+        TaskCapabilities: {
+            isCreator: boolean;
+            manage: boolean;
+            manageManagers: boolean;
+            invite: boolean;
+            addDocuments: boolean;
+            allocate: boolean;
+            manageReviewers: boolean;
+            manageSchedule: boolean;
+            manageSubmissions: boolean;
+            removeParticipants: boolean;
+            review: boolean;
+        };
+        NoticeInitiator: {
+            id: string;
+            displayName: string;
+            avatar: string | null;
+        };
+        DocumentProgress: {
+            phase: string;
+            detail: string;
+            detailLabel: string;
+            statusText: string;
+            steps: {
+                key: string;
+                label: string;
+                state: string;
+            }[];
+            activeStep: number | null;
         };
         /** ARG 文书内容版本（联调草案） */
         "document.schema": {
@@ -2241,6 +2403,44 @@ export interface operations {
                                 title: string;
                             }[];
                         }[];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    collaborators: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        people: {
+                            actor: string;
+                            display: string;
+                            avatar: string | null;
+                            lastCollaboratedAt: string;
+                            sharedTaskCount: number;
+                        }[];
+                        nextCursor: string | null;
                     };
                 };
             };
@@ -2986,6 +3186,8 @@ export interface operations {
                 "application/json": {
                     /** @default false */
                     open?: boolean;
+                    /** @default false */
+                    rotate?: boolean;
                 };
             };
         };
@@ -3026,7 +3228,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    rotate?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description 成功 */
             200: {
@@ -3043,6 +3252,83 @@ export interface operations {
                         role: "reviewer" | "annotator";
                         restricted: boolean;
                         expiresAt: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    readTaskShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        taskId: string;
+                        title: string;
+                        creator: string;
+                        deadline: string | null;
+                        closed: boolean;
+                        targeted: boolean;
+                        openInvitation: {
+                            id: string;
+                            expiresAt: string;
+                        } | null;
+                        shareActive: boolean;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    stopTaskShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        revoked: number;
                     };
                 };
             };
@@ -3077,6 +3363,11 @@ export interface operations {
                     "application/json": {
                         task: string;
                         title: string;
+                        creator: string;
+                        inviter: string;
+                        deadline: string | null;
+                        closed: boolean;
+                        targeted: boolean;
                         invitation: string | null;
                         expiresAt: string;
                     };
@@ -3417,6 +3708,104 @@ export interface operations {
                 content: {
                     "application/json": {
                         ok: boolean;
+                        created: {
+                            actor: string;
+                            item: string;
+                            copy: string;
+                        }[];
+                        skipped: {
+                            item: string;
+                            reason: string;
+                        }[];
+                        counts: {
+                            actor: string;
+                            before: number;
+                            added: number;
+                            total: number;
+                        }[];
+                        totals: {
+                            items: number;
+                            slots: number;
+                            additions: number;
+                            skippedItems: number;
+                            preview: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    allocateBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    mode?: "all" | "balanced";
+                    items: string[];
+                    actors: string[];
+                    perItem?: number;
+                    /** @default false */
+                    preview?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        mode: "all" | "balanced";
+                        preview: boolean;
+                        created: {
+                            actor: string;
+                            item: string;
+                            copy: string;
+                        }[];
+                        planned: {
+                            actor: string;
+                            item: string;
+                        }[];
+                        skipped: {
+                            item: string;
+                            reason: string;
+                        }[];
+                        counts: {
+                            actor: string;
+                            before: number;
+                            added: number;
+                            total: number;
+                        }[];
+                        totals: {
+                            items: number;
+                            slots: number;
+                            additions: number;
+                            skippedItems: number;
+                            preview: boolean;
+                        };
                     };
                 };
             };
@@ -3446,6 +3835,8 @@ export interface operations {
                     actors: string[];
                     items: string[];
                     perItem: number;
+                    /** @default false */
+                    preview?: boolean;
                 };
             };
         };
@@ -3462,13 +3853,29 @@ export interface operations {
                             item: string;
                             copy: string;
                         }[];
+                        planned: {
+                            actor: string;
+                            item: string;
+                        }[];
                         skipped: string[];
+                        skippedDetails: {
+                            item: string;
+                            reason: string;
+                        }[];
                         counts: {
                             actor: string;
                             before: number;
                             added: number;
                             total: number;
                         }[];
+                        totals: {
+                            items: number;
+                            slots: number;
+                            additions: number;
+                            skippedItems: number;
+                            preview: boolean;
+                        };
+                        preview: boolean;
                     };
                 };
             };
@@ -4330,6 +4737,38 @@ export interface operations {
             };
         };
     };
+    markAllRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        count: number;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     markRead: {
         parameters: {
             query?: never;
@@ -4571,6 +5010,11 @@ export interface operations {
                         created: boolean;
                         teaching: boolean;
                         workflow: boolean;
+                        targeted?: boolean;
+                        deadline?: string | null;
+                        submissionClosed?: boolean;
+                        expired?: boolean;
+                        capabilities?: components["schemas"]["TaskCapabilities"];
                     }[];
                 };
             };
@@ -4608,6 +5052,8 @@ export interface operations {
                         /** @default true */
                         record?: boolean;
                     };
+                    /** @default false */
+                    targeted?: boolean;
                     /** Format: date-time */
                     deadline?: string;
                     /** @default [] */
@@ -4718,6 +5164,107 @@ export interface operations {
             };
         };
     };
+    readTaskSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        taskId: string;
+                        deadline: string | null;
+                        submissionClosed: boolean;
+                        expired: boolean;
+                        open: boolean;
+                        epoch: number;
+                        counts: {
+                            items: number;
+                            openItems: number;
+                            closedItems: number;
+                            finalizedItems: number;
+                            exportedItems: number;
+                        };
+                        capabilities: components["schemas"]["TaskCapabilities"];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setTaskSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedEpoch: number;
+                    /** @enum {string} */
+                    action: "close" | "reopen" | "reschedule";
+                    deadline?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        taskId: string;
+                        deadline: string | null;
+                        submissionClosed: boolean;
+                        expired: boolean;
+                        open: boolean;
+                        epoch: number;
+                        counts: {
+                            items: number;
+                            openItems: number;
+                            closedItems: number;
+                            finalizedItems: number;
+                            exportedItems: number;
+                        };
+                        capabilities: components["schemas"]["TaskCapabilities"];
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     taskProgress: {
         parameters: {
             query?: never;
@@ -4752,6 +5299,8 @@ export interface operations {
                         submitted: number;
                         effectiveSubmitted: number;
                         reviewers: number;
+                        reviewReady: boolean;
+                        progress: components["schemas"]["DocumentProgress"];
                         exported: boolean;
                         lesson: {
                             feedback: string;
@@ -5802,6 +6351,52 @@ export interface operations {
             };
         };
     };
+    listExports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** @enum {string} */
+                        format: "json" | "zip";
+                        state: string;
+                        failureCode: string | null;
+                        createdAt: string;
+                        entries: {
+                            name: string;
+                            source: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        downloads: {
+                            actor: string;
+                            created: string;
+                        }[];
+                    }[];
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     requestExport: {
         parameters: {
             query?: never;
@@ -5880,6 +6475,52 @@ export interface operations {
                     "application/json": {
                         state: string;
                         progress: number;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    itemFinalResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        itemId: string;
+                        taskId: string;
+                        stage: string;
+                        final: {
+                            id: string;
+                            /** @enum {string} */
+                            method: "manual" | "automatic";
+                            reviewer: string;
+                            reason: string;
+                            created: string;
+                        };
+                        result: components["schemas"]["document.schema"];
+                        exported: boolean;
+                        exportedFinal: string | null;
                     };
                 };
             };

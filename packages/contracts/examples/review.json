@@ -47,7 +47,8 @@
           "effectiveSubmittedCount": 0,
           "exported": false
         }
-      ]
+      ],
+      "item": null
     }
   },
   "waiting": {
@@ -67,7 +68,8 @@
       "canAccept": false,
       "restricted": false,
       "expiresAt": "2026-12-26T13:48:47.777Z",
-      "assignments": []
+      "assignments": [],
+      "item": null
     }
   },
   "tasks": {
@@ -83,7 +85,24 @@
         "workflow": false,
         "creatorAvatar": null,
         "participating": true,
-        "canManage": false
+        "canManage": false,
+        "targeted": false,
+        "deadline": null,
+        "submissionClosed": false,
+        "expired": false,
+        "capabilities": {
+          "isCreator": false,
+          "manage": false,
+          "manageManagers": false,
+          "invite": false,
+          "addDocuments": false,
+          "allocate": false,
+          "manageReviewers": false,
+          "manageSchedule": false,
+          "manageSubmissions": false,
+          "removeParticipants": false,
+          "review": false
+        }
       },
       {
         "id": "c857abac-68c3-436d-9bd1-e11524dc6f69",
@@ -95,7 +114,24 @@
         "workflow": false,
         "creatorAvatar": null,
         "participating": true,
-        "canManage": false
+        "canManage": false,
+        "targeted": false,
+        "deadline": null,
+        "submissionClosed": false,
+        "expired": false,
+        "capabilities": {
+          "isCreator": false,
+          "manage": false,
+          "manageManagers": false,
+          "invite": false,
+          "addDocuments": false,
+          "allocate": false,
+          "manageReviewers": false,
+          "manageSchedule": false,
+          "manageSubmissions": false,
+          "removeParticipants": false,
+          "review": false
+        }
       }
     ]
   },
@@ -212,7 +248,8 @@
           "effectiveSubmittedCount": 0,
           "exported": false
         }
-      ]
+      ],
+      "item": null
     }
   },
   "answer": {

@@ -134,6 +134,7 @@ export function createMock(
     exported: false,
   });
   const dueItem = () => ({
+    item: null,
     taskId: dueTask.taskId,
     title: dueTask.title,
     creatorId: dueTask.creatorId,
@@ -206,6 +207,8 @@ export function createMock(
     dueAccepted = false,
     active = true;
   let emptyShareOpen = false;
+  let taskShareInvitation: string | null = null;
+  let taskShareSerial = 0;
   const emptyShareInvite = {
     id: "t10-open",
     task: "t10",
@@ -266,6 +269,11 @@ export function createMock(
       created: boolean;
       teaching: boolean;
       workflow: boolean;
+      targeted: boolean;
+      deadline: string | null;
+      submissionClosed: boolean;
+      expired: boolean;
+      capabilities: Model["TaskCapabilities"];
     };
     items: Array<{
       id: string;
@@ -279,7 +287,12 @@ export function createMock(
       kind: string;
       assigned: number;
       submitted: number;
+      effectiveSubmitted: number;
       reviewers: number;
+      reviewReady: boolean;
+      progress: Model["DocumentProgress"];
+      exported: boolean;
+      lesson: unknown;
     }>;
   }> = [];
   function cloudTimestamp() {
@@ -331,6 +344,19 @@ export function createMock(
       versionId: sample.versionId,
       submittedVersionId: null,
     }));
+  const capabilities = {
+    isCreator: false,
+    manage: false,
+    manageManagers: false,
+    invite: false,
+    addDocuments: false,
+    allocate: false,
+    manageReviewers: false,
+    manageSchedule: false,
+    manageSubmissions: false,
+    removeParticipants: false,
+    review: false,
+  };
   const participation = (id: string) => ({
     id,
     title: task.title,
@@ -340,8 +366,13 @@ export function createMock(
     canManage: false,
     teaching: false,
     workflow: false,
+    targeted: false,
+    deadline: null as string | null,
+    submissionClosed: false,
+    expired: false,
     creatorAvatar: null,
     participating: true,
+    capabilities,
   });
   const receipts = new Map<string, { request: unknown; result: unknown }>();
   return createServer(async (req, res) => {
@@ -802,18 +833,114 @@ export function createMock(
       return reply(200, {
         task: entry.task.id,
         title: entry.task.title,
+        creator: "teacher",
+        inviter: "teacher",
+        deadline: "deadline" in entry.task ? entry.task.deadline : null,
+        closed: false,
+        targeted:
+          "targeted" in entry.task ? Boolean(entry.task.targeted) : false,
         invitation: saved.invitation,
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
+    const shareReadMatch = /^GET \/tasks\/([^/]+)\/share$/.exec(route);
+    if (shareReadMatch) {
+      const taskId = shareReadMatch[1]!;
+      const entry = publishedTasks.find((item) => item.task.id === taskId);
+      const known = entry
+        ? entry.task
+        : taskId === "t9"
+          ? {
+              title: task.title,
+              deadline: null as string | null,
+              targeted: false,
+            }
+          : null;
+      if (!known) return error(403, "FORBIDDEN");
+      if (!taskShareInvitation)
+        taskShareInvitation = "open-" + ++taskShareSerial;
+      return reply(200, {
+        taskId,
+        title: known.title,
+        creator: "teacher",
+        deadline: "deadline" in known ? known.deadline : null,
+        closed: false,
+        targeted: "targeted" in known ? Boolean(known.targeted) : false,
+        openInvitation: {
+          id: taskShareInvitation,
+          expiresAt: "2099-01-01T00:00:00Z",
+        },
+        shareActive: true,
+      });
+    }
+    const shareStopMatch = /^POST \/tasks\/([^/]+)\/share\/stop$/.exec(route);
+    if (shareStopMatch) {
+      const revoked = taskShareInvitation ? 1 : 0;
+      taskShareInvitation = null;
+      return reply(200, { ok: true, revoked });
+    }
+    const openInvitationMatch = /^POST \/tasks\/([^/]+)\/open-invitation$/.exec(
+      route,
+    );
+    if (openInvitationMatch) {
+      const taskId = openInvitationMatch[1]!;
+      const entry = publishedTasks.find((item) => item.task.id === taskId);
+      if (!entry && !options.manageableTask && taskId !== "t9")
+        return error(403, "FORBIDDEN");
+      const body = (await readBody()) as { rotate?: unknown } | undefined;
+      if (body?.rotate === true || !taskShareInvitation)
+        taskShareInvitation = "open-" + ++taskShareSerial;
+      return reply(200, {
+        id: taskShareInvitation,
+        task: taskId,
+        item: null,
+        actor: null,
+        role: "annotator",
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
     const manageRoute =
-      /^POST \/tasks\/([^/]+)\/(managers|roles|annotators|allocations\/balanced)$/.exec(
+      /^POST \/tasks\/([^/]+)\/(managers|roles|annotators|allocations\/balanced|allocations\/batch)$/.exec(
         route,
       );
     if (manageRoute) {
       if (!publishedTasks.some((entry) => entry.task.id === manageRoute[1]))
         return error(403, "FORBIDDEN");
       const body = (await readBody()) as Record<string, unknown> | undefined;
+      if (manageRoute[2] === "allocations/batch") {
+        const body2 = body as
+          | {
+              mode?: unknown;
+              items?: unknown;
+              actors?: unknown;
+              preview?: unknown;
+            }
+          | undefined;
+        const actors = Array.isArray(body2?.actors) ? body2.actors : [];
+        const items = Array.isArray(body2?.items) ? body2.items : [];
+        const mode = body2?.mode === "balanced" ? "balanced" : "all";
+        return reply(200, {
+          mode,
+          preview: body2?.preview === true,
+          created: [],
+          planned: [],
+          skipped: items.map((item) => ({ item, reason: "alreadyAssigned" })),
+          counts: actors.map((actor) => ({
+            actor,
+            before: 0,
+            added: 0,
+            total: 0,
+          })),
+          totals: {
+            items: items.length,
+            slots: 1,
+            additions: 0,
+            skippedItems: items.length,
+            preview: body2?.preview === true,
+          },
+        });
+      }
       if (manageRoute[2] === "allocations/balanced") {
         const actors = Array.isArray(body?.actors) ? body.actors : [];
         return reply(200, {
@@ -851,6 +978,7 @@ export function createMock(
             title?: unknown;
             workflow?: unknown;
             teaching?: unknown;
+            targeted?: unknown;
             deadline?: unknown;
             materials?: unknown;
           }
@@ -883,6 +1011,15 @@ export function createMock(
           submitted: 0,
           effectiveSubmitted: 0,
           reviewers: 0,
+          reviewReady: false,
+          progress: {
+            phase: "annotate",
+            detail: workflow ? "cutting" : "annotating",
+            detailLabel: workflow ? "文本切割" : "结构化标注",
+            statusText: workflow ? "文本切割 0/0" : "结构化标注 0/0",
+            steps: [],
+            activeStep: 0,
+          },
           exported: false,
           lesson: null,
         };
@@ -899,6 +1036,23 @@ export function createMock(
           created: true,
           teaching: body.teaching !== undefined,
           workflow,
+          targeted: body.targeted === true,
+          deadline: typeof body.deadline === "string" ? body.deadline : null,
+          submissionClosed: false,
+          expired: false,
+          capabilities: {
+            ...capabilities,
+            isCreator: true,
+            manage: true,
+            manageManagers: true,
+            invite: true,
+            addDocuments: true,
+            allocate: true,
+            manageReviewers: true,
+            manageSchedule: true,
+            manageSubmissions: true,
+            removeParticipants: true,
+          },
         },
         items,
       });
@@ -995,6 +1149,15 @@ export function createMock(
           submitted: 0,
           effectiveSubmitted: 0,
           reviewers: 0,
+          reviewReady: false,
+          progress: {
+            phase: "annotate",
+            detail: "annotating",
+            detailLabel: "结构化标注",
+            statusText: "结构化标注 0/1",
+            steps: [],
+            activeStep: 0,
+          },
           exported: false,
           lesson: null,
         },
@@ -1006,15 +1169,35 @@ export function createMock(
           invitation: "task-doc",
           actor: "student-b",
           display: "学生乙",
+          avatar: null,
+          taskReviewer: false,
+          reviewer: false,
+          manager: false,
+          creator: false,
+          annotator: true,
+          roles: ["annotator"],
           role: "annotator",
           assignments: ["copy-9b"],
+          canToggleManager: true,
+          canToggleReviewer: true,
+          canRemove: true,
         },
         {
           invitation: "task-open",
           actor: "student-c",
           display: "学生丙",
+          avatar: null,
+          taskReviewer: false,
+          reviewer: false,
+          manager: false,
+          creator: false,
+          annotator: false,
+          roles: [],
           role: "annotator",
           assignments: [],
+          canToggleManager: true,
+          canToggleReviewer: true,
+          canRemove: true,
         },
       ]);
     }
@@ -1079,6 +1262,7 @@ export function createMock(
     if (route === "GET /invitations/restricted")
       return reply(200, {
         ...task,
+        item: null,
         status: "pending",
         allocation: "pending",
         assignments: [],
@@ -1117,8 +1301,25 @@ export function createMock(
                 canManage: true,
                 teaching: false,
                 workflow: false,
+                targeted: false,
+                deadline: null,
+                submissionClosed: false,
+                expired: false,
                 creatorAvatar: null,
                 participating: false,
+                capabilities: {
+                  ...capabilities,
+                  isCreator: true,
+                  manage: true,
+                  manageManagers: true,
+                  invite: true,
+                  addDocuments: true,
+                  allocate: true,
+                  manageReviewers: true,
+                  manageSchedule: true,
+                  manageSubmissions: true,
+                  removeParticipants: true,
+                },
               },
             ]
           : []),
@@ -1130,6 +1331,7 @@ export function createMock(
       if (req.method === "POST") multiple = true;
       return reply(200, {
         ...task,
+        item: null,
         taskId: "t3",
         stage: "task",
         status: multiple ? "accepted" : "pending",
@@ -1147,6 +1349,7 @@ export function createMock(
       if (req.method === "POST") waiting = true;
       return reply(200, {
         ...task,
+        item: null,
         taskId: "t2",
         stage: "task",
         status: waiting ? "accepted" : "pending",
@@ -1160,6 +1363,7 @@ export function createMock(
     if (route === "GET /invitations/closed")
       return reply(200, {
         ...task,
+        item: null,
         closed: true,
         status: "pending",
         allocation: "pending",
@@ -1200,6 +1404,13 @@ export function createMock(
     if (route === "GET /me/confirmations") return reply(200, []);
     if (route === "GET /history-members")
       return reply(200, { tasks: [], people: [] });
+    if (route === "POST /notifications/read-all") {
+      read = true;
+      return reply(200, { ok: true, count: accepted ? 1 : 0 });
+    }
+    if (route === "GET /collaborators")
+      return reply(200, { people: [], nextCursor: null });
+    if (route === "GET /exports") return reply(200, []);
     if (route === "POST /notifications/n1/read" && accepted) {
       read = true;
       return reply(200, { ok: true });
@@ -1211,11 +1422,18 @@ export function createMock(
       return {
         id: "n1",
         taskId: "t1",
+        taskTitle: task.title,
         kind: "assigned",
         assignmentId: "a1",
         invitationId: null,
+        count: 1,
+        initiator: { id: "teacher", displayName: "teacher", avatar: null },
+        deadline: null,
+        resolved: false,
         createdAt: "2026-12-14T00:00:00Z",
+        updatedAt: "2026-12-14T00:00:00Z",
         read,
+        target: { type: "assignment", id: "a1" },
       };
     }
     if (route === "GET /notifications")
@@ -1229,6 +1447,7 @@ export function createMock(
     )
       return reply(200, {
         ...task,
+        item: null,
         assignments: accepted ? [assignment()] : [],
         allocation: accepted ? "assigned" : "pending",
         canAccept: !accepted,

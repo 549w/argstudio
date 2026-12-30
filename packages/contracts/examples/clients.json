@@ -88,7 +88,8 @@
       "canAccept": true,
       "restricted": true,
       "expiresAt": "2026-12-21T05:01:23.389Z",
-      "assignments": []
+      "assignments": [],
+      "item": null
     }
   },
   "unavailable": {
@@ -153,7 +154,8 @@
           "effectiveSubmittedCount": 0,
           "exported": false
         }
-      ]
+      ],
+      "item": null
     }
   },
   "retry": {
@@ -208,7 +210,8 @@
           "effectiveSubmittedCount": 0,
           "exported": false
         }
-      ]
+      ],
+      "item": null
     }
   },
   "waiting": {
@@ -232,7 +235,8 @@
       "canAccept": false,
       "restricted": false,
       "expiresAt": "2026-12-21T05:01:23.389Z",
-      "assignments": []
+      "assignments": [],
+      "item": null
     }
   },
   "beforeAllocation": {
@@ -256,7 +260,8 @@
       "canAccept": false,
       "restricted": false,
       "expiresAt": "2026-12-21T05:01:23.389Z",
-      "assignments": []
+      "assignments": [],
+      "item": null
     }
   },
   "allocate": {
@@ -367,7 +372,8 @@
           "effectiveSubmittedCount": 0,
           "exported": false
         }
-      ]
+      ],
+      "item": null
     }
   },
   "recover": {
@@ -452,7 +458,8 @@
           "effectiveSubmittedCount": 0,
           "exported": false
         }
-      ]
+      ],
+      "item": null
     }
   },
   "tasks": {
@@ -471,7 +478,24 @@
         "workflow": false,
         "creatorAvatar": null,
         "participating": true,
-        "canManage": false
+        "canManage": false,
+        "targeted": false,
+        "deadline": null,
+        "submissionClosed": false,
+        "expired": false,
+        "capabilities": {
+          "isCreator": false,
+          "manage": false,
+          "manageManagers": false,
+          "invite": false,
+          "addDocuments": false,
+          "allocate": false,
+          "manageReviewers": false,
+          "manageSchedule": false,
+          "manageSubmissions": false,
+          "removeParticipants": false,
+          "review": false
+        }
       },
       {
         "id": "t2",
@@ -483,7 +507,24 @@
         "workflow": false,
         "creatorAvatar": null,
         "participating": true,
-        "canManage": false
+        "canManage": false,
+        "targeted": false,
+        "deadline": null,
+        "submissionClosed": false,
+        "expired": false,
+        "capabilities": {
+          "isCreator": false,
+          "manage": false,
+          "manageManagers": false,
+          "invite": false,
+          "addDocuments": false,
+          "allocate": false,
+          "manageReviewers": false,
+          "manageSchedule": false,
+          "manageSubmissions": false,
+          "removeParticipants": false,
+          "review": false
+        }
       },
       {
         "id": "t3",
@@ -495,7 +536,24 @@
         "workflow": false,
         "creatorAvatar": null,
         "participating": true,
-        "canManage": false
+        "canManage": false,
+        "targeted": false,
+        "deadline": null,
+        "submissionClosed": false,
+        "expired": false,
+        "capabilities": {
+          "isCreator": false,
+          "manage": false,
+          "manageManagers": false,
+          "invite": false,
+          "addDocuments": false,
+          "allocate": false,
+          "manageReviewers": false,
+          "manageSchedule": false,
+          "manageSubmissions": false,
+          "removeParticipants": false,
+          "review": false
+        }
       }
     ]
   },
@@ -617,7 +675,8 @@
       "canAccept": true,
       "restricted": false,
       "expiresAt": "2026-12-21T05:01:23.389Z",
-      "assignments": []
+      "assignments": [],
+      "item": null
     }
   },
   "isolated": {
