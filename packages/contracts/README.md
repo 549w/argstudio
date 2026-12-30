@@ -1,5 +1,11 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.22.0**　迁移至 033。在 0.21.0 基础上补充分享默认私密卡片、任务重命名与 MCP 工具扩展：
+
+- **私密分享**：新增 `POST /tasks/{task}/private-share`（`rotate?`，管理者为任务创建/复用任务级受限邀请，针对性任务 403、关闭任务 409）；`GET /tasks/{task}/share` 新增 `privateInvitation: {id, expiresAt} | null`，`shareActive` 表示存在有效开放或私密邀请；`POST /tasks/{task}/share/stop` 同时撤销未接受的任务级分享邀请。私密活动仍由 `POST /invitations/{id}/private-activity` 签发，接收侧必须从原私密卡片进入并通过服务端核验。
+- **任务重命名**：新增 `POST /tasks/{task}/rename`（`{title}`，管理者可用，返回 `{ok, title}`），仅修改任务标题。
+- **MCP**：工具总数 43，新增 `rename_task`（`arg:write`，复用任务重命名权限）；此前补充的 `get_comparison`、`get_replay`、`get_lesson_feedback`、`list_notifications`、`list_pending_invitations`、`get_task_schedule`、`rename_document`、`submit_assignment`、`respond_invitation`、`mark_notifications_read`、`add_task_document`、`change_task_schedule`、`set_task_role`、`set_task_manager`、`record_case_review` 等工具能力矩阵见 [MCP 能力覆盖矩阵](../../docs/design/mcp-capability-matrix.md)。
+
 **契约 0.21.0**　迁移至 033。交付前集中整改：
 
 - **移除名单导入**：删除 `/rosters`、`GET /tasks/{task}/rosters/{roster}` 与 `RosterEntry` 等专用 Schema；迁移 `033.sql` 删除 `rosters` 表，历史迁移与业务数据保留。
