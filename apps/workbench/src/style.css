@@ -1947,10 +1947,6 @@
     margin: 0;
   }
 
-  .roster-evidence {
-    padding-block: 0.75rem;
-  }
-
   .dialog-actions {
     display: flex;
     align-items: center;

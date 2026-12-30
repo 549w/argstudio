@@ -501,13 +501,6 @@ export function workbenchApi(token: string) {
           downloads: { actor: string; created: string }[];
         }[]
       >("/exports"),
-    rosters: () => request<ApiResult<"listRosters">>("/rosters"),
-    saveRoster: (body: ApiBody<"saveRoster">) =>
-      request<ApiResult<"saveRoster">>("/rosters", body),
-    checkRoster: (task: string, roster: string) =>
-      request<ApiResult<"checkRoster">>(
-        `/tasks/${segment(task)}/rosters/${segment(roster)}`,
-      ),
     learning: (task: string, filter: ApiBody<"filterLearning">) =>
       request<ApiResult<"filterLearning">>(
         `/tasks/${segment(task)}/learning/query`,

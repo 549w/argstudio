@@ -1,4 +1,3 @@
-import { rosters } from "./rosters.ts";
 import { invitations } from "./invitations.ts";
 import { uploads } from "./uploads.ts";
 import { exchange } from "./exchange.ts";
@@ -21,7 +20,6 @@ export const routes = [
   ...oauth,
   ...agentBatches,
   ...deviceLogin,
-  ...rosters,
   ...invitations,
   ...documents,
   ...assignments,

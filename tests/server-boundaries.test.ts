@@ -5,7 +5,6 @@ import ts from "typescript";
 // Explicit repository capabilities. Joining a table never grants write access.
 const write: Record<string, string> = {
   db: "migrations",
-  rosters: "rosters",
   identity: "sessions people wechat_issuer",
   "device-login": "device_logins",
   documents:
@@ -33,7 +32,6 @@ const write: Record<string, string> = {
     "agent_batches agent_confirmations agent_operations agent_previews assignments document_creates events lessons library",
 };
 const read: Record<string, string> = {
-  rosters: "tasks student_progress acceptances invitations",
   documents: "delegations",
   uploads: "delegations",
   invitations:

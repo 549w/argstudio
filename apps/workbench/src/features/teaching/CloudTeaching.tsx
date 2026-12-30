@@ -8,7 +8,6 @@ import {
 } from "../../api";
 import { useCloudWrite } from "../../hooks/useCloudWrite";
 import { compactMetrics } from "../../feedbackMetrics";
-import { parseRosterCsv } from "../../roster";
 import { cloudReplay, type Replay } from "../../teachingReplay";
 import { GradeEntry } from "./GradeEntry";
 import { ReplayPanel } from "./ReplayPanel";
@@ -41,26 +40,6 @@ type PolicyDraft = { feedback: FeedbackMode; record: boolean };
 type Material = NonNullable<
   ApiBody<"publishTask">["materials"]
 >[number]["from"];
-
-const rosterLabels: Record<string, string> = {
-  notAccepted: "未接受",
-  accepted: "已接受未提交",
-  submitted: "已提交",
-  check: "待核对",
-};
-
-const rosterIssueLabels: Record<string, string> = {
-  duplicateName: "姓名重复",
-  duplicateNumber: "学号重复",
-  actorConflict: "账号冲突",
-  unmatched: "未关联账号",
-};
-
-function rosterIssueText(issues: string[]) {
-  return issues
-    .map((issue) => rosterIssueLabels[issue] ?? "需人工核对")
-    .join("、");
-}
 
 function libraryTitle(doc: { metadata?: Record<string, unknown> }) {
   const title = doc.metadata?.title;
@@ -118,12 +97,6 @@ export function CloudTeaching({
   );
 
   const [task, setTask] = useState(focusTask ?? "");
-  const [roster, setRoster] = useState("");
-  const [rosterName, setRosterName] = useState("");
-  const [csv, setCsv] = useState("");
-  const [rosters, setRosters] = useState<ApiResult<"listRosters">>([]);
-  const [reconciliation, setReconciliation] =
-    useState<ApiResult<"checkRoster">>();
   const [people, setPeople] = useState<ApiResult<"participants">>([]);
   const [actor, setActor] = useState("");
   const [metadataKey, setMetadataKey] = useState("");
@@ -193,7 +166,6 @@ export function CloudTeaching({
       ) {
         setLearning(undefined);
         setAnswer(undefined);
-        setReconciliation(undefined);
         setEvaluation(undefined);
         setPlayback(undefined);
         policyItemRef.current = "";
@@ -242,7 +214,6 @@ export function CloudTeaching({
     setLearners([]);
     setLearning(undefined);
     setAnswer(undefined);
-    setReconciliation(undefined);
     setItem("");
     setEvaluation(undefined);
     grading.reset();
@@ -366,25 +337,6 @@ export function CloudTeaching({
     });
   }
 
-  function saveRoster() {
-    return run(async () => {
-      const entries = parseRosterCsv(csv).map(({ name, studentNumber }) => ({
-        name,
-        number: studentNumber,
-      }));
-      if (!entries.length) throw new Error("名单至少需要一行姓名和学号");
-      const saved = await api.saveRoster({
-        title: rosterName.trim(),
-        entries,
-      });
-      setRoster(saved.id);
-      setRosters(await api.rosters());
-      setRosterName("");
-      setCsv("");
-      setMessage("已保存私有名单");
-    });
-  }
-
   function query() {
     return run(async (current) => {
       const key = metadataKey.trim();
@@ -463,12 +415,8 @@ export function CloudTeaching({
 
   useEffect(() => {
     void run(async (current) => {
-      const [nextRosters, nextLibrary] = await Promise.all([
-        api.rosters(),
-        api.documents(),
-      ]);
+      const nextLibrary = await api.documents();
       if (!current()) return;
-      setRosters(nextRosters);
       setLibrary(nextLibrary);
       if (focusTask) {
         const nextLearning = await api.learning(focusTask, {});
@@ -582,82 +530,6 @@ export function CloudTeaching({
       ) : null}
       {task ? (
         <>
-          <details className="task-disclosure">
-            <summary>导入与核对名单</summary>
-            <form
-              className="inset stack"
-              onSubmit={(submitEvent) => {
-                submitEvent.preventDefault();
-                void saveRoster();
-              }}
-            >
-              <label>
-                私有名单名称
-                <input
-                  value={rosterName}
-                  required
-                  onChange={(changeEvent) =>
-                    setRosterName(changeEvent.target.value)
-                  }
-                />
-              </label>
-              <label>
-                姓名与学号 CSV
-                <textarea
-                  value={csv}
-                  placeholder="姓名,学号"
-                  required
-                  onChange={(changeEvent) => setCsv(changeEvent.target.value)}
-                />
-              </label>
-              <button disabled={pending}>保存名单</button>
-            </form>
-            <label>
-              复用名单
-              <select
-                value={roster}
-                disabled={pending}
-                onChange={(changeEvent) => {
-                  setRoster(changeEvent.target.value);
-                  setReconciliation(undefined);
-                }}
-              >
-                <option value="">选择名单</option>
-                {rosters.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              disabled={pending || !roster}
-              onClick={() =>
-                void run(async (current) => {
-                  const result = await api.checkRoster(task, roster);
-                  if (current()) setReconciliation(result);
-                })
-              }
-            >
-              核对名单
-            </button>
-            {reconciliation ? (
-              <ul>
-                {reconciliation.rows.map((row, index) => (
-                  <li key={index}>
-                    {row.name} · {row.number} ·{" "}
-                    {rosterLabels[row.status] ?? row.status}{" "}
-                    {rosterIssueText(row.issues)}
-                  </li>
-                ))}
-                {reconciliation.unmatched.map((row) => (
-                  <li key={row.actor}>
-                    <UserName>{actorName(row.actor)}</UserName> · 待核对
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </details>
           <form
             className="inset stack learning-query"
             onSubmit={(submitEvent) => {

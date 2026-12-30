@@ -420,38 +420,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/rosters": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listRosters"];
-        put?: never;
-        post: operations["saveRoster"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/tasks/{task}/rosters/{roster}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["checkRoster"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tasks/{task}/share-code": {
         parameters: {
             query?: never;
@@ -1775,8 +1743,8 @@ export interface components {
             creator: boolean;
             annotator: boolean;
             roles: ("manager" | "annotator" | "reviewer")[];
-            /** @enum {string|null} */
-            role: "manager" | "reviewer" | "annotator" | null;
+            /** @enum {string} */
+            role: "reviewer" | "annotator";
             assignments: string[];
             canToggleManager: boolean;
             canToggleReviewer: boolean;
@@ -1906,11 +1874,6 @@ export interface components {
             submission: string | null;
             version: string | null;
             report: components["schemas"]["GradeReport"] | null;
-        };
-        RosterEntry: {
-            name: string;
-            number: string;
-            actor?: string;
         };
         Reconciliation: {
             name: string;
@@ -3046,119 +3009,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceLoginPoll"];
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    listRosters: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        id: string;
-                        title: string;
-                        entries: components["schemas"]["RosterEntry"][];
-                    }[];
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    saveRoster: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    title: string;
-                    entries: {
-                        name: string;
-                        number: string;
-                        actor?: string;
-                    }[];
-                };
-            };
-        };
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        id: string;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    checkRoster: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task: string;
-                roster: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        rows: components["schemas"]["Reconciliation"][];
-                        unmatched: {
-                            actor: string;
-                            submitted: boolean;
-                        }[];
-                    };
                 };
             };
             /** @description 业务错误 */

@@ -1478,33 +1478,18 @@ pg(
   },
 );
 pg(
-  "V14 V15 teacher roster checks never grant access, two submissions survive revocation and only one student retains a copy",
+  "V14 V15 revoked learners keep neither access nor copies while submissions survive",
   async ({ onTestFinished }) => {
     const { call, pool, close } = await setup();
     onTestFinished(close);
-    const entries = [
-      { actor: "other", name: "甲", number: "1" },
-      { actor: "demo-student", name: "乙", number: "2" },
-      { actor: "reviewer", name: "丙", number: "3" },
-      { name: "丁", number: "4" },
-      { name: "丁", number: "4" },
-    ];
-    const roster = await call("/rosters", "teacher", {
-      title: "班级",
-      entries,
-    });
     const t = await call("/tasks", "teacher", {
       title: "班级练习",
       teaching: { feedback: "manual", record: true },
       materials: [{ from: { document: sample } }],
       targets: [{ duty: "annotator" }],
     });
-    const path = "/tasks/" + t.id,
-      match = path + "/rosters/" + roster.id;
+    const path = "/tasks/" + t.id;
     const invite = "/invitations/" + t.invitations[0].id;
-    expect(await call("/rosters", "other")).toEqual([]);
-    await call(match, "other", undefined, 403);
-    expect((await call(match)).rows[0].status).toBe("notAccepted");
     const a = (await call(invite + "/accept", "other", {})).assignments[0],
       b = (await call(invite + "/accept", "demo-student", {})).assignments[0];
     const submit = async (id: string, user: string) =>
@@ -1513,9 +1498,6 @@ pg(
         versionId: sample.versionId,
       });
     await submit(a.id, "other");
-    expect(
-      (await call(match)).rows.map((r: { status: string }) => r.status),
-    ).toEqual(["submitted", "accepted", "notAccepted", "check", "check"]);
     await submit(b.id, "demo-student");
     const own = await call("/assignments/" + a.id + "/save-as", "other", {
       version: a.versionId,
@@ -1908,7 +1890,7 @@ pg(
   },
 );
 pg(
-  "V08 V15 current-stage learning and roster exclude past cuts and revoked copies",
+  "V08 V15 current-stage learning excludes past cuts and revoked copies",
   async ({ onTestFinished }) => {
     const { pool, call, close } = await setup();
     onTestFinished(close);
@@ -1921,12 +1903,6 @@ pg(
     const task = "/tasks/" + result.id;
     const read = () => call(task + "/learning");
     const filter = task + "/learning/query";
-    const roster = await call("/rosters", "teacher", {
-      title: "test",
-      entries: [{ actor: "other", name: "A", number: "01" }],
-    });
-    const status = async () =>
-      (await call(task + "/rosters/" + roster.id)).rows[0].status;
     const learner = async () =>
       (
         await call("/learning/comparison", "teacher", {
@@ -1959,7 +1935,6 @@ pg(
     expect(await read()).toMatchObject([
       { stage: "cut", graded: 2, submitted: 2 },
     ]);
-    expect(await status()).toBe("submitted");
     const { result: unified } = await call(
       paths[2] + "/decisions",
       "reviewer",
@@ -1979,7 +1954,6 @@ pg(
       stage: "annotation",
       report: null,
     });
-    expect(await status()).toBe("accepted");
     const sub = await call(paths[0] + "/submissions", "other", {
       operationId: "annotate",
       versionId: unified.versionId,
@@ -2024,7 +1998,6 @@ pg(
       { submitted: 0, graded: 0, students: [{ actor: "demo-student" }] },
     ]);
     expect((await call(item + "/grades/" + sub.id)).grades).toHaveLength(1);
-    expect(await status()).toBe("notAccepted");
   },
   15000,
 );
@@ -4574,8 +4547,8 @@ pg(
     const first = await migrations();
     await migrate(pool);
     expect(await migrations()).toEqual(first);
-    expect(first).toHaveLength(32);
-    expect(first.at(-1)?.name).toBe("032.sql");
+    expect(first).toHaveLength(33);
+    expect(first.at(-1)?.name).toBe("033.sql");
     await verifyHistory(pool);
     expect(
       (await pool.query("select policy from lessons where item='exercise'"))
