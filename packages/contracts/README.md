@@ -1,5 +1,12 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.21.0**　迁移至 033。交付前集中整改：
+
+- **移除名单导入**：删除 `/rosters`、`GET /tasks/{task}/rosters/{roster}` 与 `RosterEntry` 等专用 Schema；迁移 `033.sql` 删除 `rosters` 表，历史迁移与业务数据保留。
+- **有效职责**：`AcceptedParticipant.role` 为当前主要有效职责（`manager|reviewer|annotator|null`，无有效职责的普通参与者为 `null`），客户端以 `roles` 与布尔字段展示。
+- **分享卡片**：`GET /tasks/{task}/share` 新增 `teaching`、`inviter`；`GET /shares/{scene}` 新增 `teaching`，用于小程序动态分享封面展示任务类型与邀请人。
+- **交互配套**：工作台概览、粘贴原文/自动提取、一键复制命名、任务直接创建并进入详情、邀请弹窗简化、通知按目标导航与 MCP 接入向导均复用既有契约，无新增写接口。
+
 **契约 0.20.0**　迁移至 032。本轮整改角色权限、任务级截止与提交、统一进度/就绪、批量分配、教学针对性边界、通知聚合、分享控制、最近合作人员与导出定稿数据（详细规则与分节说明以 `docs/design/design-baseline.md` v0.68 与本文件下方“0.20.0”为准）：
 
 - **角色与能力**：仅创建者可设置/取消管理者；`GET /tasks` 新增 `targeted/deadline/submissionClosed/expired/capabilities`；`GET /tasks/{task}/participants` 每行新增 `manager/creator/reviewer/annotator/roles/canToggleManager/canToggleReviewer/canRemove`；任务级裁定者邀请接受与 `POST /tasks/{task}/roles` 任务级授予语义一致，覆盖已有与后续文书；支持撤销并保留历史决定与成果。`POST /tasks/{task}/managers` 仅创建者可用。
