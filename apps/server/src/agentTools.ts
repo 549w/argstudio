@@ -71,11 +71,12 @@ export async function runDomain(
   name: string,
   params: Record<string, string>,
   body: unknown,
+  required: readonly ("arg:read" | "arg:write")[] = ["arg:read"],
 ) {
   const route = routes.find((item) => item.name === name);
   if (!route) throw new Error("Missing domain route: " + name);
   const action = await transaction(base.pool, async (db) => {
-    await ensureGrant(db, base, ["arg:read"]);
+    await ensureGrant(db, base, [...required]);
     return route.run(baseContext(db, base, params), body);
   });
   if (!(action instanceof OutsideTransaction)) return action;
@@ -83,7 +84,7 @@ export async function runDomain(
   let completed: unknown;
   try {
     completed = await transaction(base.pool, async (db) => {
-      await ensureGrant(db, base, ["arg:read"]);
+      await ensureGrant(db, base, [...required]);
       return action.finish(db, result);
     });
   } catch (error) {
@@ -98,6 +99,15 @@ export async function runDomain(
   }
   if (completed instanceof Failure) throw completed;
   return completed;
+}
+
+async function writeDomain(
+  base: ToolBase,
+  name: string,
+  params: Record<string, string>,
+  body: unknown,
+) {
+  return runDomain(base, name, params, body, ["arg:write"]);
 }
 
 type Target = { kind: "library" | "assignment"; id: string };
@@ -289,7 +299,11 @@ const taskTitle = title;
 
 const toolsInput = {
   get_account: z.strictObject({}),
-  list_documents: z.strictObject({}),
+  list_documents: z.strictObject({
+    query: z.string().trim().max(200).optional(),
+    limit: z.int().min(1).max(100).default(20),
+    offset: z.int().min(0).default(0),
+  }),
   get_document: z.strictObject({
     library: id.optional(),
     assignment: id.optional(),
@@ -414,6 +428,70 @@ const toolsInput = {
     feedback: z.enum(["live", "submitted", "manual"]).optional(),
     record: z.boolean().optional(),
     deadline: dateInput.optional(),
+  }),
+  get_comparison: z.strictObject({ assignment: id }),
+  get_replay: z.strictObject({ item: id, copy: id }),
+  get_lesson_feedback: z.strictObject({
+    assignment: id,
+    submission: id.optional(),
+  }),
+  list_notifications: z.strictObject({
+    unreadOnly: z.boolean().default(false),
+    unresolvedOnly: z.boolean().default(false),
+    limit: z.int().min(1).max(100).default(50),
+  }),
+  list_pending_invitations: z.strictObject({}),
+  get_task_schedule: z.strictObject({ task: id }),
+  rename_document: z.strictObject({ library: id, title }),
+  submit_assignment: z.strictObject({
+    assignment: id,
+    versionId,
+    operationId: id,
+  }),
+  respond_invitation: z.strictObject({
+    invitation: id,
+    decision: z.enum(["accept", "decline"]),
+    proof: z.string().min(1).max(4096).optional(),
+  }),
+  mark_notifications_read: z.strictObject({ id: id.optional() }),
+  add_task_document: z.strictObject({
+    task: id,
+    library: id,
+    version: versionId,
+  }),
+  change_task_schedule: z.strictObject({
+    task: id,
+    expectedEpoch: z.int().min(0),
+    action: z.enum(["close", "reopen", "reschedule"]),
+    deadline: dateInput.nullable().optional(),
+  }),
+  set_task_role: z.strictObject({
+    task: id,
+    actor: id,
+    item: id.optional(),
+    duty: z.enum(["annotator", "reviewer"]),
+    enabled: z.boolean(),
+  }),
+  set_task_manager: z.strictObject({
+    task: id,
+    actor: id,
+    enabled: z.boolean(),
+  }),
+  record_case_review: z.strictObject({
+    assignment: id,
+    category: z.enum(["cut", "label", "relation", "graph", "expert"]),
+    reason: z.string().trim().min(1).max(4000),
+    targets: z.array(id).min(1).max(100),
+    outcome: z
+      .enum(["comment", "approved", "changes", "disputed", "resolved"])
+      .default("comment"),
+    anchors: z
+      .array(
+        z.strictObject({ submission: id, element: z.string().min(1).max(200) }),
+      )
+      .max(1000)
+      .default([]),
+    resolves: id.optional(),
   }),
 };
 
@@ -689,6 +767,129 @@ export const toolSpecs: ToolSpec[] = [
     schema: toolsInput.create_targeted_exercise,
     dangerous: true,
   },
+  {
+    name: "get_comparison",
+    scopes: ["arg:read"],
+    title: "Compare submissions",
+    description:
+      "Reviewer only: read effective submissions, agreement and stage readiness for an assignment copy.",
+    schema: toolsInput.get_comparison,
+  },
+  {
+    name: "get_replay",
+    scopes: ["arg:read"],
+    title: "Read teaching replay",
+    description:
+      "Teacher only: read authorized recording events, gaps and referenced versions for one student copy.",
+    schema: toolsInput.get_replay,
+  },
+  {
+    name: "get_lesson_feedback",
+    scopes: ["arg:read"],
+    title: "Read lesson feedback",
+    description:
+      "Student role: read feedback for an own teaching assignment only when the feedback policy allows it; never bypasses live/submitted/manual release rules.",
+    schema: toolsInput.get_lesson_feedback,
+  },
+  {
+    name: "list_notifications",
+    scopes: ["arg:read"],
+    title: "List notifications",
+    description:
+      "List the account's in-app notifications with task title, actor, count, resolved state and navigation target.",
+    schema: toolsInput.list_notifications,
+  },
+  {
+    name: "list_pending_invitations",
+    scopes: ["arg:read"],
+    title: "List pending invitations",
+    description:
+      "List valid pending invitations addressed to the current account.",
+    schema: toolsInput.list_pending_invitations,
+  },
+  {
+    name: "get_task_schedule",
+    scopes: ["arg:read"],
+    title: "Read task schedule",
+    description:
+      "Read task deadline, submission state, epoch and capabilities for a participating account.",
+    schema: toolsInput.get_task_schedule,
+  },
+  {
+    name: "rename_document",
+    scopes: ["arg:write"],
+    title: "Rename document",
+    description:
+      "Rename an owned personal cloud document. Source text, annotations and version head remain unchanged.",
+    schema: toolsInput.rename_document,
+  },
+  {
+    name: "submit_assignment",
+    scopes: ["arg:write"],
+    title: "Submit assignment",
+    description:
+      "Submit an existing saved version of an own assignment copy with version check and idempotent operationId. Respects closed stages, independent submission rules and reviewer restrictions.",
+    schema: toolsInput.submit_assignment,
+  },
+  {
+    name: "respond_invitation",
+    scopes: ["arg:write"],
+    title: "Respond to invitation",
+    description:
+      "Accept or decline a pending invitation addressed to the current account. Accepting grants only the invitation-defined task access.",
+    schema: toolsInput.respond_invitation,
+  },
+  {
+    name: "mark_notifications_read",
+    scopes: ["arg:write"],
+    title: "Mark notifications read",
+    description: "Mark one notification or all visible notifications as read.",
+    schema: toolsInput.mark_notifications_read,
+    dangerous: true,
+  },
+  {
+    name: "add_task_document",
+    scopes: ["arg:write"],
+    title: "Add task document",
+    description:
+      "Task manager only: add a fixed library document version as an independent task copy. Respects task notation locks and teaching reference requirements.",
+    schema: toolsInput.add_task_document,
+  },
+  {
+    name: "change_task_schedule",
+    scopes: ["arg:write"],
+    title: "Change task schedule",
+    description:
+      "Task manager only: reschedule, close or reopen task submissions with epoch concurrency checks and all existing finalization protections.",
+    schema: toolsInput.change_task_schedule,
+    dangerous: true,
+  },
+  {
+    name: "set_task_role",
+    scopes: ["arg:write"],
+    title: "Set task role",
+    description:
+      "Task manager only: grant or revoke task-level reviewer or item annotator work through the same permission rules as the web client.",
+    schema: toolsInput.set_task_role,
+    dangerous: true,
+  },
+  {
+    name: "set_task_manager",
+    scopes: ["arg:write"],
+    title: "Set task manager",
+    description:
+      "Creator only: grant or revoke task manager status. Creator cannot be removed.",
+    schema: toolsInput.set_task_manager,
+    dangerous: true,
+  },
+  {
+    name: "record_case_review",
+    scopes: ["arg:write"],
+    title: "Record case review",
+    description:
+      "Reviewer only: record categorized review comments or dispute resolutions for authorized submissions. Does not finalize a case.",
+    schema: toolsInput.record_case_review,
+  },
 ];
 
 export function toolDefinitions(scope: string) {
@@ -737,9 +938,29 @@ const handlers: Record<
       return { ...row, scopes: base.scope.split(" ") };
     });
   },
-  async list_documents(base) {
+  async list_documents(
+    base,
+    input: { query?: string; limit: number; offset: number },
+  ) {
     return transaction(base.pool, async (db) => {
       await ensureGrant(db, base, ["arg:read"]);
+      const keyword = input.query
+        ? "%" +
+          input.query
+            .replaceAll("\\", "\\\\")
+            .replaceAll("%", "\\%")
+            .replaceAll("_", "\\_") +
+          "%"
+        : null;
+      const total = (
+        await db.query<{ n: number }>(
+          `select count(*)::int as n
+           from library l join revisions r on r.copy=l.id and r.id=l.head
+           where l.owner_id=$1 and l.legacy_collection is null and l.archived_at is null
+             and ($2::text is null or coalesce(r.body->'metadata'->>'title','未命名文书') ilike $2 escape '\\')`,
+          [base.user, keyword],
+        )
+      ).rows[0]!.n;
       const rows = (
         await db.query(
           `select l.id,
@@ -751,11 +972,18 @@ const handlers: Record<
                   r.body->'notation'->>'version' as "notationVersion"
            from library l join revisions r on r.copy=l.id and r.id=l.head
            where l.owner_id=$1 and l.legacy_collection is null and l.archived_at is null
-           order by r.created desc`,
-          [base.user],
+             and ($2::text is null or coalesce(r.body->'metadata'->>'title','未命名文书') ilike $2 escape '\\')
+           order by r.created desc, l.id
+           limit $3 offset $4`,
+          [base.user, keyword, input.limit, input.offset],
         )
       ).rows;
-      return { documents: rows };
+      return {
+        documents: rows,
+        total,
+        limit: input.limit,
+        offset: input.offset,
+      };
     });
   },
   async get_document(
@@ -1569,6 +1797,222 @@ const handlers: Record<
       ]);
       return result;
     });
+  },
+  async get_comparison(base, input: { assignment: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "compareSubmissions",
+      { id: input.assignment },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async get_replay(base, input: { item: string; copy: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "replay",
+      { item: input.item, copy: input.copy },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async get_lesson_feedback(
+    base,
+    input: { assignment: string; submission?: string },
+  ) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "feedback",
+      { id: input.assignment },
+      input.submission ? { submission: input.submission } : {},
+    )) as Record<string, unknown>;
+  },
+  async list_notifications(
+    base,
+    input: { unreadOnly: boolean; unresolvedOnly: boolean; limit: number },
+  ) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    const rows = (await runDomain(base, "listNotifications", {}, {})) as Array<
+      Record<string, unknown>
+    >;
+    return {
+      notifications: rows
+        .filter(
+          (row) =>
+            (!input.unreadOnly || row.read === false) &&
+            (!input.unresolvedOnly || row.resolved === false),
+        )
+        .slice(0, input.limit),
+    };
+  },
+  async list_pending_invitations(base) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return {
+      invitations: await runDomain(base, "pendingInvitations", {}, {}),
+    };
+  },
+  async get_task_schedule(base, input: { task: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "readTaskSchedule",
+      { task: input.task },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async rename_document(base, input: { library: string; title: string }) {
+    return (await writeDomain(
+      base,
+      "renameDocument",
+      { copy: input.library },
+      { title: input.title },
+    )) as Record<string, unknown>;
+  },
+  async submit_assignment(
+    base,
+    input: { assignment: string; versionId: string; operationId: string },
+  ) {
+    const operationId = agentOperationId(
+      base,
+      "submit_assignment",
+      input.operationId,
+    );
+    return (await writeDomain(
+      base,
+      "submitVersion",
+      { id: input.assignment },
+      { operationId, versionId: input.versionId },
+    )) as Record<string, unknown>;
+  },
+  async respond_invitation(
+    base,
+    input: {
+      invitation: string;
+      decision: "accept" | "decline";
+      proof?: string;
+    },
+  ) {
+    if (input.decision === "decline")
+      return (await writeDomain(
+        base,
+        "declineInvitation",
+        { id: input.invitation },
+        {},
+      )) as Record<string, unknown>;
+    return (await writeDomain(
+      base,
+      "acceptInvitation",
+      { id: input.invitation },
+      input.proof ? { proof: input.proof } : {},
+    )) as Record<string, unknown>;
+  },
+  async mark_notifications_read(base, input: { id?: string }) {
+    return (await (input.id
+      ? writeDomain(base, "markRead", { id: input.id }, {})
+      : writeDomain(base, "markAllRead", {}, {}))) as Record<string, unknown>;
+  },
+  async add_task_document(
+    base,
+    input: { task: string; library: string; version: string },
+  ) {
+    return (await writeDomain(
+      base,
+      "addTaskItem",
+      { task: input.task },
+      { from: { library: input.library, version: input.version } },
+    )) as Record<string, unknown>;
+  },
+  async change_task_schedule(
+    base,
+    input: {
+      task: string;
+      expectedEpoch: number;
+      action: "close" | "reopen" | "reschedule";
+      deadline?: string | null;
+    },
+  ) {
+    return (await writeDomain(
+      base,
+      "setTaskSchedule",
+      { task: input.task },
+      {
+        expectedEpoch: input.expectedEpoch,
+        action: input.action,
+        ...(input.deadline !== undefined ? { deadline: input.deadline } : {}),
+      },
+    )) as Record<string, unknown>;
+  },
+  async set_task_role(
+    base,
+    input: {
+      task: string;
+      actor: string;
+      item?: string;
+      duty: "annotator" | "reviewer";
+      enabled: boolean;
+    },
+  ) {
+    return (await writeDomain(
+      base,
+      "assignMemberRole",
+      { task: input.task },
+      {
+        actor: input.actor,
+        ...(input.item ? { item: input.item } : {}),
+        duty: input.duty,
+        enabled: input.enabled,
+      },
+    )) as Record<string, unknown>;
+  },
+  async set_task_manager(
+    base,
+    input: { task: string; actor: string; enabled: boolean },
+  ) {
+    return (await writeDomain(
+      base,
+      "setManager",
+      { task: input.task },
+      { actor: input.actor, enabled: input.enabled },
+    )) as Record<string, unknown>;
+  },
+  async record_case_review(
+    base,
+    input: {
+      assignment: string;
+      category: "cut" | "label" | "relation" | "graph" | "expert";
+      reason: string;
+      targets: string[];
+      outcome: "comment" | "approved" | "changes" | "disputed" | "resolved";
+      anchors: { submission: string; element: string }[];
+      resolves?: string;
+    },
+  ) {
+    return (await writeDomain(
+      base,
+      "recordReview",
+      { id: input.assignment },
+      {
+        category: input.category,
+        reason: input.reason,
+        targets: input.targets,
+        outcome: input.outcome,
+        anchors: input.anchors,
+        ...(input.resolves ? { resolves: input.resolves } : {}),
+      },
+    )) as Record<string, unknown>;
   },
 };
 

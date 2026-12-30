@@ -412,7 +412,7 @@ pg(
     expect(client.getServerVersion()?.name).toBe("arg-studio");
     expect(transport.protocolVersion).toBe("2025-06-18");
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(27);
+    expect(listed.tools).toHaveLength(42);
     const toolNames = listed.tools.map((tool) => tool.name);
     expect(toolNames).toEqual(
       expect.arrayContaining([
@@ -430,6 +430,12 @@ pg(
         "create_task",
         "invite_participants",
         "create_targeted_exercise",
+        "get_comparison",
+        "submit_assignment",
+        "rename_document",
+        "list_notifications",
+        "respond_invitation",
+        "change_task_schedule",
       ]),
     );
     const account = await client.callTool({
@@ -718,7 +724,7 @@ pg(
       access_token: "invalid-access-token-for-refresh",
     };
     const toolsAfterRefresh = await client.listTools();
-    expect(toolsAfterRefresh.tools).toHaveLength(27);
+    expect(toolsAfterRefresh.tools).toHaveLength(42);
     const tokenRequestsAfter = requests.filter((row) =>
       row.url.endsWith("/oauth/token"),
     );

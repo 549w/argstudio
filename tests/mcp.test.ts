@@ -752,8 +752,17 @@ pg(
     expect(readOnlyTools).not.toContain("create_document");
     const writeOnlyTools = await listedTools(server.url, writeOnly.access);
     expect(writeOnlyTools.sort()).toEqual([
+      "add_task_document",
       "apply_document_edits",
+      "change_task_schedule",
       "create_document",
+      "mark_notifications_read",
+      "record_case_review",
+      "rename_document",
+      "respond_invitation",
+      "set_task_manager",
+      "set_task_role",
+      "submit_assignment",
       "undo_edit_batch",
     ]);
     expect(writeOnlyTools).not.toContain("list_documents");
@@ -2795,7 +2804,7 @@ pg(
 
     // Another independently authorized app is unaffected.
     const bTools = await listedTools(server.url, appB.access);
-    expect(bTools).toHaveLength(27);
+    expect(bTools).toHaveLength(42);
     expect(bTools).toContain("create_document");
     const bCreated = await callTool(
       server.url,
@@ -2844,7 +2853,7 @@ pg(
         })
       ).status,
     ).toBe(400);
-    expect(await listedTools(server.url, appB.access)).toHaveLength(27);
+    expect(await listedTools(server.url, appB.access)).toHaveLength(42);
   },
   90000,
 );
@@ -3572,6 +3581,337 @@ pg(
       lessonTask.id,
     ]);
     await replay(403);
+  },
+  90000,
+);
+
+pg(
+  "MCP workflow tools cover document rename, assignment submit, teaching feedback, invitations, notifications and task management with permission checks",
+  async () => {
+    const server = await setup();
+    onTestFinished(server.close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    await prepareWechatAccounts(server.pool, {}, server.url);
+    const client = await registerClient(
+      server.url,
+      "http://127.0.0.1:9971/cb-flow",
+      "流程应用",
+    );
+    const teacherApp = await authorize(server.url, client, "mp-teacher");
+    const otherApp = await authorize(server.url, client, "mp-other");
+    const studentApp = await authorize(server.url, client, "mp-demo-student");
+    const reviewerApp = await authorize(server.url, client, "mp-reviewer");
+    const unrelatedApp = await authorize(server.url, client, "mp-unrelated");
+    const run = async (access: string, name: string, args: unknown = {}) => {
+      const result = await callTool(server.url, access, name, args);
+      return result.body.structuredContent as Record<string, any>;
+    };
+
+    // Documents: create, rename, search and paginate.
+    const created = await run(teacherApp.access, "create_document", {
+      operationId: "flow-doc-1",
+      title: "流程文书甲",
+      text: "甲向乙支付货款。乙方应当履行义务。",
+    });
+    await run(teacherApp.access, "create_document", {
+      operationId: "flow-doc-2",
+      title: "流程文书乙",
+      text: "第二份文书原文。",
+    });
+    const renamed = await run(teacherApp.access, "rename_document", {
+      library: created.documentId,
+      title: "已重命名流程文书",
+    });
+    expect(renamed).toMatchObject({ ok: true, title: "已重命名流程文书" });
+    const searched = await run(teacherApp.access, "list_documents", {
+      query: "重命名",
+      limit: 10,
+      offset: 0,
+    });
+    expect(searched).toMatchObject({ total: 1, limit: 10, offset: 0 });
+    expect(searched.documents[0].title).toBe("已重命名流程文书");
+    const pageOne = await run(teacherApp.access, "list_documents", {
+      limit: 1,
+      offset: 0,
+    });
+    const pageTwo = await run(teacherApp.access, "list_documents", {
+      limit: 1,
+      offset: 1,
+    });
+    expect(pageOne.documents).toHaveLength(1);
+    expect(pageTwo.documents).toHaveLength(1);
+    expect(pageOne.documents[0].id).not.toBe(pageTwo.documents[0].id);
+
+    // Teaching task: teacher publishes, other accepts and submits via MCP,
+    // feedback policy controls lesson feedback, replay is teacher-only.
+    const teaching = await sessionCall(server.url, "/tasks", {
+      body: {
+        title: "MCP 教学流程",
+        materials: [{ from: { document: labor } }],
+        teaching: { feedback: "submitted", record: true },
+        targets: [{ actor: "other", duty: "annotator" }],
+      },
+    });
+    const teachingInvite = teaching.invitations[0].id as string;
+    const accepted = await sessionCall(
+      server.url,
+      "/invitations/" + teachingInvite + "/accept",
+      { token: "mp-other", body: {} },
+    );
+    const teachingCopy = accepted.assignments[0];
+    const opened = await run(otherApp.access, "get_document", {
+      assignment: teachingCopy.id,
+    });
+    const preview = await run(otherApp.access, "preview_document_edits", {
+      assignment: teachingCopy.id,
+      baseVersion: opened.document.versionId,
+      operations: [
+        { op: "add_annotation", id: "flow-a1", span: [0, 2], label: "GM-L" },
+      ],
+    });
+    const applied = await run(otherApp.access, "apply_document_edits", {
+      previewId: preview.previewId,
+      operationId: "flow-edit-1",
+    });
+    expect(applied.applied).toBe(true);
+    const submitted = await run(otherApp.access, "submit_assignment", {
+      assignment: teachingCopy.id,
+      versionId: applied.resultVersion,
+      operationId: "flow-submit-1",
+    });
+    expect(submitted.id).toBeTruthy();
+    const replayedSubmit = await run(otherApp.access, "submit_assignment", {
+      assignment: teachingCopy.id,
+      versionId: applied.resultVersion,
+      operationId: "flow-submit-1",
+    });
+    expect(replayedSubmit.id).toBe(submitted.id);
+    const feedback = await run(otherApp.access, "get_lesson_feedback", {
+      assignment: teachingCopy.id,
+      submission: submitted.id,
+    });
+    expect(feedback.report).toBeTruthy();
+    const learning = await run(teacherApp.access, "list_learning", {
+      task: teaching.id,
+    });
+    expect(learning.items).toHaveLength(1);
+    expect(learning.items[0].submitted).toBe(1);
+    const replay = await run(teacherApp.access, "get_replay", {
+      item: teaching.items[0],
+      copy: teachingCopy.id,
+    });
+    expect(Array.isArray(replay.events)).toBe(true);
+    const deniedReplay = await callTool(
+      server.url,
+      otherApp.access,
+      "get_replay",
+      {
+        item: teaching.items[0],
+        copy: teachingCopy.id,
+      },
+    );
+    expect(deniedReplay.body.structuredContent?.error).toBeTruthy();
+
+    // Task management: schedule, add document, roles and manager (creator only).
+    const schedule = await run(teacherApp.access, "get_task_schedule", {
+      task: teaching.id,
+    });
+    const closed = await run(teacherApp.access, "change_task_schedule", {
+      task: teaching.id,
+      expectedEpoch: schedule.epoch,
+      action: "close",
+    });
+    expect(closed.submissionClosed).toBe(true);
+    await run(teacherApp.access, "add_task_document", {
+      task: teaching.id,
+      library: created.documentId,
+      version: created.versionId,
+    });
+    await run(teacherApp.access, "set_task_role", {
+      task: teaching.id,
+      actor: "other",
+      duty: "reviewer",
+      enabled: true,
+    });
+    const participants = await sessionCall(
+      server.url,
+      "/tasks/" + teaching.id + "/participants",
+    );
+    expect(
+      participants.find((row: { actor: string }) => row.actor === "other")
+        .roles,
+    ).toContain("reviewer");
+    await run(teacherApp.access, "set_task_role", {
+      task: teaching.id,
+      actor: "other",
+      duty: "reviewer",
+      enabled: false,
+    });
+    await run(teacherApp.access, "set_task_manager", {
+      task: teaching.id,
+      actor: "other",
+      enabled: true,
+    });
+    await run(teacherApp.access, "set_task_manager", {
+      task: teaching.id,
+      actor: "other",
+      enabled: false,
+    });
+    const deniedManager = await callTool(
+      server.url,
+      otherApp.access,
+      "set_task_manager",
+      { task: teaching.id, actor: "other", enabled: true },
+    );
+    expect(deniedManager.body.structuredContent?.error).toBeTruthy();
+    const deniedSchedule = await callTool(
+      server.url,
+      otherApp.access,
+      "change_task_schedule",
+      {
+        task: teaching.id,
+        expectedEpoch: closed.epoch,
+        action: "reopen",
+      },
+    );
+    expect(deniedSchedule.body.structuredContent?.error).toBeTruthy();
+
+    // Invitations and notifications: pending list, accept via MCP, mark read.
+    const waiting = await sessionCall(server.url, "/tasks", {
+      body: {
+        title: "MCP 邀请流程",
+        materials: [],
+        targets: [{ actor: "unrelated", duty: "annotator" }],
+      },
+    });
+    const pending = await run(unrelatedApp.access, "list_pending_invitations");
+    expect(pending.invitations.map((row: { id: string }) => row.id)).toContain(
+      waiting.invitations[0].id,
+    );
+    const responded = await run(unrelatedApp.access, "respond_invitation", {
+      invitation: waiting.invitations[0].id,
+      decision: "accept",
+    });
+    expect(responded.status).toBe("accepted");
+    const notices = await run(unrelatedApp.access, "list_notifications", {
+      unreadOnly: true,
+      unresolvedOnly: false,
+      limit: 20,
+    });
+    expect(notices.notifications.length).toBeGreaterThan(0);
+    const firstNotice = notices.notifications[0];
+    await run(unrelatedApp.access, "mark_notifications_read", {
+      id: firstNotice.id,
+    });
+    const remaining = await run(unrelatedApp.access, "list_notifications", {
+      unreadOnly: true,
+      unresolvedOnly: false,
+      limit: 20,
+    });
+    expect(
+      remaining.notifications.some(
+        (row: { id: string }) => row.id === firstNotice.id,
+      ),
+    ).toBe(false);
+    // Read-only access cannot rename or schedule tasks.
+    const readOnly = await authorize(server.url, client, "mp-teacher", {
+      scope: "arg:read",
+    });
+    const deniedRename = await rpc(server.url, readOnly.access, {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: {
+        name: "rename_document",
+        arguments: { library: created.documentId, title: "拒绝" },
+      },
+    });
+    expect(deniedRename.status).toBe(403);
+    const deniedComparison = await callTool(
+      server.url,
+      otherApp.access,
+      "get_comparison",
+      { assignment: teachingCopy.id },
+    );
+    expect(deniedComparison.body.structuredContent?.error).toBeTruthy();
+
+    // Research comparison: reviewer reads the comparison via MCP.
+    const research = await sessionCall(server.url, "/tasks", {
+      body: {
+        title: "MCP 科研裁定",
+        materials: [{ from: { document: labor } }],
+        targets: [
+          { actor: "other", duty: "annotator" },
+          { actor: "reviewer", duty: "reviewer" },
+        ],
+      },
+    });
+    for (const invite of research.invitations) {
+      const token = invite.actor === "reviewer" ? "mp-reviewer" : "mp-other";
+      await sessionCall(server.url, "/invitations/" + invite.id + "/accept", {
+        token,
+        body: {},
+      });
+    }
+    const otherProgress = await run(otherApp.access, "get_task_progress", {
+      task: research.id,
+    });
+    const otherResearch = otherProgress.assignments.find(
+      (row: { taskId: string }) => row.taskId === research.id,
+    );
+    const studentDoc = await run(otherApp.access, "get_document", {
+      assignment: otherResearch.id,
+    });
+    const researchPreview = await run(
+      otherApp.access,
+      "preview_document_edits",
+      {
+        assignment: otherResearch.id,
+        baseVersion: studentDoc.document.versionId,
+        operations: [
+          {
+            op: "add_annotation",
+            id: "research-a1",
+            span: [0, 2],
+            label: "GM-L",
+          },
+        ],
+      },
+    );
+    const researchApplied = await run(otherApp.access, "apply_document_edits", {
+      previewId: researchPreview.previewId,
+      operationId: "research-edit-1",
+    });
+    await run(otherApp.access, "submit_assignment", {
+      assignment: otherResearch.id,
+      versionId: researchApplied.resultVersion,
+      operationId: "research-submit-1",
+    });
+    const reviewerProgress = await run(
+      reviewerApp.access,
+      "get_task_progress",
+      {
+        task: research.id,
+      },
+    );
+    const reviewerCopy = reviewerProgress.assignments.find(
+      (row: { taskId: string; role: string }) =>
+        row.taskId === research.id && row.role === "reviewer",
+    );
+    const comparison = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerCopy.id,
+    });
+    expect(comparison.rows).toHaveLength(1);
+    expect(comparison.rows[0].body.annotations.length).toBeGreaterThan(0);
+    // Untrusted/unrelated accounts cannot read the comparison.
+    const deniedUnrelated = await callTool(
+      server.url,
+      unrelatedApp.access,
+      "get_comparison",
+      { assignment: reviewerCopy.id },
+    );
+    expect(deniedUnrelated.body.structuredContent?.error).toBeTruthy();
   },
   90000,
 );
