@@ -538,8 +538,12 @@ export function App() {
     );
   }
 
+  const [signingOut, setSigningOut] = useState(false);
   async function completeLogout(discard: boolean) {
-    const done = await workbench.signOut(discard);
+    setSigningOut(true);
+    const done = await workbench
+      .signOut(discard)
+      .finally(() => setSigningOut(false));
     if (!done) return;
     setDialog(null);
     setPage("welcome");
@@ -1659,6 +1663,14 @@ export function App() {
         ) : null}
       </>
     );
+  }
+
+  if (signingOut) return <main role="status">正在退出登录…</main>;
+
+  // Session restoration can switch directly to an authenticated workspace.
+  // Avoid creating a second device login while it is still in flight.
+  if (!showWorkspace && !initialized) {
+    return <main role="status">正在恢复工作台…</main>;
   }
 
   if (!showWorkspace) {

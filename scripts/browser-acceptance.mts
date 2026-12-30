@@ -792,6 +792,11 @@ async function main() {
       release = resolve;
     });
     holdNextSave = { promise: gate, entered };
+    await waitFor("source editor ready after undo", () =>
+      cdp!.eval<boolean>(
+        `!!document.querySelector('button[title="修订原文"]:not(:disabled)')`,
+      ),
+    );
     await cdp.eval(
       `document.querySelector('button[title="修订原文"]').click()`,
     );

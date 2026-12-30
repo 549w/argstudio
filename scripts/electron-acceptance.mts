@@ -252,7 +252,7 @@ async function launchElectron(options: {
       "workbench markup",
       async () => {
         const ready = await cdp!.eval<boolean>(
-          `document.readyState === "complete" && document.body && document.body.innerText.includes("法律论证工作台")`,
+          `document.readyState === "complete" && document.body && (document.body.innerText.includes("法律论证工作台") || document.body.innerText.includes("我的文书"))`,
         );
         return ready;
       },
