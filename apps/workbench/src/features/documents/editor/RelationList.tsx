@@ -1,7 +1,6 @@
 import type { MouseEvent } from "react";
-import type { ArgumentDocument } from "@arg/annotation-engine";
+import type { ArgumentDocument, Relation } from "@arg/annotation-engine";
 import { Icon } from "@arg/ui";
-import { namesExpression } from "./helpers";
 
 type Props = {
   doc: ArgumentDocument;
@@ -10,11 +9,76 @@ type Props = {
   primary: string | null;
   multiMode: boolean;
   canEdit: boolean;
+  toneFor: (id: string) => number;
+  annotationIds: ReadonlySet<string>;
   onToggleMulti: (id: string) => void;
   onRowClick: (id: string) => void;
   onOpenRelation: (id: string, x: number, y: number) => void;
   onOpenMenu: (event: MouseEvent<HTMLElement>, id: string) => void;
 };
+
+function RelationExpression({
+  doc,
+  id,
+  names,
+  toneFor,
+  annotationIds,
+  depth = 0,
+  path = new Set<string>(),
+}: {
+  doc: ArgumentDocument;
+  id: string | null;
+  names: ReadonlyMap<string, string>;
+  toneFor: (id: string) => number;
+  annotationIds: ReadonlySet<string>;
+  depth?: number;
+  path?: Set<string>;
+}) {
+  if (id === null)
+    return <span className="relation-operator relation-placeholder">□</span>;
+  const relation = doc.relations.find((item) => item.id === id);
+  if (!relation) {
+    const name = names.get(id) ?? "对象";
+    return annotationIds.has(id) ? (
+      <span className={`relation-ref tone-${toneFor(id)}`}>{name}</span>
+    ) : (
+      <span className="relation-ref">{name}</span>
+    );
+  }
+  if (path.has(id)) {
+    return <span className="relation-ref">↻{names.get(id) ?? "关系"}</span>;
+  }
+  const nextPath = new Set(path);
+  nextPath.add(id);
+  const className = `relation-depth relation-node depth-${Math.min(depth, 3)}`;
+  return (
+    <span className={className}>
+      <span className={`relation-operator kind-${relation.kind}`}>
+        {relation.kind}
+      </span>
+      <span className="relation-punct">(</span>
+      {relation.args.map((arg, index) => (
+        <span key={index}>
+          {index ? <span className="relation-punct">,</span> : null}
+          <RelationExpression
+            doc={doc}
+            id={arg}
+            names={names}
+            toneFor={toneFor}
+            annotationIds={annotationIds}
+            depth={depth + 1}
+            path={nextPath}
+          />
+        </span>
+      ))}
+      <span className="relation-punct">)</span>
+    </span>
+  );
+}
+
+function relationKindLabel(doc: ArgumentDocument, kind: Relation["kind"]) {
+  return doc.notation.relations[kind] ?? kind;
+}
 
 export function RelationList({
   doc,
@@ -23,6 +87,8 @@ export function RelationList({
   primary,
   multiMode,
   canEdit,
+  toneFor,
+  annotationIds,
   onToggleMulti,
   onRowClick,
   onOpenRelation,
@@ -42,7 +108,7 @@ export function RelationList({
           <div
             id={`element-${item.id}`}
             key={item.id}
-            className={`element-row${active ? " active" : ""}${
+            className={`element-row relation-row${active ? " active" : ""}${
               active && primary !== item.id ? " multi" : ""
             }`}
           >
@@ -62,6 +128,8 @@ export function RelationList({
               >
                 <Icon name="check" size={12} />
               </button>
+            ) : canEdit ? (
+              <span className="row-multi-slot" aria-hidden="true" />
             ) : null}
             <button
               type="button"
@@ -73,11 +141,22 @@ export function RelationList({
               }}
               onContextMenu={(event) => onOpenMenu(event, item.id)}
             >
-              <span className="element-kicker">
-                <b>{names.get(item.id)}</b>
-                <span>{doc.notation.relations[item.kind]}</span>
+              <span className="element-kicker relation-kicker">
+                <b className="relation-name">{names.get(item.id)}</b>
+                <span className={`relation-kind-chip kind-${item.kind}`}>
+                  <strong>{item.kind}</strong>
+                  {relationKindLabel(doc, item.kind)}
+                </span>
               </span>
-              <code>{namesExpression(doc, item.id, names)}</code>
+              <code className="relation-expression">
+                <RelationExpression
+                  doc={doc}
+                  id={item.id}
+                  names={names}
+                  toneFor={toneFor}
+                  annotationIds={annotationIds}
+                />
+              </code>
             </button>
             <button
               type="button"

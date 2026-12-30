@@ -7,9 +7,9 @@ import {
 const kindLabels: Record<string, string> = {
   S: "支持",
   A: "反对",
-  J: "联合",
+  J: "组合",
   M: "匹配",
-  I: "同框",
+  I: "同一",
 };
 
 export type RelationListProps = {
@@ -56,7 +56,9 @@ export function RelationList({
               aria-pressed={active}
             >
               <span className={`arg-relation-kind kind-${relation.kind}`}>
-                {kindLabels[relation.kind] ?? relation.kind}
+                {document.notation.relations[relation.kind] ??
+                  kindLabels[relation.kind] ??
+                  relation.kind}
               </span>
               <span className="arg-relation-name">{name}</span>
               <span className="arg-relation-expression">

@@ -67,6 +67,8 @@ export function PropositionList({
               >
                 <Icon name="check" size={12} />
               </button>
+            ) : canEdit ? (
+              <span className="row-multi-slot" aria-hidden="true" />
             ) : null}
             <button
               type="button"

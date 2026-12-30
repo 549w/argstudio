@@ -7,6 +7,7 @@ import {
   MIN_CANVAS_SCALE,
   clampCanvasScale,
   createWheelEngine,
+  initialViewportPlan,
   wheelZoomFactor,
   type WheelAction,
   type WheelSample,
@@ -205,5 +206,23 @@ describe("canvas wheel input", () => {
     const hugeOut = wheelZoomFactor({ deltaY: 10000, deltaMode: 0 }, "wheel");
     expect(hugeIn).toBeLessThanOrEqual(Math.exp(0.2) + 1e-9);
     expect(hugeOut).toBeGreaterThanOrEqual(Math.exp(-0.2) - 1e-9);
+  });
+});
+
+describe("initial argument graph viewport", () => {
+  it("fits the whole graph when the readable scale threshold is met", () => {
+    expect(initialViewportPlan(900, 600, 800, 500)).toMatchObject({
+      mode: "fit",
+      scale: expect.any(Number),
+    });
+    expect(initialViewportPlan(900, 600, 800, 500).scale).toBeLessThan(1.01);
+  });
+
+  it("keeps a readable scale for very large layouts while preferring fit at 0.55", () => {
+    expect(initialViewportPlan(900, 600, 1200, 800).mode).toBe("fit");
+    expect(initialViewportPlan(900, 600, 3000, 2200)).toEqual({
+      mode: "readable",
+      scale: 0.85,
+    });
   });
 });

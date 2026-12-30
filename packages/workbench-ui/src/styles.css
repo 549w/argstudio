@@ -284,9 +284,10 @@
 
 .arg-proposition-quote {
   display: block;
-  color: var(--text-2, #71717a);
+  color: var(--text, #202124);
   font-family: var(--font-serif, "Songti SC", "STSong", serif);
   font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -317,19 +318,52 @@
   background: #faece8;
   color: #9b4a3f;
 }
+.arg-relation-kind.kind-J {
+  background: #fbf3e4;
+  color: #8a5b16;
+}
 .arg-relation-kind.kind-M {
   background: #e8f3f0;
   color: #2f6b53;
 }
 .arg-relation-kind.kind-I {
-  background: #f1eef8;
-  color: #6f4280;
+  background: #e9f4f6;
+  color: #1f5e6b;
 }
 
 .arg-relation-expression {
   color: var(--text-2, #71717a);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+.arg-relation-expression .relation-operator {
+  font-weight: 700;
+}
+.arg-relation-expression .relation-operator.kind-S {
+  color: #2d4a77;
+}
+.arg-relation-expression .relation-operator.kind-A {
+  color: #9b4a3f;
+}
+.arg-relation-expression .relation-operator.kind-J {
+  color: #8a5b16;
+}
+.arg-relation-expression .relation-operator.kind-M {
+  color: #2f6b53;
+}
+.arg-relation-expression .relation-operator.kind-I {
+  color: #1f5e6b;
+}
+.arg-relation-expression .relation-ref {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--tone-bg, transparent);
+  color: var(--tone-ink, var(--text-2, #71717a));
+  font-weight: 600;
+}
+.arg-relation-expression .relation-depth {
+  opacity: 0.94;
 }
 
 .arg-feedback {

@@ -222,3 +222,28 @@ export function createWheelEngine() {
     reset,
   };
 }
+
+export const MIN_FIT_SCALE = 0.55;
+export const READABLE_SCALE = 0.85;
+
+export type InitialViewportPlan = {
+  mode: "fit" | "readable";
+  scale: number;
+};
+
+// Prefer showing the whole argument graph when it stays reasonably legible;
+// otherwise keep a readable scale centered on the content bounds.
+export function initialViewportPlan(
+  viewportWidth: number,
+  viewportHeight: number,
+  contentWidth: number,
+  contentHeight: number,
+): InitialViewportPlan {
+  const fit = Math.min(
+    (viewportWidth - 72) / Math.max(1, contentWidth),
+    (viewportHeight - 96) / Math.max(1, contentHeight),
+    1.05,
+  );
+  if (fit >= MIN_FIT_SCALE) return { mode: "fit", scale: fit };
+  return { mode: "readable", scale: READABLE_SCALE };
+}

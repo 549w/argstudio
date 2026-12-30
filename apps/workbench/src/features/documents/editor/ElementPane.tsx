@@ -289,6 +289,8 @@ export function ElementPane({
             primary={selected}
             multiMode={multiMode}
             canEdit={canEdit}
+            toneFor={toneFor}
+            annotationIds={annotationIds}
             onToggleMulti={onToggleMulti}
             onRowClick={onListRowClick}
             onOpenRelation={onOpenRelation}

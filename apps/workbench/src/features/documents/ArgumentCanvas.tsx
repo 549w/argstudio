@@ -13,6 +13,8 @@ import {
   AMBIGUOUS_WAIT_MS,
   clampCanvasScale,
   createWheelEngine,
+  initialViewportPlan,
+  READABLE_SCALE,
   type WheelAction,
   type WheelResult,
 } from "../../canvasInput";
@@ -93,8 +95,6 @@ type CanvasApi = {
   ) => { x: number; y: number } | null;
   saveImage: (format: "svg" | "png" | "jpg") => Promise<Blob>;
 };
-
-const READABLE_SCALE = 0.85;
 
 function shapeRadius(shape: Shape) {
   if (shape.kind === "P") return 7;
@@ -441,48 +441,28 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
       };
     }
 
-    function firstComponentCenter() {
-      const { shapes, links } = diagram(latest.current.doc);
-      if (!shapes.length) return undefined;
-      const linksById = new Map(shapes.map((shape) => [shape.id, shape]));
-      let start: Shape | undefined = shapes.find(({ kind }) => kind === "P");
-      start ??= shapes[0];
-      if (!start) return undefined;
-      const ids = argumentComponent(links, start.id);
-      let minX = Number.POSITIVE_INFINITY;
-      let minY = Number.POSITIVE_INFINITY;
-      let maxX = Number.NEGATIVE_INFINITY;
-      let maxY = Number.NEGATIVE_INFINITY;
-      for (const id of ids) {
-        const shape = linksById.get(id);
-        if (!shape) continue;
-        minX = Math.min(minX, shape.x);
-        minY = Math.min(minY, shape.y);
-        maxX = Math.max(maxX, shape.x + shape.width);
-        maxY = Math.max(maxY, shape.y + shape.height);
-      }
-      if (!Number.isFinite(minX)) return { x: start.x, y: start.y };
-      return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-    }
-
     function applyInitialView() {
       if (!graph.getNodes().length) return;
       const bounds = contentBounds();
       const width = holder.clientWidth;
       const height = holder.clientHeight;
-      if (!bounds || !width || !height) return;
-      const fitScale = Math.min(
-        (width - 72) / Math.max(1, bounds.width),
-        (height - 96) / Math.max(1, bounds.height),
-        1.05,
+      if (!bounds || width < 20 || height < 20) return;
+      const plan = initialViewportPlan(
+        width,
+        height,
+        bounds.width,
+        bounds.height,
       );
-      if (fitScale >= READABLE_SCALE) {
+      if (plan.mode === "fit") {
         graph.zoomToFit({ padding: 38, maxScale: 1.05 });
         setReadableLimited(false);
       } else {
         graph.zoomTo(READABLE_SCALE);
-        const center = firstComponentCenter();
-        if (center) graph.centerPoint(center.x, center.y);
+        const center = {
+          x: (bounds.minX + bounds.maxX) / 2,
+          y: (bounds.minY + bounds.maxY) / 2,
+        };
+        graph.centerPoint(center.x, center.y);
         setReadableLimited(true);
       }
       initialViewAppliedRef.current = true;
@@ -908,8 +888,11 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
     });
 
     const resize = new ResizeObserver(([entry]) => {
-      if (entry?.contentRect.width && entry.contentRect.height)
+      if (entry?.contentRect.width && entry.contentRect.height) {
         graph.resize(entry.contentRect.width, entry.contentRect.height);
+        if (!initialViewAppliedRef.current && graph.getNodes().length)
+          scheduleInitialView();
+      }
     });
     resize.observe(holder);
 

@@ -615,3 +615,204 @@ button.wechat-login:disabled {
   padding-top: 8px;
   border-top: 1px solid var(--border-soft);
 }
+
+/* Workspace list selection stability and relation readability */
+.element-pane .row-multi-slot {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.element-pane .multi-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-subtle);
+}
+
+.element-pane .multi-summary {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.element-pane .multi-chips {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.element-pane .multi-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.element-pane .multi-count,
+.element-pane .multi-chip,
+.element-pane .multi-hint {
+  flex: 0 0 auto;
+}
+
+.element-pane .multi-hint {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-pane .multi-bar .compact-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* Relation list: distinct number, type and nested expression hierarchy. */
+.relation-row .row-main {
+  display: grid;
+  gap: 5px;
+}
+
+.relation-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.relation-kicker .relation-name {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.relation-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.relation-kind-chip strong {
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.relation-kind-chip.kind-S {
+  background: #e8f0fa;
+  color: #2d4a77;
+}
+.relation-kind-chip.kind-A {
+  background: #faece8;
+  color: #9b4a3f;
+}
+.relation-kind-chip.kind-J {
+  background: #fbf3e4;
+  color: #8a5b16;
+}
+.relation-kind-chip.kind-M {
+  background: #e8f3f0;
+  color: #2f6b53;
+}
+.relation-kind-chip.kind-I {
+  background: #e9f4f6;
+  color: #1f5e6b;
+}
+
+.relation-row .relation-expression {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.relation-expression .relation-operator {
+  font-weight: 700;
+}
+.relation-expression .relation-operator.kind-S {
+  color: #2d4a77;
+}
+.relation-expression .relation-operator.kind-A {
+  color: #9b4a3f;
+}
+.relation-expression .relation-operator.kind-J {
+  color: #8a5b16;
+}
+.relation-expression .relation-operator.kind-M {
+  color: #2f6b53;
+}
+.relation-expression .relation-operator.kind-I {
+  color: #1f5e6b;
+}
+.relation-expression .relation-punct {
+  color: var(--text-3);
+}
+.relation-expression .relation-ref {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--tone-bg, transparent);
+  color: var(--tone-ink, var(--text));
+  font-weight: 600;
+}
+.relation-expression .relation-node.depth-1,
+.relation-expression .relation-node.depth-2,
+.relation-expression .relation-node.depth-3 {
+  border-radius: 3px;
+  background: rgba(23, 23, 23, 0.035);
+}
+
+/* Keep diagram export control text centered in enabled and disabled states. */
+.diagram-pane .pane-heading select[aria-label="导出"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  padding: 0 18px;
+  text-align: center;
+  text-align-last: center;
+  color: var(--text);
+  font-weight: 550;
+  background-position: right 5px center;
+}
+
+.diagram-pane .pane-heading select[aria-label="导出"]:disabled {
+  color: var(--text-4);
+  background-color: #f5f5f5;
+  opacity: 1;
+}
