@@ -763,6 +763,10 @@ test("creator task summary reports participants, submission states and deadlines
       actor: "student-c",
       display: "周同学",
       role: "reviewer",
+      annotator: false,
+      reviewer: true,
+      taskReviewer: true,
+      roles: ["reviewer"],
       assignments: [],
     }),
   ];
@@ -3835,6 +3839,10 @@ test("created task summary counts distinct people and full completion without fa
       invitation: "inv-4",
       role: "reviewer",
       display: "裁定者",
+      annotator: false,
+      reviewer: true,
+      taskReviewer: true,
+      roles: ["reviewer"],
     }),
   ];
   const view = describeCreatorTask(task, progress, participants, Date.now());

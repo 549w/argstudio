@@ -75,6 +75,50 @@ describe("task center display helpers", () => {
     expect(roleLabel("annotator")).toBe("标注者");
   });
 
+  it("derives participant roles from effective duties instead of stale invitation role", () => {
+    const view = describeCreatorTask(
+      task,
+      [progressRow()],
+      [
+        {
+          invitation: "i1",
+          actor: "teacher",
+          display: "张老师",
+          creator: true,
+          manager: true,
+          reviewer: false,
+          annotator: false,
+          roles: ["manager"],
+          role: "reviewer",
+          assignments: [],
+        },
+        {
+          invitation: "i2",
+          actor: "guest",
+          display: "访客",
+          creator: false,
+          manager: false,
+          reviewer: false,
+          annotator: false,
+          roles: [],
+          role: null,
+          assignments: [],
+        },
+      ] as unknown as AcceptedParticipant[],
+      Date.parse("2026-12-25T10:00:00+08:00"),
+    );
+    expect(
+      view.participants.map((person) => [
+        person.name,
+        person.role,
+        person.statusText,
+      ]),
+    ).toEqual([
+      ["张老师", "管理者", "创建者"],
+      ["访客", "参与者", "参与者"],
+    ]);
+  });
+
   it("summarizes deadlines without exposing timestamps as ids", () => {
     const now = Date.parse("2026-12-25T10:00:00+08:00");
     expect(deadlineView(null, now)).toMatchObject({

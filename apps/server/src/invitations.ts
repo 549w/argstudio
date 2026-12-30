@@ -217,7 +217,7 @@ export async function assignMember(
     const key = uid();
     invite = (
       await db.query<Invite>(
-        "insert into invitations(id,task,actor,sender,duty,restricted,expires,revoked) values($1,$2,$3,$4,$5,false,now(),true) returning *",
+        "insert into invitations(id,task,actor,sender,duty,restricted,expires) values($1,$2,$3,$4,$5,false,now()+interval '7 days') returning *",
         [key, c.task, actor, user, duty],
       )
     ).rows[0]!;
@@ -1409,22 +1409,33 @@ export const invitations = [
         .map((row) => {
           const creator = Boolean(row.creator);
           const manager = creator || Boolean(row.manager);
+          const annotator = Boolean(row.annotator);
+          const reviewer = Boolean(row.taskReviewer);
           const roles: ("manager" | "annotator" | "reviewer")[] = [];
           if (manager) roles.push("manager");
-          if (row.annotator) roles.push("annotator");
-          if (row.taskReviewer) roles.push("reviewer");
+          if (annotator) roles.push("annotator");
+          if (reviewer) roles.push("reviewer");
+          // `role` is the primary effective duty; a plain participant with no
+          // current duty has no role even if they once accepted an invitation.
+          const role = annotator
+            ? "annotator"
+            : reviewer
+              ? "reviewer"
+              : manager
+                ? "manager"
+                : null;
           return {
             invitation: row.invitation,
             actor: row.actor,
             display: row.display,
             avatar: row.avatar,
-            taskReviewer: Boolean(row.taskReviewer),
-            reviewer: Boolean(row.taskReviewer),
+            taskReviewer: reviewer,
+            reviewer,
             manager,
             creator,
-            annotator: Boolean(row.annotator),
+            annotator,
             roles,
-            role: row.role,
+            role,
             assignments: row.assignments,
             canToggleManager: isCreator && !creator,
             canToggleReviewer: true,

@@ -1775,8 +1775,8 @@ export interface components {
             creator: boolean;
             annotator: boolean;
             roles: ("manager" | "annotator" | "reviewer")[];
-            /** @enum {string} */
-            role: "reviewer" | "annotator";
+            /** @enum {string|null} */
+            role: "manager" | "reviewer" | "annotator" | null;
             assignments: string[];
             canToggleManager: boolean;
             canToggleReviewer: boolean;

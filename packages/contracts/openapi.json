@@ -8762,8 +8762,8 @@
             }
           },
           "role": {
-            "type": "string",
-            "enum": ["reviewer", "annotator"]
+            "type": ["string", "null"],
+            "enum": ["manager", "reviewer", "annotator", null]
           },
           "assignments": {
             "type": "array",

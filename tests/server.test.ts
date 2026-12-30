@@ -8852,3 +8852,196 @@ pg(
     expect(progress[0].metadata).toEqual(metadata);
   },
 );
+
+pg(
+  "role matrix keeps manager reviewer and annotator duties independent",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const task = await call("/tasks", "teacher", {
+      title: "角色矩阵",
+      creatorReviews: true,
+      materials: [{ from: { document: sample } }],
+    });
+    const path = "/tasks/" + task.id;
+    const itemId = task.items[0] as string;
+    const [annotatorInvite] = await call(path + "/invitations", "teacher", {
+      items: [itemId],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    const [reviewerInvite] = await call(path + "/invitations", "teacher", {
+      items: [],
+      targets: [{ actor: "reviewer", duty: "reviewer" }],
+    });
+    const [plainInvite] = await call(path + "/invitations", "teacher", {
+      items: [],
+      targets: [{ actor: "demo-student", duty: "annotator" }],
+    });
+    await call("/invitations/" + annotatorInvite.id + "/accept", "other", {});
+    await call("/invitations/" + reviewerInvite.id + "/accept", "reviewer", {});
+    await call(
+      "/invitations/" + plainInvite.id + "/accept",
+      "demo-student",
+      {},
+    );
+    const participant = async (actor: string) =>
+      (await call(path + "/participants", "teacher")).find(
+        (row: { actor: string }) => row.actor === actor,
+      );
+    const caps = async (actor: string) =>
+      (await call("/tasks", actor)).find(
+        (t: { id: string }) => t.id === task.id,
+      )?.capabilities;
+
+    // Creator starts as manager + reviewer; the hidden reviewer acceptance
+    // must not turn the creator into an annotator.
+    expect(await participant("teacher")).toMatchObject({
+      creator: true,
+      manager: true,
+      reviewer: true,
+      taskReviewer: true,
+      annotator: false,
+      roles: ["manager", "reviewer"],
+      role: "reviewer",
+    });
+    expect(await participant("other")).toMatchObject({
+      manager: false,
+      reviewer: false,
+      annotator: true,
+      roles: ["annotator"],
+      role: "annotator",
+    });
+    expect(await participant("reviewer")).toMatchObject({
+      manager: false,
+      reviewer: true,
+      annotator: false,
+      roles: ["reviewer"],
+      role: "reviewer",
+    });
+    expect(await participant("demo-student")).toMatchObject({
+      manager: false,
+      reviewer: false,
+      annotator: false,
+      roles: [],
+      role: null,
+    });
+
+    // Revoking the creator's own review duty leaves only management intact.
+    await call(path + "/roles", "teacher", {
+      actor: "teacher",
+      duty: "reviewer",
+      enabled: false,
+    });
+    expect(await participant("teacher")).toMatchObject({
+      creator: true,
+      manager: true,
+      reviewer: false,
+      taskReviewer: false,
+      annotator: false,
+      roles: ["manager"],
+      role: "manager",
+      assignments: [],
+    });
+    expect(await caps("teacher")).toMatchObject({
+      isCreator: true,
+      manage: true,
+      review: false,
+    });
+    expect(await call("/assignments", "teacher")).toEqual([]);
+    const progress = await call(path + "/progress", "teacher");
+    expect(
+      progress[0].participants.filter(
+        (entry: { actor: string }) => entry.actor === "teacher",
+      ),
+    ).toEqual([]);
+    // Re-granting review covers existing and later documents.
+    await call(path + "/roles", "teacher", {
+      actor: "teacher",
+      duty: "reviewer",
+      enabled: true,
+    });
+    expect(await participant("teacher")).toMatchObject({
+      reviewer: true,
+      annotator: false,
+      roles: ["manager", "reviewer"],
+      role: "reviewer",
+    });
+    const added = await call(path + "/items", "teacher", {
+      from: { document: sample },
+    });
+    const addedReviewer = (await call(path + "/progress", "teacher"))
+      .find((row: { id: string }) => row.id === added.id)
+      .participants.find(
+        (entry: { actor: string; role: string }) =>
+          entry.actor === "teacher" && entry.role === "reviewer",
+      );
+    expect(addedReviewer?.role).toBe("reviewer");
+
+    // Annotator + reviewer are independent: revoking review keeps annotation
+    // work, and revoking annotation keeps submitted history.
+    await call(path + "/roles", "teacher", {
+      actor: "other",
+      duty: "reviewer",
+      enabled: true,
+    });
+    expect(await participant("other")).toMatchObject({
+      annotator: true,
+      reviewer: true,
+      roles: ["annotator", "reviewer"],
+      role: "annotator",
+    });
+    const otherCopy = (await call(path + "/progress", "teacher"))
+      .find((row: { id: string }) => row.id === itemId)
+      .participants.find(
+        (entry: { actor: string; role: string }) =>
+          entry.actor === "other" && entry.role === "annotator",
+      );
+    await call("/assignments/" + otherCopy.id + "/submissions", "other", {
+      operationId: "other-submit",
+      versionId: otherCopy.versionId,
+    });
+    await call(path + "/roles", "teacher", {
+      actor: "other",
+      duty: "reviewer",
+      enabled: false,
+    });
+    expect(await participant("other")).toMatchObject({
+      annotator: true,
+      reviewer: false,
+      roles: ["annotator"],
+      role: "annotator",
+    });
+    await call(path + "/roles", "teacher", {
+      actor: "other",
+      item: itemId,
+      duty: "annotator",
+      enabled: false,
+    });
+    expect(await participant("other")).toMatchObject({
+      annotator: false,
+      reviewer: false,
+      roles: [],
+      role: null,
+    });
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int n from submissions where copy=$1",
+          [otherCopy.id],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+
+    // Creator cannot be removed or stripped of management.
+    await call(path + "/participants/teacher/revoke", "teacher", {}, 403);
+    await call(
+      path + "/managers",
+      "teacher",
+      {
+        actor: "teacher",
+        enabled: false,
+      },
+      403,
+    );
+  },
+);

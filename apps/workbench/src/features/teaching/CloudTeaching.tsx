@@ -224,7 +224,12 @@ export function CloudTeaching({
       setPeople([
         ...new Map(
           list
-            .filter((person) => person.role === "annotator")
+            .filter(
+              (person) =>
+                person.annotator ||
+                person.roles?.includes("annotator") ||
+                (!person.roles && person.role === "annotator"),
+            )
             .map((person) => [person.actor, person]),
         ).values(),
       ]);

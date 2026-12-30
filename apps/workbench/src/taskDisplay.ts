@@ -109,6 +109,8 @@ export function stageLabel(stage: string | undefined | null) {
 
 export function roleLabel(role: string | undefined | null) {
   switch (role) {
+    case "manager":
+      return "管理者";
     case "reviewer":
       return "裁定者";
 
@@ -117,6 +119,41 @@ export function roleLabel(role: string | undefined | null) {
     default:
       return "参与者";
   }
+}
+
+type ParticipantRoleFields = {
+  role?: string | null;
+  roles?: string[];
+  taskReviewer?: boolean;
+  reviewer?: boolean;
+  annotator?: boolean;
+  manager?: boolean;
+  creator?: boolean;
+};
+
+export function participantRoleKind(person: ParticipantRoleFields) {
+  const explicit =
+    person.annotator !== undefined ||
+    person.reviewer !== undefined ||
+    person.taskReviewer !== undefined ||
+    Array.isArray(person.roles);
+  if (explicit) {
+    if (person.annotator === true) return "annotator" as const;
+    if (person.reviewer === true || person.taskReviewer === true)
+      return "reviewer" as const;
+    if (Array.isArray(person.roles)) {
+      if (person.roles.includes("annotator")) return "annotator" as const;
+      if (person.roles.includes("reviewer")) return "reviewer" as const;
+      if (person.roles.includes("manager")) return "manager" as const;
+    }
+    if (person.manager || person.creator) return "manager" as const;
+    return "participant" as const;
+  }
+  if (person.role === "reviewer") return "reviewer" as const;
+  if (person.role === "annotator") return "annotator" as const;
+  if (person.role === "manager") return "manager" as const;
+  if (person.manager || person.creator) return "manager" as const;
+  return "participant" as const;
 }
 
 export function formatDateTime(value: string | number | Date) {
@@ -349,7 +386,6 @@ export function participantStatuses(
       item.participants.filter(
         (entry) =>
           entry.actor === person.actor &&
-          entry.role === person.role &&
           (documentIndex === undefined ||
             item.id === progress[documentIndex]?.id),
       ),
@@ -357,20 +393,29 @@ export function participantStatuses(
     let statusText: string;
     let statusDetail = "";
     let statusTone: Tone;
-    if (person.role === "reviewer") {
+    const kind = participantRoleKind(person);
+    if (kind === "reviewer") {
       statusText = "裁定者";
       statusTone = "brand";
-    } else {
-      const status = editorStatus(rows);
+    } else if (kind === "annotator") {
+      const status = editorStatus(
+        rows.filter((entry) => !entry.role || entry.role === "annotator"),
+      );
       statusText = status.statusText;
       statusDetail = status.statusDetail;
       statusTone = status.statusTone;
+    } else if (kind === "manager") {
+      statusText = person.creator ? "创建者" : "管理者";
+      statusTone = "default";
+    } else {
+      statusText = "参与者";
+      statusTone = "default";
     }
     return [
       {
         key: person.actor,
         name: person.display || "参与者",
-        role: roleLabel(person.role),
+        role: roleLabel(kind),
         statusText,
         statusDetail,
         statusTone,
@@ -429,7 +474,10 @@ export function describeCreatorTask(
   const allClosed =
     progress.length > 0 && progress.every((item) => item.closed);
   const participantViews = participantStatuses(progress, participants);
-  const editors = participants.filter((person) => person.role !== "reviewer");
+  const editors = participants.filter((person) => {
+    const kind = participantRoleKind(person);
+    return kind === "annotator" || kind === "participant";
+  });
   const editorRows = progress.flatMap((item) =>
     item.participants.filter((entry) => entry.role !== "reviewer"),
   );
