@@ -5,3 +5,5 @@ allowBuilds:
   core-js: false
   electron-winstaller: false
   esbuild: true
+minimumReleaseAgeExclude:
+  - lucide-react@1.97.0

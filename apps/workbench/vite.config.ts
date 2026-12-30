@@ -1,6 +1,7 @@
-import vue from "@vitejs/plugin-vue";
+import react from "@vitejs/plugin-react";
 import Ajv from "ajv/dist/2020";
 import standaloneCode from "ajv/dist/standalone";
+import { resolve } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import schema from "../../packages/contracts/document.schema.json";
 
@@ -10,7 +11,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   return {
     plugins: [
-      vue(),
+      react(),
       {
         name: "arg-document-validator",
         resolveId(id) {
@@ -37,6 +38,14 @@ export default defineConfig(({ mode }) => {
       },
     ],
     base: "./",
+    build: {
+      rollupOptions: {
+        input: {
+          main: resolve(__dirname, "index.html"),
+          gallery: resolve(__dirname, "gallery.html"),
+        },
+      },
+    },
     server: {
       proxy: {
         "/api": {

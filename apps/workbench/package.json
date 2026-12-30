@@ -4,27 +4,32 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@antv/x6": "3.1.8",
     "@arg/annotation-engine": "workspace:*",
     "@arg/contracts": "workspace:*",
     "@arg/domain": "workspace:*",
+    "@arg/ui": "workspace:*",
+    "@arg/workbench-ui": "workspace:*",
     "ajv": "^8.20.0",
     "elkjs": "0.12.2",
     "fflate": "^0.8.2",
+    "lucide-react": "^1.97.0",
     "mammoth": "^1.11.0",
     "pdfjs-dist": "^5.4.624",
     "qrcode-generator": "2.0.4",
-    "vue": "^3.5.30",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "write-excel-file": "^2.3.10"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.0",
-    "vite": "^7.3.1",
-    "vue-tsc": "^3.1.0"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "vite": "^7.3.1"
   }
 }

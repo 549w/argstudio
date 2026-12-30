@@ -52,6 +52,80 @@ export function isDefiniteSubmissionRejection(failure: unknown) {
   );
 }
 
+
+// Adapter types for the incremental contract in A_CONTRACT.md (0.20.0 draft).
+// They are replaced by generated @arg/contracts types once A-line syncs.
+export type TaskCapabilities = {
+  isCreator: boolean;
+  manage: boolean;
+  manageManagers: boolean;
+  invite: boolean;
+  addDocuments: boolean;
+  allocate: boolean;
+  manageReviewers: boolean;
+  manageSchedule: boolean;
+  manageSubmissions: boolean;
+  removeParticipants: boolean;
+  review: boolean;
+};
+
+export type TaskSchedule = {
+  taskId: string;
+  deadline: string | null;
+  submissionClosed: boolean;
+  expired: boolean;
+  open: boolean;
+  epoch: number;
+  counts?: {
+    items: number;
+    openItems: number;
+    closedItems: number;
+    finalizedItems: number;
+    exportedItems: number;
+  };
+  capabilities?: TaskCapabilities;
+};
+
+export type TaskShareState = {
+  taskId: string;
+  title: string;
+  creator: string;
+  deadline: string | null;
+  closed: boolean;
+  targeted: boolean;
+  openInvitation: { id: string; expiresAt: string } | null;
+  shareActive: boolean;
+};
+
+export type Collaborator = {
+  actor: string;
+  display: string;
+  avatar?: string | null;
+  lastCollaboratedAt: string;
+  sharedTaskCount: number;
+};
+
+export type CollaboratorPage = {
+  people: Collaborator[];
+  nextCursor: string | null;
+};
+
+export type BatchAllocationResult = {
+  mode: "all" | "balanced";
+  preview: boolean;
+  created: { actor: string; item: string; copy: string }[];
+  planned: { actor: string; item: string }[];
+  skipped: { item: string; reason: "closed" | "finalized" | string }[];
+  counts: { actor: string; before: number; added: number; total: number }[];
+  totals: {
+    items: number;
+    slots: number;
+    additions: number;
+    skippedItems: number;
+    preview: boolean;
+  };
+};
+
 export function workbenchApi(token: string) {
   const rawBase = import.meta.env.VITE_ARG_API_BASE_URL || "/api";
   const base = rawBase.replace(/\/$/, "");
@@ -140,6 +214,44 @@ export function workbenchApi(token: string) {
         `/tasks/${segment(task)}/share-code`,
         body,
       ),
+    taskShare: (task: string) =>
+      request<TaskShareState>(`/tasks/${segment(task)}/share`),
+    changeOpenInvitation: (task: string, body: { rotate?: boolean } = {}) =>
+      request<ApiResult<"shareableInvitations">>(
+        `/tasks/${segment(task)}/open-invitation`,
+        body,
+      ),
+    stopTaskShare: (task: string) =>
+      request<{ ok: boolean; revoked: number }>(
+        `/tasks/${segment(task)}/share/stop`,
+        {},
+      ),
+    taskSchedule: (task: string) =>
+      request<TaskSchedule>(`/tasks/${segment(task)}/schedule`),
+    changeTaskSchedule: (
+      task: string,
+      body: {
+        expectedEpoch: number;
+        action: "reschedule" | "close" | "reopen";
+        deadline?: string | null;
+      },
+    ) =>
+      request<TaskSchedule>(`/tasks/${segment(task)}/schedule`, body),
+    collaborators: (query: {
+      q?: string;
+      limit?: number;
+      cursor?: string;
+      task?: string;
+    } = {}) => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query)) {
+        if (value !== undefined && value !== "") params.set(key, String(value));
+      }
+      const suffix = params.toString();
+      return request<CollaboratorPage>(
+        `/collaborators${suffix ? "?" + suffix : ""}`,
+      );
+    },
     resolveShare: (scene: string) =>
       request<ApiResult<"resolveShare">>(`/shares/${segment(scene)}`),
     allocateInvitations: (task: string, body: ApiBody<"allocate">) =>
@@ -193,6 +305,20 @@ export function workbenchApi(token: string) {
     batchAllocate: (task: string, body: ApiBody<"batchAllocate">) =>
       request<ApiResult<"batchAllocate">>(
         `/tasks/${segment(task)}/allocations`,
+        body,
+      ),
+    batchAllocations: (
+      task: string,
+      body: {
+        mode: "all" | "balanced";
+        items: string[];
+        actors: string[];
+        perItem?: number;
+        preview?: boolean;
+      },
+    ) =>
+      request<BatchAllocationResult>(
+        `/tasks/${segment(task)}/allocations/batch`,
         body,
       ),
     progress: (task: string) =>
@@ -256,6 +382,8 @@ export function workbenchApi(token: string) {
       ),
     notifications: () =>
       request<ApiResult<"listNotifications">>("/notifications"),
+    readAllNotifications: () =>
+      request<{ ok: boolean; count: number }>("/notifications/read-all", {}),
     notification: (id: string) =>
       request<Schema["Notification"]>(`/notifications/${segment(id)}`),
     markNotificationRead: (id: string) =>
@@ -345,6 +473,18 @@ export function workbenchApi(token: string) {
       ),
     importResults: (body: ApiBody<"importResults">) =>
       request<ApiResult<"importResults">>("/imports", body),
+    listExports: () =>
+      request<
+        {
+          id: string;
+          format: string;
+          state: string;
+          failureCode: string | null;
+          createdAt: string;
+          entries: { name: string; source: string }[];
+          downloads: { actor: string; created: string }[];
+        }[]
+      >("/exports"),
     rosters: () => request<ApiResult<"listRosters">>("/rosters"),
     saveRoster: (body: ApiBody<"saveRoster">) =>
       request<ApiResult<"saveRoster">>("/rosters", body),

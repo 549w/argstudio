@@ -11,13 +11,17 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "allowSyntheticDefaultImports": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "jsx": "react-jsx"
   },
   "include": [
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     "apps/**/*.ts",
+    "apps/**/*.tsx",
     "apps/**/*.mts",
     "packages/**/*.ts",
+    "packages/**/*.tsx",
     "scripts/**/*.mts"
   ],
   "exclude": ["**/node_modules", "**/dist", "**/miniprogram_npm"]
