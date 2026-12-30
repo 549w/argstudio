@@ -7248,6 +7248,83 @@
         }
       }
     },
+    "/items/{item}/submissions/{submission}": {
+      "get": {
+        "operationId": "teachingSubmission",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "submission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "actor": {
+                      "type": "string"
+                    },
+                    "copy": {
+                      "type": "string"
+                    },
+                    "body": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "created": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "stage",
+                    "version",
+                    "actor",
+                    "copy",
+                    "body",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/{task}/learning": {
       "get": {
         "operationId": "classLearning",

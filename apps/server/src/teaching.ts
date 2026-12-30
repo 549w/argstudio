@@ -526,6 +526,26 @@ export const teaching = [
       };
     },
   ),
+  get(
+    "/items/:item/submissions/:submission",
+    "teachingSubmission",
+    async ({ db, user, params: p }) => {
+      const c = await itemAccess(db, p.item!, user, "teacher");
+      await requireIndependentSubmission(db, c, user);
+      const source = (
+        await db.query(
+          `select s.id,s.stage,s.created,s.version,a.actor,a.id copy,r.body
+           from submissions s
+           join assignments a on a.id=s.copy
+           join revisions r on r.copy=s.copy and r.id=s.version
+           where s.id=$1 and a.item=$2`,
+          [p.submission, c.id],
+        )
+      ).rows[0];
+      requireThat(source, 404, "NOT_FOUND");
+      return source;
+    },
+  ),
   get("/tasks/:task/learning", "classLearning", (ctx) => classLearning(ctx)),
   post(
     "/tasks/:task/learning/query",

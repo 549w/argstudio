@@ -347,6 +347,10 @@ export function workbenchApi(token: string) {
         throw new Error("回执与历史提交不匹配，请刷新后核对。");
       return result;
     },
+    teachingSubmission: (item: string, submission: string) =>
+      request<ApiResult<"teachingSubmission">>(
+        `/items/${segment(item)}/submissions/${segment(submission)}`,
+      ),
     grade: (item: string, body: ApiBody<"gradeSubmission">) =>
       request<ApiResult<"gradeSubmission">>(
         `/items/${segment(item)}/grade`,

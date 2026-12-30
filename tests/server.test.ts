@@ -9063,3 +9063,51 @@ pg(
     );
   },
 );
+
+pg(
+  "teaching submission access is limited to the task teacher and honors independent submission",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const published = await publish(
+      call,
+      { teaching: { feedback: "manual", record: true } },
+      ["other", "reviewer"],
+    );
+    const studentPath = published.paths[0]!;
+    const submitted = await call(studentPath + "/submissions", "other", {
+      operationId: "teaching-submit",
+      versionId: (await call(studentPath, "other")).document.versionId,
+    });
+    const read = await call(
+      published.item + "/submissions/" + submitted.id,
+      "teacher",
+    );
+    expect(read).toMatchObject({
+      id: submitted.id,
+      actor: "other",
+      copy: await call(studentPath, "other").then(
+        (state: { assignment: { id: string } }) => state.assignment.id,
+      ),
+    });
+    expect(read.body.source.text).toContain("本院认为");
+    await call(
+      published.item + "/submissions/" + submitted.id,
+      "other",
+      undefined,
+      403,
+    );
+    await call(
+      published.item + "/submissions/" + submitted.id,
+      "demo-student",
+      undefined,
+      403,
+    );
+    await call(
+      "/items/" + published.item + "/submissions/missing",
+      "teacher",
+      undefined,
+      404,
+    );
+  },
+);

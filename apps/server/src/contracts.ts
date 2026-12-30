@@ -806,6 +806,15 @@ const responses: Record<string, unknown> = {
     decisions: arr(ref("Decision")),
     notes: arr(ref("Review")),
   }),
+  teachingSubmission: shape({
+    id: str,
+    stage: str,
+    version: str,
+    actor: str,
+    copy: str,
+    body: doc,
+    created: str,
+  }),
   reviewSource: shape({
     id: str,
     stage: str,
