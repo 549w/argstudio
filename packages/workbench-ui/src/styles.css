@@ -103,9 +103,9 @@
 }
 
 .mode-pill.active {
-  background: var(--accent-soft, #eef0fb);
-  border-color: var(--accent-border, #a8b3e8);
-  color: var(--accent, #5365ce);
+  background: var(--accent-soft, #f8eff7);
+  border-color: var(--accent-border, #ccaac8);
+  color: var(--accent, #6a005f);
 }
 
 .arg-annotated-text {
@@ -143,18 +143,12 @@
 
 .arg-mark.focused {
   background: var(--tone-hover, rgba(45, 74, 119, 0.16));
-  border-bottom-color: var(--tone-ink, #5365ce);
-  box-shadow: 0 0 0 1px var(--tone-line, #a8b3e8);
+  border-bottom-color: var(--tone-ink, #6a005f);
+  box-shadow: 0 0 0 1px var(--tone-line, #ccaac8);
 }
 
 .arg-mark.overlap {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent,
-    transparent 4px,
-    rgba(255, 255, 255, 0.35) 4px,
-    rgba(255, 255, 255, 0.35) 8px
-  );
+  border-bottom-style: dashed;
 }
 
 .arg-mark[data-number]::before {
@@ -239,8 +233,8 @@
 
 .arg-proposition.selected button,
 .arg-relation.selected button {
-  background: var(--accent-soft, #eef0fb);
-  border-color: var(--accent-border, #a8b3e8);
+  background: var(--accent-soft, #f8eff7);
+  border-color: var(--accent-border, #ccaac8);
 }
 
 .arg-proposition-head {
@@ -272,8 +266,8 @@
   height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--accent-soft, #eef0fb);
-  color: var(--accent, #5365ce);
+  background: var(--accent-soft, #f8eff7);
+  color: var(--accent, #6a005f);
   font-size: 11px;
   font-weight: 600;
 }
@@ -450,15 +444,15 @@
 }
 
 .arg-phase-step.state-active .arg-phase-node {
-  border-color: var(--accent, #5365ce);
-  background: var(--accent-soft, #eef0fb);
+  border-color: var(--accent, #6a005f);
+  background: var(--accent-soft, #f8eff7);
 }
 
 .arg-phase-step.state-active .arg-phase-node i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent, #5365ce);
+  background: var(--accent, #6a005f);
 }
 
 .arg-phase-label {
@@ -546,8 +540,8 @@
 }
 
 .arg-task-badge.tone-brand {
-  background: var(--accent-soft, #eef0fb);
-  color: var(--accent, #5365ce);
+  background: var(--accent-soft, #f8eff7);
+  color: var(--accent, #6a005f);
 }
 
 .arg-task-creator {
@@ -620,7 +614,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  color: var(--link, #5365ce);
+  color: var(--link, #6a005f);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -699,15 +693,15 @@
 }
 
 .arg-doc-step.state-active .arg-doc-node {
-  border-color: var(--accent, #5365ce);
-  background: var(--accent-soft, #eef0fb);
+  border-color: var(--accent, #6a005f);
+  background: var(--accent-soft, #f8eff7);
 }
 
 .arg-doc-step.state-active .arg-doc-node i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent, #5365ce);
+  background: var(--accent, #6a005f);
 }
 
 .arg-doc-status {

@@ -111,7 +111,7 @@ export function ArgumentDiagram({
               y1={path.from.y}
               x2={path.to.x}
               y2={path.to.y}
-              stroke={active ? "var(--accent, #5365ce)" : ink}
+              stroke={active ? "var(--accent, #6a005f)" : ink}
               strokeWidth={active ? 2 : 1.4}
               strokeDasharray={link.dashed ? "6 4" : undefined}
               markerEnd={link.arrow ? `url(#${markerId})` : undefined}
@@ -144,7 +144,7 @@ export function ArgumentDiagram({
                 height={shape.height}
                 rx={shapeRadius(shape)}
                 fill={kindFill[shape.kind] ?? "#eef2ff"}
-                stroke={active ? "var(--accent, #5365ce)" : ink}
+                stroke={active ? "var(--accent, #6a005f)" : ink}
                 strokeWidth={active ? 2.2 : 1.3}
               />
               <text
