@@ -871,7 +871,6 @@ pg(
         );
         cutTargets.push(cut.submission);
       }
-      await closeCase(call, workflow.item, 0);
       const aligned = await decideAsReviewer(
         call,
         workflowReviewer,
@@ -889,7 +888,7 @@ pg(
         "demo-student",
         workflow.copies.get("demo-student")!,
       );
-      expect(alignedState.assignment.epoch).toBe(2);
+      expect(alignedState.assignment.epoch).toBe(1);
       // Only one participant submits the final annotation.
       const finalDoc = withSample(alignedState.document);
       const submitted = await submitDoc(

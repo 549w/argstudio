@@ -278,8 +278,9 @@ pg(
       "forbidden share page",
       () => forbiddenShare.data.state === "failed",
     );
-    expect(forbiddenShare.data.failedTitle).toBe("无法管理这个任务的邀请");
-    expect(forbiddenShare.data.items).toEqual([]);
+    expect(forbiddenShare.data.failedTitle).toBe("无法管理这个任务的分享");
+    expect(forbiddenShare.data.errorText).toContain("无权");
+    expect(forbiddenShare.data.canRetry).toBe(false);
     expect(
       (
         await server.call(
@@ -291,9 +292,8 @@ pg(
       ).code,
     ).toBe("FORBIDDEN");
 
-    // The creator scans the computer QR, naturally enters the share
-    // preparation page even with no invitations, and explicitly prepares an
-    // open WeChat share.
+    // The creator scans the computer QR, naturally enters the share page and
+    // the page prepares a current open WeChat share entry for forwarding.
     const code = platform.codes.at(-1)!;
     expect(code.page).toBe("pages/share/index");
     session.setToken(teacher);
@@ -302,26 +302,15 @@ pg(
     await callPage(sharePage, "onShow");
     await waitUntil("share page ready", () => sharePage.data.state === "ready");
     expect(sharePage.data.taskTitle).toBe("跨端分享练习");
-    expect(sharePage.data.items).toEqual([]);
-    expect(sharePage.data.hasOpenInvite).toBe(false);
-    expect(await activeOpenInvites()).toEqual([]);
-    await callPage(sharePage, "prepareOpenShare");
-    await waitUntil(
-      "explicit open share prepared",
-      () =>
-        (sharePage.data.items as { id: string }[]).length === 1 &&
-        sharePage.data.hasOpenInvite === true,
-    );
+    expect(sharePage.data.shareActive).toBe(true);
     const openInvites = await activeOpenInvites();
     expect(openInvites).toHaveLength(1);
     const openInviteId = openInvites[0]!.id;
-    expect((sharePage.data.items as { id: string }[])[0]!.id).toBe(
-      openInviteId,
-    );
+    expect(sharePage.data.invitationId).toBe(openInviteId);
     const card = await callPage<{ path: string; title: string }>(
       sharePage,
       "onShareAppMessage",
-      { target: { dataset: { id: openInviteId } } },
+      { target: { dataset: {} } },
     );
     expect(card.title).toBe("ARG 任务邀请");
     const cardUrl = new URL(card.path, "https://arg.local");
@@ -436,38 +425,33 @@ pg(
       )
     ).rows[0].n as number;
     expect(namedCount).toBeGreaterThanOrEqual(1);
+    // The share page no longer maintains a per-invitation list; it keeps the
+    // current public share entry while named invitations stay targeted.
     const shareManagement = await getPage("share");
     await callPage(shareManagement, "onLoad", { task: task.id });
     await callPage(shareManagement, "onShow");
     await waitUntil(
-      "share list with targeted invite",
-      () =>
-        shareManagement.data.state === "ready" &&
-        (shareManagement.data.items as { id: string }[]).some(
-          (row) => row.id === targetedId && row.id !== openInviteId,
-        ),
+      "share settings with targeted invite",
+      () => shareManagement.data.state === "ready",
     );
-    expect((shareManagement.data.items as { id: string }[]).length).toBe(2);
-    expect(shareManagement.data.hasOpenInvite).toBe(true);
-    const cardTargeted = await callPage<{ path: string; title: string }>(
+    expect(shareManagement.data.shareActive).toBe(true);
+    expect(shareManagement.data.invitationId).toBe(openInviteId);
+    expect("items" in shareManagement.data).toBe(false);
+    const cardManagement = await callPage<{ path: string; title: string }>(
       shareManagement,
       "onShareAppMessage",
-      { target: { dataset: { id: targetedId } } },
+      { target: { dataset: {} } },
     );
-    expect(cardTargeted.title).toBe("ARG 任务邀请");
-    const cardTargetedUrl = new URL(cardTargeted.path, "https://arg.local");
-    expect(cardTargetedUrl.pathname).toBe("/pages/invitation/index");
-    expect(cardTargetedUrl.searchParams.get("id")).toBe(targetedId);
+    const cardManagementUrl = new URL(cardManagement.path, "https://arg.local");
+    expect(cardManagementUrl.searchParams.get("id")).toBe(openInviteId);
     // Existing group link remains usable and does not degrade into an open
     // invitation for a task that now has named recipients.
     expect(openInviteId).not.toBe(targetedId);
 
-    // Participant opens the native card, accepts, and adds a copy to the library.
+    // Participant opens the named invitation card, accepts, and adds a copy.
     session.clearToken();
     const cardPage = await getPage("invitation");
-    await callPage(cardPage, "onLoad", {
-      id: cardTargetedUrl.searchParams.get("id")!,
-    });
+    await callPage(cardPage, "onLoad", { id: targetedId });
     await callPage(cardPage, "onShow");
     await waitUntil("card login", () => cardPage.data.state === "login");
     await callPage(cardPage, "loginAndReload");

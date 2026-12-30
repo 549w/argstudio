@@ -21,6 +21,7 @@ const write: Record<string, string> = {
   teaching: "grades lessons events lesson_policy_history",
   exchange: "downloads exports",
   notifications: "cases notices subscriptions",
+  noticeModel: "notices",
   uploads: "uploads",
   autofinal: "decisions cases notices",
   profile: "people oauth_grants oauth_tokens oauth_codes agent_confirmations",
@@ -40,10 +41,11 @@ const read: Record<string, string> = {
   "private-message": "sessions private_activities",
   lessonProgress: "lessons cases assignments submissions grades",
   "device-login": "sessions people wechat_issuer",
-  access: "tasks people invitations assignments submissions allocations",
+  access:
+    "tasks people invitations assignments submissions allocations task_reviewers",
   assignments: "tasks people cases invitations acceptances visible_notices",
   tasks: "people decisions",
-  review: "submissions",
+  review: "submissions tasks",
   teaching:
     "assignments submissions revisions cases tasks invitations acceptances student_progress lesson_policy_history",
   exchange: "assignments decisions notations",
@@ -52,11 +54,13 @@ const read: Record<string, string> = {
   autofinal: "cases tasks submissions assignments revisions decisions",
   profile: "people oauth_clients oauth_grants agent_confirmations",
   members:
-    "tasks task_managers acceptances invitations assignments cases people",
+    "tasks task_managers task_reviewers acceptances invitations assignments cases people submissions decisions reviews revisions accessible_tasks task_members activities visible_people latest",
   mcp: "oauth_clients",
   agentTools:
     "people library revisions acceptances assignments cases events invitations lessons notations tasks agent_previews agent_batches agent_confirmations agent_operations oauth_clients",
   effectiveSubmissions: "submissions assignments revisions people",
+  noticeModel:
+    "people tasks assignments cases submissions decisions reviews task_reviewers task_managers acceptances invitations visible_notices",
   sensitiveActions:
     "oauth_clients oauth_grants cases people lessons submissions assignments grades library agent_confirmations",
   agentBatches:
