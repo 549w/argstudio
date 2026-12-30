@@ -930,10 +930,7 @@ export function DocumentEditor({
 
   useEffect(() => {
     if (!focusTarget) return;
-    if (
-      annotationIds.has(focusTarget.id) ||
-      relationIds.has(focusTarget.id)
-    )
+    if (annotationIds.has(focusTarget.id) || relationIds.has(focusTarget.id))
       select(focusTarget.id, "diagnostic");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTarget?.token]);

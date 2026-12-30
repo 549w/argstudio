@@ -1,11 +1,6 @@
 // @vitest-environment happy-dom
 import { useState } from "react";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LibraryPage } from "../src/features/library/LibraryPage";
 import type { LocalEntry } from "../src/library";

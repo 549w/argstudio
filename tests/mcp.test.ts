@@ -3600,7 +3600,6 @@ pg(
     );
     const teacherApp = await authorize(server.url, client, "mp-teacher");
     const otherApp = await authorize(server.url, client, "mp-other");
-    const studentApp = await authorize(server.url, client, "mp-demo-student");
     const reviewerApp = await authorize(server.url, client, "mp-reviewer");
     const unrelatedApp = await authorize(server.url, client, "mp-unrelated");
     const run = async (access: string, name: string, args: unknown = {}) => {
