@@ -4,7 +4,7 @@
 
 **交付方式**　一个面向 main 的最终 PR，组长审核合并。通过后由组长接管维护、正式联调与发布。
 
-**核对基线**　2026-12-31 · feature/product-final-consolidation · 公共契约 0.22.0 · 数据库迁移 033 · 设计基线 v0.71（本轮新增私密分享 `POST /tasks/{task}/private-share`、任务重命名 `POST /tasks/{task}/rename`、教师读取提交与 MCP 43 工具；名单导入接口与 `rosters` 表已移除）
+**核对基线**　2026-12-31 · feature/product-delivery-audit · 公共契约 0.23.0 · 数据库迁移 034 · 设计基线 v0.72（本轮关闭公开开放邀请并迁移 034、MCP 工具扩展至 54 并支持 2026-07-28/2025-11-25 协议与人工确认定稿链）（本轮新增私密分享 `POST /tasks/{task}/private-share`、任务重命名 `POST /tasks/{task}/rename`、教师读取提交与 MCP 43 工具；名单导入接口与 `rosters` 表已移除）
 
 ## 给开发 Agent 的首条指令
 
