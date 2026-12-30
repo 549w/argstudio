@@ -9104,7 +9104,7 @@ pg(
       403,
     );
     await call(
-      "/items/" + published.item + "/submissions/missing",
+      published.item + "/submissions/missing",
       "teacher",
       undefined,
       404,
