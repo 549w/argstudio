@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { notationVersionLabel } from "@arg/annotation-engine";
-import { Icon, useModalFocus } from "@arg/ui";
+import { Select, Icon, useModalFocus } from "@arg/ui";
 import {
   ApiError,
   workbenchApi,
@@ -412,7 +412,7 @@ export const TaskCreateDialog = forwardRef<
                   <>
                     <label className="field">
                       反馈时机
-                      <select
+                      <Select
                         value={feedback}
                         aria-label="反馈时机"
                         disabled={busy}
@@ -426,7 +426,7 @@ export const TaskCreateDialog = forwardRef<
                         <option value="submitted">提交后立即反馈</option>
                         <option value="live">实时反馈</option>
                         <option value="manual">教师手动发布反馈</option>
-                      </select>
+                      </Select>
                     </label>
                     {feedback === "live" ? (
                       <p className="muted small">

@@ -1,6 +1,6 @@
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { Icon } from "@arg/ui";
+import { Select, Icon } from "@arg/ui";
 import { clearSearch } from "../../../searchKeys";
 import type { ComposerOption } from "./helpers";
 import type { RelationComposerState } from "./types";
@@ -71,7 +71,7 @@ export function RelationComposer({
       </header>
       <label className="field">
         关系类型
-        <select
+        <Select
           value={composer.kind}
           onChange={(event) => onChangeKind(event.currentTarget.value)}
         >
@@ -80,7 +80,7 @@ export function RelationComposer({
               {code} · {name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <div className="composer-preview">
         <span className="muted small">表达式预览</span>

@@ -1,3 +1,4 @@
+import { Select } from "@arg/ui";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { metadataFields } from "../../../files";
 
@@ -20,7 +21,7 @@ export function MetadataPanel({
     <div className="inset case-fields">
       <label className="field">
         文书类型
-        <select
+        <Select
           disabled={locked || !canEdit}
           value={doc.metadata.kind}
           onChange={(event) => onUpdate("kind", event.currentTarget.value)}
@@ -28,7 +29,7 @@ export function MetadataPanel({
           {Object.keys(metadataFields).map((kind) => (
             <option key={kind}>{kind}</option>
           ))}
-        </select>
+        </Select>
       </label>
       {Object.entries(fields).map(([key, name]) => (
         <label className="field" key={key}>

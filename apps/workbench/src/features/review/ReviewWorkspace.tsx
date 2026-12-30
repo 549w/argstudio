@@ -15,7 +15,7 @@ import {
   textAt,
   type ArgumentDocument,
 } from "@arg/annotation-engine";
-import { Icon, UserName } from "@arg/ui";
+import { Select, Icon, UserName } from "@arg/ui";
 import {
   ApiError,
   workbenchApi,
@@ -1139,7 +1139,7 @@ export function ReviewWorkspace({
       <div className="compare-pane" key={side}>
         <header className="compare-head">
           <div className="compare-head-main">
-            <select
+            <Select
               value={key}
               aria-label={side === "left" ? "左侧版本" : "右侧版本"}
               disabled={busy}
@@ -1150,7 +1150,7 @@ export function ReviewWorkspace({
                   {entry.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <span className={`compare-kind kind-${option?.kind ?? "none"}`}>
               {option ? kindLabel(option.kind) : "暂无版本"}
             </span>
@@ -1873,7 +1873,7 @@ export function ReviewWorkspace({
                       >
                         <label>
                           关联提交
-                          <select
+                          <Select
                             value={noteTarget}
                             onChange={(event) => {
                               setNoteTarget(event.target.value);
@@ -1885,11 +1885,11 @@ export function ReviewWorkspace({
                                 {row.display || "提交"}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </label>
                         <label>
                           分类
-                          <select
+                          <Select
                             value={noteCategory}
                             onChange={(event) =>
                               setNoteCategory(
@@ -1903,11 +1903,11 @@ export function ReviewWorkspace({
                             <option value="relation">关系</option>
                             <option value="graph">图示</option>
                             <option value="expert">专业判断</option>
-                          </select>
+                          </Select>
                         </label>
                         <label>
                           意见类型
-                          <select
+                          <Select
                             value={noteOutcome}
                             onChange={(event) => {
                               const value = event.target.value as NonNullable<
@@ -1925,12 +1925,12 @@ export function ReviewWorkspace({
                             <option value="comment">意见</option>
                             <option value="disputed">提出争议</option>
                             <option value="resolved">解决争议</option>
-                          </select>
+                          </Select>
                         </label>
                         {noteOutcome === "resolved" && (
                           <label>
                             待解决争议
-                            <select
+                            <Select
                               value={noteResolves}
                               onChange={(event) =>
                                 setNoteResolves(event.target.value)
@@ -1943,7 +1943,7 @@ export function ReviewWorkspace({
                                   </option>
                                 ),
                               )}
-                            </select>
+                            </Select>
                           </label>
                         )}
                         <label>

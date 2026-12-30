@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TaskPage } from "../src/features/tasks/TaskPage";
+import { chooseByLabel, comboboxByLabel } from "./selectHelpers";
 
 const { Response } = globalThis;
 
@@ -260,14 +261,9 @@ it("shows task phases, filters documents, manages members and runs balanced assi
     )!,
   );
   await waitFor(() =>
-    expect(
-      container.querySelector('select[aria-label="按案由筛选"]'),
-    ).not.toBeNull(),
+    expect(comboboxByLabel(container, "按案由筛选")).toBeTruthy(),
   );
-  const cause = container.querySelector(
-    'select[aria-label="按案由筛选"]',
-  ) as HTMLSelectElement;
-  fireEvent.change(cause, { target: { value: "劳务合同纠纷" } });
+  chooseByLabel(container, "按案由筛选", "劳务合同纠纷");
   await waitFor(() => expect(docRows()).not.toContain("买卖合同纠纷判决书"));
   expect(docRows()).toContain("劳动合同纠纷判决书");
   fireEvent.click(

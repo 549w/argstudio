@@ -213,8 +213,8 @@ it("allows export from a read-only sample while keeping editing disabled", async
     readonlyHint: "示例文书为只读样例，复制到我的文书后可编辑",
   });
   const exportSelect = container.querySelector(
-    'select[aria-label="导出"]',
-  ) as HTMLSelectElement;
+    '[role="combobox"][aria-label="导出"]',
+  ) as HTMLButtonElement;
   expect(exportSelect.disabled).toBe(false);
   expect(
     (container.querySelector(".list-action-bar button") as HTMLButtonElement)
@@ -230,8 +230,11 @@ it("allows export from a read-only sample while keeping editing disabled", async
 it("keeps export disabled for read-only previews unless explicitly allowed", () => {
   const { container } = mountEditor(documentWith(), { readonly: true });
   expect(
-    (container.querySelector('select[aria-label="导出"]') as HTMLSelectElement)
-      .disabled,
+    (
+      container.querySelector(
+        '[role="combobox"][aria-label="导出"]',
+      ) as HTMLButtonElement
+    ).disabled,
   ).toBe(true);
 });
 

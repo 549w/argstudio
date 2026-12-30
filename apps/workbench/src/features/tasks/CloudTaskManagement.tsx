@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon, Modal } from "@arg/ui";
+import { Select, Icon, Modal } from "@arg/ui";
 import { ApiError, workbenchApi } from "../../api";
 import type { LocalEntry } from "../../library";
 import type { TaskListItem, TaskProgressItem } from "../../taskDisplay";
@@ -226,7 +226,7 @@ export function CloudTaskManagement({
           {!focusTask ? (
             <label className="field">
               可管理的任务
-              <select
+              <Select
                 value={taskId}
                 disabled={picking}
                 onChange={(event) => {
@@ -240,7 +240,7 @@ export function CloudTaskManagement({
                     {item.title}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
           {taskId ? (

@@ -29,6 +29,7 @@ vi.mock("../src/features/documents/ArgumentCanvas", async () => {
 });
 
 import { ReviewWorkspace } from "../src/features/review/ReviewWorkspace";
+import { chooseByLabel, comboboxByLabel } from "./selectHelpers";
 
 const { Response } = globalThis;
 
@@ -176,17 +177,13 @@ it("renders full source text side by side, switches versions and adopts whole su
   );
   for (const pane of container.querySelectorAll(".review-source"))
     expect(pane.textContent).toContain(labor.source.text);
-  const left = container.querySelector(
-    'select[aria-label="左侧版本"]',
-  ) as HTMLSelectElement;
-  const right = container.querySelector(
-    'select[aria-label="右侧版本"]',
-  ) as HTMLSelectElement;
-  expect(left.value).toBe("row:s1");
-  expect(right.value).toBe("row:s2");
+  const left = comboboxByLabel(container, "左侧版本");
+  const right = comboboxByLabel(container, "右侧版本");
+  expect(left.dataset.value).toBe("row:s1");
+  expect(right.dataset.value).toBe("row:s2");
   // Freely compare a submission with the draft.
-  fireEvent.change(right, { target: { value: "draft" } });
-  expect(right.value).toBe("draft");
+  chooseByLabel(container, "右侧版本", "裁定稿");
+  expect(comboboxByLabel(container, "右侧版本").dataset.value).toBe("draft");
   await textShown(container, "当前裁定稿");
   // Adopt the whole left submission as a cut draft.
   fireEvent.click(requireButton("采用左侧", container));

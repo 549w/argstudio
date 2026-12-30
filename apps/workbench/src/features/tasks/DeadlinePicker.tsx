@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "@arg/ui";
+import { Select, Icon } from "@arg/ui";
 import { isoFromLocalInput } from "./taskUi";
 import "../../styles/components/DeadlinePicker.css";
 
@@ -375,7 +375,7 @@ export function DeadlinePicker({
                   <Icon name="clock" size={14} />
                   时间
                 </span>
-                <select
+                <Select
                   aria-label="截止小时"
                   value={isValidLocal(draft) ? draft.slice(11, 13) : "23"}
                   onChange={(event) => setTime("hour", event.target.value)}
@@ -385,9 +385,9 @@ export function DeadlinePicker({
                       {pad(hour)}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <span>:</span>
-                <select
+                <Select
                   aria-label="截止分钟"
                   value={isValidLocal(draft) ? draft.slice(14) : "59"}
                   onChange={(event) => setTime("minute", event.target.value)}
@@ -397,7 +397,7 @@ export function DeadlinePicker({
                       {pad(minute)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               {error ? (
                 <p className="form-error" role="alert">

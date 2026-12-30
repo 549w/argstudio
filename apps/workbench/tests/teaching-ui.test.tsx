@@ -33,6 +33,7 @@ import {
   TeachingReviewWorkspace,
   type TeachingReviewPeer,
 } from "../src/features/teaching/TeachingReviewWorkspace";
+import { chooseByLabel } from "./selectHelpers";
 
 const { Response } = globalThis;
 
@@ -284,10 +285,7 @@ it("shows a real learning table, filters, settings and opens the review workspac
   const { container } = render(
     <CloudTeaching token="teacher" tasks={[task as never]} />,
   );
-  const select = container.querySelector(
-    'select[aria-label="教学任务"]',
-  ) as HTMLSelectElement;
-  fireEvent.change(select, { target: { value: "t1" } });
+  chooseByLabel(container, "教学任务", "审查任务");
   await waitFor(() => expect(container.textContent).toContain("小陈"));
   expect(container.textContent).not.toContain("元数据字段");
   expect(container.textContent).toContain("已提交2/3");
@@ -317,17 +315,13 @@ it("shows a real learning table, filters, settings and opens the review workspac
   fireEvent.change(screen.getByLabelText("搜索学生"), {
     target: { value: "" },
   });
-  fireEvent.change(screen.getByLabelText("按状态筛选学生"), {
-    target: { value: "pending" },
-  });
+  chooseByLabel(container, "按状态筛选学生", "待批阅");
   await waitFor(() =>
     expect(container.querySelectorAll(".learning-table tbody tr")).toHaveLength(
       1,
     ),
   );
-  fireEvent.change(screen.getByLabelText("按状态筛选学生"), {
-    target: { value: "all" },
-  });
+  chooseByLabel(container, "按状态筛选学生", "全部");
   await waitFor(() =>
     expect(container.querySelectorAll(".learning-table tbody tr")).toHaveLength(
       3,
@@ -343,9 +337,7 @@ it("shows a real learning table, filters, settings and opens the review workspac
   await waitFor(() =>
     expect(container.textContent).toContain("当前状态：反馈未发布"),
   );
-  fireEvent.change(screen.getByLabelText("既有题目反馈时机"), {
-    target: { value: "submitted" },
-  });
+  chooseByLabel(container, "既有题目反馈时机", "提交后立即反馈");
   fireEvent.click(
     [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "保存设置",

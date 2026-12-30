@@ -1,6 +1,6 @@
 import type { ChangeEvent, RefObject } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { Icon } from "@arg/ui";
+import { Select, Icon } from "@arg/ui";
 import {
   ArgumentCanvas,
   type ArgumentCanvasHandle,
@@ -86,7 +86,7 @@ export function DiagramPane({
             {layoutBusy ? "正在排版…" : "自动排版"}
           </span>
         </button>
-        <select
+        <Select
           disabled={exportBusy || !canExport}
           aria-label="导出"
           value=""
@@ -98,7 +98,7 @@ export function DiagramPane({
               {format.toUpperCase()}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <ArgumentCanvas
         ref={graphRef}

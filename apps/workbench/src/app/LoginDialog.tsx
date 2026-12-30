@@ -1,4 +1,4 @@
-import { Icon, Modal } from "@arg/ui";
+import { Select, Icon, Modal } from "@arg/ui";
 import { demoEnabled, type ApiResult } from "../api";
 import { DeviceLogin } from "../features/settings/DeviceLogin";
 
@@ -45,7 +45,7 @@ export function LoginDialog({
           <summary>本地联调测试身份（仅开发环境）</summary>
           <label>
             测试身份
-            <select
+            <Select
               value={demoIdentity}
               onChange={(event) => onDemoIdentityChange(event.target.value)}
             >
@@ -53,7 +53,7 @@ export function LoginDialog({
               <option value="other">另一参与者</option>
               <option value="reviewer">裁定者</option>
               <option value="teacher">教师</option>
-            </select>
+            </Select>
           </label>
           <button type="button" disabled={busy} onClick={onStartDemo}>
             使用测试身份

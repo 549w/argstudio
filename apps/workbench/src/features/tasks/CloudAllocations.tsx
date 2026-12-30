@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon, Modal, UserName } from "@arg/ui";
+import { Select, Icon, Modal, UserName } from "@arg/ui";
 import {
   ApiError,
   workbenchApi,
@@ -975,7 +975,7 @@ export function CloudAllocations({
                 >
                   <label className="compact-field">
                     <span>文书类型</span>
-                    <select
+                    <Select
                       value={filters.kind}
                       aria-label="按文书类型筛选"
                       onChange={(event) =>
@@ -988,11 +988,11 @@ export function CloudAllocations({
                           {value}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label className="compact-field">
                     <span>案件性质</span>
-                    <select
+                    <Select
                       value={filters.category}
                       aria-label="按案件性质筛选"
                       onChange={(event) =>
@@ -1005,11 +1005,11 @@ export function CloudAllocations({
                           {value}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label className="compact-field">
                     <span>案由</span>
-                    <select
+                    <Select
                       value={filters.cause}
                       aria-label="按案由筛选"
                       onChange={(event) =>
@@ -1022,11 +1022,11 @@ export function CloudAllocations({
                           {value}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label className="compact-field">
                     <span>当前状态</span>
-                    <select
+                    <Select
                       value={filters.status}
                       aria-label="按当前状态筛选"
                       onChange={(event) =>
@@ -1039,11 +1039,11 @@ export function CloudAllocations({
                           {option.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label className="compact-field">
                     <span>标注人员</span>
-                    <select
+                    <Select
                       value={filters.annotator}
                       aria-label="按标注人员筛选"
                       onChange={(event) =>
@@ -1057,7 +1057,7 @@ export function CloudAllocations({
                           {option.display}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 </div>
               ) : null}

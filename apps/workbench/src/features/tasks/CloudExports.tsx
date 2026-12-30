@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { Icon, useModalFocus } from "@arg/ui";
+import { Select, Icon, useModalFocus } from "@arg/ui";
 import {
   ApiError,
   workbenchApi,
@@ -565,7 +565,7 @@ export function CloudExports({
       </header>
       <label>
         成果来源
-        <select
+        <Select
           value={source}
           disabled={busy}
           onChange={(event) => {
@@ -604,11 +604,11 @@ export function CloudExports({
               </option>
             ))}
           </optgroup>
-        </select>
+        </Select>
       </label>
       <label>
         固定版本
-        <select
+        <Select
           value={version}
           disabled={busy || !history.length || isItemSource}
           onChange={(event) => setVersion(event.target.value)}
@@ -622,7 +622,7 @@ export function CloudExports({
               {historyLabel(item, index)}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label>
         成果名称{" "}
@@ -671,14 +671,14 @@ export function CloudExports({
       ) : null}
       <label>
         格式
-        <select
+        <Select
           value={format}
           disabled={busy}
           onChange={(event) => setFormat(event.target.value as "json" | "zip")}
         >
           <option value="zip">ZIP</option>
           <option value="json">单份 JSON</option>
-        </select>
+        </Select>
       </label>
       <button
         type="button"

@@ -1,3 +1,4 @@
+import { Select } from "@arg/ui";
 import { useEffect, useMemo, useState } from "react";
 import { readReplay, type Replay } from "../../teachingReplay";
 import { DocumentSnapshot } from "../documents/DocumentSnapshot";
@@ -90,7 +91,7 @@ export function ReplayPanel({ owner, documentId, cloud }: ReplayPanelProps) {
             <button disabled={events.length < 2} onClick={toggle}>
               {playing ? "暂停" : "播放"}
             </button>
-            <select
+            <Select
               value={speed}
               aria-label="播放倍速"
               onChange={(changeEvent) =>
@@ -100,7 +101,7 @@ export function ReplayPanel({ owner, documentId, cloud }: ReplayPanelProps) {
               <option value={1}>1 倍速</option>
               <option value={2}>2 倍速</option>
               <option value={4}>4 倍速</option>
-            </select>
+            </Select>
             <label className="check">
               <input
                 type="checkbox"

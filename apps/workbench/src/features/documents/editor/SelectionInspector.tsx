@@ -4,7 +4,7 @@ import type {
   ArgumentDocument,
   Relation,
 } from "@arg/annotation-engine";
-import { Icon } from "@arg/ui";
+import { Select, Icon } from "@arg/ui";
 import { operandLabel, operandOptions, relationKindOptions } from "./helpers";
 
 type Props = {
@@ -70,7 +70,7 @@ export function SelectionInspector({
         {singleAnnotation ? (
           <label className="field">
             命题标签
-            <select
+            <Select
               value={singleAnnotation.label || ""}
               disabled={!canEdit}
               onChange={onLabelSelect}
@@ -81,7 +81,7 @@ export function SelectionInspector({
                   {code} · {name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         ) : selectedAnnotations.length >= 2 && !selectedRelations.length ? (
           <>
@@ -91,7 +91,7 @@ export function SelectionInspector({
             </div>
             <label className="field">
               批量修改命题标签
-              <select
+              <Select
                 value={batchLabelValue}
                 disabled={!canEdit}
                 onChange={onBatchLabelSelect}
@@ -107,14 +107,14 @@ export function SelectionInspector({
                     {code} · {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </>
         ) : singleRelation ? (
           <div className="relation-inspector">
             <label className="field">
               关系类型
-              <select
+              <Select
                 value={singleRelation.kind}
                 disabled={!canEdit}
                 onChange={(event) => onKindChange(singleRelation.id, event)}
@@ -126,13 +126,13 @@ export function SelectionInspector({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
             {singleRelation.args.map((arg, index) => (
               <label key={index} className="field">
                 {operandLabel(singleRelation, index)}
                 <div className="operand-row">
-                  <select
+                  <Select
                     value={arg || ""}
                     disabled={!canEdit}
                     onChange={(event) =>
@@ -152,7 +152,7 @@ export function SelectionInspector({
                         {option.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {singleRelation.args.length > 2 ? (
                     <button
                       type="button"

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { UserName } from "@arg/ui";
+import { Select, UserName } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { useCloudWrite } from "../../hooks/useCloudWrite";
 import {
@@ -458,7 +458,7 @@ export function CloudTeaching({
         {!focusTask ? (
           <label className="compact-field">
             教学任务
-            <select
+            <Select
               value={task}
               aria-label="教学任务"
               disabled={pending}
@@ -470,7 +470,7 @@ export function CloudTeaching({
                   {row.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         ) : null}
       </div>
@@ -493,7 +493,7 @@ export function CloudTeaching({
           <div className="learning-toolbar">
             <label className="compact-field">
               统计范围
-              <select
+              <Select
                 value={scopeItem}
                 aria-label="统计范围"
                 disabled={pending}
@@ -512,7 +512,7 @@ export function CloudTeaching({
                     {learningItemTitle(row, index)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <span className="grow" />
             <button
@@ -564,7 +564,7 @@ export function CloudTeaching({
                   <div className="learning-settings-row">
                     <label className="compact-field grow">
                       更换参考版本
-                      <select
+                      <Select
                         value={answerSource}
                         aria-label="更换参考版本"
                         disabled={pending}
@@ -578,7 +578,7 @@ export function CloudTeaching({
                             {libraryTitle(doc)}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     <button
                       type="submit"
@@ -606,7 +606,7 @@ export function CloudTeaching({
                   <div className="learning-settings-row">
                     <label className="compact-field grow">
                       反馈时机
-                      <select
+                      <Select
                         value={policyDraft.feedback}
                         aria-label="既有题目反馈时机"
                         onChange={(event) =>
@@ -623,7 +623,7 @@ export function CloudTeaching({
                         <option value="submitted">提交后立即反馈</option>
                         <option value="live">实时反馈</option>
                         <option value="manual">教师手动发布反馈</option>
-                      </select>
+                      </Select>
                     </label>
                     <button
                       type="submit"
@@ -755,7 +755,7 @@ export function CloudTeaching({
                 </div>
                 <label className="compact-field">
                   状态
-                  <select
+                  <Select
                     value={statusFilter}
                     aria-label="按状态筛选学生"
                     onChange={(event) =>
@@ -767,7 +767,7 @@ export function CloudTeaching({
                     <option value="pending">待批阅</option>
                     <option value="graded">已批阅</option>
                     <option value="missing-reference">缺少参考版本</option>
-                  </select>
+                  </Select>
                 </label>
               </div>
 

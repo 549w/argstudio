@@ -1,6 +1,6 @@
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { notationVersionLabel } from "@arg/annotation-engine";
-import { Icon, Modal } from "@arg/ui";
+import { Select, Icon, Modal } from "@arg/ui";
 import type { ApiResult } from "../api";
 import type { LocalEntry } from "../library";
 import {
@@ -238,7 +238,7 @@ export function CopyDialog({
           <>
             <label className="field">
               适用规范
-              <select
+              <Select
                 value={notationKey}
                 onChange={(event) => onNotationKeyChange(event.target.value)}
               >
@@ -248,7 +248,7 @@ export function CopyDialog({
                   </option>
                 ))}
                 <option value="__custom__">新建规范版本…</option>
-              </select>
+              </Select>
             </label>
             {notationKey === "__custom__" ? (
               <label className="field">
@@ -346,7 +346,7 @@ export function MetadataDialog({
         </p>
         <label className="field">
           文书类型
-          <select
+          <Select
             value={kind}
             onChange={(event) => onKindChange(event.target.value)}
           >
@@ -356,7 +356,7 @@ export function MetadataDialog({
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="field">
           案件性质 / 案件类型

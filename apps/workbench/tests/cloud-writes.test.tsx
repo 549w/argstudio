@@ -10,6 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CloudTaskManagement } from "../src/features/tasks/CloudTaskManagement";
 import { TaskPage } from "../src/features/tasks/TaskPage";
 import { DeviceLogin } from "../src/features/settings/DeviceLogin";
+import { chooseOption } from "./selectHelpers";
 
 const { Headers, Response } = globalThis;
 
@@ -108,21 +109,28 @@ it("lets a manager switch tasks during persistent read failure without blocking 
       onExport={() => undefined}
     />,
   );
-  const select = container.querySelector("select") as HTMLSelectElement;
-  fireEvent.change(select, { target: { value: "t1" } });
+  const trigger = await waitFor(() => {
+    const element = container.querySelector(
+      '[role="combobox"]',
+    ) as HTMLButtonElement | null;
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  chooseOption(container, trigger, "审查任务");
   await waitFor(() =>
     expect(container.textContent).toContain("服务暂时不可用"),
   );
-  expect(select.disabled).toBe(false);
+  expect(trigger.disabled).toBe(false);
   expect(selectTasks).toHaveLength(1);
   expect(findButton("重试", container)).toBeDefined();
-  fireEvent.change(select, { target: { value: "other-task" } });
+  expect(findButton("重试", container)).toBeDefined();
+  chooseOption(container, trigger, "另一任务");
   await waitFor(() => expect(container.textContent).toContain("另一任务文书"));
-  fireEvent.change(select, { target: { value: "t1" } });
+  chooseOption(container, trigger, "审查任务");
   await waitFor(() =>
     expect(container.textContent).toContain("服务暂时不可用"),
   );
-  expect(select.disabled).toBe(false);
+  expect(trigger.disabled).toBe(false);
   expect(selectTasks).toHaveLength(2);
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ChangeEvent, type CSSProperties } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import { Icon } from "@arg/ui";
+import { Select, Icon } from "@arg/ui";
 import { operandLabel, operandOptions, relationKindOptions } from "./helpers";
 import type { QuickEditorState } from "./types";
 
@@ -125,7 +125,7 @@ export function QuickEditor({
           <form className="stack" onSubmit={(event) => event.preventDefault()}>
             <label className="field">
               关系类型
-              <select
+              <Select
                 value={quickRelation.kind}
                 onChange={(event) => onKindChange(quickRelation.id, event)}
               >
@@ -134,13 +134,13 @@ export function QuickEditor({
                     {code} · {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {quickRelation.args.map((arg, index) => (
               <label key={index} className="field">
                 {operandLabel(quickRelation, index)}
                 <div className="operand-row">
-                  <select
+                  <Select
                     value={arg || ""}
                     onChange={(event) =>
                       onOperandChange(quickRelation.id, index, event)
@@ -159,7 +159,7 @@ export function QuickEditor({
                         {option.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {quickRelation.args.length > 2 ? (
                     <button
                       type="button"

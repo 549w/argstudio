@@ -58,6 +58,7 @@ import { ActionInbox } from "../src/features/notifications/ActionInbox";
 import { TaskCreateDialog } from "../src/features/tasks/TaskCreateDialog";
 import { TaskPage } from "../src/features/tasks/TaskPage";
 import { parseRoute, hashForRoute } from "../src/routing";
+import { chooseOption, comboboxByLabel } from "./selectHelpers";
 
 const { window, Response } = globalThis;
 
@@ -330,12 +331,14 @@ it("opens the copy dialog with annotations included by default and can create a 
   ) as HTMLInputElement;
   fireEvent.change(titleInput, { target: { value: "空白副本" } });
   fireEvent.click(include);
-  await waitFor(() => expect(dialog.querySelector("select")).not.toBeNull());
-  const notation = dialog.querySelector("select") as HTMLSelectElement;
-  const custom = [...notation.options].find((option) =>
-    option.textContent?.includes("新建规范版本"),
-  )!;
-  fireEvent.change(notation, { target: { value: custom.value } });
+  await waitFor(() =>
+    expect(dialog.querySelector('[role="combobox"]')).not.toBeNull(),
+  );
+  chooseOption(
+    dialog,
+    dialog.querySelector('[role="combobox"]') as HTMLButtonElement,
+    "新建规范版本",
+  );
   await waitFor(() =>
     expect(
       dialog.querySelectorAll("input[type='text'], input:not([type])").length,
@@ -433,12 +436,16 @@ it("validates teaching references in the task create form and creates directly w
   ) as HTMLInputElement;
   expect(research.checked).toBe(true);
   // Advanced options are collapsed and do not leak across types.
-  expect(container.querySelector('select[aria-label="反馈时机"]')).toBeNull();
+  expect(
+    container.querySelector('[role="combobox"][aria-label="反馈时机"]'),
+  ).toBeNull();
   fireEvent.click(buttonByText("更多设置", container)!);
   await waitFor(() =>
     expect(container.textContent).toContain("使用切割、标注与裁定阶段"),
   );
-  expect(container.querySelector('select[aria-label="反馈时机"]')).toBeNull();
+  expect(
+    container.querySelector('[role="combobox"][aria-label="反馈时机"]'),
+  ).toBeNull();
   const workflow = [...container.querySelectorAll("input[type=checkbox]")].find(
     (input) =>
       input.closest(".task-advanced") &&
@@ -447,13 +454,9 @@ it("validates teaching references in the task create form and creates directly w
   fireEvent.click(workflow);
   fireEvent.click(teaching);
   await waitFor(() =>
-    expect(
-      (
-        container.querySelector(
-          'select[aria-label="反馈时机"]',
-        ) as HTMLSelectElement
-      )?.value,
-    ).toBe("submitted"),
+    expect(comboboxByLabel(container, "反馈时机").dataset.value).toBe(
+      "submitted",
+    ),
   );
   expect(titleInput.value).toBe("组合关系练习");
   expect(container.querySelector(".task-advanced")?.textContent).not.toContain(

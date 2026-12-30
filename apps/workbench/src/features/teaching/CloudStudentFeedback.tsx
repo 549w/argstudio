@@ -1,3 +1,4 @@
+import { Select } from "@arg/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { GradeDetails } from "./GradeDetails";
@@ -202,7 +203,7 @@ export function CloudStudentFeedback({
                 <>
                   <label>
                     已提交作答
-                    <select
+                    <Select
                       value={selected}
                       disabled={busy}
                       onChange={(changeEvent) => {
@@ -216,7 +217,7 @@ export function CloudStudentFeedback({
                           {submissionStageLabel(entry.stage)}阶段提交
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <button
                     disabled={busy || !selected}
