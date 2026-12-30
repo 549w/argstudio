@@ -278,18 +278,22 @@ pg(
       {},
     );
     expect(share.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(share.invitation).toBeNull();
-    expect(share.link).toBeNull();
+    expect(share.invitation).toBeUndefined();
+    const shareLink = new URL(share.link);
+    expect(shareLink.searchParams.get("path")).toBe("pages/share/index");
+    expect(shareLink.searchParams.get("query")).toBe(
+      "scene=" + encodeURIComponent(share.scene),
+    );
     expect(share.scene).toMatch(/^[0-9a-zA-Z_-]{4,32}$/);
     expect(await activeOpenInvites()).toEqual([]);
     expect(
       (
         await server.pool.query(
-          "select invitation,open_invitation from share_codes where scene=$1",
+          "select task,actor from share_codes where scene=$1",
           [share.scene],
         )
       ).rows[0],
-    ).toEqual({ invitation: null, open_invitation: false });
+    ).toEqual({ task: task.id, actor: teacherLogin.id });
 
     // A non-owner cannot enter the creator's share preparation page or use
     // its creator QR entry to manage the task.
@@ -307,16 +311,12 @@ pg(
     expect(forbiddenShare.data.failedTitle).toBe("无法管理这个任务的分享");
     expect(forbiddenShare.data.errorText).toContain("无权");
     expect(forbiddenShare.data.canRetry).toBe(false);
-    expect(
-      (
-        await server.call(
-          `/tasks/${task.id}/open-invitation`,
-          outsider.token,
-          {},
-          403,
-        )
-      ).code,
-    ).toBe("FORBIDDEN");
+    await server.call(
+      `/tasks/${task.id}/open-invitation`,
+      outsider.token,
+      {},
+      404,
+    );
 
     // The creator scans the computer QR, enters the share page and the page
     // prepares a restricted private-card invitation and WeChat activity.

@@ -885,16 +885,20 @@ pg(
     const t = await publish(),
       other = await publish();
     const url = "/tasks/" + t.id;
-    const [i] = await call(url + "/invitations", "teacher", {
-      targets: [{ duty: "annotator" }],
-    });
-    const path = "/invitations/" + i.id;
     const people = ["demo-student", "other"];
-    const waiting = await Promise.all(
-      [...people, "other"].map((actor) => call(path + "/accept", actor, {})),
-    );
-    expect(waiting[1]).toEqual(await call(path, "other"));
-    expect(await call(path, "other")).toMatchObject({
+    const invites = await call(url + "/invitations", "teacher", {
+      targets: people.map((actor) => ({ actor, duty: "annotator" })),
+    });
+    const invitationFor = (actor: string) =>
+      invites.find((row: { actor: string }) => row.actor === actor).id;
+    const pathFor = (actor: string) => "/invitations/" + invitationFor(actor);
+    const otherPath = pathFor("other");
+    const waiting = await Promise.all([
+      ...people.map((actor) => call(pathFor(actor) + "/accept", actor, {})),
+      call(otherPath + "/accept", "other", {}),
+    ]);
+    expect(waiting[2]).toEqual(await call(otherPath, "other"));
+    expect(await call(otherPath, "other")).toMatchObject({
       status: "accepted",
       allocation: "waiting",
       assignments: [],
@@ -907,7 +911,7 @@ pg(
       items: t.items,
       participants: people.map((actor) => ({
         actor,
-        invitation: i.id,
+        invitation: invitationFor(actor),
         kind: sample.metadata.kind,
       })),
     };
@@ -922,6 +926,7 @@ pg(
     expect(copies).toHaveLength(4);
     expect(await call(url + "/allocations", "teacher", batch)).toEqual(copies);
     for (const actor of people) {
+      const path = pathFor(actor);
       const mine = await call("/assignments", actor);
       expect(mine).toHaveLength(2);
       expect((await call(path, actor)).assignments).toEqual(mine);
@@ -943,7 +948,7 @@ pg(
     });
     await call("/assignments/" + a.id, "other", undefined, 403);
     await call("/operations/accepted", "other", undefined, 403);
-    expect((await call(path, "other")).assignments).toHaveLength(1);
+    expect((await call(otherPath, "other")).assignments).toHaveLength(1);
     expect(
       (
         await pool.query(
@@ -1486,12 +1491,20 @@ pg(
       title: "班级练习",
       teaching: { feedback: "manual", record: true },
       materials: [{ from: { document: sample } }],
-      targets: [{ duty: "annotator" }],
+      targets: [
+        { actor: "other", duty: "annotator" },
+        { actor: "demo-student", duty: "annotator" },
+      ],
     });
     const path = "/tasks/" + t.id;
-    const invite = "/invitations/" + t.invitations[0].id;
-    const a = (await call(invite + "/accept", "other", {})).assignments[0],
-      b = (await call(invite + "/accept", "demo-student", {})).assignments[0];
+    const inviteFor = (actor: string) =>
+      "/invitations/" +
+      t.invitations.find((row: { actor: string }) => row.actor === actor).id;
+    const a = (await call(inviteFor("other") + "/accept", "other", {}))
+        .assignments[0],
+      b = (
+        await call(inviteFor("demo-student") + "/accept", "demo-student", {})
+      ).assignments[0];
     const submit = async (id: string, user: string) =>
       call("/assignments/" + id + "/submissions", user, {
         operationId: "work",
@@ -1508,7 +1521,7 @@ pg(
     });
     for (const actor of ["other", "demo-student"]) {
       await call(path + "/participants/" + actor + "/revoke", "teacher", {});
-      await call(invite, actor, undefined, 410);
+      await call(inviteFor(actor), actor, undefined, 410);
       expect(await call("/notifications", actor)).toEqual([]);
     }
     expect(await call("/documents", "demo-student")).toEqual([]);
@@ -1868,7 +1881,7 @@ pg(
     const t = await call("/tasks", "teacher", {
       title: "同名案",
       materials: [{ from }, { from }],
-      targets: [{ duty: "annotator" }],
+      targets: [{ actor: "other", duty: "annotator" }],
     });
     const links = t.invitations.map(
       (i: { id: string }) => "/invitations/" + i.id,
@@ -1883,10 +1896,25 @@ pg(
     expect(recover.assignments).toEqual([second]);
     expect(second.id).not.toBe(first.id);
     expect(await call(target + "/accept", "other", {})).toEqual(recover);
-    expect((await call(target, "demo-student")).assignments).toEqual([]);
-    const mine = await call(target + "/accept", "demo-student", {});
+    await call(target, "demo-student", undefined, 403);
+    await call(target + "/accept", "demo-student", {}, 403);
+    const [inviteForDemo] = await call(
+      "/tasks/" + t.id + "/invitations",
+      "teacher",
+      {
+        items: [second.taskDocumentId],
+        targets: [{ actor: "demo-student", duty: "annotator" }],
+      },
+    );
+    const mine = await call(
+      "/invitations/" + inviteForDemo.id + "/accept",
+      "demo-student",
+      {},
+    );
     expect(mine.assignments[0].id).not.toBe(second.id);
-    expect(await call(target, "demo-student")).toEqual(mine);
+    expect(
+      await call("/invitations/" + inviteForDemo.id, "demo-student"),
+    ).toEqual(mine);
   },
 );
 pg(
@@ -2312,17 +2340,29 @@ pg(
       teaching,
     });
     const base = "/tasks/" + task.id;
-    const [inv] = await call(base + "/invitations", "teacher", {
-      targets: [{ duty: "annotator" }],
+    const invites = await call(base + "/invitations", "teacher", {
+      targets: actors.map((actor) => ({ actor, duty: "annotator" })),
     });
-    const link = "/invitations/" + inv.id;
+    const invitationFor = new Map(
+      invites.map((row: { actor: string; id: string }) => [row.actor, row.id]),
+    );
     for (let i = 0; i < actors.length; i += 10)
       await Promise.all(
         actors
           .slice(i, i + 10)
-          .map((actor) => call(link + "/accept", actor, {})),
+          .map((actor) =>
+            call(
+              "/invitations/" + invitationFor.get(actor) + "/accept",
+              actor,
+              {},
+            ),
+          ),
       );
-    const participants = actors.map((actor) => ({ invitation: inv.id, actor }));
+    const participants = actors.map((actor) => ({
+      invitation: invitationFor.get(actor) as string,
+      actor,
+    }));
+    const link = "/invitations/" + invitationFor.get(actors[17]);
     const allocate = (people: typeof participants) =>
       call(base + "/allocations", "teacher", {
         items: task.items,
@@ -2393,15 +2433,14 @@ pg(
         entry.response,
       );
     const me = "demo-student";
-    expect(await call("/invitations", me)).toEqual([]);
+    expect(await call("/invitations", me)).toEqual([
+      expect.objectContaining({ id: "closed", item: "td4", task: "t4" }),
+    ]);
     expect(await call("/invitations/restricted", me)).toMatchObject({
       status: "pending",
       restricted: true,
     });
-    expect(await call("/invitations/multi", "other")).toMatchObject({
-      status: "pending",
-      assignments: [],
-    });
+    await call("/invitations/multi", "other", undefined, 403);
     expect(await call("/invitations/group", me)).toMatchObject({
       allocation: "waiting",
       assignments: [],
@@ -2897,18 +2936,20 @@ pg(
       ).rows[0].n,
     ).toBe(0);
 
-    const [group] = await call("/tasks/t1/invitations", "teacher", {
+    const [named] = await call("/tasks/t1/invitations", "teacher", {
       items: ["td1"],
-      targets: [{ duty: "annotator" }],
+      targets: [{ actor: me, duty: "annotator" }],
     });
-    const groupPath = "/invitations/" + group.id;
-    expect(await call("/invitations", me)).toEqual([]);
-    await call(groupPath + "/decline", "other", {});
-    expect(await call(groupPath, me)).toMatchObject({
+    const namedPath = "/invitations/" + named.id;
+    expect(await call("/invitations", me)).toEqual([
+      expect.objectContaining({ id: named.id }),
+    ]);
+    await call(namedPath + "/decline", "other", {}, 403);
+    expect(await call(namedPath, me)).toMatchObject({
       status: "pending",
       canAccept: true,
     });
-    expect(await call(groupPath + "/accept", me, {})).toMatchObject({
+    expect(await call(namedPath + "/accept", me, {})).toMatchObject({
       status: "accepted",
       allocation: "assigned",
     });
@@ -2956,7 +2997,22 @@ pg(
     const issue = path + "/private-activity";
     const accept = path + "/accept";
     await call(issue, first.token, {}, 403);
-    await call((await invite(false)) + "/private-activity", "teacher", {}, 400);
+    await call(
+      "/tasks/t1/invitations",
+      "teacher",
+      { items: ["td1"], targets: [{ duty: "annotator" }] },
+      400,
+    );
+    const [namedOpen] = await call("/tasks/t1/invitations", "teacher", {
+      items: ["td1"],
+      targets: [{ actor: "other", duty: "annotator", restricted: false }],
+    });
+    await call(
+      "/invitations/" + namedOpen.id + "/private-activity",
+      "teacher",
+      {},
+      400,
+    );
     vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
     await call(issue, "teacher", {}, 503);
     vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
@@ -3428,7 +3484,7 @@ pg(
       targets: [
         { duty: "annotator", actor: "other" },
         { duty: "annotator", restricted: true },
-        { duty: "reviewer" },
+        { duty: "reviewer", actor: "reviewer" },
       ],
     });
     const path = "/tasks/" + t.id + "/invitations";
@@ -3457,12 +3513,12 @@ pg(
     await call(path, "other", undefined, 403);
     await call("/invitations/" + t.invitations[0].id + "/accept", "other", {});
     expect(await call(path)).toHaveLength(2);
-    const [group] = await call(path, "delegate", {
-      targets: [{ duty: "annotator" }],
+    const [namedPending] = await call(path, "delegate", {
+      targets: [{ actor: "unrelated", duty: "annotator" }],
     });
-    await call("/invitations/" + group.id + "/accept", "other", {});
     expect(await call(path)).toHaveLength(3);
-    await call("/invitations/" + group.id + "/revoke", "delegate", {});
+    await call("/invitations/" + namedPending.id + "/revoke", "delegate", {});
+    expect(await call(path)).toHaveLength(2);
     await grant(false);
     await call(path, "delegate", undefined, 403);
     await pool.query("update cases set deadline=now() where task=$1", [t.id]);
@@ -3506,9 +3562,9 @@ pg(
       await call("/notifications/" + notices[0].id, "demo-student"),
     ).toMatchObject({ read: true });
     const task = await call("/tasks", "teacher", {
-      title: "群邀请接受通知",
+      title: "邀请接受通知",
       materials: [{ from: { document: sample } }],
-      targets: [{ duty: "annotator" }],
+      targets: [{ actor: "other", duty: "annotator" }],
     });
     await call(
       "/invitations/" + task.invitations[0].id + "/accept",
@@ -3927,7 +3983,7 @@ pg(
     const task = await call("/tasks", "teacher", {
       title: "劳务案",
       materials: [{ from: { document: sample } }],
-      targets: [{ duty: "annotator" }],
+      targets: [{ actor: mobile.id, duty: "annotator" }],
     });
     const [share] = await call("/tasks/" + task.id + "/invitations");
     const accepted = await acceptWithRecheck(client, share.id);
@@ -4328,15 +4384,18 @@ pg(
       materials: [{ from: { document: sample } }],
     });
     const base = "/tasks/" + task.id;
-    const [link] = await call(base + "/invitations", "teacher", {
-      targets: [{ duty: "annotator" }],
+    const links = await call(base + "/invitations", "teacher", {
+      targets: ["demo-student", "other"].map((actor) => ({
+        actor,
+        duty: "annotator",
+      })),
     });
-    const participants = ["demo-student", "other"].map((actor) => ({
-      actor,
-      invitation: link.id,
+    const participants = links.map((row: { actor: string; id: string }) => ({
+      actor: row.actor,
+      invitation: row.id,
     }));
-    for (const { actor } of participants)
-      await call("/invitations/" + link.id + "/accept", actor, {});
+    for (const { actor, invitation } of participants)
+      await call("/invitations/" + invitation + "/accept", actor, {});
     await call("/items/" + task.items[0] + "/schedule", "teacher", {
       action: "reschedule",
       deadline: due,
@@ -4547,8 +4606,8 @@ pg(
     const first = await migrations();
     await migrate(pool);
     expect(await migrations()).toEqual(first);
-    expect(first).toHaveLength(33);
-    expect(first.at(-1)?.name).toBe("033.sql");
+    expect(first).toHaveLength(34);
+    expect(first.at(-1)?.name).toBe("034.sql");
     await verifyHistory(pool);
     expect(
       (await pool.query("select policy from lessons where item='exercise'"))
@@ -5396,9 +5455,9 @@ pg(
 );
 
 pg(
-  "share codes separate creator QR from explicit open invitations and fail without widening access",
+  "share routes retire open links while manager share links, private cards and named invitations keep working",
   async ({ onTestFinished }) => {
-    const { call, close, pool } = await setup();
+    const { call, close, pool, url } = await setup();
     onTestFinished(close);
     const platform = wechatFixture(onTestFinished);
     const parseLink = (link: string) => {
@@ -5418,129 +5477,166 @@ pg(
           [task],
         )
       ).rows as { id: string }[];
+    const shareRows = async (task: string) =>
+      (
+        await pool.query(
+          "select count(*)::int n from share_codes where task=$1",
+          [task],
+        )
+      ).rows[0].n as number;
     const makeTask = (title: string) =>
       call("/tasks", "teacher", {
         title,
         materials: [{ from: { document: sample } }],
       });
 
-    const openTask = await makeTask("开放分享任务");
-    expect(await openInvites(openTask.id)).toEqual([]);
+    const task = await makeTask("分享入口任务");
     const share = await call(
-      "/tasks/" + openTask.id + "/share-code",
+      "/tasks/" + task.id + "/share-code",
       "teacher",
       {},
     );
     expect(share.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(share.invitation).toBeNull();
-    expect(share.link).toBeNull();
+    expect(share.link).toBeTruthy();
+    expect(share.task).toBe(task.id);
+    expect(share.invitation).toBeUndefined();
     expect(share.scene).toMatch(/^[0-9a-zA-Z_-]{4,32}$/);
     expect(platform.codes.at(-1)?.page).toBe("pages/share/index");
-    expect(await openInvites(openTask.id)).toEqual([]);
-    const storedScene = (
-      await pool.query(
-        "select invitation,open_invitation from share_codes where scene=$1",
-        [share.scene],
-      )
-    ).rows[0];
-    expect(storedScene).toEqual({ invitation: null, open_invitation: false });
-    const again = await call(
-      "/tasks/" + openTask.id + "/share-code",
-      "teacher",
-      {},
-    );
-    expect(again.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(again.invitation).toBeNull();
-    expect(again.scene).not.toBe(share.scene);
-    expect(await openInvites(openTask.id)).toEqual([]);
-    const resolved = await call("/shares/" + share.scene, "teacher");
-    expect(resolved).toMatchObject({
-      task: openTask.id,
-      invitation: null,
+    expect(parseLink(share.link)).toEqual({
+      path: "pages/share/index",
+      query: "scene=" + encodeURIComponent(share.scene),
     });
+    expect(await openInvites(task.id)).toEqual([]);
+    expect(await shareRows(task.id)).toBe(1);
+    const resolved = await call("/shares/" + share.scene, "teacher");
+    expect(resolved).toMatchObject({ task: task.id, title: "分享入口任务" });
+    expect(resolved.invitation).toBeUndefined();
     for (const actor of ["demo-student", "unrelated"]) {
       await call("/shares/" + share.scene, actor, undefined, 403);
-      await call("/tasks/" + openTask.id + "/share-code", actor, {}, 403);
-      await call("/tasks/" + openTask.id + "/open-invitation", actor, {}, 403);
+      await call("/tasks/" + task.id + "/share-code", actor, {}, 403);
     }
     await call("/shares/" + "x".repeat(20), "teacher", undefined, 410);
 
-    // Only an explicit open-sharing action creates the open invitation.
-    const opened = await call(
-      "/tasks/" + openTask.id + "/share-code",
+    // Retired open invitation entries cannot be reached through HTTP,
+    // share-code options or generic invitation allocation.
+    expect(
+      (
+        await fetch(url + "/tasks/" + task.id + "/open-invitation", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer teacher",
+            "content-type": "application/json",
+          },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(404);
+    await call(
+      "/tasks/" + task.id + "/share-code",
       "teacher",
       { open: true },
+      400,
     );
-    expect(opened.invitation).toBeTruthy();
-    expect(opened.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(parseLink(opened.link)).toEqual({
-      path: "pages/invitation/index",
-      query: "id=" + encodeURIComponent(opened.invitation),
-    });
-    expect((await openInvites(openTask.id)).map((row) => row.id)).toEqual([
-      opened.invitation,
-    ]);
-    expect((await call("/shares/" + opened.scene, "teacher")).invitation).toBe(
-      opened.invitation,
-    );
-    const repeated = await call(
-      "/tasks/" + openTask.id + "/share-code",
+    await call(
+      "/tasks/" + task.id + "/invitations",
       "teacher",
-      { open: true },
+      { items: [], targets: [{ duty: "annotator" }] },
+      400,
     );
-    expect(repeated.invitation).toBe(opened.invitation);
-    expect(repeated.scene).not.toBe(opened.scene);
-    expect(await openInvites(openTask.id)).toHaveLength(1);
+    expect(await openInvites(task.id)).toEqual([]);
 
-    const explicitTask = await makeTask("显式开放邀请任务");
-    const created = await call(
-      "/tasks/" + explicitTask.id + "/open-invitation",
+    const rotated = await call("/tasks/" + task.id + "/share-code", "teacher", {
+      rotate: true,
+    });
+    expect(rotated.scene).not.toBe(share.scene);
+    await call("/shares/" + share.scene, "teacher", undefined, 410);
+    expect((await call("/shares/" + rotated.scene, "teacher")).task).toBe(
+      task.id,
+    );
+
+    const priv = await call(
+      "/tasks/" + task.id + "/private-share",
       "teacher",
       {},
     );
-    expect(created).toMatchObject({
-      task: explicitTask.id,
+    expect(priv).toMatchObject({
+      task: task.id,
       item: null,
       actor: null,
       role: "annotator",
-      restricted: false,
+      restricted: true,
     });
-    const createdAgain = await call(
-      "/tasks/" + explicitTask.id + "/open-invitation",
-      "teacher",
-      {},
+    expect(await openInvites(task.id)).toEqual([]);
+    expect(await call("/tasks/" + task.id + "/share", "teacher")).toMatchObject(
+      {
+        taskId: task.id,
+        targeted: false,
+        privateInvitation: { id: priv.id },
+        shareActive: true,
+      },
     );
-    expect(createdAgain.id).toBe(created.id);
-    expect((await openInvites(explicitTask.id)).map((row) => row.id)).toEqual([
-      created.id,
-    ]);
-    const creatorOnly = await call(
-      "/tasks/" + explicitTask.id + "/share-code",
-      "teacher",
-      {},
-    );
-    expect(creatorOnly.invitation).toBeNull();
-    expect(creatorOnly.link).toBeNull();
-    expect(await openInvites(explicitTask.id)).toHaveLength(1);
 
-    // A task originally limited to named participants never gains an open
-    // invitation because a create, QR request, member selection or invite
-    // request happened; only the explicit open action does.
+    // Link-only fallback still opens the manager share guide.
+    const linkOnly = await makeTask("仅链接任务");
+    platform.hooks.codeError = "throw";
+    const linkResult = await call(
+      "/tasks/" + linkOnly.id + "/share-code",
+      "teacher",
+      {},
+    );
+    expect(linkResult.qrImage).toBeNull();
+    expect(linkResult.link).toBeTruthy();
+    expect(parseLink(linkResult.link)).toEqual({
+      path: "pages/share/index",
+      query: "scene=" + encodeURIComponent(linkResult.scene),
+    });
+    platform.hooks.codeError = undefined;
+
+    const qrOnly = await makeTask("仅二维码任务");
+    platform.hooks.linkError = "throw";
+    const qrResult = await call(
+      "/tasks/" + qrOnly.id + "/share-code",
+      "teacher",
+      {},
+    );
+    expect(qrResult.qrImage).toMatch(/^data:image\/png;base64,/);
+    expect(qrResult.link).toBeNull();
+    platform.hooks.linkError = undefined;
+
+    const failedTask = await makeTask("分享失败任务");
+    platform.hooks.codeError = "throw";
+    platform.hooks.linkError = "throw";
+    await call("/tasks/" + failedTask.id + "/share-code", "teacher", {}, 503);
+    expect(await shareRows(failedTask.id)).toBe(0);
+    platform.hooks.codeError = undefined;
+    platform.hooks.linkError = undefined;
+
+    const lostTask = await makeTask("生成中失权任务");
+    platform.hooks.duringLink = async () => {
+      await pool.query("update tasks set archived=true where id=$1", [
+        lostTask.id,
+      ]);
+    };
+    await call("/tasks/" + lostTask.id + "/share-code", "teacher", {}, 403);
+    expect(await shareRows(lostTask.id)).toBe(0);
+    platform.hooks.duringLink = undefined;
+
+    const archivedTask = await makeTask("归档任务");
+    await pool.query("update tasks set archived=true where id=$1", [
+      archivedTask.id,
+    ]);
+    await call("/tasks/" + archivedTask.id + "/share-code", "teacher", {}, 403);
+
+    // Target-only tasks cannot share publicly, but named invitations remain
+    // usable by the matching ARG account and reject everyone else.
     const targeted = await call("/tasks", "teacher", {
       title: "定向任务",
+      teaching: { feedback: "manual", record: true },
+      targeted: true,
       materials: [{ from: { document: sample } }],
       targets: [{ actor: "other", duty: "annotator" }],
     });
-    expect(await openInvites(targeted.id)).toEqual([]);
-    const closed = await call(
-      "/tasks/" + targeted.id + "/share-code",
-      "teacher",
-      {},
-    );
-    expect(closed.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(closed.invitation).toBeNull();
-    expect(closed.link).toBeNull();
-    expect(await openInvites(targeted.id)).toEqual([]);
+    await call("/tasks/" + targeted.id + "/share-code", "teacher", {}, 403);
     const targetedInvites = await call(
       "/tasks/" + targeted.id + "/invitations",
       "teacher",
@@ -5550,142 +5646,26 @@ pg(
       actor: "other",
       restricted: false,
     });
-    const targetedOpened = await call(
-      "/tasks/" + targeted.id + "/share-code",
-      "teacher",
-      { open: true },
-    );
-    expect(targetedOpened.invitation).toBeTruthy();
-    expect(targetedOpened.invitation).not.toBe(targetedInvites[0].id);
-    expect(parseLink(targetedOpened.link)).toEqual({
-      path: "pages/invitation/index",
-      query: "id=" + encodeURIComponent(targetedOpened.invitation),
-    });
-    expect(targetedInvites).toHaveLength(1);
-    expect(await openInvites(targeted.id)).toHaveLength(1);
-
-    // One capability failing keeps the other visible without creating an open
-    // invitation whose link was never issued.
-    const qrOnly = await makeTask("仅二维码任务");
-    platform.hooks.linkError = "throw";
-    const qrResult = await call(
-      "/tasks/" + qrOnly.id + "/share-code",
-      "teacher",
-      { open: true },
-    );
-    expect(qrResult.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(qrResult.link).toBeNull();
-    expect(qrResult.invitation).toBeNull();
-    expect(await openInvites(qrOnly.id)).toEqual([]);
-    platform.hooks.linkError = undefined;
-
-    const linkOnly = await makeTask("仅链接任务");
-    platform.hooks.codeError = "throw";
-    const linkResult = await call(
-      "/tasks/" + linkOnly.id + "/share-code",
-      "teacher",
-      { open: true },
-    );
-    expect(linkResult.qrImage).toBeNull();
-    expect(linkResult.invitation).toBeTruthy();
-    expect(parseLink(linkResult.link)).toEqual({
-      path: "pages/invitation/index",
-      query: "id=" + encodeURIComponent(linkResult.invitation),
-    });
-    expect((await openInvites(linkOnly.id)).map((row) => row.id)).toEqual([
-      linkResult.invitation,
-    ]);
-    platform.hooks.codeError = undefined;
-
-    const failedTask = await makeTask("分享失败任务");
-    platform.hooks.codeError = "throw";
-    platform.hooks.linkError = "throw";
-    await call(
-      "/tasks/" + failedTask.id + "/share-code",
-      "teacher",
-      { open: true },
-      503,
-    );
-    expect(await openInvites(failedTask.id)).toEqual([]);
     expect(
-      (
-        await pool.query(
-          "select count(*)::int n from share_codes where task=$1",
-          [failedTask.id],
-        )
-      ).rows[0].n,
-    ).toBe(0);
-    platform.hooks.codeError = undefined;
-    platform.hooks.linkError = undefined;
-
-    const concurrentTask = await makeTask("并发开放任务");
-    const [first, second] = await Promise.all([
-      call("/tasks/" + concurrentTask.id + "/share-code", "teacher", {
-        open: true,
-      }),
-      call("/tasks/" + concurrentTask.id + "/share-code", "teacher", {
-        open: true,
-      }),
-    ]);
-    expect(first.invitation).toBeTruthy();
-    expect(second.invitation).toBe(first.invitation);
-    expect(await openInvites(concurrentTask.id)).toHaveLength(1);
-
-    const lostTask = await makeTask("生成中失权任务");
-    platform.hooks.duringLink = async () => {
-      await pool.query("update tasks set archived=true where id=$1", [
-        lostTask.id,
-      ]);
-    };
+      await call("/invitations/" + targetedInvites[0].id, "other"),
+    ).toMatchObject({ canAccept: true, restricted: false });
     await call(
-      "/tasks/" + lostTask.id + "/share-code",
-      "teacher",
-      { open: true },
+      "/invitations/" + targetedInvites[0].id,
+      "unrelated",
+      undefined,
       403,
     );
-    expect(await openInvites(lostTask.id)).toEqual([]);
-    expect(
-      (
-        await pool.query(
-          "select count(*)::int n from share_codes where task=$1",
-          [lostTask.id],
-        )
-      ).rows[0].n,
-    ).toBe(0);
-    platform.hooks.duringLink = undefined;
+    expect(await openInvites(targeted.id)).toEqual([]);
 
-    const closingTask = await makeTask("关闭任务");
-    const closingItem = closingTask.items[0] as string;
-    await call("/items/" + closingItem + "/schedule", "teacher", {
-      epoch: 0,
-      action: "close",
-    });
-    await call(
-      "/tasks/" + closingTask.id + "/share-code",
-      "teacher",
-      { open: true },
-      409,
+    // A legacy unrestricted group invitation row is never accepted through
+    // an old link even if it predates the retirement migration.
+    await pool.query(
+      "insert into invitations(id,task,item,actor,sender,duty,restricted,expires) values('legacy-open',$1,null,null,'teacher','annotator',false,now()+interval '1 day')",
+      [task.id],
     );
-    await call(
-      "/tasks/" + closingTask.id + "/open-invitation",
-      "teacher",
-      {},
-      409,
-    );
-    expect(await openInvites(closingTask.id)).toEqual([]);
-
-    const archivedTask = await makeTask("归档任务");
-    await pool.query("update tasks set archived=true where id=$1", [
-      archivedTask.id,
-    ]);
-    await call("/tasks/" + archivedTask.id + "/share-code", "teacher", {}, 403);
-    await call(
-      "/tasks/" + archivedTask.id + "/open-invitation",
-      "teacher",
-      {},
-      403,
-    );
-    expect(await openInvites(archivedTask.id)).toEqual([]);
+    await call("/invitations/legacy-open", "demo-student", undefined, 410);
+    await call("/invitations/legacy-open/accept", "demo-student", {}, 410);
+    await pool.query("delete from invitations where id='legacy-open'");
   },
 );
 
@@ -8431,12 +8411,15 @@ pg(
       materials: [{ from: { document: sample } }],
     });
     const path = "/tasks/" + task.id;
-    const opened = await call(path + "/share-code", "teacher", { open: true });
-    expect(opened.qrImage).toMatch(/^data:image\/png;base64,/);
-    expect(opened.link).toBeTruthy();
-    const firstInvitation = opened.invitation as string;
+    const created = await call(path + "/share-code", "teacher", {});
+    expect(created.qrImage).toMatch(/^data:image\/png;base64,/);
+    expect(created.link).toBeTruthy();
+    const [firstInvite] = await call(path + "/invitations", "teacher", {
+      items: [],
+      targets: [{ actor: "demo-student", duty: "annotator" }],
+    });
     const accepted = await call(
-      "/invitations/" + firstInvitation + "/accept",
+      "/invitations/" + firstInvite.id + "/accept",
       "demo-student",
       {},
     );
@@ -8445,6 +8428,7 @@ pg(
       actors: ["demo-student"],
       items: task.items,
     });
+    const privateShare = await call(path + "/private-share", "teacher", {});
     const [pendingInvite] = await call(path + "/invitations", "teacher", {
       items: [],
       targets: [{ actor: "other", duty: "annotator" }],
@@ -8455,22 +8439,22 @@ pg(
       title: "分享控制",
       shareActive: true,
       targeted: false,
-      openInvitation: { id: firstInvitation },
+      privateInvitation: { id: privateShare.id },
     });
     const stopped = await call(path + "/share/stop", "teacher", {});
     expect(stopped.ok).toBe(true);
     expect(stopped.revoked).toBeGreaterThanOrEqual(2);
     expect(await call(path + "/share", "teacher")).toMatchObject({
       shareActive: false,
-      openInvitation: null,
+      privateInvitation: null,
     });
     expect(
-      await call("/shares/" + opened.scene, "teacher", undefined, 410),
+      await call("/shares/" + created.scene, "teacher", undefined, 410),
     ).toEqual({
       code: "UNAVAILABLE",
     });
     await call(
-      "/invitations/" + firstInvitation + "/accept",
+      "/invitations/" + privateShare.id + "/accept",
       "unrelated",
       {},
       410,
@@ -8495,12 +8479,10 @@ pg(
       revoked: 0,
     });
     const rotated = await call(path + "/share-code", "teacher", {
-      open: true,
       rotate: true,
     });
-    expect(rotated.invitation).toBeTruthy();
-    expect(rotated.invitation).not.toBe(firstInvitation);
-    expect(rotated.scene).not.toBe(opened.scene);
+    expect(rotated.scene).not.toBe(created.scene);
+    await call("/shares/" + created.scene, "teacher", undefined, 410);
     const resolved = await call("/shares/" + rotated.scene, "teacher");
     expect(resolved).toMatchObject({
       task: task.id,
@@ -8509,19 +8491,12 @@ pg(
       inviter: "teacher",
       targeted: false,
       closed: false,
-      invitation: rotated.invitation,
     });
+    expect(resolved.invitation).toBeUndefined();
     await call(
-      "/invitations/" + firstInvitation + "/accept",
+      "/invitations/" + firstInvite.id + "/accept",
       "demo-student",
       {},
-    );
-    const rotatedOpen = await call(path + "/open-invitation", "teacher", {
-      rotate: true,
-    });
-    expect(rotatedOpen.id).not.toBe(rotated.invitation);
-    expect((await call(path + "/share", "teacher")).openInvitation?.id).toBe(
-      rotatedOpen.id,
     );
     await call(path + "/share/stop", "teacher", {});
     expect(await call(path + "/share", "teacher")).toMatchObject({
@@ -8535,6 +8510,12 @@ pg(
         )
       ).rows[0].n,
     ).toBe(1);
+    // Legacy open rows remain unusable even when present in the database.
+    await pool.query(
+      "insert into invitations(id,task,item,actor,sender,duty,restricted,expires) values('legacy-round2',$1,null,null,'teacher','annotator',false,now()+interval '1 day')",
+      [task.id],
+    );
+    await call("/invitations/legacy-round2", "demo-student", undefined, 410);
   },
 );
 
@@ -8559,8 +8540,7 @@ pg(
       targeted: true,
       shareActive: false,
     });
-    await call(path + "/open-invitation", "teacher", {}, 403);
-    await call(path + "/share-code", "teacher", { open: true }, 403);
+    await call(path + "/share-code", "teacher", {}, 403);
     await call(
       path + "/invitations",
       "teacher",
@@ -8593,7 +8573,7 @@ pg(
       "insert into invitations(id,task,item,actor,sender,duty,expires,revoked,restricted) values('targeted-group',$1,null,null,'teacher','annotator',now()+interval '1 day',false,false)",
       [task.id],
     );
-    await call("/invitations/targeted-group/accept", "other", {}, 403);
+    await call("/invitations/targeted-group/accept", "other", {}, 410);
     expect(
       (
         await pool.query(

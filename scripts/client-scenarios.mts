@@ -18,8 +18,9 @@ async function addTasks(pool: Pool, url: string) {
       insert into cases(id,task,question,stage,closed)
       select x,y,question,stage,y='t4' from cases cross join
         (values ('td2','t2'),('part0','t3'),('part1','t3'),('td4','t4')) more(x,y) where id='td1';
-      insert into invitations(id,item,task,sender,duty,expires,restricted)
-      select x,y,t,'teacher','annotator',now()+interval '1 day',x='restricted' from
+      insert into invitations(id,item,task,actor,sender,duty,expires,restricted)
+      select x,y,t,case when x='restricted' then null else 'demo-student' end,
+        'teacher','annotator',now()+interval '1 day',x='restricted' from
        (values ('group',null,'t2'),('multi',null,'t3'),('closed','td4','t4'),('restricted','td1','t1')) links(x,y,t)`);
   });
 }
@@ -125,7 +126,8 @@ export async function scenarios(pool: Pool, url: string) {
   );
   await call("tasks", student, "/tasks");
   await call("assignments", student, "/assignments");
-  await call("newIdentity", "other", "/invitations/multi");
+  await call("newIdentity", "other", "/invitations/multi", undefined, 403);
+  await call("wrongActorNamed", "other", accept("multi"), {}, 403);
   await call(
     "isolated",
     "other",

@@ -1,5 +1,4 @@
 import {
-  createOpenInvitation,
   listAssignments,
   listDocuments,
   listMyTasks,
@@ -20,10 +19,6 @@ import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
 import { navigateToPage, switchToTab, showToast } from "../../services/ui";
 import { requestReminder } from "../../services/wechat";
-import {
-  buildShareCover,
-  SHARE_COVER_FALLBACK,
-} from "../../services/shareCover";
 import {
   describeCreatorTask,
   describeLibraryError,
@@ -58,7 +53,6 @@ interface ParticipantView {
 }
 
 let requestSeq = 0;
-let coverSeq = 0;
 
 const uniqueJoin = (values: string[]) =>
   [...new Set(values.filter(Boolean))].join(" · ");
@@ -79,7 +73,6 @@ Page({
     taskIdInternal: "",
     taskTitle: "",
     taskCreator: "",
-    shareCover: SHARE_COVER_FALLBACK,
     creatorView: null as CreatorTaskView | null,
     participantView: null as ParticipantView | null,
     myItems: [] as MyAssignmentItemView[],
@@ -98,6 +91,7 @@ Page({
       });
       return;
     }
+    wx.hideShareMenu?.({});
     this.setData({ queryTask: task, queryAssignment: assignment });
   },
   onShow() {
@@ -362,24 +356,9 @@ Page({
       taskIdInternal: task.id,
       taskTitle: task.title,
       taskCreator: task.creator,
-      shareCover: SHARE_COVER_FALLBACK,
       creatorView,
       participantView: null,
       myItems: [],
-    });
-    const coverRequest = ++coverSeq;
-    void buildShareCover({
-      title: task.title,
-      teaching: Boolean(task.teaching),
-      creator: task.creator,
-      deadlineText:
-        task.deadline && creatorView.deadlineText !== "未设截止时间"
-          ? creatorView.deadlineText
-          : "",
-    }).then((imageUrl) => {
-      if (coverRequest !== coverSeq || this.data.taskIdInternal !== task.id)
-        return;
-      this.setData({ shareCover: imageUrl });
     });
     if (myAssignments.length > 0) {
       const built = await this.buildMyItems(seq, token, myAssignments);
@@ -691,56 +670,6 @@ Page({
   },
   retry() {
     void this.load();
-  },
-  onShareAppMessage(event?: {
-    from?: string;
-    target?: { dataset?: { kind?: string } };
-  }) {
-    const fallback = {
-      title: "ARG",
-      path: "/pages/index/index",
-      imageUrl: SHARE_COVER_FALLBACK,
-    };
-    const cover = this.data.shareCover || SHARE_COVER_FALLBACK;
-    const task = this.data.taskIdInternal,
-      token = client.getToken();
-    const active = () =>
-      this.data.state === "ready" &&
-      this.data.viewRole === "creator" &&
-      task === this.data.taskIdInternal &&
-      token === client.getToken();
-    if (
-      event?.from !== "button" ||
-      event.target?.dataset?.kind !== "invite" ||
-      !token ||
-      !task ||
-      !active()
-    )
-      return fallback;
-    const promise = createOpenInvitation(client, task)
-      .then((i) => {
-        if (
-          !active() ||
-          !i.id ||
-          i.task !== task ||
-          i.actor ||
-          i.item ||
-          i.restricted ||
-          i.role !== "annotator"
-        )
-          return fallback;
-        return {
-          ...fallback,
-          title: `邀请加入「${this.data.taskTitle || "任务"}」`,
-          path: "/pages/invitation/index?id=" + encodeURIComponent(i.id),
-          imageUrl: cover,
-        };
-      })
-      .catch(() => {
-        if (active()) showToast("邀请生成失败，请重试");
-        return fallback;
-      });
-    return { ...fallback, promise };
   },
   openPrivateShare() {
     const id = this.data.taskIdInternal as string;

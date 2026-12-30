@@ -596,7 +596,6 @@ const responses: Record<string, unknown> = {
   allocate: invites,
   taskShareCode: shape({
     task: str,
-    invitation: nullable,
     scene: str,
     qrImage: nullable,
     link: nullable,
@@ -613,7 +612,6 @@ const responses: Record<string, unknown> = {
     deadline: nullable,
     closed: bool,
     targeted: bool,
-    invitation: nullable,
     expiresAt: str,
   }),
   documentAgentBatches: arr(ref("AgentBatch")),
@@ -635,15 +633,6 @@ const responses: Record<string, unknown> = {
       expiresAt: str,
     }),
   ),
-  openInvitation: shape({
-    id: str,
-    task: str,
-    item: nullable,
-    actor: nullable,
-    role,
-    restricted: bool,
-    expiresAt: str,
-  }),
   taskPrivateShare: shape({
     id: str,
     task: str,
@@ -727,9 +716,6 @@ const responses: Record<string, unknown> = {
     deadline: nullable,
     closed: bool,
     targeted: bool,
-    openInvitation: {
-      anyOf: [shape({ id: str, expiresAt: str }), { type: "null" }],
-    },
     privateInvitation: {
       anyOf: [shape({ id: str, expiresAt: str }), { type: "null" }],
     },

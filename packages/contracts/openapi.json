@@ -1525,10 +1525,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "open": {
-                    "default": false,
-                    "type": "boolean"
-                  },
                   "rotate": {
                     "default": false,
                     "type": "boolean"
@@ -1549,9 +1545,6 @@
                   "properties": {
                     "task": {
                       "type": "string"
-                    },
-                    "invitation": {
-                      "type": ["string", "null"]
                     },
                     "scene": {
                       "type": "string"
@@ -1566,101 +1559,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "task",
-                    "invitation",
-                    "scene",
-                    "qrImage",
-                    "link",
-                    "expiresAt"
-                  ]
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "业务错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tasks/{task}/open-invitation": {
-      "post": {
-        "operationId": "openInvitation",
-        "parameters": [
-          {
-            "name": "task",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "rotate": {
-                    "default": false,
-                    "type": "boolean"
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "task": {
-                      "type": "string"
-                    },
-                    "item": {
-                      "type": ["string", "null"]
-                    },
-                    "actor": {
-                      "type": ["string", "null"]
-                    },
-                    "role": {
-                      "type": "string",
-                      "enum": ["reviewer", "annotator"]
-                    },
-                    "restricted": {
-                      "type": "boolean"
-                    },
-                    "expiresAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "task",
-                    "item",
-                    "actor",
-                    "role",
-                    "restricted",
-                    "expiresAt"
-                  ]
+                  "required": ["task", "scene", "qrImage", "link", "expiresAt"]
                 }
               }
             }
@@ -1810,25 +1709,6 @@
                     "targeted": {
                       "type": "boolean"
                     },
-                    "openInvitation": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "expiresAt": {
-                              "type": "string"
-                            }
-                          },
-                          "required": ["id", "expiresAt"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "privateInvitation": {
                       "anyOf": [
                         {
@@ -1861,7 +1741,6 @@
                     "deadline",
                     "closed",
                     "targeted",
-                    "openInvitation",
                     "privateInvitation",
                     "shareActive"
                   ]
@@ -1973,9 +1852,6 @@
                     "targeted": {
                       "type": "boolean"
                     },
-                    "invitation": {
-                      "type": ["string", "null"]
-                    },
                     "expiresAt": {
                       "type": "string"
                     }
@@ -1989,7 +1865,6 @@
                     "deadline",
                     "closed",
                     "targeted",
-                    "invitation",
                     "expiresAt"
                   ]
                 }

@@ -144,9 +144,8 @@
       </view>
 
       <view class="actions creator-share">
-        <button class="direct-share" open-type="share" data-kind="invite">分享邀请</button>
-        <text class="t-meta">收到卡片的人可加入任务</text>
-        <t-button theme="primary" variant="text" bind:tap="openPrivateShare">分享设置</t-button>
+        <button class="share-button" bind:tap="openPrivateShare">分享邀请</button>
+        <text class="t-meta">通过微信小程序向好友发送私密任务卡片</text>
       </view>
 
       <view class="card" wx:if="{{creatorView.progressState === 'loading'}}">

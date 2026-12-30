@@ -2663,15 +2663,6 @@ test("task detail creator view shows participants, submission status, deadlines 
   usePageClient(
     onTestFinished,
     pageHandler({
-      "POST /tasks/task-9/open-invitation": () =>
-        json(200, {
-          id: "open-new",
-          task: "task-9",
-          actor: null,
-          item: null,
-          role: "annotator",
-          restricted: false,
-        }),
       "GET /tasks": () =>
         json(200, [
           taskFixture({
@@ -2753,15 +2744,9 @@ test("task detail creator view shows participants, submission status, deadlines 
   expect(page.data.participantView).toBeNull();
   expect(visibleText(creator)).not.toContain("assign-9");
   expect(visibleText(creator)).not.toContain("student-a");
-  expect(
-    await callPage(page, "onShareAppMessage", { from: "menu" }),
-  ).toMatchObject({ path: "/pages/index/index" });
-  const card = await callPage<{ promise: Promise<{ path: string }> }>(
-    page,
-    "onShareAppMessage",
-    { from: "button", target: { dataset: { kind: "invite" } } },
-  );
-  expect((await card.promise).path).toBe("/pages/invitation/index?id=open-new");
+  // The task page no longer exposes the native share menu or creates open
+  // invitations; the creator enters the private-card share page instead.
+  expect(page.onShareAppMessage).toBeUndefined();
   expect(wx.navigations).toHaveLength(0);
   await callPage(page, "openPrivateShare");
   expect(wx.navigations).toContain(
@@ -3221,7 +3206,6 @@ test("share page prepares a private share card invitation without joining", asyn
           deadline: "2099-01-01T00:00:00Z",
           closed: false,
           targeted: false,
-          openInvitation: null,
           privateInvitation:
             mode === "reuse"
               ? { id: "priv-existing", expiresAt: "2099-01-02T00:00:00Z" }
@@ -3335,7 +3319,6 @@ test("share page handles login, forbidden management, provider failure and retry
         deadline: null,
         closed: false,
         targeted: false,
-        openInvitation: null,
         privateInvitation: null,
         shareActive: false,
       });
@@ -3428,7 +3411,6 @@ test("share page respects targeted and closed tasks and prepares scanned scenes 
         deadline: "2099-01-01T00:00:00Z",
         closed: false,
         targeted: false,
-        invitation: "inv-1",
         expiresAt: "2099-01-01T00:00:00Z",
       });
     if (path === "/tasks/task-1/share")
@@ -3439,7 +3421,6 @@ test("share page respects targeted and closed tasks and prepares scanned scenes 
         deadline: "2099-01-01T00:00:00Z",
         closed: false,
         targeted: false,
-        openInvitation: null,
         privateInvitation: {
           id: "priv-scan",
           expiresAt: "2099-01-02T00:00:00Z",
@@ -3459,7 +3440,6 @@ test("share page respects targeted and closed tasks and prepares scanned scenes 
         deadline: null,
         closed: true,
         targeted: false,
-        openInvitation: null,
         privateInvitation: null,
         shareActive: false,
       });
@@ -3471,7 +3451,6 @@ test("share page respects targeted and closed tasks and prepares scanned scenes 
         deadline: null,
         closed: false,
         targeted: true,
-        openInvitation: null,
         privateInvitation: null,
         shareActive: false,
       });
@@ -4052,4 +4031,24 @@ test("release date belongs to the installed WeChat version only", async () => {
   );
   expect(releaseLabel("1.0.0", records)).toBe("");
   expect(releaseLabel("1.1.0", "offline")).toBe("");
+});
+
+test("task page delegates sharing to the private share page instead of native open cards", () => {
+  const taskWxml = readFileSync(
+    new URL(
+      "../apps/miniprogram/miniprogram/pages/task/index.wxml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  expect(taskWxml).not.toContain('open-type="share"');
+  expect(taskWxml).not.toContain("分享设置");
+  const shareWxml = readFileSync(
+    new URL(
+      "../apps/miniprogram/miniprogram/pages/share/index.wxml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  expect(shareWxml).toContain('open-type="share"');
 });

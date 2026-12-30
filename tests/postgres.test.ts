@@ -128,8 +128,8 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       const names = (
         await pool.query("select name from migrations order by name")
       ).rows.map((row: { name: string }) => row.name);
-      expect(names).toHaveLength(33);
-      expect(names.at(-1)).toBe("033.sql");
+      expect(names).toHaveLength(34);
+      expect(names.at(-1)).toBe("034.sql");
       expect(
         (await pool.query("select to_regclass('rosters') is null as dropped"))
           .rows[0].dropped,
@@ -184,17 +184,15 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       ).toEqual([{ feedback: "manual", record: false }]);
       const columns = (
         await pool.query(
-          "select table_name,column_name,is_nullable from information_schema.columns where table_schema=current_schema() and ((table_name='agent_confirmations' and column_name in ('client','grant_id','summary_client')) or (table_name='agent_batches' and column_name in ('client','grant_id')) or (table_name='agent_previews' and column_name in ('client','grant_id')) or (table_name='share_codes' and column_name='invitation')) order by table_name,column_name",
+          "select table_name,column_name,is_nullable from information_schema.columns where table_schema=current_schema() and ((table_name='agent_confirmations' and column_name in ('client','grant_id','summary_client')) or (table_name='agent_batches' and column_name in ('client','grant_id')) or (table_name='agent_previews' and column_name in ('client','grant_id')) or (table_name='share_codes' and column_name in ('invitation','open_invitation'))) order by table_name,column_name",
         )
       ).rows;
-      expect(columns).toHaveLength(8);
+      expect(columns).toHaveLength(7);
       expect(
-        columns.find(
-          (row: { table_name: string; column_name: string }) =>
-            row.table_name === "share_codes" &&
-            row.column_name === "invitation",
+        columns.filter((row: { table_name: string }) =>
+          ["share_codes"].includes(row.table_name),
         ),
-      ).toMatchObject({ is_nullable: "YES" });
+      ).toEqual([]);
       // A fresh empty schema migrates to the same final version.
       await migrate(empty);
       const fresh = (
@@ -204,7 +202,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       await migrate(empty);
       expect(
         (await empty.query("select count(*)::int n from migrations")).rows[0].n,
-      ).toBe(33);
+      ).toBe(34);
     } finally {
       await pool.query("drop schema if exists " + schema + " cascade");
       await pool.query("drop schema if exists " + emptySchema + " cascade");
@@ -308,13 +306,26 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
           )
         ).rows[0].n,
       ).toBe(1);
+      // 034 retires share scenes that referenced open invitations while
+      // preserving the named invitation itself and its acceptance state.
       expect(
         (
           await pool.query(
-            "select invitation from share_codes where scene='scene1'",
+            "select count(*)::int n from share_codes where scene='scene1'",
           )
-        ).rows[0].invitation,
-      ).toBe("i1");
+        ).rows[0].n,
+      ).toBe(0);
+      expect(
+        (await pool.query("select revoked from invitations where id='i1'"))
+          .rows[0].revoked,
+      ).toBe(false);
+      expect(
+        (
+          await pool.query(
+            "select count(*)::int n from information_schema.columns where table_schema=current_schema() and table_name='share_codes' and column_name in ('invitation','open_invitation')",
+          )
+        ).rows[0].n,
+      ).toBe(0);
       expect(
         (
           await pool.query(
@@ -341,7 +352,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       ).toBeInstanceOf(Date);
       expect(
         (await pool.query("select count(*)::int n from migrations")).rows[0].n,
-      ).toBe(33);
+      ).toBe(34);
     } finally {
       await pool.query("drop schema if exists " + schema + " cascade");
       await pool.end();
@@ -351,7 +362,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
 );
 
 test.skipIf(process.env.ARG_TEST_PG !== "1")(
-  "PostgreSQL: upgrade from 026 adds share activation state without changing existing invitations",
+  "PostgreSQL: upgrade from 026 adds share activation state and retires open invitations",
   async () => {
     const schema = "arg_up26_" + randomUUID().replaceAll("-", "");
     const pool = new Pool({ options: "-c search_path=" + schema, max: 2 });
@@ -415,8 +426,9 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
         activated_at: Date | null;
       }>;
       expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({ id: "i1", revoked: false });
+      expect(rows[1]).toMatchObject({ id: "i2", revoked: true });
       for (const row of rows) {
-        expect(row.revoked).toBe(false);
         expect(row.activated_at).toBeInstanceOf(Date);
       }
       expect(
@@ -426,7 +438,7 @@ test.skipIf(process.env.ARG_TEST_PG !== "1")(
       await migrate(pool);
       expect(
         (await pool.query("select count(*)::int n from migrations")).rows[0].n,
-      ).toBe(33);
+      ).toBe(34);
     } finally {
       await pool.query("drop schema if exists " + schema + " cascade");
       await pool.end();

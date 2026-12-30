@@ -22,6 +22,7 @@ export class ApiError extends Error {
     public code: string,
     public status: number,
     options?: ErrorOptions,
+    public issues?: string[],
   ) {
     super(
       {
@@ -92,7 +93,7 @@ export type TaskShareState = {
   deadline: string | null;
   closed: boolean;
   targeted: boolean;
-  openInvitation: { id: string; expiresAt: string } | null;
+  privateInvitation: { id: string; expiresAt: string } | null;
   shareActive: boolean;
 };
 
@@ -156,6 +157,8 @@ export function workbenchApi(token: string) {
             ? "LIMIT_EXCEEDED"
             : (error.code ?? "UNKNOWN"),
         response.status,
+        undefined,
+        error.issues,
       );
     }
     return response.json() as Promise<T>;
@@ -217,11 +220,6 @@ export function workbenchApi(token: string) {
       ),
     taskShare: (task: string) =>
       request<TaskShareState>(`/tasks/${segment(task)}/share`),
-    changeOpenInvitation: (task: string, body: { rotate?: boolean } = {}) =>
-      request<ApiResult<"shareableInvitations">>(
-        `/tasks/${segment(task)}/open-invitation`,
-        body,
-      ),
     stopTaskShare: (task: string) =>
       request<{ ok: boolean; revoked: number }>(
         `/tasks/${segment(task)}/share/stop`,

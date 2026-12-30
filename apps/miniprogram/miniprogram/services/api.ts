@@ -60,7 +60,6 @@ export function resolveShare(client: Client, scene: string) {
     deadline: string | null;
     closed: boolean;
     targeted: boolean;
-    invitation: string | null;
     expiresAt: string;
   }>(client, "GET", resource("/shares", scene));
 }
@@ -158,19 +157,6 @@ export function listShareableInvitations(client: Client, task: string) {
     client,
     "GET",
     resource("/tasks", task) + "/invitations",
-  );
-}
-
-export function createOpenInvitation(
-  client: Client,
-  task: string,
-  rotate = false,
-) {
-  return callApi<ShareableInvitation>(
-    client,
-    "POST",
-    resource("/tasks", task) + "/open-invitation",
-    rotate ? { rotate: true } : {},
   );
 }
 

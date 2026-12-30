@@ -436,22 +436,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tasks/{task}/open-invitation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["openInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tasks/{task}/private-share": {
         parameters: {
             query?: never;
@@ -3099,8 +3083,6 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @default false */
-                    open?: boolean;
-                    /** @default false */
                     rotate?: boolean;
                 };
             };
@@ -3114,57 +3096,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         task: string;
-                        invitation: string | null;
                         scene: string;
                         qrImage: string | null;
                         link: string | null;
-                        expiresAt: string;
-                    };
-                };
-            };
-            /** @description 业务错误 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    openInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @default false */
-                    rotate?: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description 成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        id: string;
-                        task: string;
-                        item: string | null;
-                        actor: string | null;
-                        /** @enum {string} */
-                        role: "reviewer" | "annotator";
-                        restricted: boolean;
                         expiresAt: string;
                     };
                 };
@@ -3253,10 +3187,6 @@ export interface operations {
                         deadline: string | null;
                         closed: boolean;
                         targeted: boolean;
-                        openInvitation: {
-                            id: string;
-                            expiresAt: string;
-                        } | null;
                         privateInvitation: {
                             id: string;
                             expiresAt: string;
@@ -3336,7 +3266,6 @@ export interface operations {
                         deadline: string | null;
                         closed: boolean;
                         targeted: boolean;
-                        invitation: string | null;
                         expiresAt: string;
                     };
                 };

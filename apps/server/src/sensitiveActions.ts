@@ -622,7 +622,7 @@ const decisionBuilder: Builder<Payload> = async (db, actor, payload) => {
     payload.assignment as string,
     input,
   );
-  const { item: c, assignment: a, rows, cut, doc } = prepared;
+  const { item: c, assignment: a, rows, cut } = prepared;
   const title = docTitle(c.question);
   const displays = await decisionDisplays(
     db,

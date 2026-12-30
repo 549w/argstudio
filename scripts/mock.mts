@@ -206,18 +206,8 @@ export function createMock(
     multiple = false,
     dueAccepted = false,
     active = true;
-  let emptyShareOpen = false;
   let taskShareInvitation: string | null = null;
   let taskShareSerial = 0;
-  const emptyShareInvite = {
-    id: "t10-open",
-    task: "t10",
-    item: null,
-    actor: null,
-    role: "annotator" as const,
-    restricted: false,
-    expiresAt: "2099-01-01T00:00:00Z",
-  };
   const declined = new Set<string>();
   const versions = new Map([[document.versionId, document]]);
   const libraryCopies: Array<{
@@ -249,10 +239,7 @@ export function createMock(
   let librarySeq = 0;
   let cloudSeq = 0;
   let taskSeq = 0;
-  const shareScenes = new Map<
-    string,
-    { taskId: string; invitation: string | null }
-  >();
+  const shareScenes = new Map<string, { taskId: string }>();
   const mockProfile: { displayName: string; avatar: string | null } = {
     displayName: "学生",
     avatar: null,
@@ -802,23 +789,26 @@ export function createMock(
       });
       return reply(200, copied);
     }
-    const shareCodeMatch = /^POST \/tasks\/(task-\d+)\/share-code$/.exec(route);
+    const shareCodeMatch = /^POST \/tasks\/([^/]+)\/share-code$/.exec(route);
     if (shareCodeMatch) {
       const taskId = shareCodeMatch[1]!;
       const entry = publishedTasks.find((item) => item.task.id === taskId);
-      if (!entry) return error(403, "FORBIDDEN");
+      if (!entry && !options.manageableTask && taskId !== "t9")
+        return error(403, "FORBIDDEN");
       const body = (await readBody()) as { open?: unknown } | undefined;
-      const open = body?.open === true;
-      const invitation = open ? "share-" + taskId : null;
-      const scene = "scene" + taskId.replace("task-", "");
-      shareScenes.set(scene, { taskId, invitation });
+      if (body?.open === true) return error(400, "INVALID_REQUEST");
+      const scene = "scene" + shareScenes.size + 1;
+      shareScenes.set(scene, { taskId });
       return reply(200, {
         task: taskId,
-        invitation,
         scene,
         qrImage:
           "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-        link: open ? "https://wxaurl.cn/mock-" + taskId : null,
+        link:
+          "https://wxaurl.cn/mock-" +
+          taskId +
+          "?scene=" +
+          encodeURIComponent(scene),
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
@@ -839,7 +829,6 @@ export function createMock(
         closed: false,
         targeted:
           "targeted" in entry.task ? Boolean(entry.task.targeted) : false,
-        invitation: saved.invitation,
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
@@ -857,8 +846,6 @@ export function createMock(
             }
           : null;
       if (!known) return error(403, "FORBIDDEN");
-      if (!taskShareInvitation)
-        taskShareInvitation = "open-" + ++taskShareSerial;
       return reply(200, {
         taskId,
         title: known.title,
@@ -866,11 +853,34 @@ export function createMock(
         deadline: "deadline" in known ? known.deadline : null,
         closed: false,
         targeted: "targeted" in known ? Boolean(known.targeted) : false,
-        openInvitation: {
-          id: taskShareInvitation,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-        shareActive: true,
+        privateInvitation: taskShareInvitation
+          ? {
+              id: taskShareInvitation,
+              expiresAt: "2099-01-01T00:00:00Z",
+            }
+          : null,
+        shareActive: Boolean(taskShareInvitation),
+      });
+    }
+    const sharedPrivateMatch = /^POST \/tasks\/([^/]+)\/private-share$/.exec(
+      route,
+    );
+    if (sharedPrivateMatch) {
+      const taskId = sharedPrivateMatch[1]!;
+      const entry = publishedTasks.find((item) => item.task.id === taskId);
+      if (!entry && !options.manageableTask && taskId !== "t9")
+        return error(403, "FORBIDDEN");
+      const body = (await readBody()) as { rotate?: unknown } | undefined;
+      if (body?.rotate === true || !taskShareInvitation)
+        taskShareInvitation = "private-" + ++taskShareSerial;
+      return reply(200, {
+        id: taskShareInvitation,
+        task: taskId,
+        item: null,
+        actor: null,
+        role: "annotator",
+        restricted: true,
+        expiresAt: "2099-01-01T00:00:00Z",
       });
     }
     const shareStopMatch = /^POST \/tasks\/([^/]+)\/share\/stop$/.exec(route);
@@ -878,27 +888,6 @@ export function createMock(
       const revoked = taskShareInvitation ? 1 : 0;
       taskShareInvitation = null;
       return reply(200, { ok: true, revoked });
-    }
-    const openInvitationMatch = /^POST \/tasks\/([^/]+)\/open-invitation$/.exec(
-      route,
-    );
-    if (openInvitationMatch) {
-      const taskId = openInvitationMatch[1]!;
-      const entry = publishedTasks.find((item) => item.task.id === taskId);
-      if (!entry && !options.manageableTask && taskId !== "t9")
-        return error(403, "FORBIDDEN");
-      const body = (await readBody()) as { rotate?: unknown } | undefined;
-      if (body?.rotate === true || !taskShareInvitation)
-        taskShareInvitation = "open-" + ++taskShareSerial;
-      return reply(200, {
-        id: taskShareInvitation,
-        task: taskId,
-        item: null,
-        actor: null,
-        role: "annotator",
-        restricted: false,
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
     }
     const manageRoute =
       /^POST \/tasks\/([^/]+)\/(managers|roles|annotators|allocations\/balanced|allocations\/batch)$/.exec(
@@ -1207,14 +1196,6 @@ export function createMock(
     }
     if (options.manageableTask && route === "GET /tasks/t9/invitations")
       return reply(200, shareable());
-    if (options.manageableTask && route === "POST /tasks/t9/open-invitation")
-      return reply(200, shareable()[0]);
-    if (route === "GET /tasks/t10/invitations")
-      return reply(200, emptyShareOpen ? [emptyShareInvite] : []);
-    if (route === "POST /tasks/t10/open-invitation") {
-      emptyShareOpen = true;
-      return reply(200, emptyShareInvite);
-    }
     if (route === "GET /tasks/t10/progress") return reply(200, []);
     if (
       options.manageableTask &&
