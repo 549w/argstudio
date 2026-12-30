@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon, Modal, UserName } from "@arg/ui";
+import { Icon, Modal } from "@arg/ui";
 import { ApiError, workbenchApi, type TaskSchedule } from "../../api";
 import type { LocalEntry } from "../../library";
 import {
@@ -14,7 +14,6 @@ import { CloudTaskManagement } from "./CloudTaskManagement";
 import { CloudTeaching, type NewTaskPreset } from "../teaching/CloudTeaching";
 import { DeadlinePicker } from "./DeadlinePicker";
 import { TaskPhaseBar } from "./TaskPhaseBar";
-import { TeamAvatar } from "./TeamAvatar";
 import { localInputValue, validFutureLocal } from "./taskUi";
 import "../../styles/components/TaskPage.css";
 
@@ -33,10 +32,6 @@ type TaskPageProps = {
   onExport: (ids: string[]) => void;
 };
 
-type TaskWithExtras = TaskListItem & {
-  creatorAvatar?: string | null;
-};
-
 export function TaskPage({
   token,
   documents,
@@ -50,6 +45,11 @@ export function TaskPage({
 }: TaskPageProps) {
   const [section, setSection] = useState<Section>("docs");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [displayTitle, setDisplayTitle] = useState(task.title);
+  const [titleEditing, setTitleEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(task.title);
+  const [titleSaving, setTitleSaving] = useState(false);
+  const [titleError, setTitleError] = useState("");
   const [rows, setRows] = useState<TaskProgressItem[]>([]);
   const [participantCount, setParticipantCount] = useState<number | null>(null);
   const [schedule, setSchedule] = useState<TaskSchedule | null>(null);
@@ -63,6 +63,7 @@ export function TaskPage({
   );
   const write = useCloudWrite();
   const requestRef = useRef(0);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const scheduleBusyRef = useRef(false);
   const unauthorizedRef = useRef(onUnauthorized);
   unauthorizedRef.current = onUnauthorized;
@@ -147,7 +148,6 @@ export function TaskPage({
     Boolean(schedule || openRow) &&
     !scheduleBusy &&
     !scheduleLocked;
-  const taskExtras = task as TaskWithExtras;
 
   const tabs = useMemo(
     () => [
@@ -163,6 +163,67 @@ export function TaskPage({
     ],
     [rows.length, participantCount, task.teaching],
   );
+
+  useEffect(() => {
+    setDisplayTitle(task.title);
+    if (!titleEditing) setTitleDraft(task.title);
+  }, [task.title, titleEditing]);
+
+  useEffect(() => {
+    if (titleEditing) titleInputRef.current?.focus();
+  }, [titleEditing]);
+
+  function startTitleEdit() {
+    setTitleDraft(displayTitle);
+    setTitleError("");
+    setTitleEditing(true);
+  }
+
+  function cancelTitleEdit() {
+    if (titleSaving) return;
+    setTitleEditing(false);
+    setTitleDraft(displayTitle);
+    setTitleError("");
+  }
+
+  async function saveTitle() {
+    const next = titleDraft.trim();
+    if (!next) {
+      setTitleError("任务名称不能为空");
+      return;
+    }
+    if (next === displayTitle) {
+      setTitleEditing(false);
+      setTitleError("");
+      return;
+    }
+    if (titleSaving) return;
+    setTitleSaving(true);
+    setTitleError("");
+    try {
+      const result = await workbenchApi(tokenRef.current).renameTask(task.id, {
+        title: next,
+      });
+      setDisplayTitle(result.title);
+      setTitleDraft(result.title);
+      setTitleEditing(false);
+      onChanged();
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        unauthorizedRef.current(failure);
+      } else if (failure instanceof ApiError && failure.status === 403) {
+        setTitleError("当前账号已无权修改这个任务");
+      } else {
+        setTitleError(
+          failure instanceof Error
+            ? failure.message
+            : "任务名称保存失败，请重试",
+        );
+      }
+    } finally {
+      setTitleSaving(false);
+    }
+  }
 
   function selectSection(key: Section) {
     setSection(key);
@@ -292,7 +353,60 @@ export function TaskPage({
       </button>
       <header className="section-heading page-head task-page-head">
         <div className="task-title-row">
-          <h1>{task.title}</h1>
+          {titleEditing ? (
+            <form
+              className="task-title-edit"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveTitle();
+              }}
+            >
+              <input
+                ref={titleInputRef}
+                value={titleDraft}
+                maxLength={240}
+                aria-label="任务名称"
+                disabled={titleSaving}
+                onChange={(event) => setTitleDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    cancelTitleEdit();
+                  }
+                }}
+              />
+              <button
+                type="submit"
+                className="primary btn-sm"
+                disabled={titleSaving}
+              >
+                {titleSaving ? "保存中…" : "保存"}
+              </button>
+              <button
+                type="button"
+                className="quiet btn-sm"
+                disabled={titleSaving}
+                onClick={cancelTitleEdit}
+              >
+                取消
+              </button>
+            </form>
+          ) : (
+            <>
+              <h1>{displayTitle}</h1>
+              {task.canManage ? (
+                <button
+                  type="button"
+                  className="icon-btn task-title-edit-btn"
+                  aria-label="重命名任务"
+                  title="重命名任务"
+                  onClick={startTitleEdit}
+                >
+                  <Icon name="pen-line" size={14} />
+                </button>
+              ) : null}
+            </>
+          )}
           {task.canManage ? (
             <div className="compact-actions">
               <button
@@ -306,17 +420,12 @@ export function TaskPage({
             </div>
           ) : null}
         </div>
+        {titleError ? (
+          <p className="form-error task-title-error" role="alert">
+            {titleError}
+          </p>
+        ) : null}
         <div className="task-basic-info">
-          <span className="task-creator">
-            <TeamAvatar
-              person={{
-                display: task.creator || "创建者",
-                avatar: taskExtras.creatorAvatar,
-              }}
-            />
-            <span className="task-creator-label">创建者</span>
-            <UserName>{task.creator}</UserName>
-          </span>
           <div className="task-deadline">
             <DeadlinePicker
               value={localInputValue(deadline)}

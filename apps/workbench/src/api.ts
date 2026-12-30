@@ -208,6 +208,8 @@ export function workbenchApi(token: string) {
       request<ApiResult<"shareableInvitations">>(
         `/tasks/${segment(task)}/invitations`,
       ),
+    renameTask: (task: string, body: ApiBody<"renameTask">) =>
+      request<ApiResult<"renameTask">>(`/tasks/${segment(task)}/rename`, body),
     taskShareCode: (task: string, body: ApiBody<"taskShareCode"> = {}) =>
       request<ApiResult<"taskShareCode">>(
         `/tasks/${segment(task)}/share-code`,

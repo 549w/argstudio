@@ -759,6 +759,7 @@ pg(
       "mark_notifications_read",
       "record_case_review",
       "rename_document",
+      "rename_task",
       "respond_invitation",
       "set_task_manager",
       "set_task_role",
@@ -2804,7 +2805,7 @@ pg(
 
     // Another independently authorized app is unaffected.
     const bTools = await listedTools(server.url, appB.access);
-    expect(bTools).toHaveLength(42);
+    expect(bTools).toHaveLength(43);
     expect(bTools).toContain("create_document");
     const bCreated = await callTool(
       server.url,
@@ -2853,7 +2854,7 @@ pg(
         })
       ).status,
     ).toBe(400);
-    expect(await listedTools(server.url, appB.access)).toHaveLength(42);
+    expect(await listedTools(server.url, appB.access)).toHaveLength(43);
   },
   90000,
 );
@@ -3652,6 +3653,18 @@ pg(
         targets: [{ actor: "other", duty: "annotator" }],
       },
     });
+    const renamedTeaching = await run(teacherApp.access, "rename_task", {
+      task: teaching.id,
+      title: "MCP 教学流程（已改名）",
+    });
+    expect(renamedTeaching).toMatchObject({
+      ok: true,
+      title: "MCP 教学流程（已改名）",
+    });
+    const renamedInList = (await sessionCall(server.url, "/tasks")).find(
+      (row: { id: string }) => row.id === teaching.id,
+    );
+    expect(renamedInList?.title).toBe("MCP 教学流程（已改名）");
     const teachingInvite = teaching.invitations[0].id as string;
     const accepted = await sessionCall(
       server.url,

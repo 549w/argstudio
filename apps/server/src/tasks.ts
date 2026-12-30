@@ -499,6 +499,19 @@ export const tasks = [
     publishTask(db, user, b),
   ),
   post(
+    "/tasks/:task/rename",
+    "renameTask",
+    z.strictObject({ title }),
+    async ({ db, user, params: p }, b) => {
+      await taskOwner(db, p.task!, user);
+      await db.query("update tasks set title=$2 where id=$1", [
+        p.task,
+        b.title,
+      ]);
+      return { ok: true, title: b.title };
+    },
+  ),
+  post(
     "/tasks/:task/items",
     "addTaskItem",
     material,

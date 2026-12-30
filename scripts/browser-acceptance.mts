@@ -1179,12 +1179,12 @@ async function main() {
     await waitFor("task detail teaching", () => bodyIncludes(cdp!, "练习反馈"));
     assert.ok(await clickButton(cdp, "练习反馈"));
     await waitFor("learning table", () =>
-      cdp!.eval<boolean>(
-        `Boolean(document.querySelector(".learning-table"))`,
-      ),
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
     );
-    await waitFor("learning row", () =>
-      cdp!.eval<boolean>(`(() => {
+    await waitFor(
+      "learning row",
+      () =>
+        cdp!.eval<boolean>(`(() => {
         const table = document.querySelector(".learning-table");
         if (!table) return false;
         return [...table.querySelectorAll("tbody tr")].some(

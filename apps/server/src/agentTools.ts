@@ -443,6 +443,7 @@ const toolsInput = {
   list_pending_invitations: z.strictObject({}),
   get_task_schedule: z.strictObject({ task: id }),
   rename_document: z.strictObject({ library: id, title }),
+  rename_task: z.strictObject({ task: id, title: taskTitle }),
   submit_assignment: z.strictObject({
     assignment: id,
     versionId,
@@ -822,6 +823,14 @@ export const toolSpecs: ToolSpec[] = [
     description:
       "Rename an owned personal cloud document. Source text, annotations and version head remain unchanged.",
     schema: toolsInput.rename_document,
+  },
+  {
+    name: "rename_task",
+    scopes: ["arg:write"],
+    title: "Rename task",
+    description:
+      "Rename a task for a manager without changing participants, documents, schedule or historical records.",
+    schema: toolsInput.rename_task,
   },
   {
     name: "submit_assignment",
@@ -1878,6 +1887,14 @@ const handlers: Record<
       base,
       "renameDocument",
       { copy: input.library },
+      { title: input.title },
+    )) as Record<string, unknown>;
+  },
+  async rename_task(base, input: { task: string; title: string }) {
+    return (await writeDomain(
+      base,
+      "renameTask",
+      { task: input.task },
       { title: input.title },
     )) as Record<string, unknown>;
   },

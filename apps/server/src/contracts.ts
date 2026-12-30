@@ -603,6 +603,7 @@ const responses: Record<string, unknown> = {
     expiresAt: str,
   }),
   renameDocument: shape({ ok: bool, title: str }),
+  renameTask: shape({ ok: bool, title: str }),
   resolveShare: shape({
     task: str,
     title: str,

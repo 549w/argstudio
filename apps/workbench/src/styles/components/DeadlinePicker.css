@@ -152,13 +152,13 @@
   font-weight: 650;
 }
 .calendar .grid button.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--accent-soft-strong);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
   font-weight: 650;
 }
 .calendar .grid button.active:hover {
-  background: var(--accent-hover);
+  background: #dedede;
 }
 .calendar-time {
   display: flex;
@@ -176,13 +176,14 @@
   color: var(--text-2);
   font-size: 12px;
 }
-.calendar-time select {
+.calendar-time .arg-select {
+  width: 64px;
+  flex: 0 0 64px;
+}
+.calendar-time .arg-select-trigger {
   height: 30px;
   padding: 0 24px 0 8px;
-  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  color: var(--text);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }

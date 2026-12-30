@@ -55,12 +55,43 @@
   cursor: pointer;
 }
 .task-page .invite-button:hover {
-  background: #eae2f7;
-  border-color: #cbbbe8;
+  background: #e4e4e4;
+  border-color: #c6c6c6;
 }
 .task-page .invite-button:focus-visible {
-  outline: 2px solid rgba(118, 82, 189, 0.22);
+  outline: 2px solid var(--accent-ring);
   outline-offset: 1px;
+}
+.task-page .task-title-edit {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.task-page .task-title-edit input {
+  width: min(420px, 60vw);
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 650;
+}
+.task-page .task-title-edit-btn {
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
+}
+.task-page .task-title-edit-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.task-page .task-title-error {
+  margin: 6px 0 0;
 }
 .task-page .task-more {
   position: relative;
@@ -116,24 +147,6 @@
   margin-top: 8px;
   color: var(--text-2);
   font-size: 12.5px;
-}
-.task-page .task-creator {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.task-page .task-creator .team-avatar {
-  width: 24px;
-  height: 24px;
-  font-size: 10px;
-}
-.task-page .task-creator-label {
-  color: var(--text-3);
-}
-.task-page .task-creator .user-name {
-  font-size: 13px;
-  font-weight: 650;
 }
 .task-page .task-deadline {
   display: inline-flex;

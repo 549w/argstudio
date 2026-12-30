@@ -704,6 +704,90 @@ it("navigates to a page with one task deadline and separates member controls", a
   expect(container.textContent).not.toContain("刷新参与者");
 });
 
+it("renames a managed task inline without leaving the task detail page", async () => {
+  const task = {
+    id: "rename-task",
+    title: "论证练习",
+    created: true,
+    canManage: true,
+    teaching: false,
+    workflow: false,
+    creator: "老师",
+    creatorId: "teacher",
+    participating: false,
+  };
+  const schedule = {
+    taskId: task.id,
+    deadline: null,
+    submissionClosed: false,
+    expired: false,
+    open: true,
+    epoch: 0,
+    capabilities: {
+      isCreator: true,
+      manage: true,
+      manageManagers: true,
+      invite: true,
+      addDocuments: true,
+      allocate: true,
+      manageReviewers: true,
+      manageSchedule: true,
+      manageSubmissions: true,
+      removeParticipants: true,
+      review: false,
+    },
+  };
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+    Response.json(
+      String(url).endsWith("/progress")
+        ? []
+        : String(url).endsWith("/schedule")
+          ? schedule
+          : String(url).endsWith("/rename") && init?.method === "POST"
+            ? { ok: true, title: JSON.parse(String(init.body)).title }
+            : [],
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  let refreshed = 0;
+  const { container } = render(
+    <TaskPage
+      token="test"
+      tasks={[task as any]}
+      task={task as any}
+      onClose={() => undefined}
+      onUnauthorized={() => undefined}
+      onChanged={() => {
+        refreshed += 1;
+      }}
+      onNewTask={() => undefined}
+      onExport={() => undefined}
+    />,
+  );
+  await waitFor(() =>
+    expect(container.querySelector("h1")?.textContent).toBe("论证练习"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "重命名任务" }));
+  const input = screen.getByRole("textbox", { name: "任务名称" });
+  fireEvent.change(input, { target: { value: "  新任务名  " } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() =>
+    expect(container.querySelector("h1")?.textContent).toBe("新任务名"),
+  );
+  expect(refreshed).toBe(1);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/tasks/rename-task/rename",
+    expect.objectContaining({ method: "POST" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "重命名任务" }));
+  const again = screen.getByRole("textbox", { name: "任务名称" });
+  fireEvent.change(again, { target: { value: "取消的修改" } });
+  fireEvent.keyDown(again, { key: "Escape" });
+  await waitFor(() =>
+    expect(container.querySelector("h1")?.textContent).toBe("新任务名"),
+  );
+});
+
 it("keeps a failed notification available for retry and respects later navigation", async () => {
   const item = {
     id: "n1",

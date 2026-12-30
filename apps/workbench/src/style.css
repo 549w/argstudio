@@ -2318,9 +2318,9 @@
 }
 
 .element-row .row-multi-toggle.selected {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  border-color: var(--accent-border);
+  background: var(--accent-soft-strong);
+  color: var(--accent);
 }
 
 .element-row .row-main {
@@ -2995,8 +2995,8 @@
 }
 
 .version-tag.tag-current {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .version-tag.tag-submitted {

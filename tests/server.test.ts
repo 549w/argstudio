@@ -9111,3 +9111,68 @@ pg(
     );
   },
 );
+
+pg(
+  "task rename is limited to managers and preserves task records",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const task = await call("/tasks", "teacher", {
+      title: "旧任务名称",
+      materials: [{ from: { document: sample } }],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    await call(
+      "/invitations/" + task.invitations[0].id + "/accept",
+      "other",
+      {},
+    );
+    await call(
+      "/tasks/" + task.id + "/rename",
+      "other",
+      {
+        title: "越权改名",
+      },
+      403,
+    );
+    await call(
+      "/tasks/" + task.id + "/rename",
+      "demo-student",
+      {
+        title: "无关用户",
+      },
+      403,
+    );
+    await call(
+      "/tasks/" + task.id + "/rename",
+      "teacher",
+      { title: "   " },
+      400,
+    );
+    await call("/tasks/" + task.id + "/managers", "teacher", {
+      actor: "other",
+      enabled: true,
+    });
+    expect(
+      await call("/tasks/" + task.id + "/rename", "other", {
+        title: "  新任务名称  ",
+      }),
+    ).toEqual({ ok: true, title: "新任务名称" });
+    const tasks = await call("/tasks", "teacher");
+    expect(tasks.find((row: { id: string }) => row.id === task.id)?.title).toBe(
+      "新任务名称",
+    );
+    await call("/tasks/" + task.id + "/managers", "teacher", {
+      actor: "other",
+      enabled: false,
+    });
+    await call(
+      "/tasks/" + task.id + "/rename",
+      "other",
+      {
+        title: "撤销后改名",
+      },
+      403,
+    );
+  },
+);
