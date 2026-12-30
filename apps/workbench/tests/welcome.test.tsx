@@ -124,13 +124,40 @@ it("shows recent documents, user-relevant todo tasks and opens their next step",
   expect(container.textContent).toContain("继续标注");
 });
 
-it("offers copyable real client configurations and reports MCP service status", async () => {
+it("offers copyable real client configurations and reports layered MCP status", async () => {
   const fetched: string[] = [];
+  const origin = window.location.origin;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       fetched.push(url);
-      return Response.json({ resource: "http://localhost/mcp" });
+      if (url === "/api/me/connections")
+        return Response.json([
+          {
+            id: "conn-1",
+            clientName: "Claude Code",
+            scopes: ["arg:read"],
+            createdAt: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      if (url === origin + "/.well-known/oauth-protected-resource")
+        return Response.json({
+          resource: origin + "/mcp",
+          authorization_servers: [origin],
+          scopes_supported: ["arg:read", "arg:write"],
+          bearer_methods_supported: ["header"],
+        });
+      if (url === origin + "/mcp" && init?.method === "POST")
+        return new Response(JSON.stringify({ error: "unauthorized" }), {
+          status: 401,
+          headers: {
+            "WWW-Authenticate":
+              'Bearer resource_metadata="' +
+              origin +
+              '/.well-known/oauth-protected-resource"',
+          },
+        });
+      throw new Error("Unexpected request " + url);
     }),
   );
   const writeText = vi.fn(async (text: string) => {
@@ -147,21 +174,66 @@ it("offers copyable real client configurations and reports MCP service status", 
       onManageConnections={() => undefined}
     />,
   );
-  expect(container.textContent).toContain("/mcp");
-  expect(container.textContent).toContain(
-    "claude mcp add --transport http arg",
+  await waitFor(() =>
+    expect(container.textContent).toContain(
+      "claude mcp add --transport http arg",
+    ),
   );
+  expect(container.textContent).toContain(origin + "/mcp");
+  expect(container.textContent).not.toContain("<ARG 域名>");
   fireEvent.click(screen.getByRole("tab", { name: "Cursor" }));
   expect(container.textContent).toContain('"mcpServers"');
   expect(container.textContent).toContain('"url"');
   fireEvent.click(screen.getByRole("tab", { name: "VS Code" }));
   expect(container.textContent).toContain('"servers"');
   expect(container.textContent).toContain('"type": "http"');
+  fireEvent.click(screen.getByRole("tab", { name: "Qoder" }));
+  expect(container.textContent).toContain("~/.qoder/settings.json");
   await waitFor(() =>
-    expect(container.textContent).toContain("ARG MCP 服务可用"),
+    expect(container.textContent).toContain("OAuth 保护资源元数据可访问"),
   );
-  expect(fetched[0]).toContain("/.well-known/oauth-protected-resource");
+  await waitFor(() =>
+    expect(container.textContent).toContain("MCP 端点已响应标准 OAuth 挑战"),
+  );
+  await waitFor(() =>
+    expect(container.textContent).toContain("已有 1 个已授权应用"),
+  );
+  expect(container.textContent).toContain("尚未复制配置");
+  expect(
+    fetched.filter((url) => url.startsWith(origin + "/mcp")).length,
+  ).toBeGreaterThanOrEqual(1);
+  fireEvent.click(screen.getByRole("tab", { name: "VS Code" }));
   fireEvent.click(screen.getByRole("button", { name: "复制配置" }));
   await waitFor(() => expect(writeText).toHaveBeenCalled());
   expect(String(writeText.mock.calls[0]?.[0])).toContain('"type": "http"');
+  await waitFor(() => expect(container.textContent).toContain("配置已复制"));
+});
+
+it("uses the real desktop API origin for the MCP endpoint", async () => {
+  const previous = window.argDesktop;
+  window.argDesktop = {
+    readLibrary: async () => null,
+    writeLibrary: async () => undefined,
+    apiBase: async () => "https://studio.example.org/api",
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 503 })),
+  );
+  try {
+    const { container } = render(
+      <McpGuide
+        token="session"
+        onClose={() => undefined}
+        onManageConnections={() => undefined}
+      />,
+    );
+    await waitFor(() =>
+      expect(container.textContent).toContain("https://studio.example.org/mcp"),
+    );
+    expect(container.textContent).not.toContain("<ARG 域名>");
+  } finally {
+    if (previous) window.argDesktop = previous;
+    else delete window.argDesktop;
+  }
 });

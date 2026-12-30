@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("argDesktop", {
     ipcRenderer.invoke("arg:pending-delete", owner, scope),
   clearPendingRecords: (owner, windowId) =>
     ipcRenderer.invoke("arg:pending-clear", owner, windowId),
+  apiBase: () => ipcRenderer.invoke("arg:api-base"),
   readSession: () => ipcRenderer.invoke("arg:read-session"),
   writeSession: (token) => ipcRenderer.invoke("arg:write-session", token),
   clearSession: () => ipcRenderer.invoke("arg:clear-session"),

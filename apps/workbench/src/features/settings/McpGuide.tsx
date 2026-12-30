@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon, Modal } from "@arg/ui";
+import { workbenchApi } from "../../api";
 
 type ClientId =
   | "claude-code"
@@ -20,23 +21,12 @@ type ClientGuide = {
   note?: string;
 };
 
-function serverEndpoint() {
-  const raw = import.meta.env.VITE_ARG_API_BASE_URL as string | undefined;
-  let origin = "";
-  if (raw && /^https?:\/\//.test(raw)) {
-    try {
-      origin = new URL(raw).origin;
-    } catch {
-      origin = "";
-    }
-  }
-  if (!origin && /^https?:$/.test(window.location.protocol)) {
-    origin = window.location.origin;
-  }
-  return origin
-    ? `${origin.replace(/\/+$/, "")}/mcp`
-    : "https://<ARG 域名>/mcp";
-}
+type EndpointState =
+  | { state: "resolving" }
+  | { state: "ready"; origin: string; endpoint: string }
+  | { state: "unavailable"; reason: string };
+
+type Probe = { state: "checking" | "ok" | "error"; detail: string };
 
 function guidesFor(endpoint: string): ClientGuide[] {
   const json = JSON.stringify(
@@ -93,10 +83,11 @@ function guidesFor(endpoint: string): ClientGuide[] {
     {
       id: "qoder",
       name: "Qoder",
-      summary: "在 MCP 设置中添加远程 HTTP 服务器并填写地址。",
-      format: "command",
-      build: () => endpoint,
-      note: "保存后按 Qoder 提示在浏览器完成微信授权。",
+      summary: "在 MCP 设置的“我的服务”中添加远程 HTTP 服务器。",
+      format: "json",
+      file: "~/.qoder/settings.json（mcpServers 字段）",
+      build: () => json,
+      note: "Qoder 会自动识别 Streamable HTTP；保存后按提示在浏览器完成微信授权。",
     },
     {
       id: "generic",
@@ -110,7 +101,52 @@ function guidesFor(endpoint: string): ClientGuide[] {
   ];
 }
 
+async function copyText(text: string) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  const copied = document.execCommand("copy");
+  area.remove();
+  if (!copied) throw new Error("copy unavailable");
+}
+
+async function resolveEndpoint(): Promise<EndpointState> {
+  let origin = "";
+  try {
+    const base = await window.argDesktop?.apiBase?.();
+    if (base && /^https?:\/\//.test(base)) origin = new URL(base).origin;
+  } catch {
+    origin = "";
+  }
+  if (!origin) {
+    const raw = import.meta.env.VITE_ARG_API_BASE_URL as string | undefined;
+    if (raw && /^https?:\/\//.test(raw)) origin = new URL(raw).origin;
+  }
+  if (!origin && /^https?:$/.test(window.location.protocol))
+    origin = window.location.origin;
+  if (!origin)
+    return {
+      state: "unavailable",
+      reason:
+        "当前环境无法确定 ARG 服务地址。请从已部署的 Web 地址打开，或确认桌面端已连接服务。",
+    };
+  return {
+    state: "ready",
+    origin,
+    endpoint: origin.replace(/\/+$/, "") + "/mcp",
+  };
+}
+
 export function McpGuide({
+  token,
   onClose,
   onManageConnections,
 }: {
@@ -118,54 +154,171 @@ export function McpGuide({
   onClose: () => void;
   onManageConnections: () => void;
 }): ReactNode {
-  const endpoint = serverEndpoint();
-  const guides = guidesFor(endpoint);
+  const [endpointState, setEndpointState] = useState<EndpointState>({
+    state: "resolving",
+  });
+  const [metadata, setMetadata] = useState<Probe>({
+    state: "checking",
+    detail: "",
+  });
+  const [protocol, setProtocol] = useState<Probe>({
+    state: "checking",
+    detail: "",
+  });
+  const [connections, setConnections] = useState<number | null>(null);
   const [selected, setSelected] = useState<ClientId>("claude-code");
   const [copied, setCopied] = useState("");
-  const [check, setCheck] = useState<
-    { state: "checking" } | { state: "ok" } | { state: "unavailable" }
-  >({ state: "checking" });
+  const [configCopied, setConfigCopied] = useState(false);
+  const endpoint =
+    endpointState.state === "ready" ? endpointState.endpoint : "";
+  const guides = guidesFor(endpoint);
   const current = guides.find((guide) => guide.id === selected) ?? guides[0]!;
 
   useEffect(() => {
     let cancelled = false;
-    const raw =
-      (import.meta.env.VITE_ARG_API_BASE_URL as string | undefined) || "";
-    const absolute = /^https?:\/\//.test(raw);
-    const prefix = absolute ? new URL(raw).origin : "";
-    fetch(prefix + "/.well-known/oauth-protected-resource", {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("unavailable");
-        const data = (await response.json()) as Record<string, unknown>;
-        if (!cancelled)
-          setCheck(
-            typeof data.resource === "string"
-              ? { state: "ok" }
-              : { state: "unavailable" },
-          );
-      })
-      .catch(() => {
-        if (!cancelled) setCheck({ state: "unavailable" });
-      });
+    void resolveEndpoint().then((resolved) => {
+      if (!cancelled) setEndpointState(resolved);
+    });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void workbenchApi(token)
+      .connectedApps()
+      .then((rows) => {
+        if (!cancelled) setConnections(rows.length);
+      })
+      .catch(() => {
+        if (!cancelled) setConnections(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (endpointState.state !== "ready") return;
+    let cancelled = false;
+    const { origin, endpoint: mcpEndpoint } = endpointState;
+    setMetadata({ state: "checking", detail: "" });
+    setProtocol({ state: "checking", detail: "" });
+    const metadataCheck = async () => {
+      try {
+        const response = await fetch(
+          origin + "/.well-known/oauth-protected-resource",
+          { cache: "no-store", signal: AbortSignal.timeout(8000) },
+        );
+        if (!response.ok) throw new Error("unavailable");
+        const data = (await response.json()) as Record<string, unknown>;
+        const valid =
+          typeof data.resource === "string" &&
+          Array.isArray(data.authorization_servers) &&
+          data.authorization_servers.length > 0;
+        if (!cancelled)
+          setMetadata(
+            valid
+              ? {
+                  state: "ok",
+                  detail: "OAuth 保护资源元数据可访问",
+                }
+              : { state: "error", detail: "元数据缺少必要字段" },
+          );
+      } catch {
+        if (!cancelled)
+          setMetadata({
+            state: "error",
+            detail: "无法访问 OAuth 保护资源元数据，请确认服务已部署",
+          });
+      }
+    };
+    const protocolCheck = async () => {
+      try {
+        const response = await fetch(mcpEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": "server/discover",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: "arg-guide-probe",
+            method: "server/discover",
+            params: {
+              _meta: {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {},
+              },
+            },
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        });
+        const challenge = response.headers.get("www-authenticate") ?? "";
+        if (
+          response.status === 401 &&
+          challenge.includes('resource_metadata="' + origin)
+        ) {
+          if (!cancelled)
+            setProtocol({
+              state: "ok",
+              detail: "MCP 端点已响应标准 OAuth 挑战（尚未代表账号授权）",
+            });
+          return;
+        }
+        if (response.ok) {
+          const data = (await response.json().catch(() => null)) as {
+            jsonrpc?: string;
+          } | null;
+          if (!cancelled)
+            setProtocol(
+              data?.jsonrpc === "2.0"
+                ? { state: "ok", detail: "MCP 协议端点已返回 JSON-RPC 响应" }
+                : { state: "error", detail: "MCP 端点返回了非协议响应" },
+            );
+          return;
+        }
+        if (!cancelled)
+          setProtocol({
+            state: "error",
+            detail: "MCP 端点返回 HTTP " + response.status,
+          });
+      } catch {
+        if (!cancelled)
+          setProtocol({
+            state: "error",
+            detail: "无法连接 MCP 端点，请确认服务已开放 /mcp",
+          });
+      }
+    };
+    void Promise.all([metadataCheck(), protocolCheck()]);
+    return () => {
+      cancelled = true;
+    };
+  }, [endpointState]);
+
   async function copy(id: string, text: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       setCopied(id);
+      if (id !== "endpoint") setConfigCopied(true);
       window.setTimeout(() => setCopied(""), 1800);
     } catch {
       setCopied("");
     }
   }
 
-  const content = current.build(endpoint);
+  const content = endpoint ? current.build(endpoint) : "";
+  const pi = (probe: Probe) =>
+    probe.state === "ok"
+      ? "ok"
+      : probe.state === "checking"
+        ? "checking"
+        : "error";
 
   return (
     <Modal className="dialog-mid mcp-guide" label="接入 MCP" onClose={onClose}>
@@ -182,68 +335,109 @@ export function McpGuide({
         </button>
       </header>
       <div className="mcp-guide-body">
-        <div className="mcp-guide-status" role="status">
-          <span
-            className={
-              check.state === "ok"
-                ? "mcp-status-dot ok"
-                : check.state === "checking"
-                  ? "mcp-status-dot checking"
-                  : "mcp-status-dot unavailable"
-            }
-            aria-hidden="true"
-          />
-          {check.state === "ok"
-            ? "ARG MCP 服务可用"
-            : check.state === "checking"
-              ? "正在检查 MCP 服务…"
-              : "当前地址未确认可用，请确认已部署并开放 /mcp"}
-        </div>
-        <div className="mcp-endpoint">
-          <code>{endpoint}</code>
-          <button
-            type="button"
-            className="quiet btn-sm"
-            onClick={() => void copy("endpoint", endpoint)}
-          >
-            {copied === "endpoint" ? "已复制" : "复制地址"}
-          </button>
-        </div>
-        <div className="mcp-clients" role="tablist" aria-label="选择客户端">
-          {guides.map((guide) => (
-            <button
-              key={guide.id}
-              type="button"
-              role="tab"
-              aria-selected={guide.id === selected}
-              className={guide.id === selected ? "active" : undefined}
-              onClick={() => setSelected(guide.id)}
-            >
-              {guide.name}
-            </button>
-          ))}
-        </div>
-        <p className="muted small">{current.summary}</p>
-        {current.file ? (
-          <p className="muted small">
-            配置文件：<code>{current.file}</code>
-          </p>
-        ) : null}
-        <pre className="mcp-config" aria-label={`${current.name} 配置`}>
-          <code>{content}</code>
-        </pre>
-        <div className="dialog-actions">
-          <span className="detail-actions-spacer" />
-          <button
-            type="button"
-            className="primary btn-sm"
-            onClick={() => void copy(current.id, content)}
-          >
-            {copied === current.id ? "已复制" : "复制配置"}
-          </button>
-        </div>
-        {current.note ? (
-          <p className="muted small mcp-note">{current.note}</p>
+        {endpointState.state === "ready" ? (
+          <>
+            <div className="mcp-endpoint">
+              <code>{endpoint}</code>
+              <button
+                type="button"
+                className="quiet btn-sm"
+                onClick={() => void copy("endpoint", endpoint)}
+              >
+                {copied === "endpoint" ? "已复制" : "复制地址"}
+              </button>
+            </div>
+            <ul className="mcp-checks" aria-label="接入检查">
+              <li data-state={pi(metadata)}>
+                <span className="mcp-check-label">服务端可达</span>
+                <span className="mcp-check-detail">
+                  {metadata.state === "checking"
+                    ? "正在检查…"
+                    : metadata.detail}
+                </span>
+              </li>
+              <li data-state={pi(protocol)}>
+                <span className="mcp-check-label">MCP 协议端点</span>
+                <span className="mcp-check-detail">
+                  {protocol.state === "checking"
+                    ? "正在检查…"
+                    : protocol.detail}
+                </span>
+              </li>
+              <li data-state={configCopied ? "ok" : "checking"}>
+                <span className="mcp-check-label">客户端配置</span>
+                <span className="mcp-check-detail">
+                  {configCopied
+                    ? "配置已复制，请在客户端中确认连接；尚未检测到客户端已连接"
+                    : "尚未复制配置，选择客户端后复制到对应设置"}
+                </span>
+              </li>
+              <li data-state={connections ? "ok" : "checking"}>
+                <span className="mcp-check-label">账号授权</span>
+                <span className="mcp-check-detail">
+                  {connections === null
+                    ? "暂时无法读取已连接应用，可在“管理已连接的应用”查看"
+                    : connections > 0
+                      ? `已有 ${connections} 个已授权应用，可随时撤销`
+                      : "尚未授权应用；请在客户端连接时于浏览器完成微信授权"}
+                </span>
+              </li>
+              <li data-state="checking">
+                <span className="mcp-check-label">工具列表与调用</span>
+                <span className="mcp-check-detail">
+                  需授权后在客户端中查看工具并试调用
+                  get_account，本页不伪造客户端结果
+                </span>
+              </li>
+            </ul>
+          </>
+        ) : endpointState.state === "resolving" ? (
+          <p className="muted small">正在确定 ARG 服务地址…</p>
+        ) : (
+          <div className="mcp-guide-status" role="status">
+            <span className="mcp-status-dot unavailable" aria-hidden="true" />
+            {endpointState.reason}
+          </div>
+        )}
+        {endpointState.state === "ready" ? (
+          <>
+            <div className="mcp-clients" role="tablist" aria-label="选择客户端">
+              {guides.map((guide) => (
+                <button
+                  key={guide.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={guide.id === selected}
+                  className={guide.id === selected ? "active" : undefined}
+                  onClick={() => setSelected(guide.id)}
+                >
+                  {guide.name}
+                </button>
+              ))}
+            </div>
+            <p className="muted small">{current.summary}</p>
+            {current.file ? (
+              <p className="muted small">
+                配置文件：<code>{current.file}</code>
+              </p>
+            ) : null}
+            <pre className="mcp-config" aria-label={`${current.name} 配置`}>
+              <code>{content}</code>
+            </pre>
+            <div className="dialog-actions">
+              <span className="detail-actions-spacer" />
+              <button
+                type="button"
+                className="primary btn-sm"
+                onClick={() => void copy(current.id, content)}
+              >
+                {copied === current.id ? "已复制" : "复制配置"}
+              </button>
+            </div>
+            {current.note ? (
+              <p className="muted small mcp-note">{current.note}</p>
+            ) : null}
+          </>
         ) : null}
         <div className="mcp-guide-footer">
           <span className="muted small">

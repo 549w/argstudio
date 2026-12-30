@@ -324,6 +324,23 @@ function sessionPath(event) {
   return join(app.getPath("userData"), "session.bin");
 }
 
+ipcMain.handle("arg:api-base", async (event) => {
+  if (!fromRenderer(event)) throw new Error("Invalid desktop request");
+  const raw = process.env.ARG_DESKTOP_API_BASE;
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (
+      url.protocol === "http:" &&
+      !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+    )
+      return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+});
 ipcMain.handle("arg:read-session", async (event) => {
   const path = sessionPath(event);
   try {

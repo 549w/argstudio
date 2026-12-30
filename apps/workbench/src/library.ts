@@ -77,6 +77,7 @@ export type PendingWrite = {
 };
 
 export type DesktopHost = {
+  apiBase?: () => Promise<string | null>;
   readLibrary(owner: string): Promise<string | null>;
   writeLibrary(owner: string, content: string): Promise<void>;
   readPending?: (owner: string) => Promise<string | null>;

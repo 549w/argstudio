@@ -910,3 +910,37 @@ button.wechat-login:disabled {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.mcp-checks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.mcp-checks li {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 6px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.mcp-checks li[data-state="ok"] .mcp-check-label {
+  color: var(--success);
+}
+.mcp-checks li[data-state="error"] .mcp-check-label {
+  color: var(--danger);
+}
+.mcp-check-label {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.mcp-check-detail {
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
