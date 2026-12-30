@@ -20,7 +20,9 @@ pnpm check
 | 目录 | 职责 |
 |---|---|
 | apps/server | NestJS 业务服务 |
-| apps/workbench | Vue 网页与桌面共用工作台 |
+| apps/workbench | React 网页与桌面共用工作台 |
+| packages/ui | 共享基础界面组件（图标、品牌字形、头像、用户名、模态框与焦点管理） |
+| packages/workbench-ui | 可复用的业务展示组件与静态论证图表现层 |
 | apps/desktop | Electron 宿主与本机能力 |
 | apps/miniprogram | 微信小程序 |
 | packages/contracts | 跨端接口、文书结构与交换格式 |

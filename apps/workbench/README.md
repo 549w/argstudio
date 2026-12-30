@@ -4,7 +4,17 @@
 
 [第三轮验收记录](final-acceptance.md)记录回归命令、真实服务走查和外部依赖。
 
-本工作台与 [Electron 桌面端](../desktop/README.md)共用 Vue 3、TypeScript、Vite、AntV X6 和 elkjs。日常启动使用 Node.js 24.14 及以上的 24 系列或 26 系列和 pnpm 12.4.2。
+本工作台与 [Electron 桌面端](../desktop/README.md)共用 React 19、TypeScript、Vite、AntV X6 和 elkjs（Electron 直接加载 `apps/workbench/dist` 的同一套构建结果）。日常启动使用 Node.js 24.14 及以上的 24 系列或 26 系列和 pnpm 12.4.2。
+
+## React 工作台结构
+
+- `src/app/`：工作台壳层与页面编排（路由同步、工具栏、保存/冲突/锁提示、快捷键、桌面菜单命令、登录/引导/体验壳层与对话框编排）。
+- `src/state/`：框架无关的外部 store（`workbenchStore.ts` 保留自动保存、离线暂存、回执核对、版本冲突、Web Locks 编辑锁、多窗口与教学录制状态机；React 通过 `WorkbenchContext` 的 `useSyncExternalStore` 订阅）。根目录 `src/*.ts` 保留可独立复用的纯业务模块（API、持久化、路由、进度视图模型、文件导出、图示、选区与文档文本等）。
+- `src/features/`：`documents`（DocumentEditor 拆分为 SourceReader、命题/关系列表、诊断/元数据/规范面板、选区/修订/命令 hooks、ArgumentCanvas X6 生命周期、版本历史与导出）、`tasks`（TasksPage、TaskPage、任务/分配/参与/邀请、日期时间选择器）、`review`（双栏裁定工作区、比对、阶段反馈）、`teaching`、`notifications`、`library`、`settings`。
+- `src/style.css` 根变量与 `src/styles/redesign.css` 统一定义黑白灰 + 靛蓝主操作 + 紫色用户名 + 语义色；组件样式在 `src/styles/components/*.css`。
+- 共享展示包：`packages/ui`（`Icon`、`BrandMark`/`BrandWordmark`、`Avatar`/`UserName`、`Modal`/`useModalFocus`）与 `packages/workbench-ui`（`Sidebar`、`TaskCard`、`TaskProgress`、`DocumentProgress`、`DocumentReader`、`AnnotatedText`、`PropositionList`、`RelationList`、`ArgumentDiagram` 静态 SVG 表现层、`TeachingFeedback`）。这些组件只由 props 与回调驱动，不访问后端或全局会话状态，可用于后续 Remotion 宣传片与独立展示。
+- 组件画廊：开发或构建后访问 `gallery.html`（`pnpm --filter @arg/workbench dev` 后打开 `http://127.0.0.1:5173/gallery.html`，构建产物为 `dist/gallery.html`）。使用固定样例数据，无需登录、不请求后端。
+- 本轮按设计草案适配 A 线契约 0.20.0：`src/api.ts` 提供任务级时间/提交（`taskSchedule`/`changeTaskSchedule`）、分享（`taskShare`/`changeOpenInvitation`/`stopTaskShare`）、最近合作人员（`collaborators`）、批量分配（`batchAllocations`）、通知全部已读（`readAllNotifications`）、导出历史（`listExports`）的适配方法，契约同步后替换为生成类型。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -73,11 +83,11 @@ pnpm test apps/workbench/tests/cloud-writes.test.js
 
 ## 底层与修改入口
 
-- [DocumentEditor.vue](src/DocumentEditor.vue) 维护三栏交互，[论证引擎](../../packages/annotation-engine/src/index.ts)维护 Unicode 坐标、关系诊断和删除规则。引擎的 [回归测试](../../tests/annotation-engine.test.ts)使用纯数据。
-- [ArgumentCanvas.vue](src/ArgumentCanvas.vue) 和 [diagram.ts](src/diagram.ts) 是 X6 图元、位置、排版与导出的入口。画布渲染从文书推导。
-- [style.css](src/style.css) 的根变量控制主题颜色、边线、间距和圆角。三栏分隔线与画布节点布局独立。
-- [api.ts](src/api.ts) 使用公共契约类型，[useWorkbench.ts](src/useWorkbench.ts) 管理标签、操作历史、本机保存和请求补偿，[WorkflowLab.vue](src/WorkflowLab.vue) 承载本机科研和教学设置演练。
-- [samples.ts](src/samples.ts) 管理内置示例目录、契约校验、冻结原始样例与独立只读视图；[App.vue](src/App.vue) 渲染示例区域、只读提示和复制入口。
+- [DocumentEditor.tsx](src/features/documents/DocumentEditor.tsx) 及 [editor/](src/features/documents/editor/) 维护三栏交互，[论证引擎](../../packages/annotation-engine/src/index.ts)维护 Unicode 坐标、关系诊断和删除规则。引擎的 [回归测试](../../tests/annotation-engine.test.ts)使用纯数据。
+- [ArgumentCanvas.tsx](src/features/documents/ArgumentCanvas.tsx) 是 X6 图元、交互、缩放平移与导出的入口；图形与布局模型在 [packages/workbench-ui/src/model/diagram.ts](../../packages/workbench-ui/src/model/diagram.ts)（app 内 `src/diagram.ts` 兼容 re-export），静态展示见 `ArgumentDiagram`。
+- [style.css](src/style.css) 与 [redesign.css](src/styles/redesign.css) 的根变量控制主题颜色、边线、间距和圆角。三栏分隔线与画布节点布局独立。
+- [api.ts](src/api.ts) 使用公共契约类型与 0.20.0 适配方法，[state/workbenchStore.ts](src/state/workbenchStore.ts) 管理保存、离线暂存、冲突、多窗口与请求补偿，[App.tsx](src/app/App.tsx) 编排路由、页面与对话框。
+- [samples.ts](src/samples.ts) 管理内置示例目录、契约校验、冻结原始样例与独立只读视图；[TrialShell.tsx](src/app/TrialShell.tsx) 与 [LibraryPage.tsx](src/features/library/LibraryPage.tsx) 渲染体验区域、只读提示和复制入口。
 - 劳务案 JSON 移到 [共享契约样例](../../packages/contracts/examples/labor.json)，工作台、Mock 和契约测试共用这一份。没有修改 OpenAPI 或文书 Schema。
 
 ## 本地验收记录
