@@ -290,3 +290,259 @@ it("falls back to per-item read requests when batch read-all is unavailable", as
   expect(second.classList.contains("unread")).toBe(true);
   await within(container).findByText("任务乙");
 });
+
+async function waitForNotice(container: HTMLElement) {
+  let button: HTMLElement | null = null;
+  await waitFor(() => {
+    button = container.querySelector(".notice-item");
+    expect(button).not.toBeNull();
+  });
+  return button as HTMLButtonElement;
+}
+
+function navigationPage(
+  overrides: Partial<Parameters<typeof NotificationsPage>[0]> = {},
+) {
+  const openedAssignments: any[] = [];
+  const openedTasks: any[] = [];
+  let goTasks = 0;
+  const messages: string[] = [];
+  const props: Parameters<typeof NotificationsPage>[0] = {
+    token: "session",
+    tasks: [],
+    assignments: [],
+    onOpenAssignment: (assignment) => openedAssignments.push(assignment),
+    onOpenManagedTask: (task) => openedTasks.push(task),
+    onGoTasks: () => {
+      goTasks += 1;
+    },
+    onRefreshTasks: async () => undefined,
+    onAuthorizedError: noop,
+    onNoticeMessage: (text) => messages.push(text),
+    ...overrides,
+  };
+  return {
+    render: (fetchMock: any) => {
+      vi.stubGlobal("fetch", fetchMock);
+      return render(<NotificationsPage {...props} />);
+    },
+    openedAssignments,
+    openedTasks,
+    messages,
+    goTasks: () => goTasks,
+  };
+}
+
+function noticeFetch(options: {
+  notice: Record<string, unknown>;
+  assignments?: Record<string, unknown>[];
+  tasks?: Record<string, unknown>[];
+  pendingInvitations?: Record<string, unknown>[];
+}) {
+  return vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (url === "/api/me/confirmations") return response([]);
+    if (url === "/api/notifications" && method === "GET")
+      return response([options.notice]);
+    if (url === `/api/notifications/${options.notice.id}`)
+      return response(options.notice);
+    if (url.endsWith("/read") && method === "POST")
+      return response({ ok: true });
+    if (url === "/api/assignments" && method === "GET")
+      return response(options.assignments ?? []);
+    if (url === "/api/tasks" && method === "GET")
+      return response(options.tasks ?? []);
+    if (url === "/api/invitations" && method === "GET")
+      return response(options.pendingInvitations ?? []);
+    throw new Error(`Unexpected request ${method} ${url}`);
+  });
+}
+
+const nowIso = () => new Date().toISOString();
+
+it("opens the reviewer's ready assignment for an aggregated review-ready notice", async () => {
+  const notice = {
+    id: "n-review",
+    kind: "review-ready",
+    taskId: "t1",
+    taskTitle: "民事裁判说理研究",
+    assignmentId: null,
+    read: false,
+    count: 2,
+    initiator: null,
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    target: { type: "task", id: "t1" },
+  };
+  const assignment = {
+    id: "copy-review",
+    taskId: "t1",
+    role: "reviewer",
+    closed: false,
+    finalized: false,
+    reviewReady: true,
+    submittedVersionId: null,
+  };
+  const page = navigationPage();
+  const { container } = page.render(
+    noticeFetch({
+      notice,
+      assignments: [
+        {
+          id: "copy-other",
+          taskId: "t2",
+          role: "annotator",
+          closed: false,
+          finalized: false,
+          submittedVersionId: null,
+        },
+        assignment,
+      ],
+      tasks: [{ id: "t1", title: "民事裁判说理研究", canManage: false }],
+    }),
+  );
+  const button = await waitForNotice(container);
+  fireEvent.click(button);
+  await waitFor(() => expect(page.openedAssignments).toHaveLength(1));
+  expect(page.openedAssignments[0]).toMatchObject({ id: "copy-review" });
+  expect(page.goTasks()).toBe(0);
+});
+
+it("opens the unsubmitted annotator copy for an aggregated assignment notice", async () => {
+  const notice = {
+    id: "n-assign",
+    kind: "assigned",
+    taskId: "t1",
+    taskTitle: "劳务任务",
+    assignmentId: null,
+    read: false,
+    count: 2,
+    initiator: { id: "u1", displayName: "林老师", avatar: null },
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    target: { type: "task", id: "t1" },
+  };
+  const page = navigationPage();
+  const { container } = page.render(
+    noticeFetch({
+      notice,
+      assignments: [
+        {
+          id: "copy-done",
+          taskId: "t1",
+          role: "annotator",
+          closed: false,
+          finalized: false,
+          submittedVersionId: "v1",
+        },
+        {
+          id: "copy-open",
+          taskId: "t1",
+          role: "annotator",
+          closed: false,
+          finalized: false,
+          submittedVersionId: null,
+        },
+      ],
+      tasks: [{ id: "t1", title: "劳务任务", canManage: false }],
+    }),
+  );
+  const button = await waitForNotice(container);
+  fireEvent.click(button);
+  await waitFor(() => expect(page.openedAssignments).toHaveLength(1));
+  expect(page.openedAssignments[0]).toMatchObject({ id: "copy-open" });
+  expect(page.goTasks()).toBe(0);
+});
+
+it("opens the managed task detail when a manager has no assignment for the notice", async () => {
+  const notice = {
+    id: "n-task",
+    kind: "closed",
+    taskId: "t1",
+    taskTitle: "教学任务",
+    assignmentId: null,
+    read: true,
+    count: 1,
+    initiator: null,
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    target: { type: "task", id: "t1" },
+  };
+  const page = navigationPage();
+  const { container } = page.render(
+    noticeFetch({
+      notice,
+      assignments: [],
+      tasks: [{ id: "t1", title: "教学任务", canManage: true, teaching: true }],
+    }),
+  );
+  const button = await waitForNotice(container);
+  fireEvent.click(button);
+  await waitFor(() => expect(page.openedTasks).toHaveLength(1));
+  expect(page.openedTasks[0]).toMatchObject({ id: "t1" });
+  expect(page.goTasks()).toBe(0);
+});
+
+it("keeps invitation context for pending invites and reports expired ones", async () => {
+  const pendingNotice = {
+    id: "n-invited",
+    kind: "invited",
+    taskId: "t1",
+    taskTitle: "劳务任务",
+    assignmentId: null,
+    invitationId: "inv-1",
+    read: false,
+    count: 1,
+    initiator: { id: "u1", displayName: "林老师", avatar: null },
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    target: { type: "invitation", id: "inv-1" },
+  };
+  const pending = navigationPage();
+  const { container, unmount } = pending.render(
+    noticeFetch({
+      notice: pendingNotice,
+      pendingInvitations: [{ id: "inv-1", title: "劳务任务" }],
+    }),
+  );
+  fireEvent.click(await waitForNotice(container));
+  await waitFor(() => expect(pending.goTasks()).toBe(1));
+  expect(pending.messages[0]).toContain("接受邀请");
+  unmount();
+  cleanup();
+
+  const expiredNotice = { ...pendingNotice, id: "n-invited-2" };
+  const expired = navigationPage();
+  const second = expired.render(noticeFetch({ notice: expiredNotice }));
+  fireEvent.click(await waitForNotice(second.container));
+  await waitFor(() => expect(expired.goTasks()).toBe(1));
+  expect(expired.messages[0]).toContain("已失效");
+});
+
+it("reports stale assignment targets instead of silently opening the task list", async () => {
+  const notice = {
+    id: "n-stale",
+    kind: "assigned",
+    taskId: "t1",
+    taskTitle: "劳务任务",
+    assignmentId: "gone-copy",
+    read: false,
+    count: 1,
+    initiator: null,
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    target: { type: "assignment", id: "gone-copy" },
+  };
+  const page = navigationPage();
+  const { container } = page.render(
+    noticeFetch({
+      notice,
+      assignments: [],
+      tasks: [{ id: "t1", title: "劳务任务", canManage: false }],
+    }),
+  );
+  fireEvent.click(await waitForNotice(container));
+  await waitFor(() => expect(page.goTasks()).toBe(1));
+  expect(page.openedAssignments).toHaveLength(0);
+  expect(page.messages[0]).toContain("不可访问");
+});

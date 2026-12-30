@@ -2429,6 +2429,7 @@ export function App() {
                     onGoTasks={goTasks}
                     onRefreshTasks={() => workbench.refreshTasks()}
                     onAuthorizedError={workbench.reportCloudError}
+                    onNoticeMessage={(text) => showNotice(text)}
                   />
                 ) : (
                   <p className="empty-message">微信登录后查看通知。</p>

@@ -33,7 +33,63 @@ type NotificationsPageProps = {
   onGoTasks: () => void;
   onRefreshTasks: () => Promise<void>;
   onAuthorizedError: (failure: unknown) => void;
+  onNoticeMessage?: (text: string) => void;
 };
+
+function preferredTaskAssignment(
+  kind: string,
+  rows: Assignment[],
+): Assignment | undefined {
+  switch (kind) {
+    case "review-ready":
+      return (
+        rows.find(
+          (item) =>
+            item.role === "reviewer" &&
+            !item.finalized &&
+            (item.reviewReady ?? !item.closed),
+        ) ??
+        rows.find((item) => item.role === "reviewer" && !item.finalized) ??
+        rows.find((item) => item.role === "reviewer")
+      );
+    case "assigned":
+    case "due":
+      return (
+        rows.find(
+          (item) =>
+            item.role === "annotator" &&
+            !item.closed &&
+            !item.submittedVersionId,
+        ) ?? rows.find((item) => item.role === "annotator")
+      );
+    case "aligned":
+      return (
+        rows.find(
+          (item) =>
+            item.role === "annotator" &&
+            !item.finalized &&
+            !item.submittedVersionId,
+        ) ??
+        rows.find((item) => item.role === "annotator" && !item.finalized) ??
+        rows.find((item) => item.role === "annotator")
+      );
+    case "finalized":
+    case "released":
+    case "review":
+    case "submitted":
+      return (
+        rows.find((item) => item.role === "annotator") ??
+        rows.find((item) => item.role === "reviewer")
+      );
+    default:
+      return (
+        rows.find(
+          (item) =>
+            !item.finalized && (item.reviewReady || !item.submittedVersionId),
+        ) ?? rows[0]
+      );
+  }
+}
 
 function dayStart(date: Date) {
   return new Date(
@@ -158,6 +214,7 @@ export function NotificationsPage({
   onGoTasks,
   onRefreshTasks,
   onAuthorizedError,
+  onNoticeMessage,
 }: NotificationsPageProps) {
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -168,6 +225,8 @@ export function NotificationsPage({
   const requestRef = useRef(0);
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+  const assignmentsRef = useRef(assignments);
+  assignmentsRef.current = assignments;
 
   useEffect(() => {
     let cancelled = false;
@@ -260,17 +319,59 @@ export function NotificationsPage({
         await onRefreshTasks();
       }
       if (request !== requestRef.current) return;
-      const assignment = assignments.find(
-        (item) => item.id === notice.assignmentId,
+      const [freshAssignments, freshTasks, pendingInvites] = await Promise.all([
+        api.list().catch(() => null),
+        api.tasks().catch(() => null),
+        api.pendingInvitations().catch(() => []),
+      ]);
+      if (request !== requestRef.current) return;
+      const mine = freshAssignments ? freshAssignments : assignmentsRef.current;
+      const fresh = freshTasks ? freshTasks : tasksRef.current;
+      const target = notice.target;
+      const task = fresh.find((item) => item.id === notice.taskId);
+      const taskAssignments = mine.filter(
+        (item) => item.taskId === notice.taskId,
       );
+      if (notice.kind === "invited" && pendingInvites.length) {
+        const inviteId =
+          target?.type === "invitation" ? target.id : notice.invitationId;
+        const pending = inviteId
+          ? pendingInvites.find((item) => item.id === inviteId)
+          : undefined;
+        if (pending) {
+          onNoticeMessage?.("请先在「我的任务」中接受邀请，再进入任务。");
+          onGoTasks();
+          return;
+        }
+      }
+      if (target?.type === "assignment") {
+        const assignment = mine.find((item) => item.id === target.id);
+        if (assignment) {
+          onOpenAssignment(assignment);
+          return;
+        }
+      }
+      const assignment =
+        (notice.kind === "invited" || notice.kind === "accepted"
+          ? undefined
+          : taskAssignments.find((item) => item.id === notice.assignmentId)) ??
+        (target?.type === "invitation"
+          ? undefined
+          : preferredTaskAssignment(notice.kind, taskAssignments));
       if (assignment) {
         onOpenAssignment(assignment);
         return;
       }
-      const task = tasksRef.current.find((item) => item.id === notice.taskId);
       if (task?.canManage) {
         onOpenManagedTask(task);
-      } else onGoTasks();
+        return;
+      }
+      if (notice.kind === "invited") {
+        onNoticeMessage?.("该邀请已失效或被撤回。");
+      } else if (notice.taskId && notice.taskId !== "0") {
+        onNoticeMessage?.("该通知对应的任务内容已不可访问或分派已撤回。");
+      }
+      onGoTasks();
     } catch (failure) {
       if (request !== requestRef.current) return;
       if (
