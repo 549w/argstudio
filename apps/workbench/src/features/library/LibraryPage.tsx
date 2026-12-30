@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { notationVersionLabel } from "@arg/annotation-engine";
 import { Icon } from "@arg/ui";
 import { originSummary } from "../../cloudDocuments";
@@ -77,6 +78,7 @@ type LibraryPageProps = {
   onToggleAllVisible: () => void;
   onClearSelected: () => void;
   onOpenDoc: (entry: LocalEntry) => void;
+  onRename: (entry: LocalEntry, title: string) => Promise<void>;
   onOpenRowMenu: (event: React.MouseEvent, entry: LocalEntry) => void;
   onCloseRowMenu: () => void;
   onOpenBatchMetadata: () => void;
@@ -107,6 +109,7 @@ export function LibraryPage({
   onToggleAllVisible,
   onClearSelected,
   onOpenDoc,
+  onRename,
   onOpenRowMenu,
   onCloseRowMenu,
   onOpenBatchMetadata,
@@ -124,13 +127,74 @@ export function LibraryPage({
   const rowMenuEntry = rowMenu
     ? documents.find(({ id }) => id === rowMenu.id)
     : undefined;
+  const [renamingId, setRenamingId] = useState("");
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!renamingId) return;
+    const input = renameInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [renamingId]);
+
+  function startRename(entry: LocalEntry) {
+    if (entry.sample) return;
+    setRenamingId(entry.id);
+    setRenameDraft(entry.title);
+    setRenameError("");
+  }
+
+  function cancelRename() {
+    if (renameBusy) return;
+    setRenamingId("");
+    setRenameDraft("");
+    setRenameError("");
+  }
+
+  async function commitRename(entry: LocalEntry) {
+    if (renameBusy) return;
+    const title = renameDraft.trim();
+    if (!title) {
+      setRenameError("文书名称不能为空");
+      return;
+    }
+    if (title === entry.title) {
+      cancelRename();
+      return;
+    }
+    if (
+      documents.some(
+        (item) => item.id !== entry.id && item.title.trim() === title,
+      )
+    ) {
+      setRenameError("已有同名文书");
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError("");
+    try {
+      await onRename(entry, title);
+      setRenamingId("");
+      setRenameDraft("");
+    } catch (failure) {
+      setRenameError(
+        failure instanceof Error ? failure.message : "重命名失败，请重试",
+      );
+    } finally {
+      setRenameBusy(false);
+    }
+  }
 
   function rowMenuStyle(): React.CSSProperties {
     if (!rowMenu) return {};
     const width = 168;
     return {
       left: `${Math.min(Math.max(8, rowMenu.x), Math.max(8, window.innerWidth - width - 8))}px`,
-      top: `${Math.min(Math.max(8, rowMenu.y), Math.max(8, window.innerHeight - 280))}px`,
+      top: `${Math.min(Math.max(8, rowMenu.y), Math.max(8, window.innerHeight - 330))}px`,
       width: `${width}px`,
     };
   }
@@ -160,28 +224,65 @@ export function LibraryPage({
         <span className="resource-icon">
           <Icon name="file-text" size={16} />
         </span>
-        <button
-          type="button"
-          className="resource-title"
-          onClick={() =>
-            selectMode ? onToggleDocSelection(entry.id) : onOpenDoc(entry)
-          }
-        >
-          <strong>{entry.title}</strong>
-          <small className="doc-meta">
-            <span>更新于 {formatStamp(entry.updated)}</span>
-            <span>{entry.document.annotations.length} 命题</span>
-            <span>{entry.document.relations.length} 关系</span>
-            <span>
-              规范 {notationVersionLabel(entry.document.notation.version)}
-            </span>
-          </small>
-          {originTextPresent(entry) ? (
-            <small className="doc-origin">
-              <OriginText entry={entry} cloudTasks={cloudTasks} />
+        {renamingId === entry.id ? (
+          <div className="resource-title rename-inline">
+            <input
+              ref={renameInputRef}
+              className="rename-input"
+              value={renameDraft}
+              aria-label="重命名文书"
+              aria-invalid={Boolean(renameError)}
+              maxLength={200}
+              disabled={renameBusy}
+              onChange={(event) => {
+                setRenameDraft(event.target.value);
+                setRenameError("");
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void commitRename(entry);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelRename();
+                }
+              }}
+            />
+            {renameError ? (
+              <small className="form-error rename-error" role="alert">
+                {renameError}
+              </small>
+            ) : (
+              <small className="muted rename-hint">Enter 确认 · Esc 取消</small>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="resource-title"
+            onClick={() =>
+              selectMode ? onToggleDocSelection(entry.id) : onOpenDoc(entry)
+            }
+          >
+            <strong>{entry.title}</strong>
+            <small className="doc-meta">
+              <span>更新于 {formatStamp(entry.updated)}</span>
+              <span>{entry.document.annotations.length} 命题</span>
+              <span>{entry.document.relations.length} 关系</span>
+              <span>
+                规范 {notationVersionLabel(entry.document.notation.version)}
+              </span>
             </small>
-          ) : null}
-        </button>
+            {originTextPresent(entry) ? (
+              <small className="doc-origin">
+                <OriginText entry={entry} cloudTasks={cloudTasks} />
+              </small>
+            ) : null}
+          </button>
+        )}
         {!selectMode ? (
           <div className="row-actions">
             <button
@@ -411,6 +512,18 @@ export function LibraryPage({
           >
             <Icon name="download" size={15} className="menu-icon" />
             <span className="menu-text">导出…</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => {
+              onCloseRowMenu();
+              startRename(rowMenuEntry);
+            }}
+          >
+            <Icon name="pen-line" size={15} className="menu-icon" />
+            <span className="menu-text">重命名</span>
           </button>
           <button
             type="button"

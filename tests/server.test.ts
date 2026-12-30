@@ -9018,3 +9018,48 @@ pg(
     );
   },
 );
+
+pg(
+  "document rename updates title metadata without changing content or versions",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const created = await call("/documents", "teacher", {
+      document: sample,
+    });
+    const renamed = await call(
+      "/documents/" + created.documentId + "/rename",
+      "teacher",
+      { title: "  劳务案重命名  " },
+    );
+    expect(renamed).toEqual({ ok: true, title: "劳务案重命名" });
+    const read = await call("/documents/" + created.documentId, "teacher");
+    expect(read.document.versionId).toBe(created.versionId);
+    expect(read.document.source).toEqual(created.source);
+    expect(read.document.annotations).toEqual(created.annotations);
+    expect(read.document.relations).toEqual(created.relations);
+    expect(read.document.metadata.title).toBe("劳务案重命名");
+    expect(read.history).toHaveLength(1);
+    expect(await call("/documents", "teacher")).toMatchObject([
+      { id: created.documentId, metadata: { title: "劳务案重命名" } },
+    ]);
+    await call(
+      "/documents/" + created.documentId + "/rename",
+      "other",
+      { title: "越权" },
+      403,
+    );
+    await call(
+      "/documents/" + created.documentId + "/rename",
+      "teacher",
+      { title: "   " },
+      400,
+    );
+    await call(
+      "/documents/missing/rename",
+      "teacher",
+      { title: "不存在" },
+      403,
+    );
+  },
+);

@@ -1760,6 +1760,45 @@ export function createWorkbenchStore() {
     });
   }
 
+  async function rename(entry: LocalEntry, title: string) {
+    const nextTitle = title.trim();
+    if (!entry.cloud || entry.assignment || entry.sample)
+      throw new Error("该文书暂不支持重命名");
+    if (!token.value) throw new Error("请先微信登录");
+    try {
+      const result = await assignmentApi(token.value).renameDocument(
+        entry.cloud.id,
+        { title: nextTitle },
+      );
+      entry.title = result.title;
+      entry.document = {
+        ...entry.document,
+        metadata: { ...entry.document.metadata, title: result.title },
+      };
+      entry.cloud = {
+        ...entry.cloud,
+        metadata: { ...entry.cloud.metadata, title: result.title },
+      };
+      if (entry.pendingSave)
+        entry.pendingSave = {
+          ...entry.pendingSave,
+          document: {
+            ...entry.pendingSave.document,
+            metadata: {
+              ...entry.pendingSave.document.metadata,
+              title: result.title,
+            },
+          },
+        };
+      notice.value = `已重命名为《${result.title}》`;
+      return result.title;
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401)
+        expireSession();
+      throw failure;
+    }
+  }
+
   function duplicate(
     entry: LocalEntry,
     options: CopyOptions = {},
@@ -2388,6 +2427,7 @@ export function createWorkbenchStore() {
     retryEdit,
     createDocument,
     duplicate,
+    rename,
     copyVersion,
     openSample,
     resetTrial,

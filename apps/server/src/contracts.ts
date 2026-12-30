@@ -602,6 +602,7 @@ const responses: Record<string, unknown> = {
     link: nullable,
     expiresAt: str,
   }),
+  renameDocument: shape({ ok: bool, title: str }),
   resolveShare: shape({
     task: str,
     title: str,

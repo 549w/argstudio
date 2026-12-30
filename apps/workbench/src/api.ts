@@ -430,6 +430,11 @@ export function workbenchApi(token: string) {
         `/documents/${segment(id)}/versions`,
         body,
       ),
+    renameDocument: (id: string, body: ApiBody<"renameDocument">) =>
+      request<ApiResult<"renameDocument">>(
+        `/documents/${segment(id)}/rename`,
+        body,
+      ),
     copyDocument: (id: string, body: ApiBody<"copyDocument">) =>
       request<ApiResult<"copyDocument">>(
         `/documents/${segment(id)}/copy`,

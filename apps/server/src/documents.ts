@@ -266,6 +266,25 @@ export const documents = [
     },
   ),
   post(
+    "/documents/:copy/rename",
+    "renameDocument",
+    z.strictObject({ title }),
+    async ({ db, user, params: p }, b) => {
+      const l = await library(db, user, p.copy!, true);
+      const doc = await revision(db, l.id, l.head);
+      const next = {
+        ...doc,
+        metadata: { ...doc.metadata, title: b.title },
+      };
+      validate(next);
+      await db.query(
+        "update revisions set body=$3::jsonb where copy=$1 and id=$2",
+        [l.id, l.head, JSON.stringify(next)],
+      );
+      return { ok: true, title: b.title };
+    },
+  ),
+  post(
     "/documents/:copy/copy",
     "copyDocument",
     z.strictObject({

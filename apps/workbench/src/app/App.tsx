@@ -2371,6 +2371,9 @@ export function App() {
                   onToggleAllVisible={toggleAllVisible}
                   onClearSelected={() => setSelectedDocs([])}
                   onOpenDoc={openDoc}
+                  onRename={async (entry, title) => {
+                    await workbench.rename(entry, title);
+                  }}
                   onOpenRowMenu={openRowMenu}
                   onCloseRowMenu={() => setRowMenu(null)}
                   onOpenBatchMetadata={openBatchMetadata}
