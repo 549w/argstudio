@@ -301,3 +301,82 @@ it("keeps full text mode, scroll and selection when setting the reasoning span",
   ).not.toBeNull();
   expect(notices).toEqual(["已更新理由范围", "已更新理由范围"]);
 });
+
+it("renders the revised reasoning once after applying a revision in reason view", async () => {
+  const { container, edits } = mountEditor(documentWith());
+  expect(container.querySelector(".reasoning-block")?.textContent).toBe(
+    "理由丙丁",
+  );
+
+  fireEvent.click(buttonByText("修订原文")!);
+  const editable = container.querySelector(
+    ".source-editable",
+  ) as HTMLDivElement;
+  expect(editable.textContent).toBe("理由丙丁");
+  editable.textContent = "理由丙X丁";
+  fireEvent.input(editable);
+  fireEvent.click(buttonByText("应用修订")!);
+  await waitFor(() => expect(edits).toHaveLength(1));
+
+  expect(edits[0]!.doc.source.text).toBe("前文甲乙理由丙X丁后文戊己");
+  expect(edits[0]!.doc.source.reasoningSpan).toEqual([4, 9]);
+  expect(edits[0]!.doc.annotations).toEqual([
+    { id: "p1", span: [6, 9], label: "SF" },
+  ]);
+  const paper = container.querySelector(".document-paper")!;
+  expect(paper.textContent).toBe("测试文书理由丙X丁");
+  expect(container.querySelector(".reasoning-block")?.textContent).toBe(
+    "理由丙X丁",
+  );
+  expect(
+    container.querySelector(".reasoning-block [data-marks='[\"p1\"]']")
+      ?.textContent,
+  ).toBe("丙X丁");
+});
+
+it("renders revised prefix and suffix once after a full text revision", async () => {
+  const { container, edits } = mountEditor(documentWith());
+  fireEvent.click(screen.getByRole("tab", { name: "全文" }));
+  fireEvent.click(buttonByText("修订原文")!);
+
+  const prefix = container.querySelector(
+    ".source-context-editable[data-from='0']",
+  ) as HTMLDivElement;
+  const suffix = container.querySelector(
+    ".source-context-editable[data-from='8']",
+  ) as HTMLDivElement;
+  prefix.textContent = "前文甲乙丙";
+  fireEvent.input(prefix);
+  suffix.textContent = "后文戊己庚";
+  fireEvent.input(suffix);
+  fireEvent.click(buttonByText("应用修订")!);
+  await waitFor(() => expect(edits).toHaveLength(1));
+
+  expect(edits[0]!.doc.source.text).toBe("前文甲乙丙理由丙丁后文戊己庚");
+  expect(edits[0]!.doc.source.reasoningSpan).toEqual([5, 9]);
+  expect(
+    container.querySelector(".source-context[data-from='0']")?.textContent,
+  ).toBe("前文甲乙丙");
+  expect(
+    container.querySelector(".source-context[data-from='9']")?.textContent,
+  ).toBe("后文戊己庚");
+  expect(container.querySelector(".reasoning-block")?.textContent).toBe(
+    "理由丙丁",
+  );
+});
+
+it("does not keep stale editable text after cancelling a revision", async () => {
+  const { container, edits } = mountEditor(documentWith());
+  fireEvent.click(buttonByText("修订原文")!);
+  const editable = container.querySelector(
+    ".source-editable",
+  ) as HTMLDivElement;
+  editable.textContent = "理由丙丁改";
+  fireEvent.input(editable);
+  fireEvent.click(buttonByText("取消")!);
+  fireEvent.click(buttonByText("放弃修改")!);
+  expect(edits).toHaveLength(0);
+  expect(container.querySelector(".reasoning-block")?.textContent).toBe(
+    "理由丙丁",
+  );
+});

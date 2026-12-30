@@ -204,6 +204,7 @@ export function SourceReader({
           <>
             {editing ? (
               <div
+                key="prefix-editing"
                 ref={prefixElRef}
                 className="source-context source-context-editable"
                 contentEditable="plaintext-only"
@@ -219,6 +220,7 @@ export function SourceReader({
               />
             ) : (
               <div
+                key="prefix-reading"
                 className="source-context"
                 data-from={0}
                 aria-label="理由前原文"
@@ -239,6 +241,7 @@ export function SourceReader({
         ) : null}
         {editing ? (
           <div
+            key="reasoning-editing"
             ref={editingElRef}
             className="source-text source-editable reasoning-block"
             contentEditable="plaintext-only"
@@ -254,6 +257,7 @@ export function SourceReader({
           />
         ) : (
           <div
+            key="reasoning-reading"
             ref={readingRef}
             className="source-text reasoning-block"
             tabIndex={0}
@@ -297,6 +301,7 @@ export function SourceReader({
             ) : null}
             {editing ? (
               <div
+                key="suffix-editing"
                 ref={suffixElRef}
                 className="source-context source-context-editable"
                 contentEditable="plaintext-only"
@@ -312,6 +317,7 @@ export function SourceReader({
               />
             ) : (
               <div
+                key="suffix-reading"
                 className="source-context"
                 data-from={reasoningSpan[1]}
                 aria-label="理由后原文"
