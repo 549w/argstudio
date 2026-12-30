@@ -79,6 +79,15 @@ const answerDoc = makeDoc("甲乙丙丁戊己", "answer-1", [
   { id: "a2", span: [2, 4], label: "SM" },
 ]);
 
+const historicalEarly = makeDoc("甲乙丙", "hist-1", [
+  { id: "w1", span: [0, 2], label: "SF" },
+  { id: "w2", span: [2, 3], label: "SM" },
+]);
+const historicalLate = makeDoc("甲乙丙丁戊己", "hist-2", [
+  { id: "w1", span: [0, 2], label: "SF" },
+  { id: "w2", span: [2, 4], label: "SM" },
+]);
+
 function gradeReport(review?: string) {
   return {
     method: "rules",
@@ -501,11 +510,24 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
     }
     if (url === "/api/items/item-1/replay/copy-1")
       return response({
-        events: [],
+        events: [
+          {
+            seq: 1,
+            atMs: 1767225600000,
+            action: { kind: "checkpoint", version: "hist-1", changes: {} },
+          },
+          {
+            seq: 2,
+            atMs: 1767225660000,
+            action: { kind: "checkpoint", version: "hist-2", changes: {} },
+          },
+        ],
         gaps: [],
         paused: [],
-        versions: [],
+        versions: [historicalEarly, historicalLate],
       });
+    if (url === "/api/items/item-1/replay/copy-2")
+      return response({ events: [], gaps: [], paused: [], versions: [] });
     return response([]);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -649,16 +671,96 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
     requests.some((item) => item.url === "/api/items/item-1/release"),
   ).toBe(true);
 
-  // Replay tab loads the real replay endpoint; empty data is reported honestly.
+  // Replay drives the real workspace with historical saved versions.
   fireEvent.click(
     [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "回放",
     )!,
   );
   await waitFor(() =>
-    expect(container.textContent).toContain("此练习尚无可播放的编辑事件"),
+    expect(container.querySelector(".stub-title")?.textContent).toContain(
+      "版本回放",
+    ),
   );
-  // History tab distinguishes current and historical evaluations.
+  expect(container.querySelector(".replay-badge")?.textContent).toBe("回放中");
+  expect(container.querySelector(".stub-text")?.textContent).toBe("甲乙丙");
+  expect(container.textContent).toContain("1 / 2");
+  expect(container.textContent).toContain("本版本变化的对象");
+  // Stepping forward updates the main workspace to the next historical version.
+  fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+  await waitFor(() =>
+    expect(container.querySelector(".stub-text")?.textContent).toBe(
+      "甲乙丙丁戊己",
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      (container.querySelector(".editor-stub") as HTMLElement).dataset.focus,
+    ).toBe("w2"),
+  );
+  expect(container.textContent).toContain("2 / 2");
+  // Clicking a changed object locates it in the historical workspace.
+  fireEvent.click(
+    [...container.querySelectorAll(".replay-changes button")].find((button) =>
+      button.textContent?.includes("P2"),
+    )!,
+  );
+  await waitFor(() =>
+    expect(
+      (container.querySelector(".editor-stub") as HTMLElement).dataset.focus,
+    ).toBe("w2"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+  await waitFor(() =>
+    expect(container.querySelector(".stub-text")?.textContent).toBe("甲乙丙"),
+  );
+  expect(container.textContent).toContain("1 / 2");
+  // Exiting replay restores the original review workspace.
+  fireEvent.click(screen.getAllByRole("button", { name: "退出回放" })[0]!);
+  await waitFor(() =>
+    expect(container.querySelector(".stub-title")?.textContent).toContain(
+      "小陈",
+    ),
+  );
+  expect(container.querySelector(".stub-text")?.textContent).toBe(
+    "甲乙丙丁戊己",
+  );
+  expect(container.querySelector(".replay-badge")).toBeNull();
+  // Switching students stops replay and never leaks the previous replay state.
+  fireEvent.click(
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "回放",
+    )!,
+  );
+  await waitFor(() =>
+    expect(container.querySelector(".replay-badge")).not.toBeNull(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "播放" }));
+  fireEvent.click(screen.getByRole("button", { name: /下一位/ }));
+  await waitFor(() =>
+    expect(container.querySelector(".stub-title")?.textContent).toContain(
+      "小何",
+    ),
+  );
+  expect(container.querySelector(".replay-badge")).toBeNull();
+  fireEvent.click(
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "回放",
+    )!,
+  );
+  await waitFor(() =>
+    expect(container.textContent).toContain("此练习尚无可播放的版本记录"),
+  );
+  expect(
+    container.querySelector(".stub-title")?.textContent ?? "",
+  ).not.toContain("版本回放");
+  // Return to the first student and verify history distinguishes evaluations.
+  fireEvent.click(screen.getByRole("button", { name: /上一位/ }));
+  await waitFor(() =>
+    expect(container.querySelector(".stub-title")?.textContent).toContain(
+      "小陈",
+    ),
+  );
   fireEvent.click(
     [...container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "历史",

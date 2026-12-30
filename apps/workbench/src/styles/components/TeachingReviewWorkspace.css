@@ -172,3 +172,58 @@
     max-height: none;
   }
 }
+
+/* Replay controls drive the real workspace with a historical document. */
+.replay-toolbar {
+  gap: 8px;
+  background: #f4f4f4;
+}
+.replay-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.replay-toolbar-copy {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.replay-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.replay-panel-head h3 {
+  margin: 0;
+}
+.replay-controls {
+  align-items: center;
+}
+.replay-changes {
+  display: grid;
+  gap: 6px;
+}
+.replay-changes .compact-actions {
+  align-items: center;
+}
+.replay-changes .link-action {
+  width: auto;
+  text-align: left;
+  white-space: normal;
+}
+@media (max-width: 980px) {
+  .replay-toolbar {
+    padding: 8px;
+  }
+}

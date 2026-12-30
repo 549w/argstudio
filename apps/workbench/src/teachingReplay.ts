@@ -10,6 +10,8 @@ export type ReplayEvent = {
   description: string;
   fragments: string[];
   document?: ArgumentDocument;
+  changedIds: string[];
+  versionId?: string;
 };
 export type Replay = {
   events: ReplayEvent[];
@@ -17,6 +19,54 @@ export type Replay = {
   missing?: string;
   paused?: { from: number; to: number }[];
 };
+
+function changedElementIds(
+  previous: ArgumentDocument | undefined,
+  current: ArgumentDocument,
+) {
+  if (!previous)
+    return [...current.annotations, ...current.relations].map(
+      (item) => item.id,
+    );
+  const changed: string[] = [];
+  const oldAnnotations = new Map(
+    previous.annotations.map((item) => [item.id, item]),
+  );
+  for (const item of current.annotations) {
+    const old = oldAnnotations.get(item.id);
+    oldAnnotations.delete(item.id);
+    if (
+      !old ||
+      old.label !== item.label ||
+      old.span[0] !== item.span[0] ||
+      old.span[1] !== item.span[1]
+    )
+      changed.push(item.id);
+  }
+  const oldRelations = new Map(
+    previous.relations.map((item) => [item.id, item]),
+  );
+  for (const item of current.relations) {
+    const old = oldRelations.get(item.id);
+    oldRelations.delete(item.id);
+    if (!old || JSON.stringify(old) !== JSON.stringify(item))
+      changed.push(item.id);
+  }
+  return changed;
+}
+
+export function replayDocumentAt(
+  replay: Replay | null | undefined,
+  index: number,
+  fallback?: ArgumentDocument,
+) {
+  if (!replay?.events.length) return fallback;
+  for (let i = Math.min(index, replay.events.length - 1); i >= 0; i -= 1) {
+    const document = replay.events[i]?.document;
+    if (document) return document;
+  }
+  return fallback;
+}
 
 export function cloudReplay(result: ApiResult<"replay">): Replay {
   const versions = new Map(
@@ -38,7 +88,15 @@ export function cloudReplay(result: ApiResult<"replay">): Replay {
       typeof action !== "object"
     )
       return [];
-    const { kind, version, element } = action as Record<string, unknown>;
+    const { kind, version } = action as Record<string, unknown>;
+    const changes =
+      "changes" in action &&
+      action.changes &&
+      typeof action.changes === "object"
+        ? (action.changes as Record<string, unknown>)
+        : {};
+    const element =
+      typeof changes.element === "string" ? changes.element : undefined;
     if (typeof kind !== "string" || typeof version !== "string") return [];
     const document = versions.get(version);
     const mark = document?.annotations.find(({ id }) => id === element);
@@ -55,6 +113,7 @@ export function cloudReplay(result: ApiResult<"replay">): Replay {
       checkpoint: "保存版本",
       move: "移动",
       edit: "编辑",
+      agent: "应用修改",
     };
     return [
       {
@@ -63,9 +122,20 @@ export function cloudReplay(result: ApiResult<"replay">): Replay {
         fragments:
           document && mark ? [textAt(document.source.text, mark.span)] : [],
         document,
+        changedIds: [] as string[],
+        versionId: document?.versionId,
       },
     ];
   });
+  let previous: ArgumentDocument | undefined;
+  for (const entry of events) {
+    if (!entry.document) continue;
+    entry.changedIds = changedElementIds(previous, entry.document);
+    if (!entry.description.includes("项变更")) {
+      entry.description += ` · ${entry.changedIds.length || 0} 项变更`;
+    }
+    previous = entry.document;
+  }
   return {
     events,
     gap: Boolean(
@@ -150,6 +220,7 @@ export function recordExerciseEdit(
     at: Date.now(),
     description: [...(command ? [command] : []), ...descriptions].join(" · "),
     fragments,
+    changedIds: [],
   });
   if (replay.events.length > 500) {
     replay.events.shift();

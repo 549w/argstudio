@@ -7,7 +7,11 @@ import {
 import { Icon, UserName } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { compactMetrics, describeDifferences } from "../../feedbackMetrics";
-import { cloudReplay, type Replay } from "../../teachingReplay";
+import {
+  cloudReplay,
+  replayDocumentAt,
+  type Replay,
+} from "../../teachingReplay";
 import { DocumentEditor } from "../documents/DocumentEditor";
 import { GradeDetails } from "./GradeDetails";
 import { ReplayPanel } from "./ReplayPanel";
@@ -96,6 +100,14 @@ export function TeachingReviewWorkspace({
   } | null>(null);
   const [replay, setReplay] = useState<Replay | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
+  const [replaySkip, setReplaySkip] = useState(true);
+  const [replayFocus, setReplayFocus] = useState<{
+    id: string;
+    token: number;
+  } | null>(null);
   const seqRef = useRef(0);
   const focusTokenRef = useRef(0);
   const peerRef = useRef(peer);
@@ -145,6 +157,11 @@ export function TeachingReviewWorkspace({
     setHistory(undefined);
     setPolicy(undefined);
     setReplay(null);
+    setReplayIndex(0);
+    setReplayPlaying(false);
+    setReplaySpeed(1);
+    setReplaySkip(true);
+    setReplayFocus(null);
     setViewMode("work");
     setTab("grade");
     setFocusTarget(null);
@@ -238,10 +255,18 @@ export function TeachingReviewWorkspace({
   }
 
   useEffect(() => {
-    if (tab !== "replay") return;
+    if (tab !== "replay") {
+      setReplayPlaying(false);
+      setReplayIndex(0);
+      setReplayFocus(null);
+      return;
+    }
     let cancelled = false;
     setReplayLoading(true);
     setReplay(null);
+    setReplayIndex(0);
+    setReplayPlaying(false);
+    setReplayFocus(null);
     setError("");
     void api
       .lessonReplay(peer.itemId, peer.copy)
@@ -265,6 +290,41 @@ export function TeachingReviewWorkspace({
       cancelled = true;
     };
   }, [api, peer.copy, peer.itemId, tab]);
+
+  const replaying = tab === "replay";
+  const replayEvent = replay?.events[replayIndex];
+  const replayDoc = replayDocumentAt(replay, replayIndex, undefined);
+
+  useEffect(() => {
+    if (!replaying || !replayEvent?.document) {
+      setReplayFocus(null);
+      return;
+    }
+    const first = replayEvent.changedIds.find(
+      (id) =>
+        replayEvent.document!.annotations.some((item) => item.id === id) ||
+        replayEvent.document!.relations.some((item) => item.id === id),
+    );
+    setReplayFocus(
+      first ? { id: first, token: ++focusTokenRef.current } : null,
+    );
+  }, [replaying, replayEvent]);
+
+  function exitReplay() {
+    setReplayPlaying(false);
+    setReplayIndex(0);
+    setReplayFocus(null);
+    setTab("grade");
+  }
+
+  function locateReplay(id: string, document?: ArgumentDocument) {
+    if (!document) return;
+    const exists =
+      document.annotations.some((item) => item.id === id) ||
+      document.relations.some((item) => item.id === id);
+    if (!exists) return;
+    setReplayFocus({ id, token: ++focusTokenRef.current });
+  }
 
   function updateComment(value: string) {
     setComment(value);
@@ -397,34 +457,93 @@ export function TeachingReviewWorkspace({
 
       <div className="teaching-review-body">
         <div className="teaching-review-main">
-          <div className="teaching-review-toolbar">
-            <div className="segmented" role="tablist" aria-label="批阅文档切换">
+          {replaying ? (
+            <div
+              className="teaching-review-toolbar replay-toolbar"
+              role="status"
+            >
+              <span className="replay-badge">回放中</span>
+              <span className="replay-toolbar-copy">
+                {replayEvent
+                  ? `${replayIndex + 1}/${replay?.events.length ?? 0} · ${replayEvent.description}`
+                  : replayLoading
+                    ? "正在读取版本回放…"
+                    : "版本回放"}
+              </span>
               <button
                 type="button"
-                role="tab"
-                aria-selected={viewMode === "work"}
-                className={viewMode === "work" ? "active" : undefined}
-                onClick={() => setViewMode("work")}
+                className="quiet btn-sm"
+                onClick={exitReplay}
               >
-                学生作答
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "reference"}
-                className={viewMode === "reference" ? "active" : undefined}
-                onClick={() => setViewMode("reference")}
-              >
-                参考答案
+                退出回放
               </button>
             </div>
-            <span className="muted small">
-              {viewMode === "work"
-                ? "只读查看学生原始提交，批阅不会修改学生作答"
-                : "当前练习的参考版本"}
-            </span>
-          </div>
-          {loading ? (
+          ) : (
+            <div className="teaching-review-toolbar">
+              <div
+                className="segmented"
+                role="tablist"
+                aria-label="批阅文档切换"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "work"}
+                  className={viewMode === "work" ? "active" : undefined}
+                  onClick={() => setViewMode("work")}
+                >
+                  学生作答
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "reference"}
+                  className={viewMode === "reference" ? "active" : undefined}
+                  onClick={() => setViewMode("reference")}
+                >
+                  参考答案
+                </button>
+              </div>
+              <span className="muted small">
+                {viewMode === "work"
+                  ? "只读查看学生原始提交，批阅不会修改学生作答"
+                  : "当前练习的参考版本"}
+              </span>
+            </div>
+          )}
+          {replaying ? (
+            replayLoading ? (
+              <p className="empty-message">正在读取版本回放…</p>
+            ) : error && !replay ? (
+              <p className="form-error" role="status">
+                {error}
+              </p>
+            ) : replay && !replay.events.length ? (
+              <div className="empty-message replay-empty">
+                此练习尚无可播放的版本记录。
+              </div>
+            ) : replayDoc ? (
+              <DocumentEditor
+                key={`${peer.submission}:replay:${replayDoc.versionId}`}
+                doc={replayDoc}
+                title={`${peer.name} · ${peer.itemTitle} · 版本回放`}
+                locked
+                readonly
+                readonlyHint="版本回放只读展示历史版本，不会修改学生原始提交"
+                disableExport
+                docKey={`${peer.submission}:replay`}
+                focusTarget={replayFocus}
+                onEdit={() => undefined}
+                onNotice={() => undefined}
+                onUndoNotice={() => undefined}
+                onEditing={() => undefined}
+              />
+            ) : (
+              <p className="empty-message">
+                当前回放事件没有可恢复的历史版本。
+              </p>
+            )
+          ) : loading ? (
             <p className="empty-message">正在读取学生提交与参考答案…</p>
           ) : error && !submission ? (
             <p className="form-error" role="status">
@@ -618,7 +737,20 @@ export function TeachingReviewWorkspace({
               {replayLoading ? (
                 <p className="muted small">正在读取编辑过程…</p>
               ) : replay ? (
-                <ReplayPanel key={peer.copy} cloud={replay} />
+                <ReplayPanel
+                  key={peer.copy}
+                  cloud={replay}
+                  index={replayIndex}
+                  playing={replayPlaying}
+                  speed={replaySpeed}
+                  skip={replaySkip}
+                  onIndex={setReplayIndex}
+                  onPlaying={setReplayPlaying}
+                  onSpeed={setReplaySpeed}
+                  onSkip={setReplaySkip}
+                  onExit={exitReplay}
+                  onLocate={locateReplay}
+                />
               ) : error ? (
                 <p className="form-error" role="status">
                   {error}
