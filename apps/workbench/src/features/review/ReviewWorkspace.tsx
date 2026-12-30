@@ -494,6 +494,8 @@ export function ReviewWorkspace({
       return rows.length < (results.assigned || 0)
         ? "尚有人员未提交，提交尚未结束"
         : "尚未结束当前阶段提交";
+    if (isCut && !draft.annotations.length)
+      return "裁定稿还没有命题，请采用提交版本或编辑裁定稿";
     return "";
   })();
   const canConfirm = !readinessReason && !busy;

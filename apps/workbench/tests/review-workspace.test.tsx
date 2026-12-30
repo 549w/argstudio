@@ -231,6 +231,7 @@ it("supports safe local adoption and guides manual editing on conflicting bounda
 
 it("confirms with every current submission recorded as the explicit basis", async () => {
   const view = scenario();
+  view.update({ draft: draftDoc(labor.annotations.slice(0, 2)) });
   const { container, requests, onConfirmed } = view;
   await textShown(container, "确认统一切割");
   await waitFor(() =>
@@ -292,6 +293,15 @@ it("disables confirmation with specific nearby reasons", async () => {
       .disabled,
   ).toBe(true);
   partial.unmount();
+
+  const emptyCut = scenario();
+  await textShown(emptyCut.container, "小陈的版本");
+  await textShown(emptyCut.container, "裁定稿还没有命题");
+  expect(
+    (requireButton("确认统一切割", emptyCut.container) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  emptyCut.unmount();
 
   const single = scenario({
     ready: false,
