@@ -17,6 +17,43 @@ export interface ProgressStep {
   state: StepState;
 }
 
+export interface ReviewReadinessInput {
+  teaching: boolean;
+  stage: string;
+  final: string | null;
+  closed: boolean;
+  assigned: number;
+  submitted: number;
+  effectiveSubmitted: number;
+}
+
+// Unified readiness rule shared by server decisions/queue and client
+// progress. Cutting needs at least two independent effective submissions;
+// final annotation accepts one or more. Teaching tasks never become
+// research-review-ready. Finalized documents are not in the pending queue
+// unless a caller explicitly asks about revision confirmation.
+export function minimumSubmissionCount(
+  stage: string,
+  teaching = false,
+): number {
+  return !teaching && stage === "cut" ? 2 : 1;
+}
+
+export function reviewReadiness(
+  input: ReviewReadinessInput,
+  allowFinalized = false,
+): boolean {
+  if (input.teaching) return false;
+  if (input.final && !allowFinalized) return false;
+  const assigned = Math.max(0, Math.trunc(input.assigned) || 0);
+  const submitted = Math.max(0, Math.trunc(input.submitted) || 0);
+  const effective = Math.max(0, Math.trunc(input.effectiveSubmitted) || 0);
+  const minimum = minimumSubmissionCount(input.stage, input.teaching);
+  const effectiveCount = Math.min(effective, submitted);
+  if (input.closed) return effectiveCount >= minimum;
+  return assigned > 0 && submitted >= assigned && effectiveCount >= minimum;
+}
+
 export interface ResearchDocumentInput {
   teaching: boolean;
   workflow: boolean;
@@ -122,35 +159,6 @@ export function researchDocumentProgress(
       null,
     );
   }
-  if (!assigned) {
-    return build("prepare", "unassigned", "尚未分配", "尚未分配", base, null);
-  }
-  const workflowOffset = workflow ? 2 : 0;
-  if (workflow && input.stage === "cut") {
-    if (!input.closed) {
-      const states = [...base];
-      states[0] = assigned > 0 && submitted >= assigned ? "done" : "active";
-      return build(
-        "annotate",
-        "cutting",
-        "文本切割",
-        `文本切割 ${submitted}/${assigned}`,
-        states,
-        0,
-      );
-    }
-    const states = [...base];
-    states[0] = "done";
-    states[1] = "active";
-    return build(
-      "annotate",
-      "unifying",
-      "统一切割",
-      `统一切割待确认 · ${effective} 份有效提交`,
-      states,
-      1,
-    );
-  }
   if (input.final) {
     const states = [...base];
     for (let i = 0; i < labels.length - 1; i += 1) states[i] = "done";
@@ -175,10 +183,50 @@ export function researchDocumentProgress(
       labels.length - 1,
     );
   }
-  if (input.closed && effective > 0) {
+  if (!assigned) {
+    return build("prepare", "unassigned", "尚未分配", "尚未分配", base, null);
+  }
+  const workflowOffset = workflow ? 2 : 0;
+  const readiness = {
+    teaching: false,
+    stage: input.stage,
+    final: null,
+    closed: input.closed,
+    assigned,
+    submitted,
+    effectiveSubmitted: effective,
+  };
+  const ready = reviewReadiness(readiness);
+  if (workflow && input.stage === "cut") {
+    if (!ready) {
+      const states = [...base];
+      states[0] = submitted >= assigned ? "done" : "active";
+      return build(
+        "annotate",
+        "cutting",
+        "文本切割",
+        input.closed
+          ? `文本切割 ${submitted}/${assigned} · 提交已结束，有效提交不足`
+          : `文本切割 ${submitted}/${assigned}`,
+        states,
+        0,
+      );
+    }
     const states = [...base];
-    for (let i = 0; i < workflowOffset + 1; i += 1)
-      states[i] = i <= workflowOffset ? "done" : states[i]!;
+    states[0] = "done";
+    states[1] = "active";
+    return build(
+      "annotate",
+      "unifying",
+      "统一切割",
+      `统一切割待确认 · ${effective} 份有效提交`,
+      states,
+      1,
+    );
+  }
+  if (ready && effective >= minimumSubmissionCount(input.stage)) {
+    const states = [...base];
+    for (let i = 0; i < workflowOffset + 1; i += 1) states[i] = "done";
     states[workflowOffset + 1] = "active";
     return build(
       "review",

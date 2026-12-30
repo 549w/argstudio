@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BalancedAllocationError,
+  minimumSubmissionCount,
   planBalancedAllocation,
   researchDocumentProgress,
+  reviewReadiness,
   summarizeResearchProgress,
   teachingTeacherProgress,
 } from "../packages/domain/index.ts";
@@ -149,6 +151,73 @@ describe("a document belongs to one primary macro phase", () => {
     );
   });
 
+  it("uses one readiness rule for open all-submitted, insufficient cuts and finalized documents", () => {
+    // All assigned cut submissions are in while the task is still open.
+    expect(
+      researchDocumentProgress({
+        ...base,
+        closed: false,
+        submitted: 2,
+        effectiveSubmitted: 2,
+      }),
+    ).toMatchObject({
+      phase: "annotate",
+      detail: "unifying",
+      statusText: "统一切割待确认 · 2 份有效提交",
+    });
+    // Closed with only one effective cut submission is not ready to unify.
+    expect(
+      researchDocumentProgress({
+        ...base,
+        closed: true,
+        submitted: 1,
+        effectiveSubmitted: 1,
+      }),
+    ).toMatchObject({
+      phase: "annotate",
+      detail: "cutting",
+      statusText: "文本切割 1/2 · 提交已结束，有效提交不足",
+    });
+    expect(
+      researchDocumentProgress({
+        ...base,
+        stage: "annotation",
+        closed: false,
+        submitted: 2,
+        effectiveSubmitted: 2,
+      }),
+    ).toMatchObject({ phase: "review", detail: "reviewing" });
+    // A finalized document stays in output even after annotators are removed.
+    expect(
+      researchDocumentProgress({
+        ...base,
+        stage: "annotation",
+        closed: true,
+        assigned: 0,
+        submitted: 0,
+        effectiveSubmitted: 0,
+        final: "d1",
+      }),
+    ).toMatchObject({ phase: "output", detail: "finalized" });
+    expect(minimumSubmissionCount("cut")).toBe(2);
+    expect(minimumSubmissionCount("annotation")).toBe(1);
+    expect(minimumSubmissionCount("cut", true)).toBe(1);
+    const ready = {
+      teaching: false,
+      stage: "cut",
+      final: null,
+      closed: false,
+      assigned: 2,
+      submitted: 2,
+      effectiveSubmitted: 2,
+    };
+    expect(reviewReadiness(ready)).toBe(true);
+    expect(reviewReadiness({ ...ready, effectiveSubmitted: 1 })).toBe(false);
+    expect(reviewReadiness({ ...ready, final: "d1" })).toBe(false);
+    expect(reviewReadiness({ ...ready, final: "d1" }, true)).toBe(true);
+    expect(reviewReadiness({ ...ready, teaching: true })).toBe(false);
+  });
+
   it("derives teaching progress from real answer, grading and release state", () => {
     const teacher = teachingTeacherProgress([
       {
@@ -266,6 +335,23 @@ describe("balanced allocation", () => {
       { actor: "a", before: 10, added: 0, total: 10 },
       { actor: "b", before: 2, added: 1, total: 3 },
     ]);
+  });
+
+  it("balances 500 documents across 20 annotators at two per document", () => {
+    const plan = planBalancedAllocation({
+      actors: Array.from(
+        { length: 20 },
+        (_, i) => `p${String(i).padStart(2, "0")}`,
+      ),
+      items: items(500),
+      perItem: 2,
+    });
+    expect(plan.additions).toHaveLength(1000);
+    expect(plan.counts).toHaveLength(20);
+    expect(new Set(plan.counts.map((entry) => entry.total))).toEqual(
+      new Set([50]),
+    );
+    expect(plan.skipped).toEqual([]);
   });
 
   it("reports insufficient people and invalid input instead of showing wrong averages", () => {
