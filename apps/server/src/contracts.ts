@@ -196,7 +196,10 @@ Object.assign(api.components.schemas, {
     creator: bool,
     annotator: bool,
     roles: arr({ type: "string", enum: ["manager", "annotator", "reviewer"] }),
-    role,
+    role: {
+      type: ["string", "null"],
+      enum: ["manager", "reviewer", "annotator", null],
+    },
     assignments: arr(str),
     canToggleManager: bool,
     canToggleReviewer: bool,

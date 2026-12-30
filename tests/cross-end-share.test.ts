@@ -312,7 +312,7 @@ pg(
       "onShareAppMessage",
       { target: { dataset: {} } },
     );
-    expect(card.title).toBe("ARG 任务邀请");
+    expect(card.title).toBe("邀请加入「跨端分享练习」");
     const cardUrl = new URL(card.path, "https://arg.local");
     expect(cardUrl.pathname).toBe("/pages/invitation/index");
     expect(cardUrl.searchParams.get("id")).toBe(openInviteId);
