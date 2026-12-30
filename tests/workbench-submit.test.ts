@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ArgumentDocument } from "../packages/annotation-engine/src/index";
-import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+import { createWorkbenchStore } from "../apps/workbench/src/state/workbenchStore";
 import type { LocalEntry } from "../apps/workbench/src/library";
 import labor from "../packages/contracts/examples/labor.json";
 
@@ -70,7 +70,7 @@ function scenario() {
     });
   });
   async function open() {
-    const w = useWorkbench();
+    const w = createWorkbenchStore();
     await w.signInDevice({ id: "student", token: "student" });
     const target = w.assignments.value.find(({ id }) => id === "a1")!;
     await w.openAssignment(target);

@@ -1,36 +1,37 @@
 // @vitest-environment happy-dom
-import { createApp, h, nextTick, reactive } from "vue";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import labor from "../../../packages/contracts/examples/labor.json";
-import VersionHistory from "../src/VersionHistory.vue";
-import TaskCreateDialog from "../src/TaskCreateDialog.vue";
+import { VersionHistory } from "../src/features/documents/VersionHistory";
+import { TaskCreateDialog } from "../src/features/tasks/TaskCreateDialog";
 import { buildVersionHistory } from "../src/versionHistory";
 
-const { document, Response, navigator } = globalThis;
-let app;
-let root;
+const { Response } = globalThis;
+
 afterEach(() => {
-  app?.unmount();
-  root?.remove();
-  app = root = undefined;
+  cleanup();
   vi.unstubAllGlobals();
 });
 
-function mount(component, props) {
-  root = document.createElement("div");
-  document.body.append(root);
-  const reactiveProps = reactive(props);
-  app = createApp({ render: () => h(component, reactiveProps) });
-  app.mount(root);
-  return reactiveProps;
+function buttonByText(text: string) {
+  return screen
+    .queryAllByRole("button")
+    .find((element) => element.textContent?.trim() === text);
 }
 
-const buttonByText = (text) =>
-  [...root.querySelectorAll("button")].find(
-    (element) => element.textContent.trim() === text,
-  );
+function requireButton(text: string) {
+  const element = buttonByText(text);
+  expect(element, text).toBeDefined();
+  return element!;
+}
 
-function sampleDoc(versionId) {
+function sampleDoc(versionId: string) {
   return {
     ...labor,
     versionId,
@@ -63,7 +64,7 @@ function history() {
   ];
 }
 
-function batch(overrides = {}) {
+function batch(overrides: Record<string, unknown> = {}) {
   return {
     id: "batch-1",
     clientName: "外部标注应用",
@@ -87,7 +88,7 @@ function batch(overrides = {}) {
   };
 }
 
-function versionEntry(overrides = {}) {
+function versionEntry(overrides: Record<string, unknown> = {}) {
   return {
     id: "doc-1",
     title: "论证练习",
@@ -107,10 +108,10 @@ function versionEntry(overrides = {}) {
   };
 }
 
-function historyFetch(options = {}) {
-  const calls = [];
+function historyFetch(options: { batches?: unknown[] } = {}) {
+  const calls: { url: string; method: string }[] = [];
   const allHistory = history();
-  const fetchMock = vi.fn(async (url, init) => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     calls.push({ url, method });
     if (url === "/api/documents/doc-1" && method === "GET") {
@@ -138,29 +139,33 @@ function historyFetch(options = {}) {
 it("shows agent batches with app identity, readable changes and one-click undo in unified history", async () => {
   const { fetchMock, calls } = historyFetch();
   vi.stubGlobal("fetch", fetchMock);
-  const undone = [];
-  const props = mount(VersionHistory, {
-    entry: versionEntry(),
-    token: "session",
-    onClose: () => undefined,
-    onPreview: () => undefined,
-    onRestore: () => undefined,
-    onCopyVersion: () => undefined,
-    onUndone: (value) => undone.push(value),
-    onUnauthorized: () => undefined,
-  });
-  await vi.waitFor(() => expect(root.textContent).toContain("外部标注应用"));
-  expect(root.textContent).toContain("应用修改");
-  expect(root.textContent).toContain("新增 2 个命题");
-  expect(root.textContent).toContain("新增 1 条关系");
-  expect(root.textContent).toContain("调整图示布局");
-  expect(root.textContent).toContain("查看修改内容");
-  expect(root.textContent).toContain("新增命题：个别事实判断");
-  const undo = buttonByText("撤销该批修改");
+  const undone: any[] = [];
+  const token = "session";
+  const view = render(
+    <VersionHistory
+      entry={versionEntry() as any}
+      token={token}
+      onClose={() => undefined}
+      onPreview={() => undefined}
+      onRestore={() => undefined}
+      onCopyVersion={() => undefined}
+      onUndone={(value) => undone.push(value)}
+      onUnauthorized={() => undefined}
+    />,
+  );
+  const { container } = view;
+  await waitFor(() => expect(container.textContent).toContain("外部标注应用"));
+  expect(container.textContent).toContain("应用修改");
+  expect(container.textContent).toContain("新增 2 个命题");
+  expect(container.textContent).toContain("新增 1 条关系");
+  expect(container.textContent).toContain("调整图示布局");
+  expect(container.textContent).toContain("查看修改内容");
+  expect(container.textContent).toContain("新增命题：个别事实判断");
+  const undo = buttonByText("撤销该批修改") as HTMLButtonElement;
   expect(undo).toBeTruthy();
   expect(undo.disabled).toBe(false);
-  undo.click();
-  await vi.waitFor(() => expect(undone).toHaveLength(1));
+  fireEvent.click(undo);
+  await waitFor(() => expect(undone).toHaveLength(1));
   expect(undone[0]).toMatchObject({
     id: "batch-1",
     clientName: "外部标注应用",
@@ -172,88 +177,110 @@ it("shows agent batches with app identity, readable changes and one-click undo i
         call.url === "/api/agent-batches/batch-1/undo",
     ),
   ).toBe(true);
-  await vi.waitFor(() => expect(root.textContent).toContain("已撤销该批修改"));
-  expect(props.token).toBe("session");
+  await waitFor(() =>
+    expect(container.textContent).toContain("已撤销该批修改"),
+  );
+  expect(token).toBe("session");
 });
 
 it("does not undo a batch over unsaved edits or when later edits exist", async () => {
   const first = historyFetch();
   vi.stubGlobal("fetch", first.fetchMock);
-  mount(VersionHistory, {
-    entry: versionEntry({ dirty: true, pendingSave: { operationId: "op" } }),
-    token: "session",
-    onClose: () => undefined,
-    onPreview: () => undefined,
-    onRestore: () => undefined,
-    onCopyVersion: () => undefined,
-    onUndone: () => undefined,
-    onUnauthorized: () => undefined,
-  });
-  await vi.waitFor(() => expect(root.textContent).toContain("外部标注应用"));
-  const disabledUndo = buttonByText("撤销该批修改");
+  const firstView = render(
+    <VersionHistory
+      entry={
+        versionEntry({
+          dirty: true,
+          pendingSave: { operationId: "op" },
+        }) as any
+      }
+      token="session"
+      onClose={() => undefined}
+      onPreview={() => undefined}
+      onRestore={() => undefined}
+      onCopyVersion={() => undefined}
+      onUndone={() => undefined}
+      onUnauthorized={() => undefined}
+    />,
+  );
+  await waitFor(() =>
+    expect(firstView.container.textContent).toContain("外部标注应用"),
+  );
+  const disabledUndo = buttonByText("撤销该批修改") as HTMLButtonElement;
   expect(disabledUndo).toBeTruthy();
   expect(disabledUndo.disabled).toBe(true);
-  expect(root.textContent).toContain("请先保存或处理当前未保存的修改");
+  expect(firstView.container.textContent).toContain(
+    "请先保存或处理当前未保存的修改",
+  );
+  firstView.unmount();
 
-  app?.unmount();
-  root?.remove();
   const second = historyFetch();
   vi.stubGlobal("fetch", second.fetchMock);
-  mount(VersionHistory, {
-    entry: versionEntry({
-      savedVersion: "V3",
-      document: sampleDoc("V3"),
-      cloud: {
-        id: "doc-1",
-        head: "V3",
-        origin: null,
-        metadata: {},
-        history: history(),
-      },
-    }),
-    token: "session",
-    onClose: () => undefined,
-    onPreview: () => undefined,
-    onRestore: () => undefined,
-    onCopyVersion: () => undefined,
-    onUndone: () => undefined,
-    onUnauthorized: () => undefined,
-  });
-  await vi.waitFor(() => expect(root.textContent).toContain("外部标注应用"));
-  expect(root.textContent).toContain("此批次之后已有新的编辑，无法直接撤销");
+  const secondView = render(
+    <VersionHistory
+      entry={
+        versionEntry({
+          savedVersion: "V3",
+          document: sampleDoc("V3"),
+          cloud: {
+            id: "doc-1",
+            head: "V3",
+            origin: null,
+            metadata: {},
+            history: history(),
+          },
+        }) as any
+      }
+      token="session"
+      onClose={() => undefined}
+      onPreview={() => undefined}
+      onRestore={() => undefined}
+      onCopyVersion={() => undefined}
+      onUndone={() => undefined}
+      onUnauthorized={() => undefined}
+    />,
+  );
+  await waitFor(() =>
+    expect(secondView.container.textContent).toContain("外部标注应用"),
+  );
+  expect(secondView.container.textContent).toContain(
+    "此批次之后已有新的编辑，无法直接撤销",
+  );
   expect(buttonByText("撤销该批修改")).toBeUndefined();
 });
 
 it("tags agent result and undo versions in the unified version model", () => {
   const versions = buildVersionHistory({
-    current: sampleDoc("V3"),
+    current: sampleDoc("V3") as any,
     savedVersion: "V3",
     serverVersions: history(),
     batches: [
       batch({
         undoneAt: "2026-01-03T00:00:00.000Z",
         undoVersion: "V3",
-      }),
+      }) as any,
     ],
   });
   const result = versions.find((version) => version.versionId === "V2");
   expect(result?.tags).toContain("agent");
   expect(result?.batch?.clientName).toBe("外部标注应用");
-  const undone = versions.find((version) => version.versionId === "V3");
-  expect(undone?.tags).toContain("undone");
-  expect(undone?.undoOf?.id).toBe("batch-1");
+  const undoneVersion = versions.find((version) => version.versionId === "V3");
+  expect(undoneVersion?.tags).toContain("undone");
+  expect(undoneVersion?.undoOf?.id).toBe("batch-1");
 });
 
 it("keeps targeted preset tasks from auto-creating an open invitation until chosen explicitly", async () => {
-  const requests = [];
-  const toasts = [];
-  const writeText = vi.fn(async (text) => toasts.push(text));
+  const requests: { url: string; method: string; body: any }[] = [];
+  const toasts: string[] = [];
+  const writeText = vi.fn(async (text: string) => {
+    toasts.push(text);
+  });
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
     configurable: true,
   });
   let shareCalls = 0;
-  const fetchMock = vi.fn(async (url, init) => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ url, method, body });
@@ -293,10 +320,20 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
-    if (method === "GET" && url === "/api/history-members")
+    if (method === "GET" && url === "/api/me")
+      return Response.json({ id: "teacher" });
+    if (method === "GET" && url.startsWith("/api/collaborators"))
       return Response.json({
-        tasks: [],
-        people: [{ actor: "u1", display: "张同学", avatar: null, tasks: [] }],
+        people: [
+          {
+            actor: "u1",
+            display: "张同学",
+            avatar: null,
+            lastCollaboratedAt: "2026-01-01T00:00:00Z",
+            sharedTaskCount: 1,
+          },
+        ],
+        nextCursor: null,
       });
     throw new Error(`Unexpected request ${method} ${url}`);
   });
@@ -314,31 +351,32 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
       history: [],
     },
   };
-  mount(TaskCreateDialog, {
-    token: "session",
-    documents: [annotated],
-    createDocument: vi.fn(),
-    preset: {
-      type: "teaching",
-      title: "定向练习",
-      learners: ["u1"],
-      material: "doc-1",
-    },
-    onClose: () => undefined,
-    onCreated: () => undefined,
-    onRefreshed: () => undefined,
-    onUnauthorized: () => undefined,
-  });
-  await nextTick();
-  buttonByText("创建任务").click();
-  await nextTick();
-  buttonByText("确认创建").click();
-  await vi.waitFor(() => expect(root.textContent).toContain("任务已创建"));
+  const { container } = render(
+    <TaskCreateDialog
+      token="session"
+      documents={[annotated as any]}
+      preset={{
+        type: "teaching",
+        title: "定向练习",
+        learners: ["u1"],
+        material: "doc-1",
+      }}
+      onClose={() => undefined}
+      onCreated={() => undefined}
+      onRefreshed={() => undefined}
+      onUnauthorized={() => undefined}
+      onOpenDocument={() => undefined}
+    />,
+  );
+  fireEvent.click(requireButton("创建任务"));
+  await waitFor(() => expect(container.textContent).toContain("确认创建任务"));
+  fireEvent.click(requireButton("确认创建"));
+  await waitFor(() => expect(container.textContent).toContain("任务已创建"));
   // No share code is requested automatically for a targeted preset task.
   expect(shareCalls).toBe(0);
-  expect(root.textContent).toContain("请先向下方选定的成员发送邀请");
-  buttonByText("发送邀请（1）").click();
-  await vi.waitFor(() => expect(shareCalls).toBe(1));
+  expect(container.textContent).toContain("请先向下方选定的成员发送邀请");
+  fireEvent.click(requireButton("发送邀请（1）"));
+  await waitFor(() => expect(shareCalls).toBe(1));
   expect(
     requests.find(
       (row) =>
@@ -352,29 +390,32 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
     requests.filter((row) => row.url === "/api/tasks/task-9/share-code")[0]
       ?.body,
   ).toEqual({ open: false });
-  await vi.waitFor(() => expect(root.textContent).toContain("未创建开放链接"));
-  const enable = buttonByText("允许通过链接邀请并复制");
-  expect(enable).toBeTruthy();
-  enable.click();
-  await vi.waitFor(() =>
+  await waitFor(() =>
+    expect(container.textContent).toContain("未创建开放链接"),
+  );
+  const enable = requireButton("允许通过链接邀请并复制");
+  fireEvent.click(enable);
+  await waitFor(() =>
     expect(writeText).toHaveBeenCalledWith("https://wxaurl.cn/open-link"),
   );
   expect(
     requests.filter((row) => row.url === "/api/tasks/task-9/share-code")[1]
       ?.body,
   ).toEqual({ open: true });
-  expect(root.textContent).toContain("已复制分享链接");
+  expect(container.textContent).toContain("已复制分享链接");
 });
 
 it("requests open invitations only from the explicit copy-link action and keeps link-only sharing usable", async () => {
-  const requests = [];
-  const toasts = [];
-  const writeText = vi.fn(async (text) => toasts.push(text));
+  const requests: { url: string; method: string; body: any }[] = [];
+  const toasts: string[] = [];
+  const writeText = vi.fn(async (text: string) => {
+    toasts.push(text);
+  });
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
     configurable: true,
   });
-  const fetchMock = vi.fn(async (url, init) => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ url, method, body });
@@ -403,8 +444,10 @@ it("requests open invitations only from the explicit copy-link action and keeps 
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
-    if (method === "GET" && url === "/api/history-members")
-      return Response.json({ tasks: [], people: [] });
+    if (method === "GET" && url === "/api/me")
+      return Response.json({ id: "teacher" });
+    if (method === "GET" && url.startsWith("/api/collaborators"))
+      return Response.json({ people: [], nextCursor: null });
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -421,23 +464,24 @@ it("requests open invitations only from the explicit copy-link action and keeps 
       history: [],
     },
   };
-  mount(TaskCreateDialog, {
-    token: "session",
-    documents: [annotated],
-    createDocument: vi.fn(),
-    preset: { type: "research", title: "普通任务", material: "doc-1" },
-    onClose: () => undefined,
-    onCreated: () => undefined,
-    onRefreshed: () => undefined,
-    onUnauthorized: () => undefined,
-  });
-  await nextTick();
-  buttonByText("创建任务").click();
-  await nextTick();
-  buttonByText("确认创建").click();
-  await vi.waitFor(() => expect(root.textContent).toContain("任务已创建"));
-  await vi.waitFor(() =>
-    expect(root.querySelector('img[alt="ARG 小程序分享码"]')).toBeTruthy(),
+  const { container } = render(
+    <TaskCreateDialog
+      token="session"
+      documents={[annotated as any]}
+      preset={{ type: "research", title: "普通任务", material: "doc-1" }}
+      onClose={() => undefined}
+      onCreated={() => undefined}
+      onRefreshed={() => undefined}
+      onUnauthorized={() => undefined}
+      onOpenDocument={() => undefined}
+    />,
+  );
+  fireEvent.click(requireButton("创建任务"));
+  await waitFor(() => expect(container.textContent).toContain("确认创建任务"));
+  fireEvent.click(requireButton("确认创建"));
+  await waitFor(() => expect(container.textContent).toContain("任务已创建"));
+  await waitFor(() =>
+    expect(container.querySelector('img[alt="ARG 小程序分享码"]')).toBeTruthy(),
   );
   // Only the creator QR was loaded automatically.
   expect(
@@ -449,19 +493,18 @@ it("requests open invitations only from the explicit copy-link action and keeps 
       body: { open: false },
     },
   ]);
-  expect(root.textContent).not.toContain("未创建开放链接");
-  const copy = buttonByText("复制邀请链接");
-  expect(copy).toBeTruthy();
-  copy.click();
-  await vi.waitFor(() =>
+  expect(container.textContent).not.toContain("未创建开放链接");
+  const copy = requireButton("复制邀请链接");
+  fireEvent.click(copy);
+  await waitFor(() =>
     expect(writeText).toHaveBeenCalledWith("https://wxaurl.cn/link-only-7"),
   );
-  expect(root.textContent).toContain("已复制分享链接");
+  expect(container.textContent).toContain("已复制分享链接");
   expect(
     requests
       .filter((row) => row.url === "/api/tasks/task-7/share-code")
       .map((row) => row.body),
   ).toEqual([{ open: false }, { open: true }]);
-  expect(root.querySelector('img[alt="ARG 小程序分享码"]')).toBeTruthy();
+  expect(container.querySelector('img[alt="ARG 小程序分享码"]')).toBeTruthy();
   expect(buttonByText("复制分享链接")).toBeTruthy();
 });

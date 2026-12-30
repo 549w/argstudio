@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import type { ArgumentDocument } from "../packages/annotation-engine/src/index";
-import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+import { createWorkbenchStore } from "../apps/workbench/src/state/workbenchStore";
 import {
   clearPending,
   deletePending,
@@ -263,7 +263,7 @@ it("stages unconfirmed edits by account, document, base version and operation id
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件甲", laborDoc);
   workbench.open(created.id);
@@ -291,7 +291,7 @@ it("stages unconfirmed edits by account, document, base version and operation id
 
   // Reopen in the same account: the receipt is checked, the base version
   // matches, and the same operation retries once before clearing its buffer.
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(() => expect(reopened.library.value[0]?.dirty).toBe(false), {
     timeout: 3000,
@@ -307,7 +307,7 @@ it("does not claim edits were staged when local storage write fails", async () =
   const host = desktopHost();
   host.failWrite = true;
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件乙", laborDoc);
   workbench.open(created.id);
@@ -328,7 +328,7 @@ it("does not claim edits were staged when local storage write fails", async () =
   host.failWrite = false;
   const server2 = fakeWorkspace();
   vi.stubGlobal("fetch", server2.fetchMock);
-  const first = useWorkbench();
+  const first = createWorkbenchStore();
   await first.signInDevice({ id: "student", token: "s1" });
   const doc = await first.createDocument("案件丙", laborDoc);
   first.open(doc.id);
@@ -341,7 +341,7 @@ it("does not claim edits were staged when local storage write fails", async () =
     timeout: 3000,
   });
   expect(server2.operations.size).toBe(1);
-  const second = useWorkbench();
+  const second = createWorkbenchStore();
   await second.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(() => expect(second.library.value[0]?.dirty).toBe(false), {
     timeout: 3000,
@@ -355,7 +355,7 @@ it("keeps a staged edit on base-version conflict until the user reloads the clou
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件丁", laborDoc);
   workbench.open(created.id);
@@ -391,7 +391,7 @@ it("keeps a staged edit on base-version conflict until the user reloads the clou
   expect(externalSave.status).toBe(200);
   expect(record.document.layout.p101).toEqual([9, 9]);
 
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   const reopenedEntry = reopened.library.value[0]!;
   expect(reopenedEntry.conflict).toBeTruthy();
@@ -411,7 +411,7 @@ it("isolates staged edits per account and confirms before discarding on logout",
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件戊", laborDoc);
   workbench.open(created.id);
@@ -446,7 +446,7 @@ it("isolates staged edits per account and confirms before discarding on logout",
       },
     ]),
   );
-  const other = useWorkbench();
+  const other = createWorkbenchStore();
   await other.signInDevice({ id: "other", token: "o1" });
   expect(other.library.value).toEqual([]);
   expect(pendingRecords(host, "other")).toHaveLength(1);
@@ -457,7 +457,7 @@ it("uploads the latest edit after a save is still in flight and updates identity
   const server = fakeWorkspace();
   desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件己", laborDoc);
   workbench.open(created.id);
@@ -553,7 +553,7 @@ it("keeps an isolated staged buffer when the document is deleted or access is lo
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件删", laborDoc);
   workbench.open(created.id);
@@ -573,14 +573,14 @@ it("keeps an isolated staged buffer when the document is deleted or access is lo
 
   // The cloud document is deleted or access is revoked while offline.
   server.docs.delete(created.id);
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   expect(reopened.library.value).toEqual([]);
   expect(pendingRecords(host, "student")).toHaveLength(1);
   expect(reopened.active.value).toBeUndefined();
 
   // Another account sees neither the cloud record nor the isolated buffer.
-  const other = useWorkbench();
+  const other = createWorkbenchStore();
   await other.signInDevice({ id: "other", token: "o1" });
   expect(other.library.value).toEqual([]);
   expect(pendingRecords(host, "other")).toEqual([]);
@@ -591,7 +591,7 @@ it("protects the latest edits B and C when save A fails after the server committ
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件庚", laborDoc);
   workbench.open(created.id);
@@ -637,7 +637,7 @@ it("protects the latest edits B and C when save A fails after the server committ
 
   // Reopen the same account in a fresh workbench: receipt finds A, then C is
   // saved against the new head with a new operation id.
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(
     () =>
@@ -657,7 +657,7 @@ it("retries undelivered A with its original operation id and then saves the late
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件辛", laborDoc);
   workbench.open(created.id);
@@ -695,7 +695,7 @@ it("retries undelivered A with its original operation id and then saves the late
     6, 6,
   ]);
 
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(
     () =>
@@ -717,7 +717,7 @@ it("writes the latest document to IndexedDB and reloads it after a crash-like re
   vi.stubGlobal("indexedDB", new IDBFactory());
   const server = fakeWorkspace();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件壬", laborDoc);
   workbench.open(created.id);
@@ -759,7 +759,7 @@ it("writes the latest document to IndexedDB and reloads it after a crash-like re
   ]);
 
   // "Reload the page": a fresh workbench reads only IndexedDB and recovers C.
-  const reloaded = useWorkbench();
+  const reloaded = createWorkbenchStore();
   await reloaded.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(
     () =>
@@ -779,7 +779,7 @@ it("serializes staged writes so rapid offline edits never let an older buffer wi
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件癸", laborDoc);
   workbench.open(created.id);
@@ -828,7 +828,7 @@ it("reports unsaved changes when IndexedDB and desktop storage are unavailable",
   vi.stubGlobal("indexedDB", undefined);
   const server = fakeWorkspace();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件子", laborDoc);
   workbench.open(created.id);
@@ -893,12 +893,12 @@ it("coordinates editing across windows and recovers staged edits after takeover"
   vi.stubGlobal("navigator", { locks: shared.locks });
   const server = fakeWorkspace();
   vi.stubGlobal("fetch", server.fetchMock);
-  const first = useWorkbench();
+  const first = createWorkbenchStore();
   await first.signInDevice({ id: "student", token: "s1" });
   const created = await first.createDocument("共享文书", laborDoc);
   await first.open(created.id);
   expect(first.editAccess(created.id)).toBe("owned");
-  const second = useWorkbench();
+  const second = createWorkbenchStore();
   await second.signInDevice({ id: "student", token: "s2" });
   const secondEntry = second.library.value.find(
     (entry) => entry.id === created.id,
@@ -1145,7 +1145,7 @@ it("keeps the reliable staged latest edit when replacing it after a committed sa
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件替换", laborDoc);
   workbench.open(created.id);
@@ -1195,7 +1195,7 @@ it("keeps the reliable staged latest edit when replacing it after a committed sa
   ]);
 
   host.failWrite = false;
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(() => expect(reopened.library.value[0]?.dirty).toBe(false), {
     timeout: 5000,
@@ -1211,7 +1211,7 @@ it("keeps the superseded staged record when receipt confirms A but writing the n
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件回执", laborDoc);
   workbench.open(created.id);
@@ -1246,7 +1246,7 @@ it("keeps the superseded staged record when receipt confirms A but writing the n
   // Reopening finds A's receipt; writing the replacement B record fails, so
   // A's buffer (which still protects B as latestDocument) must remain.
   host.failWrite = true;
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(
     () => expect(reopened.library.value[0]?.sync).toBe("error"),
@@ -1264,7 +1264,7 @@ it("keeps the superseded staged record when receipt confirms A but writing the n
   ]);
 
   host.failWrite = false;
-  const again = useWorkbench();
+  const again = createWorkbenchStore();
   await again.signInDevice({ id: "student", token: "s1" });
   await vi.waitFor(
     () =>
@@ -1284,7 +1284,7 @@ it("recovers without duplicate versions or false conflicts when the replaced rec
   const server = fakeWorkspace();
   const host = desktopHost();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "s1" });
   const created = await workbench.createDocument("案件回收", laborDoc);
   workbench.open(created.id);
@@ -1322,7 +1322,7 @@ it("recovers without duplicate versions or false conflicts when the replaced rec
   // Both the old and the replacement buffer survived the cleanup failure.
   host.pending.set("student", JSON.stringify([recordA, recordB]));
 
-  const reopened = useWorkbench();
+  const reopened = createWorkbenchStore();
   await reopened.signInDevice({ id: "student", token: "s2" });
   await vi.waitFor(() => expect(reopened.library.value[0]?.dirty).toBe(false), {
     timeout: 6000,

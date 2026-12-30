@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ArgumentDocument } from "../packages/annotation-engine/src/index";
-import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+import { createWorkbenchStore } from "../apps/workbench/src/state/workbenchStore";
 import labor from "../packages/contracts/examples/labor.json";
 
 afterEach(() => {
@@ -229,7 +229,7 @@ it("creates, opens, edits, autosaves and reopens an authoritative cloud document
   environment();
   const server = cloudServer();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   expect(workbench.token.value).toBe("student");
   expect(workbench.library.value).toEqual([]);
@@ -261,7 +261,7 @@ it("creates, opens, edits, autosaves and reopens an authoritative cloud document
   expect(workbench.notice.value).toBe("当前内容已是已保存版本");
   expect(server.operations.size).toBe(before);
 
-  const reloaded = useWorkbench();
+  const reloaded = createWorkbenchStore();
   await reloaded.signInDevice({ id: "student", token: "student" });
   expect(reloaded.library.value).toHaveLength(1);
   expect(reloaded.library.value[0]?.document.layout.p101).toEqual([1, 2]);
@@ -272,7 +272,7 @@ it("keeps unsaved edits on network failure and retries idempotently", async () =
   environment();
   const server = cloudServer();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   const created = await workbench.createDocument(
     "案件乙",
@@ -307,7 +307,7 @@ it("reports a cloud version conflict without overwriting the newer version", asy
   environment();
   const server = cloudServer();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   const created = await workbench.createDocument(
     "案件丙",
@@ -333,7 +333,7 @@ it("expires the session on 401, keeps edits, and resumes saving after re-login",
   environment();
   const server = cloudServer();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   const created = await workbench.createDocument(
     "案件丁",
@@ -370,7 +370,7 @@ it("copies a cloud document into a uniquely named independent document", async (
     },
   ]);
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   const original = workbench.library.value[0]!;
   await workbench.duplicate(original, undefined, false);
@@ -389,7 +389,7 @@ it("deletes a cloud document", async () => {
   environment();
   const server = cloudServer();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   const created = await workbench.createDocument(
     "案件己",
@@ -483,7 +483,7 @@ it("puts an assignment copy into the cloud personal library with source trace", 
       throw new Error(`Unexpected request ${method} ${url}`);
     }),
   );
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   await workbench.openAssignment(workbench.assignments.value[0]!);
   const entry = workbench.active.value!;
@@ -529,7 +529,7 @@ it("ignores old local-library data without scanning, migrating or writing it", a
   });
   const server = cloudServer();
   vi.stubGlobal("fetch", server.fetchMock);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   await workbench.signInDevice({ id: "student", token: "student" });
   expect(workbench.library.value).toEqual([]);
   expect(reads).not.toContain("local");

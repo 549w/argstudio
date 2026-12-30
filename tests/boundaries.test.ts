@@ -21,8 +21,8 @@ test("source graph detects transitive violations and allows use of contracts", (
     put("apps/workbench/index.ts", 'import "./bridge"');
     put("apps/workbench/bridge.ts", 'import "../server/src/helper"');
     put(
-      "apps/workbench/View.vue",
-      '<script setup lang="ts">import { x } from "../server/src/teaching/index"; console.log(x);</script><template><p>{{ x }}</p></template>',
+      "apps/workbench/View.tsx",
+      'import { x } from "../server/src/teaching/index"; export const View = () => <p>{x}</p>;',
     );
     put("packages/domain/index.ts", 'import "@antv/x6"');
     put("packages/contracts/index.ts", "export type Id=string");
@@ -68,7 +68,7 @@ test("source graph detects transitive violations and allows use of contracts", (
     expect(
       violations.some(
         (v) =>
-          v.from === "apps/workbench/View.vue" &&
+          v.from === "apps/workbench/View.tsx" &&
           v.rule.name === "client-to-server",
       ),
     ).toBe(true);

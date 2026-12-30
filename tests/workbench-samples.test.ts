@@ -4,7 +4,7 @@ import {
   findSample,
   sampleEntry,
 } from "../apps/workbench/src/samples";
-import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+import { createWorkbenchStore } from "../apps/workbench/src/state/workbenchStore";
 import labor from "../packages/contracts/examples/labor.json";
 import type { ArgumentDocument } from "../packages/annotation-engine/src/index";
 
@@ -49,7 +49,7 @@ it("opens the trial case without network calls or local library writes", () => {
     throw new Error("体验案例不应请求服务端");
   });
   vi.stubGlobal("fetch", send);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   const sample = findSample("sample-labor")!;
   workbench.openSample(sample);
   expect(workbench.active.value).toMatchObject({
@@ -65,7 +65,7 @@ it("opens the trial case without network calls or local library writes", () => {
 });
 
 it("allows trying edits on the trial case without affecting built-in data", () => {
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   const sample = findSample("sample-labor")!;
   workbench.openSample(sample);
   const active = workbench.active.value!;
@@ -92,7 +92,7 @@ it("keeps trial edits isolated from signed-in cloud documents", async () => {
     throw new Error("体验案例不应请求服务端");
   });
   vi.stubGlobal("fetch", send);
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   workbench.token.value = "session";
   workbench.owner.value = "student";
   const sample = findSample("sample-labor")!;

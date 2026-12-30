@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+import { createWorkbenchStore } from "../apps/workbench/src/state/workbenchStore";
 import {
   defaultNotation,
   type ArgumentDocument,
@@ -127,7 +127,7 @@ it("projects one unified cloud version timeline from server and workflow records
 });
 
 it("keeps trial edits in temporary state with undo and redo commands", () => {
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   const sample = findSample("sample-labor")!;
   workbench.openSample(sample);
   const original = workbench.active.value!.document;
@@ -155,7 +155,7 @@ it("keeps trial edits in temporary state with undo and redo commands", () => {
 });
 
 it("keeps reasoning span edits in the existing undo and redo history", () => {
-  const workbench = useWorkbench();
+  const workbench = createWorkbenchStore();
   workbench.openSample(findSample("sample-labor")!);
   const active = workbench.active.value!;
   const adjusted: ArgumentDocument = {

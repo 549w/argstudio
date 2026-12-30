@@ -21,4 +21,10 @@ export default defineConfig(
       "react-hooks/exhaustive-deps": "warn",
     },
   },
+  {
+    files: ["**/*.test.{js,jsx,ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+    },
+  },
 );

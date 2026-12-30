@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { workbenchApi, type ApiResult } from "../apps/workbench/src/api";
-import { useWorkbench } from "../apps/workbench/src/useWorkbench";
+import { createWorkbenchStore } from "../apps/workbench/src/state/workbenchStore";
 
 beforeEach(() => {
   vi.stubEnv("VITE_ARG_API_BASE_URL", "");
@@ -59,7 +59,7 @@ function deviceWorkspace(identity: string, logout?: () => Promise<Response>) {
     }
   });
   vi.stubGlobal("fetch", send);
-  return { workbench: useWorkbench(), readLibrary, send };
+  return { workbench: createWorkbenchStore(), readLibrary, send };
 }
 
 it("rejects a device approval whose identity differs without opening a session", async () => {
@@ -161,11 +161,11 @@ it("keeps a device session across reload and drops it on logout or expiry", asyn
   });
   vi.stubGlobal("fetch", send);
 
-  const first = useWorkbench();
+  const first = createWorkbenchStore();
   await first.signInDevice(session);
   expect(storage.get("arg.session.token")).toBe(session.token);
 
-  const restored = useWorkbench();
+  const restored = createWorkbenchStore();
   await restored.restore();
   expect(restored.owner.value).toBe(session.id);
   expect(restored.token.value).toBe(session.token);
@@ -176,7 +176,7 @@ it("keeps a device session across reload and drops it on logout or expiry", asyn
 
   storage.set("arg.session.token", session.token);
   server.expire = true;
-  const expired = useWorkbench();
+  const expired = createWorkbenchStore();
   await expired.restore();
   expect(storage.has("arg.session.token")).toBe(false);
   expect(expired.token.value).toBe("");
@@ -224,12 +224,12 @@ it("stores an Electron session through the encrypted desktop bridge", async () =
   });
   vi.stubGlobal("fetch", send);
 
-  const first = useWorkbench();
+  const first = createWorkbenchStore();
   await first.signInDevice(session);
   expect(stored).toBe(session.token);
   expect(calls).toContain("write");
 
-  const restored = useWorkbench();
+  const restored = createWorkbenchStore();
   await restored.restore();
   expect(restored.owner.value).toBe(session.id);
   expect(restored.token.value).toBe(session.token);
