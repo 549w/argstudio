@@ -15,6 +15,22 @@ import { list, owned, summary, notify, announce } from "./access.ts";
 import { append, revision, history, put } from "./documents.ts";
 import { validate, documentInput } from "./validation.ts";
 import { get, post, empty, id, versionId, type Context } from "./http.ts";
+// Promoting a teaching task member to manager should not keep automatic
+// student work that they never started. Submitted history is preserved.
+export async function withdrawUnstartedTeachingWork(
+  db: Db,
+  task: string,
+  actor: string,
+) {
+  await db.query(
+    `update assignments set active=false
+     where actor=$2 and duty='annotator' and active
+       and item in (select id from cases where task=$1)
+       and not exists(select 1 from submissions s where s.copy=assignments.id)`,
+    [task, actor],
+  );
+}
+
 const save = z.strictObject({ operationId: id, document: documentInput });
 const submit = z.strictObject({ operationId: id, versionId });
 async function write(

@@ -23,7 +23,7 @@
   background: var(--arg-surface);
   color: var(--arg-ink);
   font-weight: 600;
-  box-shadow: 0 1rpx 4rpx rgba(31, 35, 40, 0.08);
+  box-shadow: 0 1rpx 4rpx rgba(35, 35, 35, 0.08);
 }
 
 .segment-count {
@@ -58,7 +58,7 @@
   border: 1rpx solid var(--arg-accent-border);
   border-left: 8rpx solid var(--arg-accent);
   border-radius: var(--arg-radius-card);
-  box-shadow: 0 2rpx 10rpx rgba(45, 74, 119, 0.06);
+  box-shadow: 0 2rpx 10rpx rgba(79, 79, 79, 0.06);
 }
 
 .pending-title {

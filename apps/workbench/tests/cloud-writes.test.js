@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { createApp, h, nextTick, reactive } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
-import CloudReview from "../src/CloudReview.vue";
 import CloudTaskManagement from "../src/CloudTaskManagement.vue";
 import CloudTeaching from "../src/CloudTeaching.vue";
 import DeviceLogin from "../src/DeviceLogin.vue";
@@ -46,210 +45,6 @@ function response(body, status = 200) {
   return Response.json(body, { status });
 }
 
-function reviewScenario(stage = "annotation", head = "V1") {
-  const v1 = {
-    ...labor,
-    versionId: "V1",
-    annotations: labor.annotations.slice(0, 1),
-    relations: [],
-  };
-  const v2 = {
-    ...labor,
-    versionId: "V2",
-    annotations: labor.annotations.slice(0, 2),
-    relations: [],
-  };
-  const actions = { compare: true, decide: true, save: true, submit: false };
-  const assignment = { id: "a1", taskDocumentId: "item", stage, actions };
-  const comparison = {
-    stage,
-    epoch: 4,
-    current: null,
-    closed: true,
-    notes: [],
-    decisions: [],
-    agreement:
-      stage === "cut" ? [{ actors: ["A", "B"], ratio: 0.8, warn: true }] : [],
-    rows: [{ id: "evidence-1", actor: "另一作者", version: "submitted-1" }],
-  };
-  const requests = [];
-  const confirmed = vi.fn();
-  const controls = {
-    head,
-    readStatus: 200,
-    decisionStatus: 200,
-    reload: vi.fn(),
-  };
-  vi.stubGlobal("fetch", async (url, init) => {
-    if (url.endsWith("/decisions")) {
-      requests.push(JSON.parse(init.body));
-      if (controls.decisionStatus === "lost") {
-        comparison.current = "written";
-        comparison.decisions = [
-          {
-            id: "written",
-            stage,
-            reason: "首次确认的裁定",
-            result: v1,
-            reviewer: "reviewer",
-            reviewed: ["evidence-1"],
-            created: "2026-01-01",
-          },
-        ];
-        throw new TypeError("connection lost");
-      }
-      if (controls.decisionStatus === 409)
-        return response({ code: "VERSION_CONFLICT" }, 409);
-      return response({ id: "written", result: v1, epoch: 5 });
-    }
-    if (url.endsWith("/comparison")) {
-      if (controls.readStatus !== 200)
-        return response({ code: "PROVIDER_UNAVAILABLE" }, controls.readStatus);
-      return response(comparison);
-    }
-    if (url.endsWith("/assignments/a1"))
-      return response({
-        assignment: { ...assignment, versionId: controls.head },
-        document: controls.head === "V1" ? v1 : v2,
-      });
-    throw new Error(`Unexpected URL ${url}`);
-  });
-  const reopen = (document, dirty = false) =>
-    mount(CloudReview, {
-      token: "test-user",
-      assignment,
-      dirty,
-      displayedVersion: document.versionId,
-      onConfirmed: confirmed,
-      onReloadDraft: () => controls.reload(),
-    });
-  const props = reopen(v1);
-  return { v1, v2, requests, confirmed, controls, props, comparison, reopen };
-}
-
-async function chooseEvidence(reason) {
-  const target = root.querySelector('input[type="checkbox"]');
-  expect(target).not.toBeNull();
-  target.checked = true;
-  target.dispatchEvent(new Event("change"));
-  const field = [...root.querySelectorAll("textarea")].at(-1);
-  field.value = reason;
-  field.dispatchEvent(new Event("input"));
-  await nextTick();
-}
-
-it("does not let new evidence select a cloud version the editor has not shown after a 409", async () => {
-  const { comparison, controls, props, requests, v1, v2, reopen } =
-    reviewScenario();
-  expect(v2.annotations).not.toEqual(v1.annotations);
-  await textShown("采用已保存的裁定草稿");
-  await chooseEvidence("已核对 V1");
-  controls.head = "V2";
-  controls.decisionStatus = 409;
-  button("提交定稿").click();
-  await textShown("裁定依据已更新");
-  expect(root.querySelector('input[type="checkbox"]').checked).toBe(false);
-  expect([...root.querySelectorAll("textarea")].at(-1).value).toBe("");
-  await chooseEvidence("仍只看过 V1");
-  button("提交定稿").click();
-  await nextTick();
-  expect(requests.map(({ version }) => version)).toEqual(["V1"]);
-  expect(props.displayedVersion).toBe("V1");
-  button("载入裁定稿").click();
-  expect(controls.reload).toHaveBeenCalledOnce();
-  props.displayedVersion = v2.versionId;
-  await nextTick();
-  expect(button("提交定稿").disabled).toBe(true);
-  reopen(v2);
-  await textShown("采用已保存的裁定草稿");
-  expect(button("提交定稿").disabled).toBe(true);
-  controls.decisionStatus = 200;
-  await chooseEvidence("已核对 V2 原文与标注");
-  button("提交定稿").click();
-  await textShown("已记录裁定");
-  expect(requests).toEqual([
-    {
-      epoch: comparison.epoch,
-      expectedFinal: null,
-      version: "V1",
-      targets: ["evidence-1"],
-      reason: "已核对 V1",
-    },
-    {
-      epoch: comparison.epoch,
-      expectedFinal: null,
-      version: "V2",
-      targets: ["evidence-1"],
-      reason: "已核对 V2 原文与标注",
-    },
-  ]);
-});
-
-it("blocks first-open stale drafts and dirty drafts, but allows same-version cut with a warning", async () => {
-  const { props, requests, controls, reopen, v2 } = reviewScenario("cut", "V2");
-  await textShown("裁定稿已更新");
-  await chooseEvidence("仍在看 V1");
-  expect(button("提交统一切割").disabled).toBe(true);
-  props.dirty = true;
-  await nextTick();
-  expect(button("载入裁定稿").disabled).toBe(true);
-  expect(controls.reload).not.toHaveBeenCalled();
-  expect(requests).toEqual([]);
-  const loaded = reopen(v2, true);
-  await textShown("采用已保存的裁定草稿");
-  await chooseEvidence("本机仍有修改");
-  expect(button("提交统一切割").disabled).toBe(true);
-  loaded.dirty = false;
-  await nextTick();
-  await textShown("80.0%");
-  await chooseEvidence("人工核对一致率提醒");
-  button("提交统一切割").click();
-  await textShown("已记录裁定");
-  expect(requests).toEqual([
-    {
-      epoch: 4,
-      expectedFinal: null,
-      version: "V2",
-      targets: ["evidence-1"],
-      reason: "人工核对一致率提醒",
-    },
-  ]);
-});
-
-it("retains the decision ID and signals the parent when subsequent comparison fails", async () => {
-  const { controls, confirmed, requests, comparison } = reviewScenario();
-  await textShown("采用已保存的裁定草稿");
-  await chooseEvidence("本次定稿");
-  controls.readStatus = 503;
-  button("提交定稿").click();
-  await textShown("已记录裁定");
-  await textShown("最新状态加载失败");
-  expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
-  expect(confirmed).toHaveBeenCalledOnce();
-  expect(findButton("提交定稿")?.disabled ?? true).toBe(true);
-  controls.readStatus = 200;
-  comparison.current = "written";
-  comparison.decisions = [{ id: "written" }];
-  button("刷新工作流").click();
-  await textShown("裁定记录");
-  expect(root.textContent).not.toContain("最新状态加载失败");
-  expect(requests).toHaveLength(1);
-});
-
-it("blocks another write of the version already published when its response was lost", async () => {
-  const { controls, requests, confirmed } = reviewScenario();
-  await textShown("采用已保存的裁定草稿");
-  controls.decisionStatus = "lost";
-  await chooseEvidence("首次确认的裁定");
-  button("提交定稿").click();
-  await textShown("此版本已发布");
-  button("已核对记录，开始新的确认").click();
-  await chooseEvidence("重复确认");
-  expect(button("提交定稿").disabled).toBe(true);
-  expect(requests).toHaveLength(1);
-  expect(confirmed).not.toHaveBeenCalled();
-});
-
 const task = { id: "t1", title: "审查任务", canManage: true, teaching: true };
 function selectTask() {
   const select = root.querySelector("select");
@@ -262,6 +57,8 @@ it("lets a manager switch tasks during persistent read failure without losing th
   let failed = false;
   const write = vi.fn();
   vi.stubGlobal("fetch", async (url) => {
+    if (url.endsWith("/participants") || url.endsWith("/managers"))
+      return response([]);
     if (url.endsWith("/schedule")) {
       write();
       failed = true;
@@ -281,8 +78,8 @@ it("lets a manager switch tasks during persistent read failure without losing th
   });
   mount(CloudTaskManagement, { token: "teacher", tasks: [task, other] });
   selectTask();
-  await ready("关闭提交");
-  button("关闭提交").click();
+  await ready("结束任务提交");
+  button("结束任务提交").click();
   await nextTick();
   button("确认").click();
   await textShown("提交安排已更新，最新状态加载失败");
@@ -291,10 +88,10 @@ it("lets a manager switch tasks during persistent read failure without losing th
   expect(select.disabled).toBe(false);
   select.value = other.id;
   select.dispatchEvent(new Event("change"));
-  await ready("关闭提交");
+  await ready("结束任务提交");
   selectTask();
   await textShown("提交安排已更新，最新状态加载失败");
-  expect(findButton("关闭提交")).toBeUndefined();
+  expect(findButton("结束任务提交")).toBeUndefined();
   expect(write).toHaveBeenCalledOnce();
 });
 
@@ -319,6 +116,8 @@ it.each(["success", "conflict", "lost"])(
     };
     let row = starting;
     vi.stubGlobal("fetch", async (url, init) => {
+      if (url.endsWith("/participants") || url.endsWith("/managers"))
+        return response([]);
       if (url.endsWith("/schedule")) {
         writes.push(JSON.parse(init.body));
         reads.fail = true;
@@ -338,8 +137,8 @@ it.each(["success", "conflict", "lost"])(
       onChanged: changed,
     });
     selectTask();
-    await ready("关闭提交");
-    button("关闭提交").click();
+    await ready("结束任务提交");
+    button("结束任务提交").click();
     await nextTick();
     button("确认").click();
     await textShown("最新状态加载失败");
@@ -355,19 +154,20 @@ it.each(["success", "conflict", "lost"])(
     selectTask();
     await vi.waitFor(() =>
       expect(
-        findButton(outcome === "conflict" ? "关闭提交" : "重开提交"),
+        findButton(outcome === "conflict" ? "结束任务提交" : "重开任务提交"),
       ).toBeDefined(),
     );
     expect(
-      findButton(outcome === "conflict" ? "关闭提交" : "重开提交").disabled,
+      findButton(outcome === "conflict" ? "结束任务提交" : "重开任务提交")
+        .disabled,
     ).toBe(outcome === "lost");
     expect(writes).toEqual([{ action: "close", epoch: 7 }]);
     reads.denied = true;
     selectTask();
     await textShown("当前用户无权操作");
     expect(root.textContent).not.toContain(invitation.id);
-    expect(findButton("关闭提交")).toBeUndefined();
-    expect(findButton("重开提交")).toBeUndefined();
+    expect(findButton("结束任务提交")).toBeUndefined();
+    expect(findButton("重开任务提交")).toBeUndefined();
   },
 );
 
@@ -455,7 +255,7 @@ it("does not connect a late approval after cancellation and revokes its session"
     if (url.endsWith("/sessions/device"))
       return response({
         ...proof,
-        code: "123456",
+
         expiresAt: "2099-01-01",
         qrImage: "data:image/png;base64,AAAA",
       });
@@ -469,7 +269,7 @@ it("does not connect a late approval after cancellation and revokes its session"
     return response({ ok: true });
   });
   mount(DeviceLogin, { client: "electron", busy: false, connect });
-  button("发起微信确认").click();
+
   await vi.waitFor(
     () =>
       expect(
@@ -480,8 +280,8 @@ it("does not connect a late approval after cancellation and revokes its session"
   await vi.waitFor(() => expect(approve).toBeTypeOf("function"), {
     timeout: 2500,
   });
-  button("取消本次登录").click();
-  await textShown("本次登录已取消");
+  app.unmount();
+  app = undefined;
   approve(
     response({
       status: "approved",
@@ -531,8 +331,8 @@ it("reads and updates the policy of an existing lesson item", async () => {
   selectTask();
   await ready("筛选当前阶段学情");
   button("筛选当前阶段学情").click();
-  await ready("反馈与记录设置");
-  button("反馈与记录设置").click();
+  await ready("反馈设置");
+  button("反馈设置").click();
   await textShown("当前状态：反馈已发布");
   const feedback = root.querySelector('select[aria-label="既有题目反馈时机"]');
   expect(feedback.value).toBe("manual");

@@ -36,16 +36,7 @@
 
   <block wx:if="{{state === 'ready'}}">
     <view class="card profile-card fade-in">
-<view wx:if="{{needsIdentity && !skip}}" class="card-pad edit-panel">
-<view class="t-title">使用微信头像和昵称</view>
-<view class="t-sub">让协作成员认出你，也会显示在电脑端。</view>
-<button open-type="chooseAvatar" bindchooseavatar="acceptWechatAvatar" class="wechat-avatar" disabled="{{saving}}">
-<image wx:if="{{editAvatar}}" class="avatar avatar-lg" src="{{editAvatar}}" mode="aspectFill"/>
-<text wx:else>选择微信头像</text></button>
-<input type="nickname" class="edit-input" maxlength="40" placeholder="使用微信昵称" value="{{editName}}" bindinput="onNameInput" bindblur="onNameInput" disabled="{{saving}}"/>
-<view wx:if="{{profileError}}" class="edit-error">{{profileError}}</view>
-<view class="actions-row"><t-button loading="{{saving}}" disabled="{{saving}}" theme="primary" bind:tap="confirmIdentity">使用微信身份</t-button>
-<t-button variant="text" disabled="{{saving}}" bind:tap="skipIdentity">暂时跳过</t-button></view></view>
+<include src="./identity.wxml"/>
 <view class="card-pad profile-row">
 <image wx:if="{{avatar}}" class="avatar avatar-lg avatar-img" src="{{avatar}}" mode="aspectFill"/>
 <view wx:else class="avatar avatar-lg">{{initial}}</view>
@@ -83,7 +74,7 @@
         </view>
         <view class="help-step">
           <text class="step-no">3</text>
-          <text class="grow">在手机上核对设备类型与六位确认码，由你决定同意或拒绝。</text>
+          <text class="grow">仅确认你本人发起的登录。</text>
         </view>
       </view>
     </view>

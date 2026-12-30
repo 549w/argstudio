@@ -14,6 +14,7 @@ import type { Assignment } from "../apps/workbench/src/taskParticipation";
 const task = {
   id: "t1",
   title: "劳务案练习",
+  creatorAvatar: null,
   creatorId: "teacher",
   creator: "张老师",
   participating: false,
@@ -71,7 +72,7 @@ describe("task center display helpers", () => {
     expect(stageLabel("unknown")).toBe("当前阶段");
     expect(roleLabel("annotator")).toBe("标注者");
     expect(roleLabel("reviewer")).toBe("裁定者");
-    expect(roleLabel("student")).toBe("学生");
+    expect(roleLabel("annotator")).toBe("标注者");
   });
 
   it("summarizes deadlines without exposing timestamps as ids", () => {
@@ -226,5 +227,70 @@ describe("task center display helpers", () => {
       statusText: "待分派",
       deadlineText: "未设截止时间",
     });
+  });
+
+  it("shows priority continue actions for dual roles without duplicating cards", () => {
+    const now = Date.parse("2026-12-25T10:00:00+08:00");
+    const base = {
+      taskId: "t1",
+      title: "混合任务",
+      versionId: "v1",
+      deadline: null,
+      stage: "annotation",
+      closed: false,
+      actions: { save: true, submit: true, compare: true, decide: true },
+      submittedVersionId: null,
+      workflow: true,
+      finalized: false,
+      reviewReady: false,
+      assignedCount: 1,
+      submittedCount: 0,
+      effectiveSubmittedCount: 0,
+      exported: false,
+      creator: "张老师",
+      creatorId: "teacher",
+    } as unknown as Assignment;
+    const pendingAnnotator = {
+      ...base,
+      id: "a1",
+      documentId: "d1",
+      role: "annotator",
+    } as unknown as Assignment;
+    const readyReviewer = {
+      ...base,
+      id: "a2",
+      documentId: "d2",
+      role: "reviewer",
+      closed: true,
+      submittedVersionId: null,
+      reviewReady: true,
+      actions: { save: true, submit: false, compare: true, decide: true },
+    } as unknown as Assignment;
+    const view = describeParticipatingTask(
+      { ...task, teaching: false, created: false, participating: true },
+      [pendingAnnotator, readyReviewer],
+      now,
+    );
+    expect(view.annotator).toMatchObject({
+      assigned: 1,
+      completed: 0,
+      remaining: 1,
+    });
+    expect(view.reviewer).toMatchObject({
+      assigned: 1,
+      completed: 0,
+      remaining: 1,
+    });
+    expect(view.continueLabel).toBe("继续标注");
+    expect(view.continueAssignment?.id).toBe("a1");
+    expect(view.continueHint).toContain("待完成 1 份");
+    const reviewOnly = describeParticipatingTask(
+      { ...task, teaching: false, created: false, participating: true },
+      [readyReviewer],
+      now,
+    );
+    expect(reviewOnly.statusText).toBe("待裁定");
+    expect(reviewOnly.continueLabel).toBe("继续裁定");
+    expect(reviewOnly.continueAssignment?.id).toBe("a2");
   });
 });

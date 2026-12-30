@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 
 type Session = Extract<
@@ -12,7 +12,7 @@ const props = defineProps<{
   connect: (session: Session) => Promise<boolean>;
 }>();
 const api = workbenchApi("");
-const request = ref<{ code: string; expiresAt: string; image: string }>();
+const request = ref<{ expiresAt: string; image: string }>();
 const starting = ref(false);
 const message = ref("");
 let credentials: ApiBody<"pollDeviceLogin"> | undefined;
@@ -26,12 +26,6 @@ function clear() {
   request.value = undefined;
   generation++;
   return previous;
-}
-
-function cancel() {
-  const previous = clear();
-  if (previous) void api.cancelDeviceLogin(previous).catch(() => {});
-  message.value = "本次登录已取消。";
 }
 
 function later(current: number) {
@@ -97,7 +91,6 @@ async function start() {
       return;
     }
     request.value = {
-      code: value.code,
       expiresAt: value.expiresAt,
       image: value.qrImage,
     };
@@ -115,6 +108,7 @@ async function start() {
   }
 }
 
+onMounted(start);
 onBeforeUnmount(() => {
   const previous = clear();
   if (previous) void api.cancelDeviceLogin(previous).catch(() => {});
@@ -122,21 +116,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="stack">
-    <p>用微信“扫一扫”打开 ARG 小程序，核对电脑上的设备类型和六位数字后确认。</p>
-    <div v-if="request" class="stack">
+  <div class="stack login-center">
+    <div v-if="request" class="stack login-center">
       <img
         :src="request.image"
-        width="180"
-        height="180"
+        width="218"
+        height="218"
         alt="ARG 登录小程序码"
       />
-      <strong>核对码 {{ request.code }}</strong>
-      <small
-        >{{ client === "electron" ? "Electron 桌面" : "Web 浏览器" }} ·
-        {{ new Date(request.expiresAt).toLocaleTimeString() }} 到期</small
-      >
-      <button @click="cancel">取消本次登录</button>
     </div>
     <button v-else class="primary" :disabled="starting || busy" @click="start">
       {{ starting ? "发起中…" : busy ? "正在连接…" : "发起微信确认" }}

@@ -7,7 +7,12 @@ import {
   type PrivateMessage,
 } from "./private-message.ts";
 import { z } from "zod";
-import type { Role } from "@arg/domain";
+import {
+  BalancedAllocationError,
+  planBalancedAllocation,
+  type BalancedAllocationPlan,
+  type Role,
+} from "@arg/domain";
 import { type Db, Failure, requireThat, uid, valid } from "./db.ts";
 import { type Context, get, post, id, title, empty } from "./http.ts";
 import { appendCopies } from "./documents.ts";
@@ -21,20 +26,26 @@ import {
 } from "./wechat-code.ts";
 
 export async function taskOwner(db: Db, task: string, user: string) {
+  // A concurrent removal can commit while this request waits for the task.
+  // Check membership in a fresh statement after acquiring the same lock.
+  await db.query(
+    "select id from tasks where id=$1 and not archived for update",
+    [task],
+  );
   const t = (
     await db.query(
-      "select * from tasks where id=$1 and not archived for update",
-      [task],
+      "select * from tasks where id=$1 and not archived and task_manager(tasks,$2)",
+      [task, user],
     )
   ).rows[0];
-  requireThat(t && (t.owner_id === user || t.delegate === user));
+  requireThat(t);
   return t;
 }
 export const targets = z
   .array(
     z.strictObject({
       actor: id.optional(),
-      duty: z.enum(["annotator", "student", "reviewer"]),
+      duty: z.enum(["annotator", "reviewer"]),
       kind: title.optional(),
       restricted: z.boolean().default(false),
     }),
@@ -49,7 +60,7 @@ export async function distribute(
   people: z.output<typeof targets>,
   expires?: string,
 ) {
-  const t = await taskOwner(db, task, user);
+  await taskOwner(db, task, user);
   valid(!expires || Date.parse(expires) > Date.now());
   const invites = [];
   valid(Math.max(items.length, 1) * people.length <= 1000);
@@ -58,10 +69,7 @@ export async function distribute(
     valid(!c || c.task === task);
     for (const target of people) {
       if (target.kind && target.kind !== c?.question.metadata.kind) continue;
-      valid(
-        target.duty === "reviewer" ||
-          target.duty === (t.teaching ? "student" : "annotator"),
-      );
+
       requireThat(target.duty === "reviewer" || !c?.closed, 409, "CLOSED");
       const { actor, duty, restricted } = target;
       // A named invitation is reused on retries. A group link is reusable by
@@ -169,6 +177,104 @@ async function allocate(
   );
   return rows;
 }
+// Only the creator and existing members can be assigned directly. Never accept
+// a pending invitation (especially a restricted one) on somebody else's behalf.
+export async function assignMember(
+  db: Db,
+  user: string,
+  c: Item,
+  actor: string,
+  duty: Role,
+) {
+  requireThat(
+    c.owner_id === actor ||
+      (
+        await db.query(
+          "select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=$1 and b.actor=$2 and not b.revoked",
+          [c.task, actor],
+        )
+      ).rowCount,
+  );
+  let invite = (
+    await db.query<Invite>(
+      "select i.* from invitations i join acceptances b on b.invitation=i.id where i.task=$1 and i.duty=$2 and i.item is null and b.actor=$3 and not b.revoked order by b.accepted limit 1",
+      [c.task, duty, actor],
+    )
+  ).rows[0];
+  if (!invite) {
+    const key = uid();
+    invite = (
+      await db.query<Invite>(
+        "insert into invitations(id,task,actor,sender,duty,restricted,expires,revoked) values($1,$2,$3,$4,$5,false,now(),true) returning *",
+        [key, c.task, actor, user, duty],
+      )
+    ).rows[0]!;
+    await db.query("insert into acceptances(invitation,actor) values($1,$2)", [
+      key,
+      actor,
+    ]);
+  }
+  return allocate(db, c, [{ actor, invite }]);
+}
+
+async function teachingStaff(db: Db, task: string, actor: string) {
+  return Boolean(
+    (
+      await db.query(
+        `select 1 from tasks where id=$1 and (
+           task_manager(tasks,$2)
+           or exists(select 1 from task_reviewers where task=$1 and actor=$2))`,
+        [task, actor],
+      )
+    ).rowCount,
+  );
+}
+
+// A task-level student invitation in a teaching task grants newly accepted
+// students every current exercise, without copying into their personal
+// library. Item-specific (targeted) invitations only allocate their item.
+export async function allocateTeachingTaskWide(
+  db: Db,
+  task: string,
+  actor: string,
+  invite: Invite,
+) {
+  if (await teachingStaff(db, task, actor)) return;
+  const items = await db.query<{ id: string }>(
+    "select id from cases where task=$1 order by id",
+    [task],
+  );
+  for (const { id } of items.rows) {
+    const c = await itemAccess(db, id, actor);
+    await allocate(db, c, [{ actor, invite }]);
+  }
+}
+
+// Exercises added later follow task-wide student membership. Targeted
+// (item-specific) invitees and teaching staff do not receive them implicitly.
+export async function allocateTeachingNewItem(
+  db: Db,
+  task: string,
+  item: string,
+) {
+  const students = await db.query<Invite & { recipient: string }>(
+    `select distinct on (b.actor) i.id,i.task,i.sender,i.duty,i.initial_copy,b.actor recipient
+     from acceptances b join invitations i on i.id=b.invitation
+     where i.task=$1 and i.item is null and i.duty='annotator'
+       and not b.revoked and not i.revoked
+       and b.actor<>(select owner_id from tasks where id=$1)
+       and not exists(select 1 from task_managers m where m.task=$1 and m.actor=b.actor)
+       and not exists(select 1 from task_reviewers r where r.task=$1 and r.actor=b.actor)
+     order by b.actor,b.accepted`,
+    [task],
+  );
+  for (const row of students.rows) {
+    const c = await itemAccess(db, item, row.recipient);
+    await allocate(db, c, [
+      { actor: row.recipient, invite: row as unknown as Invite },
+    ]);
+  }
+}
 async function shareActivity(
   ctx: Context,
   issued?: Activity | null,
@@ -241,7 +347,7 @@ async function shareActivity(
 async function taskClosed(db: Db, task: string) {
   return !(
     await db.query(
-      "select 1 from cases where task=$1 and not closed and (deadline is null or deadline>clock_timestamp()) limit 1",
+      "select 1 from tasks t where id=$1 and (deadline is null or deadline>clock_timestamp()) and (not exists(select from cases where task=t.id) or exists(select from cases where task=t.id and not closed and (deadline is null or deadline>clock_timestamp())))",
       [task],
     )
   ).rowCount;
@@ -421,7 +527,7 @@ async function preview(
   const { db, user, params, providers } = ctx;
   const i = (
     await db.query(
-      `select i.*,t.deadline,t.title,t.owner_id,p.display inviter,o.display creator
+      `select i.*,t.deadline,t.title,t.owner_id,t.teaching,p.display inviter,o.display creator
  from invitations i join tasks t on t.id=i.task join people p on p.id=i.sender join people o on o.id=t.owner_id
  where i.id=$1 and not t.archived for update of i`,
       [params.id],
@@ -482,6 +588,8 @@ async function preview(
       user,
     ]);
     if (item) await allocate(db, item, [{ actor: user, invite: i }]);
+    else if (i.teaching && i.duty === "annotator")
+      await allocateTeachingTaskWide(db, i.task, user, i);
     await notify(db, i.task, i.owner_id, "accepted");
   }
   const accepted = !!prior || accept;
@@ -516,7 +624,7 @@ export const invitations = [
     z.strictObject({ open: z.boolean().default(false) }),
     async ({ db, user, params }, b) => {
       const task = await taskOwner(db, params.task!, user);
-      const duty: Role = task.teaching ? "student" : "annotator";
+      const duty: Role = "annotator";
       let invitation: { id: string; expires: Date } | null = null;
       let pendingInvitation = false;
       if (b.open) {
@@ -565,17 +673,15 @@ export const invitations = [
             await fresh.query<{
               id: string;
               owner_id: string;
-              delegate: string | null;
+              manager: boolean;
               archived: boolean;
             }>(
-              "select id,owner_id,delegate,archived from tasks where id=$1 for update",
-              [task.id],
+              "select id,owner_id,task_manager(tasks,$2) manager,archived from tasks where id=$1 for update",
+              [task.id, user],
             )
           ).rows[0];
           const permitted = Boolean(
-            locked &&
-            !locked.archived &&
-            (locked.owner_id === user || locked.delegate === user),
+            locked && !locked.archived && locked.manager,
           );
           if (!permitted) {
             await cleanupSharePreparation(fresh, scene, invitation?.id);
@@ -677,7 +783,7 @@ export const invitations = [
     empty,
     async ({ db, user, params }) => {
       const task = await taskOwner(db, params.task!, user);
-      const duty: Role = task.teaching ? "student" : "annotator";
+      const duty: Role = "annotator";
       const invitation = await ensureOpenInvitation(db, task.id, user, duty);
       return {
         id: invitation.id,
@@ -724,7 +830,7 @@ export const invitations = [
        where i.task=$1 and not i.revoked and i.expires>clock_timestamp()
          and (i.actor is null or not exists (
            select 1 from acceptances a where a.invitation=i.id and a.actor=i.actor))
-         and (i.duty='reviewer' or exists (
+         and (i.duty='reviewer' or not exists(select from cases where task=i.task) or exists (
            select 1 from cases c where c.task=i.task and (i.item is null or i.item=c.id)
              and not c.closed and (c.deadline is null or c.deadline>clock_timestamp())))
        order by i.expires,i.id`,
@@ -800,11 +906,193 @@ export const invitations = [
       await taskOwner(db, p.task!, user);
       return (
         await db.query(
-          `select i.id invitation,b.actor,p.display,i.duty role, array(select al.copy from allocations al join assignments a on a.id=al.copy where al.invitation=i.id and al.actor=b.actor and a.active order by al.copy) assignments
+          `select i.id invitation,b.actor,p.display,p.avatar,exists(select from task_reviewers r where r.task=i.task and r.actor=b.actor) as "taskReviewer",i.duty role, array(select al.copy from allocations al join assignments a on a.id=al.copy where al.invitation=i.id and al.actor=b.actor and a.active order by al.copy) assignments
  from acceptances b join invitations i on i.id=b.invitation join people p on p.id=b.actor where i.task=$1 and not b.revoked order by b.accepted`,
           [p.task],
         )
       ).rows;
+    },
+  ),
+  post(
+    "/tasks/:task/annotators",
+    "assignAnnotators",
+    z.strictObject({
+      actors: z.array(id).min(1).max(100),
+      items: z.array(id).min(1).max(100),
+    }),
+    async ({ db, user, params: p }, b) => {
+      await taskOwner(db, p.task!, user);
+      valid(b.items.length * b.actors.length <= 1000);
+      for (const id of [...new Set(b.items)].sort()) {
+        const c = await itemAccess(db, id, user);
+        requireThat(c.task === p.task);
+        if (c.closed) continue;
+        for (const actor of new Set(b.actors))
+          await assignMember(db, user, c, actor, "annotator");
+      }
+      return { ok: true };
+    },
+  ),
+  post(
+    "/tasks/:task/allocations/balanced",
+    "balancedAllocation",
+    z.strictObject({
+      actors: z.array(id).min(1).max(100),
+      items: z.array(id).min(1).max(500),
+      perItem: z.int().min(1).max(50),
+    }),
+    async ({ db, user, params: p }, b) => {
+      await taskOwner(db, p.task!, user);
+      const itemIds = [...new Set(b.items)].sort();
+      const eligible: Item[] = [];
+      const skippedClosed: string[] = [];
+      for (const item of itemIds) {
+        const c = await itemAccess(db, item, user);
+        requireThat(c.task === p.task);
+        if (c.closed || c.current_final) skippedClosed.push(item);
+        else eligible.push(c);
+      }
+      valid(eligible.length > 0, "所选文书均已关闭，无法追加标注人员");
+      const allowed = new Set(
+        (
+          await db.query<{ actor: string }>(
+            `select p.id actor from people p where p.id=any($1::text[]) and (
+               p.id=(select owner_id from tasks where id=$2)
+               or exists(select 1 from acceptances b join invitations i on i.id=b.invitation
+                 where i.task=$2 and b.actor=p.id and not b.revoked))`,
+            [b.actors, p.task],
+          )
+        ).rows.map((row) => row.actor),
+      );
+      valid(
+        b.actors.every((actor) => allowed.has(actor)),
+        "所选人员尚未加入任务",
+      );
+      const existingRows = await db.query<{ item: string; actor: string }>(
+        `select item,actor from assignments
+         where item=any($1::text[]) and active and duty='annotator' order by item,actor`,
+        [eligible.map((c) => c.id)],
+      );
+      const existing = new Map<string, string[]>();
+      for (const row of existingRows.rows) {
+        const list = existing.get(row.item) ?? [];
+        list.push(row.actor);
+        existing.set(row.item, list);
+      }
+      const loads: Record<string, number> = {};
+      for (const row of (
+        await db.query<{ actor: string; n: number }>(
+          `select a.actor,count(distinct a.item)::int n
+           from assignments a join cases c on c.id=a.item
+           where c.task=$1 and a.active and a.duty='annotator' and a.actor=any($2::text[])
+           group by a.actor`,
+          [p.task, b.actors],
+        )
+      ).rows)
+        loads[row.actor] = row.n;
+      let plan: BalancedAllocationPlan;
+      try {
+        plan = planBalancedAllocation({
+          actors: b.actors,
+          items: eligible.map((c) => ({
+            id: c.id,
+            annotators: existing.get(c.id) ?? [],
+          })),
+          perItem: b.perItem,
+          loads,
+        });
+      } catch (error) {
+        if (error instanceof BalancedAllocationError)
+          valid(false, error.message);
+        throw error;
+      }
+      const byItem = new Map(eligible.map((c) => [c.id, c]));
+      const created: { actor: string; item: string; copy: string }[] = [];
+      for (const pair of plan.additions) {
+        const rows = await assignMember(
+          db,
+          user,
+          byItem.get(pair.item)!,
+          pair.actor,
+          "annotator",
+        );
+        for (const row of rows ?? [])
+          created.push({
+            actor: row.actor ?? pair.actor,
+            item: pair.item,
+            copy: row.id,
+          });
+      }
+      const skipped = [...skippedClosed, ...plan.skipped].sort();
+      return {
+        created,
+        skipped: [...new Set(skipped)],
+        counts: plan.counts,
+      };
+    },
+  ),
+  post(
+    "/tasks/:task/roles",
+    "assignMemberRole",
+    z.strictObject({
+      actor: id,
+      item: id.optional(),
+      duty: z.enum(["annotator", "reviewer"]),
+      enabled: z.boolean(),
+    }),
+    async ({ db, user, params: p }, b) => {
+      const t = await taskOwner(db, p.task!, user);
+      if (!b.item) {
+        valid(b.duty === "reviewer");
+        requireThat(
+          b.actor === t.owner_id ||
+            (
+              await db.query(
+                "select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=$1 and b.actor=$2 and not b.revoked",
+                [p.task, b.actor],
+              )
+            ).rowCount,
+        );
+        if (b.enabled)
+          await db.query(
+            "insert into task_reviewers values($1,$2) on conflict do nothing",
+            [p.task, b.actor],
+          );
+        else
+          await db.query(
+            "delete from task_reviewers where task=$1 and actor=$2",
+            [p.task, b.actor],
+          );
+        const items = await db.query(
+          "select id from cases where task=$1 order by id for update",
+          [p.task],
+        );
+        for (const { id } of items.rows) {
+          if (b.enabled)
+            await assignMember(
+              db,
+              user,
+              await itemAccess(db, id, user),
+              b.actor,
+              "reviewer",
+            );
+          else
+            await db.query(
+              "update assignments set active=false where item=$1 and actor=$2 and duty='reviewer' and active",
+              [id, b.actor],
+            );
+        }
+        return { ok: true };
+      }
+      const c = await itemAccess(db, b.item, user);
+      requireThat(c.task === p.task);
+      if (b.enabled) await assignMember(db, user, c, b.actor, b.duty);
+      else
+        await db.query(
+          "update assignments set active=false where item=$1 and actor=$2 and duty=$3 and active",
+          [b.item, b.actor, b.duty],
+        );
+      return { ok: true };
     },
   ),
   post(

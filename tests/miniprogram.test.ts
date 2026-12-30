@@ -194,6 +194,13 @@ function assignmentFixture(overrides: Partial<Assignment> = {}): Assignment {
     submittedVersionId: null,
     epoch: 0,
     actions: { save: true, submit: true, compare: false, decide: false },
+    workflow: false,
+    finalized: false,
+    reviewReady: false,
+    assignedCount: 1,
+    submittedCount: 0,
+    effectiveSubmittedCount: 0,
+    exported: false,
     ...overrides,
   };
 }
@@ -214,6 +221,7 @@ function taskFixture(
   return {
     id: "task-1",
     title: "劳务合同案练习",
+    creatorAvatar: null,
     creatorId: "teacher",
     creator: "王老师",
     participating: true,
@@ -239,9 +247,13 @@ function progressFixture(
     participants: [participantRow({ ...base, actor: "student-a" })],
     documentId: "doc-labor-1",
     kind: "原始判决书",
+    metadata: { kind: "原始判决书" },
     assigned: 1,
     submitted: 0,
+    effectiveSubmitted: 0,
     reviewers: 0,
+    exported: false,
+    lesson: null,
     ...overrides,
   };
 }
@@ -250,6 +262,8 @@ function participantFixture(
   overrides: Partial<AcceptedParticipant> = {},
 ): AcceptedParticipant {
   return {
+    avatar: null,
+    taskReviewer: false,
     invitation: "inv-1",
     actor: "student-a",
     display: "李同学",
@@ -2514,7 +2528,7 @@ test("task detail creator view shows participants, submission status, deadlines 
           task: "task-9",
           actor: null,
           item: null,
-          role: "student",
+          role: "annotator",
           restricted: false,
         }),
       "GET /tasks": () =>
@@ -3428,7 +3442,6 @@ test("device login page shows the six-digit code and only submits explicit decis
       "GET /sessions/device/req-1": () =>
         json(200, {
           client: "web",
-          code: "012345",
           expiresAt: "2099-01-01T00:00:00Z",
         }),
       "POST /sessions/device/req-1/decision": (req) => {
@@ -3442,9 +3455,9 @@ test("device login page shows the six-digit code and only submits explicit decis
   await callPage(page, "onLoad", { scene: "req-1" });
   await callPage(page, "onShow");
   await waitUntil("设备请求加载", () => page.data.state === "ready");
-  expect(page.data.code).toBe("012345");
+  expect(page.data).not.toHaveProperty("code");
   expect(page.data.clientText).toBe("网页端");
-  expect(page.data.expiresAt).toContain("1月1日");
+
   expect(decisions).toEqual([]);
   await callPage(page, "approve");
   await waitUntil("同意登录完成", () => page.data.state === "done");
@@ -3480,7 +3493,6 @@ test("device login page requires login, never auto approves and keeps retryable 
     if (path === "/sessions/device/req-1")
       return json(200, {
         client: "electron",
-        code: "009876",
         expiresAt: "2099-01-01T00:00:00Z",
       });
     if (path === "/sessions/device/req-1/decision") {
@@ -3493,7 +3505,7 @@ test("device login page requires login, never auto approves and keeps retryable 
   await callPage(page, "onLoad", { id: "req-1" });
   await callPage(page, "onShow");
   expect(page.data.state).toBe("login");
-  expect(page.data.code).toBe("");
+  expect(page.data).not.toHaveProperty("code");
   expect(decisionCalls).toBe(0);
   await callPage(page, "loginAndReload");
   expect(page.data.state).toBe("login");
@@ -3502,7 +3514,7 @@ test("device login page requires login, never auto approves and keeps retryable 
   await callPage(page, "loginAndReload");
   await waitUntil("登录后加载设备请求", () => page.data.state === "ready");
   expect(page.data.clientText).toBe("桌面端");
-  expect(page.data.code).toBe("009876");
+  expect(page.data).not.toHaveProperty("code");
   expect(decisionCalls).toBe(0);
 });
 
@@ -3521,7 +3533,6 @@ test("device login page explains missing, expired and forbidden requests without
         if (mode === "forbidden") return json(403, { code: "FORBIDDEN" });
         return json(200, {
           client: "web",
-          code: "102030",
           expiresAt: "2099-01-01T00:00:00Z",
         });
       },
@@ -3606,13 +3617,12 @@ test("device login discards stale inspect responses after identity changes", asy
   release(
     json(200, {
       client: "web",
-      code: "012345",
       expiresAt: "2099-01-01T00:00:00Z",
     }),
   );
   await loading;
   expect(page.data.state).toBe("login");
-  expect(page.data.code).toBe("");
+  expect(page.data).not.toHaveProperty("code");
 });
 
 // ---------- Static product and hygiene checks ----------
@@ -3934,7 +3944,7 @@ test("share page resolves scanned scene into the task share list", async ({
           task: "task-1",
           item: null,
           actor: null,
-          role: "student",
+          role: "annotator",
           restricted: false,
           expiresAt: "2099-01-01T00:00:00Z",
         },

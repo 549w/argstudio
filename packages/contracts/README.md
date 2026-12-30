@@ -1,5 +1,20 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.19.0**　迁移至 031。补齐角色、分配、进度、裁定就绪与教学默认分配的共享语义：
+
+- **任务进度与文书进度**：`GET /tasks/{task}/progress` 每行新增 `metadata`（任务快照中的案例属性）、`effectiveSubmitted`、`exported`（当前定稿已有完成导出）与 `lesson`（教学任务的反馈时机、是否发布、已批改学生数）。`Assignment` 新增 `workflow`、`finalized`、`reviewReady`、`assignedCount`、`submittedCount`、`effectiveSubmittedCount`、`exported`。
+- **审核就绪与定稿**：`GET /assignments/{id}/comparison` 新增 `ready`、`assigned`、`submitted`；文书当前阶段全部在册标注者已提交或任务级提交关闭时 `ready` 为真，裁定者可确认统一切割/定稿（统一切割仍要求至少两份有效提交）。确认定稿使该文书提交关闭；统一切割进入结构化标注并重置该文书提交状态。完全一致自动入库仍在任务级关闭/截止时触发。`POST /exports` 使用 `{item}` 来源构建完成后记录 `cases.exported_final`（迁移 031），供进度判断“已导出”。
+- **分配**：新增 `POST /tasks/{task}/allocations/balanced`，请求 `{actors, items, perItem}`，返回 `{created, skipped, counts}`；保留已有分工按目标人数补足、确定性均衡、原子事务与重复请求安全；关闭或已定稿文书跳过并在 `skipped` 返回。`POST /tasks/{task}/annotators` 跳过已关闭文书。`POST /tasks` 的 `materials` 可省略或为空数组。
+- **教学默认分配**：教学任务接受任务级（`item` 为空）学生邀请时自动分派该任务现有练习；后续追加练习自动分派给任务级在册学生（排除管理者与裁定者）；指定文书的邀请只分派该文书。默认分派只建任务工作分派，不复制个人文书库。
+- 角色统一为管理者、标注者、裁定者；`/tasks/{task}/managers`、`/tasks/{task}/roles` 按任务级授予/撤销，裁定权限覆盖现有及后续文书。`POST /tasks/{task}/roles` 对已关闭文书也允许授予裁定者。
+- 迁移 029–031：统一角色与管理/裁定授权表、教学旧学生角色归一化、`lesson_defaults`/`creator_reviews`、`task_managers`/`task_reviewers` 与视图 `visible_notices`/`student_progress`、`cases.exported_final`。历史迁移不可改写。
+
+**契约 0.18.0**　任务列表返回 creatorAvatar，比对返回提交者 display。POST `/tasks/{task}/annotators` 以 actors 和 items 批量追加标注分配，整批校验、原子写入。
+
+**契约 0.17.0**　迁移至 030。成员与管理员返回头像和任务裁定权限。省略 `item` 的 reviewer 分派覆盖当前和后续文书。提交关闭、重开按任务执行，文书标识和 epoch 用于并发校验。
+
+**契约 0.16.0**　迁移至 029。任务允许 `materials: []`，`creatorReviews` 控制创建者兼任裁定。使用 `/tasks/{task}/managers` 管理共同管理者，`/tasks/{task}/roles` 调整分派。微信登录的 `needsProfile` 提示补充资料。
+
 **契约 0.15.0**　迁移至 028。任务统一设置截止时间，素材不能指定日期。通过任一开放文书改期时，服务端在同一事务更新全部文书并使旧轮次失效。
 
 - **分享与邀请**：`POST /tasks/{task}/share-code` 默认仅生成创建者扫码入口，不再自动创建开放邀请；只有显式 `{"open":true}`（例如用户点击复制邀请链接）才创建或复用普通开放邀请并返回接收链接。新增 `POST /tasks/{task}/open-invitation` 供创建者在小程序分享准备页主动开放分享。`GET /shares/{scene}` 的 `invitation` 可为空。生成小程序码或链接任一成功即可返回可用结果；新建的开放邀请在链接生成失败、任务关闭、权限失效或两者皆失败时撤销或回滚，不扩大参与资格。
@@ -42,8 +57,8 @@
 
 0.8.0 为候选流程，0.11.0 起已确认为正式路线（见文首），生产由 `WECHAT_DEVICE_LOGIN=on` 启用。路径中的 `{id}` 替换为当次 requestId。以下 1、3、4 的电脑请求均不带手机令牌。
 
-1. 电脑 POST `/sessions/device`，传 `{"client":"web"}` 或 `{"client":"electron"}`。展示用途、六位 code（保留前导零）、两分钟期限与服务端生成的小程序码 `qrImage`。pollToken 仅留电脑内存，禁止进入链接、日志或二维码。
-2. 小程序先用微信换码得到本端会话，GET `/sessions/device/{id}`。请用户核对设备类型及两边数字，明确操作后 POST `/sessions/device/{id}/decision`，传 `{"decision":"approve"}` 或 `{"decision":"reject"}`。不传用户 ID。未登录 401，非微信会话 403。
+1. 电脑 POST `/sessions/device`，传 `{"client":"web"}` 或 `{"client":"electron"}`。仅展示服务端生成的小程序码 `qrImage`。pollToken 仅留电脑内存，禁止进入链接、日志或二维码。
+2. 小程序先用微信换码得到本端会话，GET `/sessions/device/{id}`。请用户确认本人发起登录，明确操作后 POST `/sessions/device/{id}/decision`，传 `{"decision":"approve"}` 或 `{"decision":"reject"}`。不传用户 ID。未登录 401，非微信会话 403。
 3. 电脑 POST `/sessions/device/poll`，传 `{requestId,pollToken}`。pending 时短暂等待，approved 时取得独立的 session。用两端各自的 GET `/me` 比较 id。单端退出 POST `/sessions/logout`，另一端已签发的会话继续有效。
 4. 用户取消时用相同请求体 POST `/sessions/device/cancel`。拒绝、取消、到期、消费过的请求、消费前手机退出及不匹配的轮询凭据统一按 410 结束。成功回包丢失需重新发起。关停时显示暂不可用，不切换到演示账号。
 5. 管理端按 GET `/tasks` 的 canManage 进入 GET `/tasks/{task}/invitations`，返回完整有效列表，按到期时间、id 排序，无分页。item 为空表示任务级，actor 为空表示群邀请。定向已接收的不再显示，群邀请可复用。标注需仍有开放文书，裁定可在关闭后进行。撤权 403 就清除旧列表。受限项仍经下节 private-activity、proof 流程，不降级。接收方继续 GET `/invitations`。
@@ -124,7 +139,7 @@ curl -H "$auth" "$url/assignments/a1"
 
 - 会话过期或微信登录码无效返回 401 UNAUTHENTICATED。保留邀请定位，重新取得微信登录码，登录后再次预览，等用户主动确认。
 - 微信暂时无法核验、缺少核验适配或身份来源有冲突返回 503 PROVIDER_UNAVAILABLE。提示稍后重新核验，保留入口，禁止退化为公开接受。错身份或无权返回 403 FORBIDDEN。过期、撤销或不存在的邀请返回 410 UNAVAILABLE。
-- [脱敏请求和响应](examples/handoff.json) 中的固定代码和令牌只用于 Mock。Mock 识别 demo-code 和 unverified，正式服务不接受测试身份。电脑端采用“小程序扫码确认设备”正式路线（契约 0.11.0）：服务端生成打开 ARG 小程序确认页的小程序码，手机上需已用微信登录并明确同意。
+- [脱敏请求和响应](examples/handoff.json) 中的固定代码和令牌只用于 Mock。Mock 识别 demo-code 和 unverified，正式服务不接受测试身份。电脑端采用“小程序扫码确认设备”正式路线：服务端生成打开 ARG 小程序确认页的小程序码，手机上需已用微信登录并明确同意。
 
 ## 邀请、分派与恢复
 

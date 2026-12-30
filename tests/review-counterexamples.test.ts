@@ -71,7 +71,7 @@ async function makeTask(
     workflow?: boolean;
     teaching?: { feedback: "manual" } | null;
     title?: string;
-    duty?: "annotator" | "student";
+    duty?: "annotator";
   },
 ) {
   const task = await call("/tasks", "teacher", {
@@ -80,7 +80,7 @@ async function makeTask(
     ...(options.teaching ? { teaching: options.teaching } : {}),
     materials: [{ from: { document: sample } }],
   });
-  const duty = options.duty ?? (options.teaching ? "student" : "annotator");
+  const duty = options.duty ?? "annotator";
   const invite = await call(`/tasks/${task.id}/invitations`, "teacher", {
     items: task.items,
     targets: options.actors.map((actor) => ({ actor, duty })),

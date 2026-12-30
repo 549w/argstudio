@@ -37,7 +37,7 @@
       data-segment="created"
       bind:tap="switchSegment"
     >
-      我创建的<text class="segment-count" wx:if="{{createdCount > 0}}">{{createdCount}}</text>
+      我管理的<text class="segment-count" wx:if="{{createdCount > 0}}">{{createdCount}}</text>
     </view>
   </view>
 
@@ -190,7 +190,7 @@
       </view>
       <view class="state-panel" wx:if="{{createdEmpty}}">
         <image class="state-icon" src="/assets/icons/document.svg" />
-        <view class="state-title">还没有创建的任务</view>
+        <view class="state-title">还没有管理的任务</view>
       </view>
     </block>
   </block>

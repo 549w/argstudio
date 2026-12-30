@@ -19,6 +19,13 @@ export type Assignment = Pick<
       | "creator"
       | "creatorId"
       | "epoch"
+      | "workflow"
+      | "finalized"
+      | "reviewReady"
+      | "assignedCount"
+      | "submittedCount"
+      | "effectiveSubmittedCount"
+      | "exported"
     >
   >;
 
@@ -39,6 +46,13 @@ export function readAssignment({
   creator,
   creatorId,
   epoch,
+  workflow,
+  finalized,
+  reviewReady,
+  assignedCount,
+  submittedCount,
+  effectiveSubmittedCount,
+  exported,
 }: Assignment): Assignment {
   return {
     id,
@@ -52,6 +66,15 @@ export function readAssignment({
     ...(typeof creator === "string" ? { creator } : {}),
     ...(typeof creatorId === "string" ? { creatorId } : {}),
     ...(typeof epoch === "number" ? { epoch } : {}),
+    ...(typeof workflow === "boolean" ? { workflow } : {}),
+    ...(typeof finalized === "boolean" ? { finalized } : {}),
+    ...(typeof reviewReady === "boolean" ? { reviewReady } : {}),
+    ...(typeof assignedCount === "number" ? { assignedCount } : {}),
+    ...(typeof submittedCount === "number" ? { submittedCount } : {}),
+    ...(typeof effectiveSubmittedCount === "number"
+      ? { effectiveSubmittedCount }
+      : {}),
+    ...(typeof exported === "boolean" ? { exported } : {}),
     actions,
     role,
     taskDocumentId,

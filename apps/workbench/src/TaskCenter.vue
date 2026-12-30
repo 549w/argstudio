@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ApiError, workbenchApi } from "./api";
+import TeamAvatar from "./TeamAvatar.vue";
 import AppIcon from "./AppIcon.vue";
 import type { Assignment } from "./taskParticipation";
 import {
@@ -16,6 +17,7 @@ const props = defineProps<{
   tasks: TaskListItem[];
   assignments: Assignment[];
   view: "assigned" | "created";
+  filter?: "all" | "annotator" | "reviewer";
 }>();
 const emit = defineEmits<{
   openAssignment: [assignment: Assignment];
@@ -34,19 +36,30 @@ const participatingViews = computed(() => {
   const seen = new Set<string>();
   const list: TaskListItem[] = [];
   for (const task of props.tasks) {
-    if (!task.participating || seen.has(task.id)) continue;
+    if ((!task.participating && !task.canManage) || seen.has(task.id)) continue;
     seen.add(task.id);
     list.push(task);
   }
-  return list.map((task) =>
-    describeParticipatingTask(
-      task,
-      props.assignments.filter((assignment) => assignment.taskId === task.id),
-    ),
-  );
+  return list.flatMap((task) => {
+    const filter = props.filter ?? "all";
+    const items = props.assignments.filter(
+      (a) =>
+        a.taskId === task.id &&
+        (filter === "all" ||
+          (filter === "annotator"
+            ? a.role === "annotator" && !a.closed && !a.submittedVersionId
+            : a.role === "reviewer" &&
+              (a.reviewReady ??
+                Boolean(a.closed && a.actions?.decide && !a.finalized)) &&
+              !task.teaching)),
+    );
+    if (filter !== "all" && !items.length) return [];
+    return [{ ...describeParticipatingTask(task, items), task }];
+  });
 });
-
-const createdTasks = computed(() => props.tasks.filter((task) => task.created));
+const createdTasks = computed(() =>
+  props.tasks.filter((task) => task.canManage),
+);
 
 const createdCards = computed(() =>
   createdTasks.value.map((task) => {
@@ -116,12 +129,26 @@ watch(
   },
   { immediate: true },
 );
+
+function phaseBrief(view: CreatorTaskView) {
+  return view.phases
+    .filter((phase) => phase.count > 0 || phase.state === "active")
+    .slice(0, 3)
+    .map((phase) => `${phase.label} ${phase.hint}`)
+    .join(" · ");
+}
 </script>
 
 <template>
   <div v-if="view === 'assigned'" class="task-center">
     <p v-if="!participatingViews.length" class="empty-message">
-      还没有参与的任务
+      {{
+        filter === "annotator"
+          ? "暂无待标注文书"
+          : filter === "reviewer"
+            ? "暂无待裁定文书"
+            : "暂无任务"
+      }}
     </p>
     <section
       v-for="task in participatingViews"
@@ -131,50 +158,112 @@ watch(
       <header class="task-card-head">
         <div class="task-card-title">
           <h2>{{ task.title }}</h2>
-          <span class="task-badge" :class="`tone-${task.statusTone}`">{{
-            task.statusText
-          }}</span>
+          <button
+            v-if="task.task.canManage"
+            class="quiet btn-sm"
+            @click="emit('openTask', task.task)"
+          >
+            管理任务
+          </button>
+          <span
+            v-if="task.documents.length || !task.task.canManage"
+            class="task-badge"
+            :class="[
+              'tone-' + task.statusTone,
+              { ongoing: task.statusText === '进行中' },
+            ]"
+            >{{ task.statusText }}</span
+          >
         </div>
         <p class="task-card-meta">
-          <span>创建者 {{ task.creator }}</span>
+          <span class="author-line"
+            ><TeamAvatar
+              :person="{ display: task.creator, avatar: task.creatorAvatar }"
+            />创建者 {{ task.creator }}</span
+          >
           <span v-if="task.deadlineText !== '已结束'">{{
             task.deadlineText === "未设截止时间"
               ? "不限期"
               : task.deadlineText + " 截止"
           }}</span>
+          <span v-else>提交已结束</span>
         </p>
       </header>
-      <p v-if="!task.documents.length" class="empty-message">
-        已接受任务，等待创建者分派文书。
+      <template v-if="task.documents.length">
+        <div class="task-progress-row">
+          <div class="task-role-progress">
+            <span v-if="task.annotator" class="role-progress-chip">
+              {{ task.task.teaching ? "练习" : "标注" }} 已完成
+              <strong>{{ task.annotator.completed }}</strong>/{{
+                task.annotator.assigned
+              }}
+            </span>
+            <span v-if="task.reviewer" class="role-progress-chip">
+              裁定 已定稿
+              <strong>{{ task.reviewer.completed }}</strong>/{{
+                task.reviewer.assigned
+              }}
+              <template v-if="task.reviewer.remaining">
+                · 待处理 {{ task.reviewer.remaining }} 份
+              </template>
+            </span>
+          </div>
+          <div class="task-continue">
+            <button
+              v-if="task.continueAssignment && task.continueLabel"
+              class="primary btn-sm"
+              @click="emit('openAssignment', task.continueAssignment)"
+            >
+              {{ task.continueLabel }}
+              <AppIcon name="arrow-right" :size="13" />
+            </button>
+            <small class="muted">{{ task.continueHint }}</small>
+          </div>
+        </div>
+        <details class="task-doc-details">
+          <summary>查看全部文书（{{ task.documents.length }}）</summary>
+          <div class="list-rows task-doc-list">
+            <button
+              v-for="document in task.documents"
+              :key="document.key"
+              class="resource-row task-doc-row"
+              type="button"
+              @click="emit('openAssignment', document.assignment)"
+            >
+              <span class="resource-icon">
+                <AppIcon name="layers" :size="16" />
+              </span>
+              <span class="resource-main">
+                <strong>{{ document.label }}</strong>
+                <small>
+                  {{ document.role }} · {{ document.stage }} ·
+                  {{
+                    document.assignment.role === "reviewer" &&
+                    task.task.teaching
+                      ? "作业批阅"
+                      : document.statusText
+                  }}
+                </small>
+              </span>
+              <span class="row-arrow">
+                打开
+                <AppIcon name="arrow-right" :size="14" />
+              </span>
+            </button>
+          </div>
+        </details>
+      </template>
+      <p v-else class="empty-message">
+        {{
+          task.task.canManage
+            ? "尚未分配给你具体文书"
+            : "已加入任务，等待分配文书。"
+        }}
       </p>
-      <div v-else class="list-rows task-doc-list">
-        <button
-          v-for="document in task.documents"
-          :key="document.key"
-          class="resource-row task-doc-row"
-          type="button"
-          @click="emit('openAssignment', document.assignment)"
-        >
-          <span class="resource-icon">
-            <AppIcon name="layers" :size="16" />
-          </span>
-          <span class="resource-main">
-            <strong>{{ document.label }}</strong>
-            <small>
-              {{ document.role }} · {{ document.stage }} ·
-              {{ document.statusText }}
-            </small>
-          </span>
-          <span class="row-arrow">
-            打开
-            <AppIcon name="arrow-right" :size="14" />
-          </span>
-        </button>
-      </div>
     </section>
   </div>
   <div v-else class="task-center">
-    <p v-if="!createdCards.length" class="empty-message">还没有创建的任务</p>
+    <p v-if="!createdCards.length" class="empty-message">还没有管理的任务</p>
     <article
       v-for="card in createdCards"
       :key="card.task.id"
@@ -187,7 +276,15 @@ watch(
         @click="emit('openTask', card.task)"
       >
         <span class="resource-main"
-          ><strong>{{ card.task.title }}</strong>
+          ><strong>{{ card.task.title }}</strong
+          ><small class="author-line"
+            ><TeamAvatar
+              :person="{
+                display: card.task.creator,
+                avatar: card.task.creatorAvatar,
+              }"
+            />创建者 {{ card.task.creator }}</small
+          >
           <small v-if="card.view"
             >{{ card.view.documentCountLabel }} ·
             {{ card.view.participantsError || card.view.participantsSummary
@@ -200,6 +297,11 @@ watch(
               }}</template
             ></small
           >
+          <small
+            v-if="card.view && phaseBrief(card.view)"
+            class="task-phase-brief"
+            >{{ phaseBrief(card.view) }}</small
+          >
           <small v-else-if="card.load?.state === 'loading'"
             >正在读取进度…</small
           ></span
@@ -207,7 +309,10 @@ watch(
         <span
           v-if="card.view"
           class="task-badge"
-          :class="`tone-${card.view.statusTone}`"
+          :class="[
+            'tone-' + card.view.statusTone,
+            { ongoing: card.view.statusText === '进行中' },
+          ]"
           >{{ card.view.statusText }}</span
         >
         <AppIcon name="chevron-right" />

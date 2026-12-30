@@ -2283,7 +2283,7 @@ pg(
       {
         body: {
           items: [lessonItem],
-          targets: [{ actor: "other", duty: "student" }],
+          targets: [{ actor: "other", duty: "annotator" }],
         },
       },
     );
@@ -3295,7 +3295,7 @@ pg(
       {
         body: {
           items: [item],
-          targets: [{ actor: "other", duty: "student" }],
+          targets: [{ actor: "other", duty: "annotator" }],
         },
       },
     );

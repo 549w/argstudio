@@ -594,7 +594,7 @@ pg(
         token: teacher,
         body: {
           items: progressTask.items,
-          targets: [{ actor: "other", duty: "student" }],
+          targets: [{ actor: "other", duty: "annotator" }],
         },
       },
     );

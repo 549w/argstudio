@@ -147,9 +147,7 @@ it("shows one ICP filing link on the landing page, trial experience and logged-i
   expectSingleFilingLink();
   await go("我的文书", () => expect(root.textContent).toContain("我的劳务案"));
   expectSingleFilingLink();
-  await go("我的任务", () =>
-    expect(root.textContent).toContain("我参与的任务"),
-  );
+  await go("我的任务", () => expect(root.textContent).toContain("待标注"));
   expectSingleFilingLink();
   await go("通知", () => expect(root.textContent).toContain("通知中心"));
   expectSingleFilingLink();

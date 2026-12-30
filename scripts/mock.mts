@@ -97,6 +97,13 @@ export function createMock(
     submittedVersionId,
     documentId: document.documentId,
     versionId: document.versionId,
+    workflow: false,
+    finalized: false,
+    reviewReady: false,
+    assignedCount: 1,
+    submittedCount: submittedVersionId ? 1 : 0,
+    effectiveSubmittedCount: submittedVersionId ? 1 : 0,
+    exported: false,
   });
   const dueTask = {
     taskId: "t4",
@@ -118,6 +125,13 @@ export function createMock(
     submittedVersionId: null,
     documentId: document.documentId,
     versionId: document.versionId,
+    workflow: false,
+    finalized: false,
+    reviewReady: false,
+    assignedCount: 1,
+    submittedCount: submittedVersionId ? 1 : 0,
+    effectiveSubmittedCount: submittedVersionId ? 1 : 0,
+    exported: false,
   });
   const dueItem = () => ({
     taskId: dueTask.taskId,
@@ -246,6 +260,7 @@ export function createMock(
       title: string;
       creatorId: string;
       creator: string;
+      creatorAvatar: string | null;
       participating: boolean;
       canManage: boolean;
       created: boolean;
@@ -325,6 +340,7 @@ export function createMock(
     canManage: false,
     teaching: false,
     workflow: false,
+    creatorAvatar: null,
     participating: true,
   });
   const receipts = new Map<string, { request: unknown; result: unknown }>();
@@ -371,19 +387,17 @@ export function createMock(
         const seq = ++deviceSeq;
         const requestId = seq.toString(16).padStart(32, "0");
         const pollToken = (seq * 7919).toString(16).padStart(64, "a");
-        const code = String(100000 + ((seq * 7919) % 900000));
         const expiresAt = new Date(Date.now() + 120_000).toISOString();
         deviceRequests.set(requestId, {
           secret: pollToken,
           polls: 0,
           cancelled: false,
         });
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><rect width="180" height="180" fill="#ffffff"/><rect x="16" y="16" width="148" height="148" rx="12" fill="none" stroke="#1E2A3B" stroke-width="6"/><text x="90" y="82" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#1E2A3B">ARG 体验登录</text><text x="90" y="112" text-anchor="middle" font-family="monospace" font-size="22" fill="#1E2A3B">${code}</text></svg>`;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><rect width="180" height="180" fill="#ffffff"/><rect x="16" y="16" width="148" height="148" rx="12" fill="none" stroke="#101010" stroke-width="6"/><text x="90" y="82" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#101010">ARG 体验登录</text></svg>`;
         return reply(200, {
           requestId,
           pollToken,
           client: body.client,
-          code,
           expiresAt,
           qrImage:
             "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"),
@@ -792,6 +806,45 @@ export function createMock(
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
+    const manageRoute =
+      /^POST \/tasks\/([^/]+)\/(managers|roles|annotators|allocations\/balanced)$/.exec(
+        route,
+      );
+    if (manageRoute) {
+      if (!publishedTasks.some((entry) => entry.task.id === manageRoute[1]))
+        return error(403, "FORBIDDEN");
+      const body = (await readBody()) as Record<string, unknown> | undefined;
+      if (manageRoute[2] === "allocations/balanced") {
+        const actors = Array.isArray(body?.actors) ? body.actors : [];
+        return reply(200, {
+          created: [],
+          skipped: Array.isArray(body?.items) ? body.items : [],
+          counts: actors.map((actor) => ({
+            actor,
+            before: 0,
+            added: 0,
+            total: 0,
+          })),
+        });
+      }
+      return reply(200, { ok: true });
+    }
+    const managersRoute = /^GET \/tasks\/([^/]+)\/managers$/.exec(route);
+    if (managersRoute) {
+      const entry = publishedTasks.find(
+        (item) => item.task.id === managersRoute[1],
+      );
+      if (!entry) return error(403, "FORBIDDEN");
+      return reply(200, [
+        {
+          actor: entry.task.creatorId,
+          display: entry.task.creator,
+          avatar: entry.task.creatorAvatar,
+          taskReviewer: false,
+          creator: true,
+        },
+      ]);
+    }
     if (route === "POST /tasks") {
       const body = (await readBody()) as
         | {
@@ -806,19 +859,15 @@ export function createMock(
         !body ||
         typeof body.title !== "string" ||
         !body.title.trim() ||
-        !Array.isArray(body.materials) ||
-        !body.materials.length
+        (body.materials !== undefined && !Array.isArray(body.materials))
       )
         return error(400, "INVALID_REQUEST");
+      const materials = Array.isArray(body.materials) ? body.materials : [];
       const id = "task-" + ++taskSeq;
       const workflow = body.workflow === true;
-      if (
-        body.materials.some(
-          (m) => m && typeof m === "object" && "deadline" in m,
-        )
-      )
+      if (materials.some((m) => m && typeof m === "object" && "deadline" in m))
         return error(400, "INVALID_REQUEST");
-      const items = body.materials.map((_, index: number) => {
+      const items = materials.map((_, index: number) => {
         return {
           id: id + "-item-" + (index + 1),
           stage: workflow ? "cut" : "annotation",
@@ -829,9 +878,13 @@ export function createMock(
           participants: [],
           documentId: id + "-doc-" + (index + 1),
           kind: "原始判决书",
+          metadata: { kind: "原始判决书" },
           assigned: 0,
           submitted: 0,
+          effectiveSubmitted: 0,
           reviewers: 0,
+          exported: false,
+          lesson: null,
         };
       });
       publishedTasks.push({
@@ -840,6 +893,7 @@ export function createMock(
           title: body.title.trim(),
           creatorId: "demo-student",
           creator: "学生",
+          creatorAvatar: null,
           participating: false,
           canManage: true,
           created: true,
@@ -925,13 +979,24 @@ export function createMock(
                 decide: false,
               },
               actor: "student-b",
+              workflow: false,
+              finalized: false,
+              reviewReady: false,
+              assignedCount: 1,
+              submittedCount: 0,
+              effectiveSubmittedCount: 0,
+              exported: false,
             },
           ],
           documentId: document.documentId,
           kind: "原始判决书",
+          metadata: { kind: "原始判决书" },
           assigned: 1,
           submitted: 0,
+          effectiveSubmitted: 0,
           reviewers: 0,
+          exported: false,
+          lesson: null,
         },
       ]);
     }
@@ -1052,6 +1117,7 @@ export function createMock(
                 canManage: true,
                 teaching: false,
                 workflow: false,
+                creatorAvatar: null,
                 participating: false,
               },
             ]

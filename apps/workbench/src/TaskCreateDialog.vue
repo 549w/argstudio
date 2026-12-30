@@ -1,23 +1,18 @@
 <script setup lang="ts">
 import { vModalFocus } from "./modalFocus";
 import { computed, ref, watch } from "vue";
-import {
-  notationVersionLabel,
-  type ArgumentDocument,
-} from "@arg/annotation-engine";
+import { notationVersionLabel } from "@arg/annotation-engine";
+import DeadlinePicker from "./DeadlinePicker.vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
 import AppIcon from "./AppIcon.vue";
-import { readFile, textDocument } from "./files";
+
 import type { LocalEntry } from "./library";
 import MemberPicker from "./MemberPicker.vue";
 
 const props = defineProps<{
   token: string;
   documents: LocalEntry[];
-  createDocument: (
-    title: string,
-    document: ArgumentDocument,
-  ) => Promise<LocalEntry>;
+  suspended?: boolean;
   preset?: {
     type?: "research" | "teaching";
     title?: string;
@@ -32,7 +27,7 @@ const emit = defineEmits<{
   ];
   refreshed: [];
   unauthorized: [failure: ApiError];
-  documentsChanged: [];
+
   openDocument: [id: string];
 }>();
 const api = workbenchApi(props.token);
@@ -41,20 +36,21 @@ const title = ref(props.preset?.title ?? "");
 const selected = ref<string[]>(
   props.preset?.material ? [props.preset.material] : [],
 );
-const deadlineEnabled = ref(false);
-const deadline = ref("");
+const nextWeek = new Date();
+nextWeek.setDate(nextWeek.getDate() + 7);
+nextWeek.setHours(23, 59, 0, 0);
+const deadline = ref(
+  new Date(nextWeek.getTime() - nextWeek.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16),
+);
 const advancedOpen = ref(false);
 const workflow = ref(false);
 const feedback = ref<"live" | "submitted" | "manual">("submitted");
-const record = ref(true);
+
 const busy = ref(false);
 const notice = ref("");
 const unknown = ref(false);
-const importing = ref(false);
-const pasteOpen = ref(false);
-const pasteTitle = ref("");
-const pasteText = ref("");
-const fileInput = ref<HTMLInputElement>();
 const previewing = ref(false);
 const createdTask = ref<ApiResult<"publishTask"> | null>(null);
 const shareCode = ref<ApiResult<"taskShareCode"> | null>(null);
@@ -96,13 +92,13 @@ const missingAnnotation = computed(
 const canCreate = computed(
   () =>
     Boolean(title.value.trim()) &&
-    chosen.value.length > 0 &&
+    chosen.value.length === selected.value.length &&
     chosen.value.every((entry) => Boolean(entry.cloud)) &&
     !missingAnnotation.value,
 );
 
 const deadlineIso = computed(() => {
-  if (!deadlineEnabled.value || !deadline.value) return undefined;
+  if (!deadline.value) return undefined;
   const date = new Date(deadline.value);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 });
@@ -117,67 +113,11 @@ function toggleDocument(entry: LocalEntry) {
   else selected.value.push(entry.id);
 }
 
-async function addCreated(entry: LocalEntry) {
-  emit("documentsChanged");
-  if (!selected.value.includes(entry.id)) selected.value.push(entry.id);
-}
-
-async function importFiles(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const files = Array.from(input.files ?? []);
-  input.value = "";
-  if (!files.length) return;
-  importing.value = true;
-  notice.value = "";
-  const failures: string[] = [];
-  let count = 0;
-  for (const file of files) {
-    try {
-      const entries = await readFile(file);
-      for (const entry of entries) {
-        const created = await props.createDocument(entry.title, entry.document);
-        await addCreated(created);
-        count += 1;
-      }
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) {
-        importing.value = false;
-        emit("unauthorized", failure);
-        return;
-      }
-      failures.push(
-        `${file.name}：${failure instanceof Error ? failure.message : "导入失败"}`,
-      );
-    }
-  }
-  importing.value = false;
-  notice.value = [count ? `已添加 ${count} 份文书` : "", ...failures]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-async function addPasted() {
-  if (!pasteText.value.trim()) return;
-  try {
-    const document = textDocument(pasteText.value);
-    const created = await props.createDocument(
-      pasteTitle.value.trim() || "未命名文书",
-      document,
-    );
-    await addCreated(created);
-    pasteTitle.value = "";
-    pasteText.value = "";
-    pasteOpen.value = false;
-    notice.value = "已添加粘贴的文书";
-  } catch (failure) {
-    if (failure instanceof ApiError && failure.status === 401) {
-      emit("unauthorized", failure);
-      return;
-    }
-    notice.value = failure instanceof Error ? failure.message : "无法创建文书";
-  }
-}
-
+defineExpose({
+  selectCreated(id: string) {
+    if (!selected.value.includes(id)) selected.value.push(id);
+  },
+});
 function openPreview() {
   if (busy.value || unknown.value || !canCreate.value) return;
   notice.value = "";
@@ -191,7 +131,7 @@ function publish() {
     busy.value = true;
     notice.value = "";
     const iso = deadlineIso.value;
-    if (deadlineEnabled.value && !iso) {
+    if (deadline.value && !iso) {
       busy.value = false;
       notice.value = "请填写有效的截止时间";
       return;
@@ -203,9 +143,10 @@ function publish() {
     }
     const body: ApiBody<"publishTask"> = {
       title: title.value.trim(),
+      creatorReviews: true,
       ...(type.value === "research"
         ? { workflow: workflow.value }
-        : { teaching: { feedback: feedback.value, record: record.value } }),
+        : { teaching: { feedback: feedback.value, record: true } }),
       ...(iso ? { deadline: iso } : {}),
       materials: chosen.value.map((entry) => ({
         from: {
@@ -312,7 +253,7 @@ async function sendInvites() {
   inviting.value = true;
   shareMessage.value = "";
   shareError.value = "";
-  const duty = type.value === "teaching" ? "student" : "annotator";
+  const duty = "annotator";
   try {
     await api.allocateInvitations(task.id, {
       items: task.items,
@@ -345,7 +286,7 @@ function summaryLabel() {
 </script>
 
 <template>
-  <div class="dialog-backdrop" @click.self="close">
+  <div v-if="!suspended" class="dialog-backdrop" @click.self="close">
     <section
       class="dialog dialog-wide stack task-create-dialog"
       role="dialog"
@@ -533,7 +474,12 @@ function summaryLabel() {
           <div>
             <dt>文书</dt>
             <dd>
-              <span v-for="entry in chosen" :key="entry.id" class="preview-doc">
+              <span v-if="!chosen.length">创建后添加</span
+              ><span
+                v-for="entry in chosen"
+                :key="entry.id"
+                class="preview-doc"
+              >
                 {{ entry.title }}
               </span>
             </dd>
@@ -541,11 +487,7 @@ function summaryLabel() {
           <div>
             <dt>截止时间</dt>
             <dd>
-              {{
-                deadlineEnabled && deadline
-                  ? new Date(deadline).toLocaleString()
-                  : "不限"
-              }}
+              {{ deadline ? new Date(deadline).toLocaleString() : "不限" }}
             </dd>
           </div>
           <div v-if="type === 'research'">
@@ -562,11 +504,11 @@ function summaryLabel() {
                     ? "教师手动发布反馈"
                     : "提交后立即反馈"
               }}
-              · {{ record ? "记录编辑过程" : "不记录编辑过程" }}
+              · 自动记录编辑过程
             </dd>
           </div>
         </dl>
-        <p class="muted small">创建后可发送小程序卡片邀请参与者。</p>
+        <p class="muted small">你将担任管理者和裁定者，创建后可调整分工。</p>
         <div class="dialog-actions">
           <button type="button" :disabled="busy" @click="previewing = false">
             返回修改
@@ -632,65 +574,7 @@ function summaryLabel() {
             </label>
             <div class="field task-documents">
               <div class="task-documents-head">
-                <span>文书</span>
-                <div class="compact-actions">
-                  <button
-                    type="button"
-                    class="quiet btn-sm"
-                    :disabled="busy || importing"
-                    @click="fileInput?.click()"
-                  >
-                    <AppIcon name="upload" :size="14" />
-                    {{ importing ? "正在导入…" : "导入文件" }}
-                  </button>
-                  <button
-                    type="button"
-                    class="quiet btn-sm"
-                    :disabled="busy"
-                    @click="pasteOpen = !pasteOpen"
-                  >
-                    <AppIcon name="file-text" :size="14" />粘贴原文
-                  </button>
-                </div>
-              </div>
-              <input
-                ref="fileInput"
-                type="file"
-                accept=".pdf,.docx,.txt,.json,.zip"
-                multiple
-                hidden
-                @change="importFiles"
-              />
-              <div v-if="pasteOpen" class="inset stack task-material-paste">
-                <label
-                  >文书名称
-                  <input
-                    v-model="pasteTitle"
-                    maxlength="200"
-                    placeholder="文书标题"
-                  />
-                </label>
-                <label
-                  >裁判文书原文
-                  <textarea v-model="pasteText" rows="4" required />
-                </label>
-                <div class="compact-actions">
-                  <button
-                    type="button"
-                    class="primary btn-sm"
-                    :disabled="!pasteText.trim() || busy"
-                    @click="addPasted"
-                  >
-                    添加
-                  </button>
-                  <button
-                    type="button"
-                    class="quiet btn-sm"
-                    @click="pasteOpen = false"
-                  >
-                    取消
-                  </button>
-                </div>
+                <span>我的文书 · 可稍后添加</span>
               </div>
               <p v-if="!documents.length && !busy" class="muted small">
                 还没有文书
@@ -734,23 +618,7 @@ function summaryLabel() {
                 </div>
               </div>
             </div>
-            <div class="field task-deadline">
-              <label class="check">
-                <input
-                  v-model="deadlineEnabled"
-                  type="checkbox"
-                  :disabled="busy"
-                />设置截止时间
-              </label>
-              <input
-                v-if="deadlineEnabled"
-                v-model="deadline"
-                type="datetime-local"
-                aria-label="截止时间"
-                :disabled="busy"
-              />
-              <span v-if="!deadlineEnabled" class="muted small">不限</span>
-            </div>
+            <DeadlinePicker v-model="deadline" :disabled="busy" />
             <div class="task-more">
               <button
                 type="button"
@@ -790,13 +658,6 @@ function summaryLabel() {
                   <p v-if="feedback === 'live'" class="muted small">
                     实时反馈允许学生在提交前查看完整参考答案与差异，可能影响独立判断。
                   </p>
-                  <label class="check">
-                    <input
-                      v-model="record"
-                      type="checkbox"
-                      :disabled="busy"
-                    />记录编辑过程供回放
-                  </label>
                 </template>
               </div>
             </div>
@@ -808,7 +669,7 @@ function summaryLabel() {
             如果尚未在任务列表中看到新任务，可刷新列表核对后再尝试。
           </p>
           <p class="muted small task-create-hint">
-            创建后可发送小程序卡片邀请参与者。
+            你将担任管理者和裁定者，创建后可调整分工。
           </p>
           <div class="dialog-actions">
             <button

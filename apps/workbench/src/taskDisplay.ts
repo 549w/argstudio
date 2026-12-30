@@ -1,4 +1,16 @@
 import type { ApiResult } from "./api";
+import {
+  researchDocumentProgress,
+  summarizeResearchProgress,
+  teachingTeacherProgress,
+  type ProgressStep,
+  type ResearchDocumentInput,
+  type ResearchDocumentProgress,
+  type ResearchPhaseKey,
+  type ResearchPhaseState,
+  type StepState,
+  type TeachingTaskProgress,
+} from "@arg/domain";
 import type { Assignment } from "./taskParticipation";
 
 export type TaskProgressItem = ApiResult<"taskProgress">[number];
@@ -6,6 +18,77 @@ export type AcceptedParticipant = ApiResult<"participants">[number];
 export type TaskListItem = ApiResult<"myTasks">[number];
 export type Tone =
   "default" | "success" | "warning" | "danger" | "muted" | "brand";
+
+function progressInput(
+  item: TaskProgressItem,
+): Omit<ResearchDocumentInput, "workflow"> {
+  return {
+    teaching: false,
+    stage: item.stage,
+    closed: Boolean(item.closed),
+    final: item.final ?? null,
+    assigned: item.assigned ?? 0,
+    submitted: item.submitted ?? 0,
+    effectiveSubmitted: item.effectiveSubmitted ?? item.submitted ?? 0,
+    exported: Boolean(item.exported),
+  };
+}
+
+export function documentProgress(
+  item: TaskProgressItem,
+  workflow: boolean,
+): ResearchDocumentProgress {
+  return researchDocumentProgress({
+    ...progressInput(item),
+    workflow,
+  });
+}
+
+export function researchTaskPhases(
+  workflow: boolean,
+  rows: TaskProgressItem[],
+) {
+  return summarizeResearchProgress(
+    workflow,
+    rows.map((row) => progressInput(row)),
+  );
+}
+
+export function teachingTaskPhases(
+  rows: TaskProgressItem[],
+): TeachingTaskProgress {
+  return teachingTeacherProgress(
+    rows.map((row) => ({
+      assigned: row.assigned ?? 0,
+      submitted: row.submitted ?? 0,
+      feedback:
+        row.lesson?.feedback === "live"
+          ? ("live" as const)
+          : row.lesson?.feedback === "manual"
+            ? ("manual" as const)
+            : ("submitted" as const),
+      released: Boolean(row.lesson?.released),
+      graded: row.lesson?.graded ?? 0,
+    })),
+  );
+}
+
+export function phaseStateLabel(state: StepState) {
+  return state === "done" ? "已完成" : state === "active" ? "进行中" : "未开始";
+}
+
+export function phaseKeyLabel(key: string) {
+  return (
+    (
+      {
+        prepare: "任务准备",
+        annotate: "独立标注",
+        review: "审核裁定",
+        output: "成果输出",
+      } as Record<string, string>
+    )[key] ?? key
+  );
+}
 
 export function stageLabel(stage: string | undefined | null) {
   switch (stage) {
@@ -28,8 +111,7 @@ export function roleLabel(role: string | undefined | null) {
   switch (role) {
     case "reviewer":
       return "裁定者";
-    case "student":
-      return "学生";
+
     case "annotator":
       return "标注者";
     default:
@@ -226,12 +308,20 @@ function editorStatus(
 export function kindLabels(cases: TaskProgressItem[]) {
   const counts = new Map<string, number>();
   for (const item of cases) {
-    const base = (item.kind || "任务文书").trim();
+    const base = (
+      item.kind ||
+      (typeof item.metadata?.kind === "string" ? item.metadata.kind : "") ||
+      "任务文书"
+    ).trim();
     counts.set(base, (counts.get(base) ?? 0) + 1);
   }
   const seen = new Map<string, number>();
   return cases.map((item) => {
-    const base = (item.kind || "任务文书").trim();
+    const base = (
+      item.kind ||
+      (typeof item.metadata?.kind === "string" ? item.metadata.kind : "") ||
+      "任务文书"
+    ).trim();
     const total = counts.get(base) ?? 1;
     if (total <= 1) return base;
     const next = (seen.get(base) ?? 0) + 1;
@@ -259,6 +349,7 @@ export function participantStatuses(
       item.participants.filter(
         (entry) =>
           entry.actor === person.actor &&
+          entry.role === person.role &&
           (documentIndex === undefined ||
             item.id === progress[documentIndex]?.id),
       ),
@@ -297,9 +388,15 @@ export interface DocumentProgressView {
   deadline: DeadlineView;
   assignedCount: number;
   submittedCount: number;
+  effectiveSubmittedCount: number;
   reviewersCount: number;
   finalText: string;
   finalTone: Tone;
+  exported: boolean;
+  phase: ResearchPhaseKey | "teaching";
+  detailLabel: string;
+  detailStatus: string;
+  steps: ProgressStep[];
   participants: ParticipantStatusView[];
 }
 
@@ -317,6 +414,7 @@ export interface CreatorTaskView {
   participantsSummary: string;
   participantsError: string;
   documentCountLabel: string;
+  phases: ResearchPhaseState[];
   documents: DocumentProgressView[];
 }
 
@@ -339,37 +437,51 @@ export function describeCreatorTask(
     (entry) => entry.submittedVersionId !== null,
   ).length;
   const assignedCount = editorRows.length;
+  const headcount = new Set(participants.map((p) => p.actor)).size;
   const summary = participantsError
     ? ""
     : !participants.length
       ? "还没有成员接受邀请"
       : !assignedCount && editors.length
-        ? "参与者 " + participants.length + " 人 · 等待分派文书"
+        ? "参与者 " + headcount + " 人 · 等待分派文书"
         : editorRows.length
           ? [
-              "参与者 " + participants.length + " 人",
+              "参与者 " + headcount + " 人",
               "已提交 " + submittedCount + "/" + assignedCount + " 份",
             ].join(" · ")
-          : "参与者 " + participants.length + " 人";
+          : "参与者 " + headcount + " 人";
   const labels = kindLabels(progress);
-  const documents: DocumentProgressView[] = progress.map((item, index) => ({
-    key: item.id,
-    label: labels[index]!,
-    stage: stageLabel(item.stage),
-    statusText: item.closed ? "已结束" : "进行中",
-    statusTone: item.closed ? "muted" : "success",
-    deadline: deadlineView(item.deadline, now, item.closed),
-    assignedCount: item.assigned,
-    submittedCount: item.submitted,
-    reviewersCount: item.reviewers,
-    finalText: item.final ? "已定稿" : "未定稿",
-    finalTone: item.final ? "success" : "muted",
-    participants: participantStatuses(progress, participants, index),
-  }));
+  const workflow = Boolean(task.workflow);
+  const documents: DocumentProgressView[] = progress.map((item, index) => {
+    const view = task.teaching ? undefined : documentProgress(item, workflow);
+    return {
+      key: item.id,
+      label: labels[index]!,
+      stage: stageLabel(item.stage),
+      statusText: item.closed ? "已结束" : "进行中",
+      statusTone: item.closed ? "muted" : "success",
+      deadline: deadlineView(item.deadline, now, item.closed),
+      assignedCount: item.assigned,
+      submittedCount: item.submitted,
+      effectiveSubmittedCount: item.effectiveSubmitted ?? item.submitted,
+      reviewersCount: item.reviewers,
+      finalText: item.final ? "已定稿" : "未定稿",
+      finalTone: item.final ? "success" : "muted",
+      exported: Boolean(item.exported),
+      phase: view ? view.phase : "teaching",
+      detailLabel: view ? view.detailLabel : "练习",
+      detailStatus: view ? view.statusText : item.closed ? "已结束" : "进行中",
+      steps: view ? view.steps : [],
+      participants: participantStatuses(progress, participants, index),
+    };
+  });
+  const phases = task.teaching
+    ? teachingTaskPhases(progress).phases
+    : researchTaskPhases(workflow, progress).phases;
   return {
     key: task.id,
     title: task.title || "任务",
-    managerLabel: task.created ? "创建者" : "受托管理",
+    managerLabel: task.created ? "创建者" : "管理者",
     typeLabel: task.teaching ? "教学任务" : "科研任务",
     statusText: allClosed ? "已结束" : "进行中",
     statusTone: allClosed ? "muted" : "success",
@@ -381,6 +493,7 @@ export function describeCreatorTask(
     participantsError,
     documentCountLabel:
       progress.length > 0 ? progress.length + " 份文书" : "暂未添加文书",
+    phases,
     documents,
   };
 }
@@ -398,10 +511,19 @@ export interface ParticipatingDocumentView {
   assignment: Assignment;
 }
 
+export interface ParticipatingRoleProgress {
+  assigned: number;
+  completed: number;
+  remaining: number;
+  continueAssignment?: Assignment;
+  closed: boolean;
+}
+
 export interface ParticipatingTaskView {
   key: string;
   title: string;
   creator: string;
+  creatorAvatar?: string | null;
   invitationLabel: string;
   statusText: string;
   statusTone: Tone;
@@ -409,6 +531,11 @@ export interface ParticipatingTaskView {
   deadlineRelative: string;
   deadlineTone: Tone;
   documents: ParticipatingDocumentView[];
+  annotator?: ParticipatingRoleProgress;
+  reviewer?: ParticipatingRoleProgress;
+  continueLabel: string;
+  continueHint: string;
+  continueAssignment?: Assignment;
 }
 
 export function describeParticipatingTask(
@@ -431,24 +558,39 @@ export function describeParticipatingTask(
     assignments.every((assignment) => assignment.closed);
   const allSubmitted =
     assignments.length > 0 && submitted === assignments.length;
+  const reviewerPendingCount = assignments.filter(
+    (assignment) =>
+      assignment.role === "reviewer" &&
+      (assignment.reviewReady ??
+        Boolean(
+          assignment.closed &&
+          assignment.actions?.decide &&
+          !assignment.finalized &&
+          !task.teaching,
+        )),
+  ).length;
   const statusText = !assignments.length
     ? "待分派"
-    : allClosed
-      ? "已结束"
-      : allSubmitted
-        ? "已全部提交"
-        : submitted > 0
-          ? "部分已提交"
-          : "进行中";
+    : reviewerPendingCount > 0
+      ? "待裁定"
+      : allClosed
+        ? "已结束"
+        : allSubmitted
+          ? "已全部提交"
+          : submitted > 0
+            ? "部分已提交"
+            : "进行中";
   const statusTone: Tone = !assignments.length
     ? "warning"
-    : allClosed
-      ? "muted"
-      : allSubmitted
-        ? "success"
-        : submitted > 0
-          ? "warning"
-          : "success";
+    : reviewerPendingCount > 0
+      ? "brand"
+      : allClosed
+        ? "muted"
+        : allSubmitted
+          ? "success"
+          : submitted > 0
+            ? "warning"
+            : "success";
   const documents = assignments.map(
     (assignment, index): ParticipatingDocumentView => {
       const view = deadlineView(
@@ -470,7 +612,12 @@ export function describeParticipatingTask(
         role: roleLabel(assignment.role),
         stage: stageLabel(assignment.stage),
         statusText: reviewer
-          ? "可裁定"
+          ? assignment.reviewReady ||
+            (!task.teaching && assignment.closed && !assignment.finalized)
+            ? "可裁定"
+            : assignment.finalized
+              ? "已定稿"
+              : "查看进度"
           : assignment.submittedVersionId
             ? "已提交"
             : assignment.closed
@@ -484,10 +631,89 @@ export function describeParticipatingTask(
       };
     },
   );
+  const annotatorRows = assignments.filter(
+    (assignment) => assignment.role === "annotator",
+  );
+  const reviewerRows = assignments.filter(
+    (assignment) => assignment.role === "reviewer",
+  );
+  const annotatorPending = annotatorRows.filter(
+    (assignment) =>
+      !assignment.closed &&
+      !assignment.submittedVersionId &&
+      assignment.actions?.submit !== false,
+  );
+  const reviewerPending = reviewerRows.filter(
+    (assignment) =>
+      assignment.reviewReady ??
+      Boolean(
+        assignment.closed &&
+        assignment.actions?.decide &&
+        !assignment.finalized &&
+        !task.teaching,
+      ),
+  );
+  const annotator = annotatorRows.length
+    ? {
+        assigned: annotatorRows.length,
+        completed: annotatorRows.filter((assignment) =>
+          Boolean(assignment.submittedVersionId),
+        ).length,
+        remaining: annotatorPending.length,
+        continueAssignment: annotatorPending[0],
+        closed: annotatorRows.every((assignment) => Boolean(assignment.closed)),
+      }
+    : undefined;
+  const reviewer = reviewerRows.length
+    ? {
+        assigned: reviewerRows.length,
+        completed: reviewerRows.filter(
+          (assignment) => assignment.finalized === true,
+        ).length,
+        remaining: reviewerPending.length,
+        continueAssignment: reviewerPending[0],
+        closed: false,
+      }
+    : undefined;
+  const continueAssignment =
+    annotatorPending[0] ?? reviewerPending[0] ?? undefined;
+  const continueLabel = annotatorPending.length
+    ? task.teaching
+      ? "继续练习"
+      : "继续标注"
+    : reviewerPending.length
+      ? task.teaching
+        ? "继续批阅"
+        : "继续裁定"
+      : "";
+  const continueHint = annotatorPending.length
+    ? `待完成 ${annotatorPending.length} 份${
+        annotator
+          ? ` · 已完成 ${annotator.completed}/${annotator.assigned}`
+          : ""
+      }`
+    : reviewerPending.length
+      ? `待裁定 ${reviewerPending.length} 份${
+          reviewer ? ` · 已定稿 ${reviewer.completed}/${reviewer.assigned}` : ""
+        }`
+      : annotator
+        ? annotator.closed
+          ? "本阶段提交已结束"
+          : annotator.completed >= annotator.assigned
+            ? "你负责的文书已提交，等待后续处理"
+            : "当前没有待完成的文书"
+        : reviewer
+          ? reviewer.completed >= reviewer.assigned
+            ? "已定稿的文书可查看最终版本"
+            : "暂无可处理的待裁定文书"
+          : task.canManage
+            ? "前往管理任务添加文书或参与者"
+            : "已加入任务，等待分派文书";
   return {
     key: task.id,
     title: task.title || "任务",
     creator: task.creator || "创建者",
+    creatorAvatar: task.creatorAvatar,
     invitationLabel: "已接受",
     statusText,
     statusTone,
@@ -495,5 +721,10 @@ export function describeParticipatingTask(
     deadlineRelative: deadline.relative,
     deadlineTone: deadline.tone,
     documents,
+    annotator,
+    reviewer,
+    continueLabel,
+    continueHint,
+    continueAssignment,
   };
 }

@@ -195,7 +195,7 @@ export async function scenarios(pool: Pool, url: string) {
     title: "学情联调",
     teaching: { feedback: "manual", record: true },
     materials: [{ from }],
-    targets: [{ actor: "other", duty: "student" }],
+    targets: [{ actor: "other", duty: "annotator" }],
   });
   const exercise = await open("other", lesson.invitations[0].id);
   await call("practice", "other", exercise + "/submissions", {

@@ -455,11 +455,11 @@ it("renders the task center as participating and created task lists without inte
     fetch: fetchMock,
     session: { "arg.session.token": "session-token" },
   });
-  await vi.waitFor(() => expect(root.textContent).toContain("我参与的任务"));
+  await vi.waitFor(() => expect(root.textContent).toContain("待标注"));
   await vi.waitFor(() => expect(root.textContent).toContain("劳务案练习"));
   expect(root.textContent).toContain("张老师");
   expect(root.textContent).toContain("不限期");
-  buttonByText("我创建的任务").click();
+  buttonByText("我管理的").click();
   await vi.waitFor(() => expect(root.textContent).toContain("已提交"));
   expect(root.textContent).not.toContain("李同学");
   expect(root.textContent).not.toContain("原始判决书");

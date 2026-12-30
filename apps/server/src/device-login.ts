@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { digest, requireThat, type Db } from "./db.ts";
 import { get, OutsideTransaction, post, type Context } from "./http.ts";
@@ -57,7 +57,7 @@ async function pendingPhone({ db, params, token }: Context) {
   requireThat(await liveWechatActor(db, phone));
   const request = (
     await db.query(
-      'select client,code,expires as "expiresAt" from device_logins where id=$1 and phone is null and expires>clock_timestamp() for update',
+      'select client,expires as "expiresAt" from device_logins where id=$1 and phone is null and expires>clock_timestamp() for update',
       [params.id],
     )
   ).rows[0];
@@ -86,7 +86,6 @@ export const deviceLogin = [
       await allowed(db);
       const requestId = randomBytes(16).toString("hex");
       const pollToken = randomBytes(32).toString("hex");
-      const code = String(randomInt(1000000)).padStart(6, "0");
       return new OutsideTransaction(
         "",
         () => createDeviceCode(requestId),
@@ -96,15 +95,14 @@ export const deviceLogin = [
           await fresh.query("delete from device_logins where expires<=now()");
           const row = (
             await fresh.query(
-              "insert into device_logins(id,secret,client,code,expires) values($1,$2,$3,$4,clock_timestamp()+interval '2 minutes') returning expires",
-              [requestId, digest(pollToken), client, code],
+              "insert into device_logins(id,secret,client,expires) values($1,$2,$3,clock_timestamp()+interval '2 minutes') returning expires",
+              [requestId, digest(pollToken), client],
             )
           ).rows[0];
           return {
             requestId,
             pollToken,
             client,
-            code,
             expiresAt: row.expires.toISOString(),
             qrImage,
           };

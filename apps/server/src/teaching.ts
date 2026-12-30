@@ -2,7 +2,13 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { type Db, type Doc, uid, valid, current, requireThat } from "./db.ts";
 import { id, versionId, get, post, empty, type Context } from "./http.ts";
-import { itemAccess, owned, announce, type Item } from "./access.ts";
+import {
+  itemAccess,
+  owned,
+  announce,
+  requireIndependentSubmission,
+  type Item,
+} from "./access.ts";
 import { policy, from, resolve } from "./tasks.ts";
 import { revision } from "./documents.ts";
 import { compare } from "./matching.ts";
@@ -38,6 +44,21 @@ export async function configurePolicy(
     );
   return b;
 }
+async function gradingAccess(db: Db, user: string, item: string) {
+  const c = await itemAccess(db, item, user);
+  await requireIndependentSubmission(db, c, user);
+  requireThat(
+    c.teaching &&
+      (c.manager ||
+        (
+          await db.query(
+            "select 1 from assignments where item=$1 and actor=$2 and duty='reviewer' and active",
+            [item, user],
+          )
+        ).rowCount),
+  );
+  return c;
+}
 export async function gradeSubmission(
   db: Db,
   user: string,
@@ -45,7 +66,7 @@ export async function gradeSubmission(
   submission: string,
   review?: string,
 ) {
-  const c = await itemAccess(db, item, user, "teacher");
+  const c = await gradingAccess(db, user, item);
   const l = await lesson(db, c);
   const s = await findSubmission(db, c.id, submission);
   if (review) {
@@ -238,7 +259,7 @@ async function classLearning(
   filter: z.infer<typeof learningFilter> = {},
 ) {
   const authorized = await db.query(
-    "select id from tasks where id=$1 and teacher=$2 and teaching and not archived for share",
+    "select id from tasks where id=$1 and task_manager(tasks,$2) and teaching and not archived for share",
     [p.task, user],
   );
   requireThat(authorized.rowCount);
@@ -264,14 +285,14 @@ export const teaching = [
     async ({ db, user }, b) => {
       const ids = [...new Set(b.tasks)];
       const granted = await db.query(
-        "select id from tasks where id=any($1::text[]) and teacher=$2 and teaching and not archived for share",
+        "select id from tasks where id=any($1::text[]) and task_manager(tasks,$2) and teaching and not archived for share",
         [ids, user],
       );
       requireThat(granted.rowCount === ids.length);
       return (
         await db.query(
           `select c.task,c.id item,
- exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=c.task and b.actor=$1 and i.duty='student' and not b.revoked) participating,
+ exists(select 1 from acceptances b join invitations i on i.id=b.invitation where i.task=c.task and b.actor=$1 and i.duty='annotator' and not b.revoked) participating,
  c.stage,a.copy,a.submission,a.version,g.report,
  exists(select 1 from events e where e.copy=a.copy) as "hasRecording"
  from cases c left join student_progress a on a.item=c.id and a.actor=$1
@@ -351,7 +372,8 @@ export const teaching = [
       const { item, a } = await owned(db, user, p.id!);
       const l = await lesson(db, item);
       requireThat(
-        a.duty === "student" && (l.policy.feedback !== "manual" || l.released),
+        a.duty === "annotator" &&
+          (l.policy.feedback !== "manual" || l.released),
       );
       if (!b.submission) {
         requireThat(l.policy.feedback === "live");
@@ -381,7 +403,7 @@ export const teaching = [
     "/items/:item/grades/:submission",
     "gradeHistory",
     async ({ db, user, params: p }) => {
-      const c = await itemAccess(db, p.item!, user, "teacher"),
+      const c = await gradingAccess(db, user, p.item!),
         l = await lesson(db, c),
         s = await findSubmission(db, c.id, p.submission!);
       return {
@@ -402,7 +424,7 @@ export const teaching = [
     async ({ db, user, params: p }) => {
       const { item, a } = await owned(db, user, p.id!);
       await lesson(db, item);
-      requireThat(a.duty === "student");
+      requireThat(a.duty === "annotator");
       const events = await recordedEvents(db, a.id);
       const last = events.at(-1);
       return { events, nextSeq: last ? last.seq + 1 : 1 };
@@ -415,7 +437,7 @@ export const teaching = [
     async ({ db, user, params: p }, b) => {
       const { item, a } = await owned(db, user, p.id!);
       const l = await lesson(db, item);
-      requireThat(a.duty === "student" && l.policy.record);
+      requireThat(a.duty === "annotator" && l.policy.record);
       let accepted = 0;
       let discarded = 0;
       for (const e of b.events) {
@@ -446,7 +468,7 @@ export const teaching = [
       requireThat(
         (
           await db.query(
-            "select 1 from assignments where id=$1 and item=$2 and duty='student'",
+            "select 1 from assignments where id=$1 and item=$2 and duty='annotator'",
             [p.copy, c.id],
           )
         ).rowCount,

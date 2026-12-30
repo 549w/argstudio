@@ -17,7 +17,7 @@ apps/miniprogram
 │   ├── pages/task                     任务详情：创建者/参与者双视角、放入我的文书库、截止提醒
 │   ├── pages/invitation               邀请详情：接受/拒绝、受限卡片上下文、登录保留与放入我的文书库
 │   ├── pages/share                    创建者分享页：扫码场景解析、可读标签与受限邀请私密分享准备
-│   ├── pages/device-login             电脑登录确认：核对设备类型与六位确认码后明确同意/拒绝
+│   ├── pages/device-login             电脑登录确认：明确同意/拒绝
 │   ├── pages/about                    关于 ARG（集中包含隐私政策与用户协议）
 │   ├── pages/assignment               旧入口兼容：重定向到任务详情
 │   └── services/
@@ -120,7 +120,7 @@ pnpm --filter @arg/miniprogram test:e2e
 - **拒绝邀请**：`POST /invitations/{id}/decline` 仅允许受邀人本人拒绝待处理邀请，重复拒绝幂等；已接受返回 409 `VERSION_CONFLICT`、过期/撤销返回 410 `UNAVAILABLE`、非目标账号 403 `FORBIDDEN`；拒绝不产生新的服务端通知事件，是否告知邀请方待产品决定。
 - **放入我的文书库**：使用既有 `GET /documents` 判重与 `POST /assignments/{id}/save-as` 保存当前版本为独立云副本；放入不改变任务副本、分派、提交与裁定引用。固定版本选择、并发重复放入与正式去重语义仍待 T-37。
 - **通知与提醒**：`GET /notifications`、`GET /notifications/{id}`、`POST /notifications/{id}/read` 已接入；点击先重查可见通知，禁止从通知内容推导权限，失权时提示并从本地列表移除；标记已读成功才更新本地未读与 Tab 角标；“全部标为已读”由客户端逐条调用既有接口，部分失败会提示并保留未读。微信订阅提醒仍遵循 DD-025：仅用户主动授权、按副本与当前 epoch 登记、受平台投递限制；不承诺无条件送达。订阅落地页 `pages/index/index?notice=<id>` 在登录后重查通知与最新权限，失权时给提示不出死路。
-- **电脑登录确认**：沿用小程序扫码确认电脑登录正式路线（契约 0.11.0）。电脑展示服务端调用 `getwxacodeunlimit` 生成的小程序码，微信扫一扫打开 `pages/device-login/index`，`scene` 为一次性 requestId（页面兼容 `query.requestId`/`query.id`）。页面展示设备类型（网页端/桌面端）、保留前导零的六位确认码与有效期，只有用户明确点击“同意登录”或“拒绝登录”才提交 `{decision:"approve"|"reject"}`；未登录先登录且不自动同意；403/410 不重试不降级。服务端需启用 `WECHAT_DEVICE_LOGIN=on` 且具备小程序码生成资格；普通 Mock 返回 503。
+- **电脑登录确认**：沿用小程序扫码确认电脑登录正式路线。电脑展示服务端调用 `getwxacodeunlimit` 生成的小程序码，微信扫一扫打开 `pages/device-login/index`，`scene` 为一次性 requestId（页面兼容 `query.requestId`/`query.id`）。只有用户明确点击“同意登录”或“拒绝登录”才提交 `{decision:"approve"|"reject"}`；未登录先登录且不自动同意；403/410 不重试不降级。服务端需启用 `WECHAT_DEVICE_LOGIN=on` 且具备小程序码生成资格；普通 Mock 返回 503。
 - **分享与私密分享**：分享页从创建者任务详情或“我创建的”任务进入，读取 `GET /tasks/{task}/invitations` 并以可读角色/范围/受众/有效期呈现；没有任何邀请时显示“准备开放分享”，由创建者主动调用 `POST /tasks/{task}/open-invitation` 后才创建普通开放邀请并可转发原生卡片；普通邀请可直接转发，路径仅 `/pages/invitation/index?id=<邀请ID>`。受限邀请必须先用 `POST /invitations/{id}/private-activity` 取得 `activityId`，再 `wx.updateShareMenu({withShareTicket:true,isPrivateMessage:true,activityId})`，成功后才显示“转发私密邀请”；创建失败、过期、切换条目、页面卸载或清理失败时绝不降级为普通分享，清理完成前阻止普通邀请转发。页面重新显示时保留仍有效的私密准备状态，过期则提示重新准备。邀请页本身不提供转发按钮。
 - **受限邀请核验**：入口路径和邀请 ID 与当前微信卡片一致时才使用 `shareTicket` 调用 `wx.authPrivateMessage`；proof 只传 `encryptedData`/`iv` 的 JSON 字符串，服务端负责解密并比对邀请活动，不能用客户端 `valid` 代替服务端授权。核验不可用时保留邀请，不转成公开邀请。
 - **验证范围（Mock/单测、模拟器、真机分开记录）**：

@@ -276,7 +276,7 @@ const targetedExecutor: Executor<Payload> = async (db, actor, payload) => {
   )) as { id: string; items: string[] };
   const targets = (payload.learners as string[]).map((learner) => ({
     actor: learner,
-    duty: "student" as const,
+    duty: "annotator" as const,
     restricted: false,
   }));
   const invitations = await distribute(
@@ -312,7 +312,7 @@ const inviteBuilder: Builder<Payload> = async (db, actor, payload) => {
     : items.map((item) => ({ id: item.id, title: item.title }));
   const targets = payload.targets as {
     actor: string;
-    duty: "annotator" | "student" | "reviewer";
+    duty: "annotator" | "reviewer";
     restricted: boolean;
   }[];
   const expires = payload.expires as string | null;
@@ -322,11 +322,7 @@ const inviteBuilder: Builder<Payload> = async (db, actor, payload) => {
     targets.map((target) => target.actor),
   );
   for (const target of targets)
-    valid(
-      target.duty === "reviewer" ||
-        target.duty === (task.teaching ? "student" : "annotator"),
-      "targets",
-    );
+    valid(target.duty === "reviewer" || target.duty === "annotator", "targets");
   const withNames = targets.map((target) => ({
     ...target,
     display: displays.get(target.actor)!,
@@ -344,7 +340,7 @@ const inviteBuilder: Builder<Payload> = async (db, actor, payload) => {
   );
   const roleLabels: Record<string, string> = {
     annotator: "标注者",
-    student: "学生",
+
     reviewer: "裁定者",
   };
   const lines = [

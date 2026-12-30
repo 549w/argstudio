@@ -84,7 +84,7 @@ async function prepare(call: Call, pool: Pool) {
     title: "恢复 · 固定答案",
     materials: [{ from, answer }],
     teaching: { feedback: "manual", record: true },
-    targets: [{ actor: student, duty: "student" }],
+    targets: [{ actor: student, duty: "annotator" }],
   });
   const lesson = "/items/" + exercise.items[0];
   const path = work(await open(call, student, exercise.invitations[0].id));

@@ -1,4 +1,7 @@
-export type Role = "annotator" | "student" | "reviewer";
+export * from "./progress.ts";
+export * from "./allocation.ts";
+
+export type Role = "annotator" | "reviewer";
 export type Stage = "cut" | "annotation" | "review" | "graph";
 export interface TeachingPolicy {
   feedback: "live" | "submitted" | "manual";

@@ -72,21 +72,21 @@ function htmlPage(title: string, body: string, script = "") {
 <title>${title}</title>
 <style>
   :root { color-scheme: light; }
-  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; background:#f4f3ef; color:#1f2328; }
-  main { max-width: 520px; margin: 40px auto; background:#fff; border:1px solid #e4e2dc; border-radius:14px; padding:28px; box-shadow:0 8px 30px rgba(20,30,50,.06); }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; background:#f5f5f5; color:#171717; }
+  main { max-width: 520px; margin: 40px auto; background:#fff; border:1px solid #e2e2e2; border-radius:14px; padding:28px; box-shadow:0 8px 30px rgba(33, 33, 33,.06); }
   h1 { font-size: 20px; margin: 0 0 8px; }
-  p { line-height: 1.7; color:#3d434c; margin: 8px 0; }
-  .muted { color:#6d737c; font-size: 13px; }
+  p { line-height: 1.7; color:#424242; margin: 8px 0; }
+  .muted { color:#727272; font-size: 13px; }
   .scopes { margin: 14px 0; padding: 0; list-style: none; }
-  .scopes li { padding: 8px 0; border-top: 1px solid #eeece6; }
+  .scopes li { padding: 8px 0; border-top: 1px solid #ececec; }
   .qr { display:flex; gap:16px; align-items:center; margin:16px 0; }
-  .qr img { width: 180px; height: 180px; border:1px solid #e4e2dc; border-radius:10px; background:#fff; }
-  .code { font-size: 26px; letter-spacing: 3px; font-weight:600; }
-  button { font: inherit; padding: 9px 18px; border-radius: 9px; border: 1px solid #cfd3d9; background:#fff; cursor:pointer; }
-  button.primary { background:#1e2a3b; color:#fff; border-color:#1e2a3b; }
-  button.danger { background:#fff; color:#9b2c2c; border-color:#e2b5b5; }
+  .qr img { width: 180px; height: 180px; border:1px solid #e2e2e2; border-radius:10px; background:#fff; }
+
+  button { font: inherit; padding: 9px 18px; border-radius: 9px; border: 1px solid #d3d3d3; background:#fff; cursor:pointer; }
+  button.primary { background:#101010; color:#fff; border-color:#101010; }
+  button.danger { background:#fff; color:#434343; border-color:#bebebe; }
   .actions { display:flex; gap:10px; margin-top:18px; flex-wrap: wrap; }
-  .error { color:#9b2c2c; margin-top: 10px; }
+  .error { color:#434343; margin-top: 10px; }
   .hidden { display:none; }
 </style>
 </head>
@@ -299,7 +299,7 @@ async function handleAuthorize(
 <p class="muted" id="redirect-note"></p>
 <section id="login-panel">
   <p>请使用微信扫描下方小程序码确认登录，登录后继续授权。</p>
-  <div class="qr"><img id="qr-image" alt="ARG 登录小程序码" class="hidden" /><div><div class="code" id="qr-code"></div><p class="muted" id="qr-status">正在生成小程序码…</p></div></div>
+  <div class="qr"><img id="qr-image" alt="ARG 登录小程序码" class="hidden" /><div><p class="muted" id="qr-status">正在生成小程序码…</p></div></div>
   <div class="actions"><button id="retry-login" class="hidden">重新获取小程序码</button><button id="cancel-login" class="danger">取消授权</button></div>
 </section>
 <section id="consent-panel" class="hidden">
@@ -428,7 +428,7 @@ async function handleAuthorize(
         img.src = value.qrImage;
         img.classList.remove("hidden");
       }
-      text("qr-code", value.code);
+
       text("qr-status", "等待微信扫码确认…");
       later();
     } catch (e) {

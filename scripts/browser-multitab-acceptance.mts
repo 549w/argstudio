@@ -488,10 +488,7 @@ async function main() {
       await waitFor("landing", () => bodyIncludes(page.cdp, "法律论证工作台"));
       const before = await knownDeviceIds();
       await page.cdp.eval(`document.querySelector(".landing-login").click()`);
-      await waitFor("login dialog", () =>
-        bodyIncludes(page.cdp, "发起微信确认"),
-      );
-      assert.ok(await clickButton(page.cdp, "发起微信确认"));
+
       const device = await newDeviceRow(before, "web");
       await api(`/sessions/device/${device.id}/decision`, phoneToken, {
         decision: "approve",

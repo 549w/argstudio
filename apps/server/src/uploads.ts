@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { get, post, id } from "./http.ts";
+import { get, post } from "./http.ts";
 import { uid, valid, requireThat } from "./db.ts";
 // Keep original materials private. Extraction and human correction belong to the workbench.
 export const uploads = [
@@ -7,7 +7,6 @@ export const uploads = [
     "/uploads",
     "uploadMaterials",
     z.strictObject({
-      onBehalfOf: id.optional(),
       files: z
         .array(
           z.strictObject({
@@ -19,15 +18,6 @@ export const uploads = [
         .max(50),
     }),
     async ({ db, user }, b) => {
-      if (b.onBehalfOf)
-        requireThat(
-          (
-            await db.query(
-              "select 1 from delegations where actor=$1 and owner_id=$2 and upload for share",
-              [user, b.onBehalfOf],
-            )
-          ).rowCount,
-        );
       const result = [];
       for (const f of b.files) {
         const bytes = Buffer.from(f.base64, "base64"),
@@ -43,7 +33,7 @@ export const uploads = [
         if (extension === "txt") valid(!bytes.includes(0));
         await db.query(
           "insert into uploads(id,actor,name,content,uploaded_by) values($1,$2,$3,$4,$5)",
-          [key, b.onBehalfOf ?? user, f.name, bytes, user],
+          [key, user, f.name, bytes, user],
         );
         result.push({ id: key, name: f.name });
       }
@@ -54,12 +44,7 @@ export const uploads = [
     const row = (
       await db.query(
         `select u.name,u.content from uploads u
-         where u.id=$2 and (u.actor=$1 or (
-           u.uploaded_by=$1 and exists (
-             select 1 from delegations d
-             where d.owner_id=u.actor and d.actor=$1 and d.upload
-           )
-         ))`,
+         where u.id=$2 and u.actor=$1`,
         [user, p.id],
       )
     ).rows[0];

@@ -189,11 +189,7 @@ async function publish(
     ],
     targets: actors.map((actor) => ({
       actor,
-      duty: actor.startsWith("reviewer")
-        ? "reviewer"
-        : options.teaching
-          ? "student"
-          : "annotator",
+      duty: actor.startsWith("reviewer") ? "reviewer" : "annotator",
     })),
     ...options,
   });
@@ -1361,134 +1357,112 @@ pg(
   },
 );
 pg(
-  "V24 delegate upload, publish labels and create a task without transferring library or grading rights",
-  async ({ onTestFinished }) => {
-    const { call, pool, close } = await setup();
-    onTestFinished(close);
-    const rights = {
-      actor: "other",
-      createTask: true,
-      upload: true,
-      labels: true,
-    };
-    const onBehalfOf = "teacher";
-    const spec = { ...sample.notation, version: "delegated", onBehalfOf };
-    const material = { from: { document: sample } };
-    const task = {
-      title: "受委派任务",
-      materials: [material, material],
-      onBehalfOf,
-    };
-    await call("/tasks", "other", task, 403);
-    await call("/notations", "other", spec, 403);
-    await call("/delegations", "teacher", rights);
-    const [upload] = await call("/uploads", "other", {
-      onBehalfOf,
-      files: [{ name: "文本.txt", base64: "YQ==" }],
-    });
-    expect((await call("/uploads/" + upload.id)).base64).toBe("YQ==");
-    await call("/notations", "other", spec);
-    expect(
-      (await pool.query("select publisher,maintained_by from notations")).rows,
-    ).toEqual([{ publisher: "teacher", maintained_by: "other" }]);
-    const t = await call("/tasks", "other", task);
-    const path = "/tasks/" + t.id;
-    const targets = [
-      { actor: "other", duty: "reviewer" },
-      { actor: "other", duty: "annotator" },
-      { actor: "reviewer", duty: "reviewer" },
-    ];
-    const tickets = await call(path + "/invitations", "other", {
-      items: [t.items[0]],
-      targets,
-    });
-    for (const i of tickets)
-      await call("/invitations/" + i.id + "/accept", i.actor, {});
-    const mine = await call("/assignments", "other");
-    expect(mine).toHaveLength(2);
-    expect(new Set(mine.map((a: { role: string }) => a.role))).toEqual(
-      new Set(["reviewer", "annotator"]),
-    );
-    expect(await call("/assignments", "reviewer")).toHaveLength(1);
-    const progress = await call(path + "/progress", "other");
-    expect(
-      progress.find((i: { id: string }) => i.id === t.items[0]).participants,
-    ).toHaveLength(3);
-    await call(
-      path + "/items",
-      "other",
-      {
-        from: {
-          document: {
-            ...sample,
-            notation: { ...sample.notation, version: "other" },
-          },
-        },
-      },
-      400,
-    );
-    await call("/delegations", "teacher", { ...rights, createTask: false });
-    await call(path + "/progress", "other", undefined, 403);
-    await call(
-      path + "/invitations",
-      "other",
-      { items: [t.items[0]], targets },
-      403,
-    );
-    await call("/tasks", "other", task, 403);
-    expect(
-      (
-        await pool.query("select owner_id,delegate from tasks where title=$1", [
-          task.title,
-        ])
-      ).rows,
-    ).toEqual([{ owner_id: "teacher", delegate: null }]);
-    expect(
-      (await pool.query("select 1 from invitations where task=$1", [t.id]))
-        .rowCount,
-    ).toBe(3);
-    expect(
-      (
-        await pool.query(
-          "select actor,create_task,upload,labels from delegations where owner_id='teacher'",
-        )
-      ).rows,
-    ).toEqual([
-      { actor: "other", create_task: false, upload: true, labels: true },
-    ]);
-    expect(await call("/assignments", "other")).toEqual(mine);
-    for (const copy of mine) {
-      const { assignment } = await call("/assignments/" + copy.id, "other");
-      expect(assignment.actions).toMatchObject({
-        submit: copy.role === "annotator",
-        compare: copy.role === "reviewer",
-      });
-    }
-  },
-);
-pg(
-  "delegated uploader can read material only while upload delegation remains",
+  "V24 task managers can invite managers and add documents without inheriting personal access",
   async ({ onTestFinished }) => {
     const { call, close } = await setup();
     onTestFinished(close);
-    const files = [
-      {
-        name: "代传材料.txt",
-        base64: Buffer.from("代传材料").toString("base64"),
-      },
-    ];
-    const rights = { actor: "other", createTask: false, labels: false };
-    await call("/delegations", "teacher", { ...rights, upload: true });
-    const [upload] = await call("/uploads", "other", {
-      onBehalfOf: "teacher",
-      files,
-    });
-    expect(await call("/uploads/" + upload.id, "other")).toEqual(files[0]);
-    expect(await call("/uploads/" + upload.id, "teacher")).toEqual(files[0]);
-    await call("/uploads/" + upload.id, "reviewer", undefined, 403);
-    await call("/delegations", "teacher", { ...rights, upload: false });
-    await call("/uploads/" + upload.id, "other", undefined, 403);
-    expect(await call("/uploads/" + upload.id, "teacher")).toEqual(files[0]);
+    for (const teaching of [undefined, { feedback: "manual" }]) {
+      const t = await call("/tasks", "teacher", {
+        title: "空任务",
+        creatorReviews: true,
+        materials: [],
+        teaching,
+        targets: [
+          { actor: "other", duty: "annotator" },
+          { actor: "delegate", duty: "annotator" },
+        ],
+      });
+      const path = "/tasks/" + t.id;
+      const grant = { actor: "other", enabled: true };
+      await call(path + "/managers", "teacher", grant, 403);
+      for (const i of t.invitations)
+        await call("/invitations/" + i.id + "/accept", i.actor, {});
+      await call(path + "/managers", "other", grant, 403);
+      await call(path + "/managers", "teacher", grant);
+      await call(path + "/managers", "other", {
+        actor: "delegate",
+        enabled: true,
+      });
+      expect(await call(path + "/managers", "delegate")).toHaveLength(3);
+      await call(
+        path + "/managers",
+        "delegate",
+        { actor: "other", enabled: false },
+        403,
+      );
+      await call(
+        path + "/managers",
+        "delegate",
+        { actor: "teacher", enabled: false },
+        403,
+      );
+      await call(path + "/participants/teacher/revoke", "delegate", {}, 403);
+      const body = { from: { document: sample } };
+      const { id: item } = await call(path + "/items", "delegate", body);
+      const role = { actor: "other", item, duty: "annotator", enabled: true };
+      await call(path + "/roles", "unrelated", role, 403);
+      await call(
+        path + "/roles",
+        "delegate",
+        { ...role, actor: "unrelated" },
+        403,
+      );
+      await call(path + "/roles", "delegate", role);
+      await call(path + "/roles", "delegate", role);
+      await call(path + "/roles", "delegate", { ...role, duty: "reviewer" });
+      const [row] = await call(path + "/progress", "teacher");
+      expect(row.assigned).toBe(1);
+      expect(row.reviewers).toBe(2);
+      await call(path + "/roles", "delegate", {
+        ...role,
+        duty: "reviewer",
+        enabled: false,
+      });
+      expect((await call(path + "/progress", "teacher"))[0].reviewers).toBe(1);
+      if (teaching) {
+        expect(
+          (await call("/items/" + item + "/policy", "other")).policy,
+        ).toMatchObject({ feedback: "manual", record: true });
+      }
+      expect(await call(path + "/progress", "teacher")).toHaveLength(1);
+      const reviewer = { actor: "other", duty: "reviewer", enabled: true };
+      await call(path + "/roles", "teacher", reviewer);
+      await call(path + "/items", "delegate", body);
+      const all = await call(path + "/progress", "teacher");
+      expect(all.map((r: { reviewers: number }) => r.reviewers)).toEqual([
+        2, 2,
+      ]);
+      await call(path + "/roles", "teacher", { ...reviewer, enabled: false });
+      for (const action of ["close", "reopen"]) {
+        const [first] = await call(path + "/progress", "teacher");
+        await call("/items/" + first.id + "/schedule", "teacher", {
+          action,
+          epoch: first.epoch,
+        });
+        const progress = await call(path + "/progress", "teacher");
+        for (const row of progress) {
+          expect(row.closed).toBe(action === "close");
+          expect(row.reviewers).toBe(1);
+        }
+      }
+      await call(path + "/managers", "teacher", {
+        actor: "delegate",
+        enabled: false,
+      });
+      await call(path + "/items", "delegate", body, 403);
+      await call(path + "/progress", "delegate", undefined, 403);
+      await call("/tasks/t1/progress", "other", undefined, 403);
+    }
+    const files = [{ name: "个人材料.txt", base64: "YWJj" }];
+    const [u] = await call("/uploads", "teacher", { files });
+    await call("/uploads/" + u.id, "other", undefined, 403);
+    await call("/uploads", "other", { files, onBehalfOf: "teacher" }, 400);
+    await call(
+      "/tasks",
+      "other",
+      { title: "代建", materials: [], onBehalfOf: "teacher" },
+      400,
+    );
   },
 );
 pg(
@@ -1511,7 +1485,7 @@ pg(
       title: "班级练习",
       teaching: { feedback: "manual", record: true },
       materials: [{ from: { document: sample } }],
-      targets: [{ duty: "student" }],
+      targets: [{ duty: "annotator" }],
     });
     const path = "/tasks/" + t.id,
       match = path + "/rosters/" + roster.id;
@@ -2342,7 +2316,7 @@ pg(
     });
     const base = "/tasks/" + task.id;
     const [inv] = await call(base + "/invitations", "teacher", {
-      targets: [{ duty: "student" }],
+      targets: [{ duty: "annotator" }],
     });
     const link = "/invitations/" + inv.id;
     for (let i = 0; i < actors.length; i += 10)
@@ -2619,7 +2593,12 @@ pg(
     await call("/sessions/wechat", "", { code: "invalid" }, 401);
     await call("/sessions/wechat", "", { code: "down" }, 503);
     const login = await call("/sessions/wechat", "", { code: "ok" });
-    expect(Object.keys(login).sort()).toEqual(["id", "token"]);
+    expect(Object.keys(login).sort()).toEqual(["id", "needsProfile", "token"]);
+    expect(login.needsProfile).toBe(true);
+    await call("/me/profile", login.token, { displayName: "林老师" });
+    expect(
+      (await call("/sessions/wechat", "", { code: "ok" })).needsProfile,
+    ).toBe(false);
     expect(await call("/subscriptions/config", login.token)).toEqual({
       templateId: "mock",
       field: "thing1",
@@ -3255,8 +3234,7 @@ pg(
     const second = await call("/sessions/wechat", "", { code: "second" });
     const root = "/sessions/device";
     const start = () => call(root, "", { client: "electron" });
-    const { requestId, pollToken, client, code, expiresAt, qrImage } =
-      await start();
+    const { requestId, pollToken, client, expiresAt, qrImage } = await start();
     expect(qrImage).toBe(
       "data:image/png;base64," + Buffer.from("mini-code").toString("base64"),
     );
@@ -3273,7 +3251,7 @@ pg(
     const poll = root + "/poll";
     await call(path, "", undefined, 401);
     await call(path, "teacher", undefined, 403);
-    expect(await call(path, first.token)).toEqual({ client, code, expiresAt });
+    expect(await call(path, first.token)).toEqual({ client, expiresAt });
     expect(await call(poll, "", secret)).toEqual({ status: "pending" });
     await call(poll, "", { requestId, pollToken: "0".repeat(64) }, 410);
     await call(decision, first.token, { ...approve, actor: second.id }, 400);
@@ -3358,7 +3336,6 @@ pg(
     });
     expect(await call(root + "/" + live.requestId, phoneLogin.token)).toEqual({
       client: "web",
-      code: live.code,
       expiresAt: live.expiresAt,
     });
     await call(root + "/" + live.requestId + "/decision", phoneLogin.token, {
@@ -3444,20 +3421,11 @@ pg(
 );
 
 pg(
-  "management invitation list follows delegation, scope, acceptance, deadlines and withdrawal",
+  "management invitation list follows task management, scope, acceptance, deadlines and withdrawal",
   async ({ onTestFinished }) => {
     const { call, close, pool } = await setup();
     onTestFinished(close);
-    const grant = (createTask: boolean) =>
-      call("/delegations", "teacher", {
-        actor: "delegate",
-        createTask,
-        upload: true,
-        labels: false,
-      });
-    await grant(true);
-    const t = await call("/tasks", "delegate", {
-      onBehalfOf: "teacher",
+    const t = await call("/tasks", "teacher", {
       title: "同名",
       materials: [{ from: { document: sample } }],
       targets: [
@@ -3467,6 +3435,16 @@ pg(
       ],
     });
     const path = "/tasks/" + t.id + "/invitations";
+    const [link] = await call(path, "teacher", {
+      targets: [{ actor: "delegate", duty: "annotator" }],
+    });
+    await call("/invitations/" + link.id + "/accept", "delegate", {});
+    const grant = (enabled: boolean) =>
+      call("/tasks/" + t.id + "/managers", "teacher", {
+        actor: "delegate",
+        enabled,
+      });
+    await grant(true);
     const rows = await call(path, "delegate");
     expect(rows).toEqual(await call(path));
     expect(rows).toHaveLength(3);
@@ -3933,13 +3911,12 @@ pg(
     const mobile = await wechatLogin(client, "first");
     state.token = mobile.token;
     const root = "/sessions/device";
-    const { requestId, pollToken, code } = await call(root, "", {
+    const { requestId, pollToken } = await call(root, "", {
       client: "web",
     });
     const path = root + "/" + requestId;
     expect(await call(path, mobile.token)).toMatchObject({
       client: "web",
-      code,
     });
     await call(path + "/decision", mobile.token, { decision: "approve" });
     const { session } = await call(root + "/poll", "", {
@@ -4584,8 +4561,8 @@ pg(
     const first = await migrations();
     await migrate(pool);
     expect(await migrations()).toEqual(first);
-    expect(first).toHaveLength(28);
-    expect(first.at(-1)?.name).toBe("028.sql");
+    expect(first).toHaveLength(31);
+    expect(first.at(-1)?.name).toBe("031.sql");
     await verifyHistory(pool);
     expect(
       (await pool.query("select policy from lessons where item='exercise'"))
@@ -4994,7 +4971,7 @@ pg(
     });
     const invite = await call("/tasks/" + task.id + "/invitations", "teacher", {
       items: task.items,
-      targets: [{ actor: "other", duty: "student" }],
+      targets: [{ actor: "other", duty: "annotator" }],
     });
     const accepted = await call(
       "/invitations/" + invite[0].id + "/accept",
@@ -5399,8 +5376,8 @@ pg(
       {
         items: teaching.items,
         targets: [
-          { actor: "demo-student", duty: "student" },
-          { actor: "other", duty: "student" },
+          { actor: "demo-student", duty: "annotator" },
+          { actor: "other", duty: "annotator" },
         ],
       },
     );
@@ -5761,5 +5738,365 @@ pg(
     await change(task.items[1], 200);
     await change(task.items[0], 409);
     expect(await read()).toEqual([null, null, null]);
+  },
+);
+
+pg(
+  "batch allocation is manager-only and a dual-role reviewer must submit independently",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { result, paths } = await publish(call);
+    const path = "/tasks/" + result.id;
+    const extra = await call(path + "/items", "teacher", {
+      from: { document: sample },
+    });
+    const batch = {
+      actors: ["reviewer", "demo-student"],
+      items: [result.items[0], extra.id],
+    };
+    await call(path + "/annotators", "reviewer", batch, 403);
+    await call(path + "/annotators", "teacher", batch);
+    await call(path + "/annotators", "teacher", batch);
+    const progress = await call(path + "/progress", "teacher");
+    expect(progress.map((row: { assigned: number }) => row.assigned)).toEqual([
+      2, 2,
+    ]);
+    await call(paths[1] + "/comparison", "reviewer", undefined, 403);
+    const copy = progress
+      .find((r: { id: string }) => r.id === result.items[0])
+      .participants.find(
+        (p: { actor: string; role: string }) =>
+          p.actor === "reviewer" && p.role === "annotator",
+      );
+    await call("/assignments/" + copy.id + "/submissions", "reviewer", {
+      operationId: randomUUID(),
+      versionId: copy.versionId,
+    });
+    expect(
+      (await call(paths[1] + "/comparison", "reviewer")).rows,
+    ).toHaveLength(1);
+  },
+);
+
+pg(
+  "balanced allocation tops up targets atomically with deterministic fair counts",
+  async ({ onTestFinished }) => {
+    const { call, close, pool } = await setup();
+    onTestFinished(close);
+    const empty = await call("/tasks", "teacher", { title: "空任务" });
+    expect(empty.items).toEqual([]);
+    const task = await call("/tasks", "teacher", {
+      title: "均衡分配任务",
+      materials: [
+        { from: { document: sample } },
+        { from: { document: sample } },
+        { from: { document: sample } },
+      ],
+    });
+    await call("/tasks/" + task.id + "/invitations", "teacher", {
+      items: [],
+      targets: [
+        { actor: "demo-student", duty: "annotator" },
+        { actor: "other", duty: "annotator" },
+      ],
+    });
+    for (const actor of ["demo-student", "other"])
+      await call(
+        "/invitations/" +
+          (
+            await call("/tasks/" + task.id + "/invitations", "teacher", {
+              items: [],
+              targets: [{ actor, duty: "annotator" }],
+            })
+          )[0].id +
+          "/accept",
+        actor,
+        {},
+      );
+    const body = {
+      actors: ["demo-student", "other"],
+      items: task.items,
+      perItem: 2,
+    };
+    const path = "/tasks/" + task.id + "/allocations/balanced";
+    await call(path, "demo-student", body, 403);
+    const [first, second] = await Promise.all([
+      call(path, "teacher", body),
+      call(path, "teacher", body),
+    ]);
+    expect(first.created.length + second.created.length).toBe(6);
+    expect([...first.skipped, ...second.skipped]).toEqual(
+      expect.arrayContaining(task.items),
+    );
+    const progress = await call("/tasks/" + task.id + "/progress", "teacher");
+    expect(progress.map((row: { assigned: number }) => row.assigned)).toEqual([
+      2, 2, 2,
+    ]);
+    const again = await call(path, "teacher", body);
+    expect(again.created).toEqual([]);
+    expect(again.skipped.sort()).toEqual([...task.items].sort());
+    await call(path, "teacher", { ...body, perItem: 3 }, 400);
+    await call(
+      path,
+      "teacher",
+      {
+        actors: ["demo-student", "unrelated"],
+        items: task.items,
+        perItem: 2,
+      },
+      400,
+    );
+    // Closed documents are skipped, not assigned.
+    const extra = await call("/tasks/" + task.id + "/items", "teacher", {
+      from: { document: sample },
+    });
+    const closed = await call("/tasks/" + task.id + "/items", "teacher", {
+      from: { document: sample },
+    });
+    await pool.query("update cases set closed=true where id=$1", [closed.id]);
+    const partial = await call(path, "teacher", {
+      actors: ["demo-student", "other"],
+      items: [extra.id, closed.id],
+      perItem: 2,
+    });
+    expect(partial.created.map((row: { item: string }) => row.item)).toEqual([
+      extra.id,
+      extra.id,
+    ]);
+    expect(partial.skipped).toContain(closed.id);
+  },
+);
+
+pg(
+  "a completed document advances to unified cut and finalization without closing the task",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { result, paths } = await publish(call, { workflow: true }, [
+      "demo-student",
+      "other",
+      "reviewer",
+    ]);
+    const studentA = paths[0]!;
+    const studentB = paths[1]!;
+    const reviewer = paths[2]!;
+    const cutDoc = async (path: string, user: string, count: number) => {
+      const opened = (await call(path, user)).document;
+      return {
+        ...opened,
+        annotations: sample.annotations.slice(0, count).map((a) => ({ ...a })),
+        relations: [],
+        layout: {},
+      };
+    };
+    const submitDoc = async (
+      path: string,
+      user: string,
+      document: unknown,
+      tag: string,
+    ) => {
+      const saved = await call(path + "/versions", user, {
+        operationId: "save-" + tag,
+        document,
+      });
+      return call(path + "/submissions", user, {
+        operationId: "submit-" + tag,
+        versionId: saved.document.versionId,
+      });
+    };
+    await submitDoc(
+      studentA,
+      "demo-student",
+      await cutDoc(studentA, "demo-student", 1),
+      "a-cut",
+    );
+    await submitDoc(
+      studentB,
+      "other",
+      await cutDoc(studentB, "other", 2),
+      "b-cut",
+    );
+    const studentAssignment = (await call(studentA, "demo-student")).assignment;
+    expect(studentAssignment.closed).toBe(false);
+    expect(studentAssignment.reviewReady).toBe(false);
+    const comparison = await call(reviewer + "/comparison", "reviewer");
+    expect(comparison.ready).toBe(true);
+    expect(comparison.rows).toHaveLength(2);
+    const reviewDraft = await call(reviewer + "/versions", "reviewer", {
+      operationId: "review-cut",
+      document: await cutDoc(reviewer, "reviewer", 2),
+    });
+    const cutDecision = await call(reviewer + "/decisions", "reviewer", {
+      epoch: comparison.epoch,
+      expectedFinal: null,
+      targets: comparison.rows.map((row: { id: string }) => row.id),
+      version: reviewDraft.document.versionId,
+      reason: "人工确认统一切割",
+    });
+    expect(
+      cutDecision.result.annotations.every(
+        (a: { label: null }) => a.label === null,
+      ),
+    ).toBe(true);
+    const progress = await call("/tasks/" + result.id + "/progress", "teacher");
+    expect(progress.map((row: { stage: string }) => row.stage)).toEqual([
+      "annotation",
+    ]);
+    expect(progress[0].closed).toBe(false);
+    // Structured annotation submissions on the unified cut version.
+    const fullDoc = async (path: string, user: string, flip: boolean) => {
+      const opened = (await call(path, user)).document;
+      const annotations = sample.annotations.map((a) => ({ ...a }));
+      if (flip && annotations[0])
+        annotations[0] = {
+          ...annotations[0],
+          label: annotations[0].label === "SF" ? "SM" : "SF",
+        };
+      return {
+        ...opened,
+        annotations,
+        relations: sample.relations.map((r) => ({ ...r })),
+        layout: sample.layout,
+      };
+    };
+    await submitDoc(
+      studentA,
+      "demo-student",
+      await fullDoc(studentA, "demo-student", false),
+      "a-ann",
+    );
+    await submitDoc(
+      studentB,
+      "other",
+      await fullDoc(studentB, "other", true),
+      "b-ann",
+    );
+    const finalComparison = await call(reviewer + "/comparison", "reviewer");
+    expect(finalComparison.ready).toBe(true);
+    const finalDraft = await call(reviewer + "/versions", "reviewer", {
+      operationId: "review-final",
+      document: await fullDoc(reviewer, "reviewer", false),
+    });
+    const decision = await call(reviewer + "/decisions", "reviewer", {
+      epoch: finalComparison.epoch,
+      expectedFinal: null,
+      targets: finalComparison.rows.map((row: { id: string }) => row.id),
+      version: finalDraft.document.versionId,
+      reason: "人工确认定稿",
+    });
+    const after = await call("/tasks/" + result.id + "/progress", "teacher");
+    expect(after[0]).toMatchObject({
+      final: decision.id,
+      closed: true,
+      exported: false,
+    });
+    const exported = await call("/exports", "teacher", {
+      format: "json",
+      entries: [{ name: "最终成果", source: { item: result.items[0] } }],
+    });
+    await call("/exports/" + exported.id + "/build", "teacher", {});
+    const done = await call("/tasks/" + result.id + "/progress", "teacher");
+    expect(done[0].exported).toBe(true);
+    const assignment = (await call(studentA, "demo-student")).assignment;
+    expect(assignment.finalized).toBe(true);
+    expect(assignment.exported).toBe(true);
+    expect(assignment.assignedCount).toBe(2);
+    expect(assignment.submittedCount).toBe(2);
+    expect(assignment.effectiveSubmittedCount).toBe(2);
+  },
+);
+
+pg(
+  "teaching defaults allocate task-wide students, keep targeted practice private and skip staff",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const task = await call("/tasks", "teacher", {
+      title: "教学默认分配",
+      teaching: { feedback: "submitted", record: true },
+      materials: [{ from: { document: sample } }],
+    });
+    const base = "/tasks/" + task.id;
+    const invite = (actor: string, items: string[], duty = "annotator") =>
+      call(base + "/invitations", "teacher", {
+        items,
+        targets: [{ actor, duty }],
+      });
+    const [openInvite] = await invite("demo-student", []);
+    await call("/invitations/" + openInvite.id + "/accept", "demo-student", {});
+    const [itemInvite] = await invite("other", task.items);
+    await call("/invitations/" + itemInvite.id + "/accept", "other", {});
+    const [reviewInvite] = await invite("reviewer", [], "reviewer");
+    await call("/invitations/" + reviewInvite.id + "/accept", "reviewer", {});
+    const added = await call(base + "/items", "teacher", {
+      from: { document: sample },
+    });
+    const progress = await call(base + "/progress", "teacher");
+    expect(progress).toHaveLength(2);
+    const actors = (row: { participants: { actor: string; role: string }[] }) =>
+      row.participants
+        .filter((entry) => entry.role === "annotator")
+        .map((entry) => entry.actor)
+        .sort();
+    const first = progress.find(
+      (row: { id: string }) => row.id === task.items[0],
+    );
+    const second = progress.find((row: { id: string }) => row.id === added.id);
+    expect(actors(first)).toEqual(["demo-student", "other"]);
+    expect(actors(second)).toEqual(["demo-student"]);
+    // Re-accepting/refreshing never duplicates assignments.
+    await call("/invitations/" + openInvite.id + "/accept", "demo-student", {});
+    const list = await call("/assignments", "demo-student");
+    expect(list.map((a: { id: string }) => a.id).length).toBe(2);
+    // Promoting an auto-assigned student to manager withdraws unstarted work.
+    const [managerInvite] = await invite("delegate", []);
+    await call("/invitations/" + managerInvite.id + "/accept", "delegate", {});
+    expect(
+      (await call("/assignments", "delegate")).filter(
+        (a: { taskId: string }) => a.taskId === task.id,
+      ),
+    ).toHaveLength(2);
+    await call(base + "/managers", "teacher", {
+      actor: "delegate",
+      enabled: true,
+    });
+    expect(
+      (await call("/assignments", "delegate")).filter(
+        (a: { taskId: string }) => a.taskId === task.id,
+      ),
+    ).toHaveLength(0);
+    // A targeted task created for another student is inaccessible to others.
+    const targeted = await call("/tasks", "teacher", {
+      title: "针对性练习",
+      teaching: { feedback: "submitted", record: true },
+      materials: [{ from: { document: sample } }],
+    });
+    const targetedInvite = await call(
+      "/tasks/" + targeted.id + "/invitations",
+      "teacher",
+      {
+        items: targeted.items,
+        targets: [{ actor: "other", duty: "annotator" }],
+      },
+    );
+    await call("/invitations/" + targetedInvite[0].id + "/accept", "other", {});
+    await call(
+      "/invitations/" + targetedInvite[0].id,
+      "demo-student",
+      undefined,
+      403,
+    );
+    await call(
+      "/tasks/" + targeted.id + "/progress",
+      "demo-student",
+      undefined,
+      403,
+    );
+    expect(
+      (await call("/assignments", "demo-student")).every(
+        (assignment: { taskId: string }) => assignment.taskId !== targeted.id,
+      ),
+    ).toBe(true);
   },
 );

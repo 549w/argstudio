@@ -89,4 +89,8 @@ export const icons: Record<string, string> = {
     '<path d="M9 21H5.5A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3H9"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   "graduation-cap":
     '<path d="m2.5 9 9.5-4.5L21.5 9 12 13.5Z"/><path d="M6.5 11.5v4.2c0 1.4 2.5 2.8 5.5 2.8s5.5-1.4 5.5-2.8v-4.2"/><path d="M21.5 9v5"/>',
+  shield:
+    '<path d="M12 3 5 5.8v5.4c0 4.3 2.8 7.5 7 9.3 4.2-1.8 7-5 7-9.3V5.8Z"/><path d="m8.8 11.8 2.2 2.2 4.2-4.6"/>',
+  gavel:
+    '<path d="m14 5 5 5"/><path d="m12.5 3.5 8 8-1.8 1.8-8-8Z"/><path d="m10 9 5 5-6.6 6.6H3.4v-5Z"/><path d="M3 21h9"/>',
 };

@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.15.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.19.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -24,7 +24,7 @@ const doc = ref("Document"),
   ok = shape({ ok: bool }),
   key = shape({ id: str }),
   epoch = shape({ epoch: num });
-const role = { type: "string", enum: ["student", "reviewer", "annotator"] };
+const role = { type: "string", enum: ["reviewer", "annotator"] };
 const invites = arr(
   shape({ item: nullable, actor: nullable, id: str, role, restricted: bool }),
 );
@@ -39,7 +39,6 @@ const deviceLoginStart = shape({
   requestId: str,
   pollToken: str,
   client: { type: "string", enum: ["web", "electron"] },
-  code: str,
   expiresAt: str,
   qrImage: str,
 });
@@ -73,6 +72,13 @@ const assignment = {
   submittedVersionId: { ...versionSchema, type: ["string", "null"] },
   epoch: num,
   actions: ref("AllowedActions"),
+  workflow: bool,
+  finalized: bool,
+  reviewReady: bool,
+  assignedCount: num,
+  submittedCount: num,
+  effectiveSubmittedCount: num,
+  exported: bool,
 };
 const pair = { answer: str, work: str };
 const label = shape({ ...pair, label: bool });
@@ -185,6 +191,8 @@ Object.assign(api.components.schemas, {
     invitation: str,
     actor: str,
     display: str,
+    avatar: nullable,
+    taskReviewer: bool,
     role,
     assignments: arr(str),
   }),
@@ -440,17 +448,32 @@ const responses: Record<string, unknown> = {
   openAssignment: ref("Workspace"),
   saveVersion: ref("Workspace"),
   submitVersion: ref("Submission"),
-  delegate: ok,
+  assignAnnotators: ok,
+  balancedAllocation: shape({
+    created: arr(shape({ actor: str, item: str, copy: str })),
+    skipped: arr(str),
+    counts: arr(shape({ actor: str, before: num, added: num, total: num })),
+  }),
+  assignMemberRole: ok,
+  listManagers: arr(
+    shape({
+      actor: str,
+      display: str,
+      avatar: nullable,
+      taskReviewer: bool,
+      creator: bool,
+    }),
+  ),
+  setManager: ok,
   withdrawInvitation: ok,
   participants: arr(ref("AcceptedParticipant")),
   batchAllocate: arr(shape({ actor: str, item: str, id: str })),
   uploadMaterials: arr(shape({ id: str, name: str })),
   readMaterial: shape({ name: str, base64: str }),
-  wechatLogin: ref("WechatSession"),
+  wechatLogin: shape({ token: str, id: str, needsProfile: bool }),
   startDeviceLogin: ref("DeviceLoginStart"),
   inspectDeviceLogin: shape({
     client: { type: "string", enum: ["web", "electron"] },
-    code: str,
     expiresAt: str,
   }),
   decideDeviceLogin: ok,
@@ -544,6 +567,7 @@ const responses: Record<string, unknown> = {
       title: str,
       creatorId: str,
       creator: str,
+      creatorAvatar: nullable,
       participating: bool,
       canManage: bool,
       created: bool,
@@ -562,9 +586,18 @@ const responses: Record<string, unknown> = {
       participants: arr(ref("Participant")),
       documentId: str,
       kind: str,
+      metadata: obj,
       assigned: num,
       submitted: num,
+      effectiveSubmitted: num,
       reviewers: num,
+      exported: bool,
+      lesson: {
+        anyOf: [
+          shape({ feedback: str, released: bool, graded: num }),
+          { type: "null" },
+        ],
+      },
     }),
   ),
 
@@ -602,10 +635,15 @@ const responses: Record<string, unknown> = {
   }),
   compareSubmissions: shape({
     closed: bool,
+    ready: bool,
+    assigned: num,
+    submitted: num,
     epoch: num,
     stage: str,
     current: nullable,
-    rows: arr(shape({ id: str, actor: str, version: str, body: doc })),
+    rows: arr(
+      shape({ id: str, actor: str, display: str, version: str, body: doc }),
+    ),
     agreement: arr(ref("Agreement")),
     decisions: arr(ref("Decision")),
     notes: arr(ref("Review")),

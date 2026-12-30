@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ApiError, workbenchApi, type ApiResult } from "./api";
 import GradeDetails from "./GradeDetails.vue";
 import { stageLabel } from "./taskDisplay";
@@ -68,12 +68,50 @@ function readFeedback(submission?: string) {
   });
 }
 
+const progressSteps = computed(() => {
+  if (!policy.value) return [];
+  const submitted = submissions.value.length > 0;
+  const mode = policy.value.policy.feedback;
+  const ready =
+    mode === "live" ||
+    ((mode === "submitted" || mode === "live") && submitted) ||
+    (mode === "manual" && policy.value.released);
+  return [
+    { label: "领取练习", state: "done", hint: "已获得练习" },
+    {
+      label: "完成标注",
+      state: submitted ? "done" : "active",
+      hint: submitted ? "已提交" : "完成后提交",
+    },
+    {
+      label: "查看反馈",
+      state: ready ? "active" : "pending",
+      hint: ready
+        ? "可查看参考答案与差异"
+        : mode === "manual"
+          ? "等待教师发布"
+          : "提交后开放",
+    },
+  ];
+});
+
 onMounted(refresh);
 </script>
 
 <template>
   <section class="inset stack">
     <h3>教学反馈</h3>
+    <ol v-if="progressSteps.length" class="student-steps" aria-label="练习进度">
+      <li
+        v-for="step in progressSteps"
+        :key="step.label"
+        :class="`is-${step.state}`"
+      >
+        <span class="step-marker" aria-hidden="true"></span>
+        <strong>{{ step.label }}</strong>
+        <small>{{ step.hint }}</small>
+      </li>
+    </ol>
     <button :disabled="busy" @click="refresh">刷新反馈状态</button>
     <template v-if="policy">
       <p>
@@ -115,6 +153,7 @@ onMounted(refresh);
             查看该次提交的评价
           </button>
         </template>
+
         <p v-else-if="policy.policy.feedback === 'submitted'">
           提交作答后可以查看反馈。
         </p>
@@ -124,3 +163,52 @@ onMounted(refresh);
     <p v-if="message" role="status">{{ message }}</p>
   </section>
 </template>
+
+<style scoped>
+.student-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.student-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft, #e3e3e3);
+  border-radius: 10px;
+  background: #fff;
+}
+.student-steps li.is-pending {
+  opacity: 0.55;
+}
+.step-marker {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid #999;
+}
+.student-steps li.is-done .step-marker {
+  background: #1f1f1f;
+  border-color: #1f1f1f;
+}
+.student-steps li.is-active .step-marker {
+  border-color: #1f1f1f;
+  box-shadow: inset 0 0 0 2px #1f1f1f;
+}
+.student-steps strong {
+  font-size: 12.5px;
+}
+.student-steps small {
+  font-size: 11px;
+  color: var(--muted, #777);
+}
+@media (max-width: 640px) {
+  .student-steps {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

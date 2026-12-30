@@ -173,7 +173,7 @@ export async function recordAgentEditEvent(
     changes: Record<string, unknown>;
   },
 ) {
-  if (!input.teaching || input.duty !== "student") return;
+  if (!input.teaching || input.duty !== "annotator") return;
   const allowed = (
     await db.query<{ allowed: boolean }>(
       `select coalesce((

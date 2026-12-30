@@ -57,28 +57,11 @@
         </view>
         <view class="t-heading device-title">确认电脑登录</view>
         <view class="t-sub device-copy">
-          请核对电脑屏幕上显示的设备类型与六位确认码，只有你明确同意后，电脑才会登录。
+          仅同意你本人刚刚发起的登录。如果有人让你代为扫码，请拒绝。
         </view>
       </view>
     </view>
 
-    <view class="card code-card">
-      <view class="card-pad code-pad">
-        <view class="t-meta code-label">六位确认码</view>
-        <view class="device-code">{{code}}</view>
-        <view class="code-expiry">
-          <image class="icon icon-sm" src="/assets/icons/clock.svg" />
-          <text class="t-sub">有效期至 {{expiresAt}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view class="banner banner-info">
-      <image class="icon icon-sm" src="/assets/icons/info.svg" />
-      <view class="grow">
-        如果是你本人发起的登录，请核对确认码后同意；不是你本人发起的请求请选择拒绝。
-      </view>
-    </view>
     <view class="banner banner-error" wx:if="{{errorText}}">
       <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
       <view class="grow">{{errorText}}</view>

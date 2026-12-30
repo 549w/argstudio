@@ -366,14 +366,14 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
           id: "inv-u1",
           actor: "u1",
           item: "item-1",
-          role: "student",
+          role: "annotator",
           restricted: false,
         },
         {
           id: "inv-u2",
           actor: "u2",
           item: "item-1",
-          role: "student",
+          role: "annotator",
           restricted: false,
         },
       ]);
@@ -465,13 +465,12 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   checkboxes[1].dispatchEvent(new Event("change"));
   checkboxes[0].checked = true;
   checkboxes[0].dispatchEvent(new Event("change"));
-  const deadline = [...root.querySelectorAll(".task-deadline input")];
-  deadline[0].checked = true;
-  deadline[0].dispatchEvent(new Event("change"));
-  await nextTick();
-  const time = root.querySelector('input[type="datetime-local"]');
-  time.value = "2099-01-02T10:00";
-  time.dispatchEvent(new Event("input"));
+  expect(root.querySelector('input[type="datetime-local"]')).toBeNull();
+  const time = root
+    .querySelector(".deadline-picker button")
+    .textContent.trim()
+    .replace(" ", "T");
+  expect(Date.parse(time)).toBeGreaterThan(Date.now());
   await nextTick();
   expect(buttonByText("创建任务").disabled).toBe(false);
   buttonByText("创建任务").click();
@@ -489,9 +488,7 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
     teaching: { feedback: "submitted", record: true },
     materials: [{ from: { library: "doc-annotated", version: "ver-1" } }],
   });
-  expect(taskPosts[0].body.deadline).toBe(
-    new Date("2099-01-02T10:00").toISOString(),
-  );
+  expect(taskPosts[0].body.deadline).toBe(new Date(time).toISOString());
   await vi.waitFor(() => expect(created).toHaveLength(1));
   // Share step: scan QR, copy share link, pick historical members, send invite.
   await vi.waitFor(() => expect(root.textContent).toContain("任务已创建"));
@@ -540,8 +537,8 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   expect(invitePost.body).toMatchObject({
     items: ["item-1"],
     targets: [
-      { actor: "u1", duty: "student" },
-      { actor: "u2", duty: "student" },
+      { actor: "u1", duty: "annotator" },
+      { actor: "u2", duty: "annotator" },
     ],
   });
   await vi.waitFor(() =>
@@ -669,8 +666,12 @@ it("navigates to a page with one task deadline and separates member controls", a
   expect(root.textContent).not.toContain("刷新");
   buttonByText("设置").click();
   await nextTick();
-  expect(root.querySelectorAll('input[type="datetime-local"]')).toHaveLength(1);
-  buttonByText("参与者与邀请").click();
+  expect(root.querySelectorAll(".deadline-picker")).toHaveLength(1);
+  expect(
+    root.querySelectorAll(".progress-entry button.face-stack"),
+  ).toHaveLength(2);
+  expect(root.textContent.match(/结束任务提交/g)).toHaveLength(1);
+  buttonByText("参与者").click();
   await vi.waitFor(() => expect(root.textContent).toContain("邀请成员"));
   expect(root.querySelector('input[type="datetime-local"]')).toBeNull();
   expect(root.textContent).not.toContain("刷新参与者");

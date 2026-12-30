@@ -707,10 +707,7 @@ async function main() {
       try {
         await waitFor(
           "login dialog",
-          () =>
-            cdp.eval<boolean>(
-              `document.body.innerText.includes("发起微信确认")`,
-            ),
+          () => cdp.eval<boolean>(`!!document.querySelector(".login-sheet")`),
           5000,
         );
       } catch {
@@ -722,10 +719,7 @@ async function main() {
         try {
           await waitFor(
             "login dialog retry",
-            () =>
-              cdp.eval<boolean>(
-                `document.body.innerText.includes("发起微信确认")`,
-              ),
+            () => cdp.eval<boolean>(`!!document.querySelector(".login-sheet")`),
             3000,
           );
         } catch (retryError) {
@@ -740,7 +734,7 @@ async function main() {
           throw retryError;
         }
       }
-      assert.ok(await clickButton(cdp, "发起微信确认"));
+
       const known = new Set(before.rows.map((row) => row.id));
       const request = await waitFor(
         "device login request",

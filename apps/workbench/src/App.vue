@@ -17,10 +17,11 @@ import {
 } from "@arg/annotation-engine";
 import AppIcon from "./AppIcon.vue";
 import { ApiError, demoEnabled, workbenchApi, type ApiResult } from "./api";
-import { originSummary } from "./cloudDocuments";
+import { cloneDocument, originSummary } from "./cloudDocuments";
 import {
   download,
   exportArchive,
+  metadataFields,
   readFile,
   textDocument,
   type ArchiveFormat,
@@ -37,6 +38,7 @@ import {
 import { useWorkbench } from "./useWorkbench";
 import { builtinSamples, findSample, type BuiltinSample } from "./samples";
 import { roleLabel } from "./taskDisplay";
+import type { Assignment } from "./taskParticipation";
 import TaskCenter from "./TaskCenter.vue";
 
 const DocumentEditor = defineAsyncComponent(
@@ -44,6 +46,12 @@ const DocumentEditor = defineAsyncComponent(
 );
 const CloudExports = defineAsyncComponent(() => import("./CloudExports.vue"));
 const CloudReview = defineAsyncComponent(() => import("./CloudReview.vue"));
+const ReviewWorkspace = defineAsyncComponent(
+  () => import("./ReviewWorkspace.vue"),
+);
+const DocumentPhaseBar = defineAsyncComponent(
+  () => import("./DocumentPhaseBar.vue"),
+);
 const VersionHistory = defineAsyncComponent(
   () => import("./VersionHistory.vue"),
 );
@@ -90,6 +98,7 @@ const {
 } = workbench;
 
 const page = ref<WorkbenchPage>("welcome");
+const taskFilter = ref<"all" | "annotator" | "reviewer">("all");
 const taskView = ref<TaskView>("assigned");
 const fileInput = ref<HTMLInputElement>();
 const dialog = ref<
@@ -99,12 +108,19 @@ const dialog = ref<
   | "login"
   | "submit"
   | "archive"
+  | "metadata"
   | "logout-confirm"
   | null
 >(null);
 const createMenuOpen = ref(false);
 const pendingTask = ref<PendingTask>(null);
 const taskCreateOpen = ref(false);
+const createTaskForm = ref<{ selectCreated: (id: string) => void }>();
+function returnToTask(id: string) {
+  if (!taskCreateOpen.value) return false;
+  createTaskForm.value?.selectCreated(id);
+  return true;
+}
 const taskCreatePreset = ref<TaskCreatePreset | null>(null);
 const taskDetailId = ref<string | null>(null);
 const selectMode = ref(false);
@@ -112,7 +128,22 @@ const selectedDocs = ref<string[]>([]);
 const exportDocId = ref<string | null>(null);
 const demoIdentity = ref("demo-student");
 const cloudExportsOpen = ref(false);
+const exportItemIds = ref<string[]>([]);
 const cloudReviewOpen = ref(false);
+const reviewEditing = ref(false);
+const reviewWorkspace = ref<{
+  startConfirm: () => void;
+  selectFinal: () => void;
+}>();
+const reviewReady = ref(false);
+const reviewStageReady = ref(false);
+const reviewReason = ref("");
+const workflowBanner = ref<{
+  text: string;
+  actionLabel: string;
+  action: () => void;
+} | null>(null);
+
 const versionHistoryOpen = ref(false);
 const cloudNotifications = ref<ApiResult<"listNotifications">>([]);
 type PreviewState = {
@@ -138,6 +169,8 @@ const archiveBusy = ref(false);
 const archiveProgress = ref(0);
 const title = ref("");
 const paste = ref("");
+const createMetadata = ref<Record<string, string>>({ kind: "原始判决书" });
+const batchMetadata = ref({ kind: "", category: "", cause: "" });
 const query = ref("");
 const desktop = Boolean(window.argDesktop);
 let menuCommandCleanup: (() => void) | undefined;
@@ -198,6 +231,76 @@ const pageTitle = computed(
       me: "我的",
     })[page.value] ?? "工作台",
 );
+const activeTeaching = computed(
+  () =>
+    cloudTasks.value.find(({ id }) => id === active.value?.assignment?.taskId)
+      ?.teaching ?? false,
+);
+const isResearchReview = computed(
+  () =>
+    Boolean(token.value) &&
+    Boolean(active.value?.assignment?.actions?.compare) &&
+    !activeTeaching.value,
+);
+const workflowDirty = computed(() => {
+  const entry = active.value;
+  return Boolean(
+    entry &&
+    (entry.dirty ||
+      entry.pendingSave ||
+      entry.pendingSubmission ||
+      entry.conflict),
+  );
+});
+const stagePrimary = computed(() => {
+  const assignment = active.value?.assignment;
+  if (!assignment) return null;
+  if (assignment.actions?.compare && !isResearchReview.value)
+    return {
+      kind: "open-review" as const,
+      label: activeTeaching.value ? "作业批阅" : "标注比对",
+    };
+  if (assignment.role === "reviewer") {
+    if (reviewEditing.value)
+      return { kind: "back-review" as const, label: "返回比对" };
+    if (assignment.finalized)
+      return { kind: "final" as const, label: "查看最终版本" };
+    if (!(assignment.reviewReady || reviewStageReady.value))
+      return {
+        kind: "observe" as const,
+        label: assignment.stage === "cut" ? "查看切割进度" : "查看标注进度",
+      };
+    return {
+      kind: "confirm" as const,
+      label: assignment.stage === "cut" ? "确认统一切割" : "确认定稿",
+    };
+  }
+  if (assignment.finalized)
+    return {
+      kind: "final" as const,
+      label: activeTeaching.value ? "查看反馈" : "查看最终版本",
+    };
+  if (assignment.closed)
+    return {
+      kind: "waiting" as const,
+      label:
+        assignment.stage === "cut"
+          ? "等待统一切割"
+          : activeTeaching.value
+            ? "等待批阅"
+            : "等待裁定",
+    };
+  return {
+    kind: "submit" as const,
+    label: active.value?.pendingSubmission
+      ? "重试原提交"
+      : activeTeaching.value
+        ? "提交练习"
+        : assignment.stage === "cut"
+          ? "提交切割"
+          : "提交标注",
+  };
+});
 const rowMenuEntry = computed(() =>
   library.value.find(({ id }) => id === rowMenu.value?.id),
 );
@@ -217,6 +320,9 @@ const archiveHasErrors = computed(() =>
   archiveDocs.value.some(({ document }) =>
     diagnose(document).some(({ level }) => level === "error"),
   ),
+);
+const createMetadataFields = computed(
+  () => metadataFields[createMetadata.value.kind ?? "原始判决书"] ?? {},
 );
 const hiddenSelected = computed(() => {
   if (!query.value.trim()) return 0;
@@ -376,6 +482,7 @@ const dialogLabel = computed(
     ({
       "new-document": "新建文书",
       paste: "粘贴原文",
+      metadata: "批量设置属性",
       copy: "复制文书",
       login: "微信登录",
       submit: "确认提交",
@@ -401,7 +508,7 @@ watch(
       token.value,
     ] as const,
   async ([assignmentId, role, teaching, credential]) => {
-    if (!assignmentId || role !== "student" || !teaching || !credential) {
+    if (!assignmentId || role !== "annotator" || !teaching || !credential) {
       teachingRecordingNotice.value = null;
       return;
     }
@@ -621,7 +728,7 @@ function onHashChange() {
 
 async function refreshWechatIdentity() {
   const session = token.value;
-  if (!session || !identity.value || identity.value.avatar) return;
+  if (!session || !identity.value) return;
   try {
     const me = await workbenchApi(session).myIdentity();
     if (token.value === session && identity.value?.id === me.id)
@@ -646,11 +753,16 @@ function go(next: WorkbenchPage) {
 }
 
 function goTasks() {
+  taskFilter.value = "all";
   taskView.value = "assigned";
   go("tasks");
 }
 
-function selectTaskView(next: TaskView) {
+function selectTaskView(
+  next: TaskView,
+  filter: typeof taskFilter.value = "all",
+) {
+  taskFilter.value = filter;
   taskView.value = next;
   if (!activeId.value && page.value === "tasks")
     writeRoute({ name: "tasks", view: next }, true);
@@ -659,6 +771,9 @@ function selectTaskView(next: TaskView) {
 
 watch(owner, () => {
   cloudExportsOpen.value = cloudReviewOpen.value = false;
+  reviewEditing.value = false;
+  reviewStageReady.value = false;
+  workflowBanner.value = null;
   versionHistoryOpen.value = false;
   preview.value = null;
   editingDocs.value = {};
@@ -680,7 +795,15 @@ watch(
 );
 
 watch(activeId, (id) => {
-  cloudReviewOpen.value = versionHistoryOpen.value = false;
+  reviewEditing.value = false;
+  workflowBanner.value = null;
+  reviewReady.value = false;
+  reviewStageReady.value = false;
+  reviewReason.value = "";
+  cloudReviewOpen.value = Boolean(
+    active.value?.assignment?.actions?.compare && activeTeaching.value,
+  );
+  versionHistoryOpen.value = false;
   preview.value = null;
   if (!readyForRouting.value) return;
   if (id) {
@@ -830,6 +953,7 @@ function chooseImportFiles() {
 function openPasteDialog() {
   if (!createNotationKey.value)
     createNotationKey.value = notationChoices.value[0]?.id ?? "";
+  createMetadata.value = { kind: "原始判决书" };
   dialog.value = "paste";
 }
 
@@ -917,6 +1041,7 @@ async function imports(event: Event) {
           entry.title,
           entry.document,
         );
+        returnToTask(created.id);
         first ??= created;
         count += 1;
       }
@@ -934,7 +1059,7 @@ async function imports(event: Event) {
   importing.value = false;
   if (first) {
     dialog.value = null;
-    workbench.open(first.id);
+    if (!taskCreateOpen.value) workbench.open(first.id);
   }
 }
 
@@ -943,14 +1068,22 @@ async function create() {
     const choice = notationChoices.value.find(
       ({ id }) => id === createNotationKey.value,
     );
+    const document = textDocument(paste.value, choice?.notation);
+    const clean = Object.fromEntries(
+      Object.entries(createMetadata.value).filter(
+        ([key, value]) => key === "kind" || value.trim(),
+      ),
+    );
+    document.metadata = { ...document.metadata, ...clean };
     const created = await workbench.createDocument(
       title.value.trim() || "未命名文书",
-      textDocument(paste.value, choice?.notation),
+      document,
     );
     title.value = paste.value = "";
+    createMetadata.value = { kind: "原始判决书" };
     createNotationKey.value = notationChoices.value[0]?.id ?? "";
     dialog.value = null;
-    workbench.open(created.id);
+    if (!returnToTask(created.id)) workbench.open(created.id);
     showNotice(`已创建《${created.title}》`);
   } catch (failure) {
     error(failure);
@@ -1026,6 +1159,56 @@ function useForTask(entry: LocalEntry) {
   requestCreateTask({ type: "research", material: entry.id });
 }
 
+function openBatchMetadata() {
+  if (!selectedDocs.value.length) return;
+  batchMetadata.value = { kind: "", category: "", cause: "" };
+  dialog.value = "metadata";
+}
+async function saveBatchMetadata() {
+  const fields = Object.fromEntries(
+    Object.entries(batchMetadata.value).filter(([, value]) => value.trim()),
+  );
+  if (!Object.keys(fields).length) {
+    showNotice("请选择或填写至少一项要统一设置的属性");
+    return;
+  }
+  const entries = personalDocuments.value.filter(
+    (entry) =>
+      selectedDocs.value.includes(entry.id) && entry.cloud && !entry.sample,
+  );
+  if (!entries.length || !token.value) return;
+  const api = workbenchApi(token.value);
+  let updated = 0;
+  const failures: string[] = [];
+  for (const entry of entries) {
+    try {
+      const next = {
+        ...cloneDocument(entry.document),
+        metadata: { ...entry.document.metadata, ...fields },
+      };
+      await api.saveDocument(entry.cloud!.id, {
+        operationId: crypto.randomUUID(),
+        expectedHead: entry.cloud!.head,
+        document: next,
+      });
+      updated += 1;
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        workbench.reportCloudError(failure);
+        return;
+      }
+      failures.push(entry.title);
+    }
+  }
+  dialog.value = null;
+  showNotice(
+    `已更新 ${updated} 份文书的案例属性${
+      failures.length ? `；${failures.length} 份未更新，请重试` : ""
+    }`,
+  );
+  await workbench.refresh();
+}
+
 function openArchiveDialog() {
   if (!selectedDocs.value.length) return;
   archiveIds.value = [...selectedDocs.value];
@@ -1084,7 +1267,9 @@ async function startDemo() {
   finishSignIn();
 }
 
-async function startDeviceSession(session: ApiResult<"wechatLogin">) {
+async function startDeviceSession(
+  session: Pick<ApiResult<"wechatLogin">, "id" | "token">,
+) {
   await workbench.signInDevice(session);
   if (!token.value || token.value !== session.token) return false;
   finishSignIn();
@@ -1140,6 +1325,51 @@ function closeDialog() {
   dialog.value = null;
 }
 
+watch(
+  () =>
+    [
+      active.value?.document,
+      active.value?.dirty,
+      requestBusy.value,
+      activeEditLock.value,
+    ] as const,
+  (_, __, onCleanup) => {
+    const e = active.value;
+    if (
+      !e?.assignment?.actions?.save ||
+      !e.dirty ||
+      requestBusy.value ||
+      e.pendingSave ||
+      e.pendingSubmission ||
+      e.conflict ||
+      activeEditLock.value !== "owned" ||
+      e.sync === "error" ||
+      e.sync === "offline"
+    )
+      return;
+    const timer = setTimeout(() => {
+      if (active.value === e && e.dirty && !requestBusy.value && !preview.value)
+        void workbench.saveCurrent(e);
+    }, 1600);
+    onCleanup(() => clearTimeout(timer));
+  },
+);
+function syncOnFocus() {
+  if (
+    !token.value ||
+    requestBusy.value ||
+    active.value?.dirty ||
+    active.value?.pendingSave ||
+    active.value?.pendingSubmission ||
+    cloudReviewOpen.value
+  )
+    return;
+  if (page.value === "tasks" || active.value?.assignment)
+    void workbench.refreshTasks();
+}
+function closeActions() {
+  document.getElementById("doc-actions")?.hidePopover?.();
+}
 function adoptCut(source: ArgumentDocument) {
   const target = active.value?.document;
   if (
@@ -1147,24 +1377,29 @@ function adoptCut(source: ArgumentDocument) {
     source.source.revisionId !== target.source.revisionId ||
     source.source.text !== target.source.text
   ) {
-    notice.value = "证据与当前题面不同，请刷新分派后核对。";
+    notice.value = "提交内容与当前题面不同，请刷新分派后核对。";
     return;
   }
+  if (activeEditLock.value !== "owned" || preview.value) return;
+  source = cloneDocument(source);
+  const cut = active.value?.assignment?.stage === "cut";
   workbench.edit(
     {
       ...target,
-      annotations: source.annotations.map(({ id, span }) => ({
-        id,
-        span,
-        label: null,
-      })),
-      relations: [],
-      layout: {},
+      annotations: !cut
+        ? source.annotations
+        : source.annotations.map(({ id, span }) => ({
+            id,
+            span,
+            label: null,
+          })),
+      relations: cut ? [] : source.relations,
+      layout: cut ? {} : source.layout,
     },
-    "复制统一切割结果",
+    "采用标注结果",
   );
   cloudReviewOpen.value = false;
-  notice.value = "切割已复制到当前草稿，请保存后确认。";
+  notice.value = "已载入裁定草稿，核对后可返回标注比对确认。";
 }
 
 function reloadReviewDraft() {
@@ -1178,7 +1413,7 @@ function reloadReviewDraft() {
     entry.conflict
   )
     return;
-  cloudReviewOpen.value = false;
+  if (!isResearchReview.value) cloudReviewOpen.value = false;
   void workbench.openAssignment(entry.assignment);
 }
 
@@ -1186,6 +1421,68 @@ function syncReviewDraft(assignmentId: string) {
   const assignment = active.value?.assignment;
   if (assignment?.id === assignmentId)
     void workbench.openAssignment(assignment);
+}
+function openReview() {
+  if (!active.value?.assignment) return;
+  cloudReviewOpen.value = true;
+}
+function syncActiveReview() {
+  const assignment = active.value?.assignment;
+  if (assignment) syncReviewDraft(assignment.id);
+}
+function onReviewReadiness(ready: boolean, reason: string) {
+  reviewReady.value = ready;
+  reviewReason.value = reason;
+}
+function handleReviewConfirmed(assignmentId: string) {
+  const taskId = active.value?.assignment?.taskId;
+  const current = active.value?.assignment;
+  void (async () => {
+    await workbench.refreshTasks();
+    if (token.value && taskId) {
+      try {
+        const list = await workbenchApi(token.value).list();
+        const next = list.find(
+          (entry) =>
+            entry.taskId === taskId &&
+            entry.id !== assignmentId &&
+            entry.role === "reviewer" &&
+            !entry.finalized &&
+            entry.reviewReady,
+        );
+        workflowBanner.value = next
+          ? {
+              text: "已记录裁定。",
+              actionLabel: "继续下一份",
+              action: () => {
+                const target = next;
+                workflowBanner.value = null;
+                void workbench.openAssignment(target);
+              },
+            }
+          : {
+              text: "已记录裁定，本任务当前没有更多可处理的待裁定文书。",
+              actionLabel: "返回任务",
+              action: () => goTasks(),
+            };
+      } catch {
+        workflowBanner.value = {
+          text: "已记录裁定。",
+          actionLabel: "返回任务",
+          action: () => goTasks(),
+        };
+      }
+    }
+    if (
+      current &&
+      current.id === assignmentId &&
+      active.value?.assignment?.id === assignmentId
+    ) {
+      const latest =
+        assignments.value.find((entry) => entry.id === assignmentId) ?? current;
+      await workbench.openAssignment(latest);
+    }
+  })();
 }
 
 function requestSubmit() {
@@ -1195,12 +1492,58 @@ function requestSubmit() {
     return;
   }
   if (active.value.pendingSubmission) {
-    void workbench.submit(active.value);
+    void submitAndAdvance(active.value);
     return;
   }
   if (diagnose(active.value.document).some(({ level }) => level === "error"))
     dialog.value = "submit";
-  else void workbench.submit(active.value);
+  else void submitAndAdvance(active.value);
+}
+async function submitAndAdvance(entry: NonNullable<typeof active.value>) {
+  const before = entry.submission;
+  await workbench.submit(entry);
+  if (
+    active.value !== entry ||
+    !entry.submission ||
+    entry.submission === before
+  )
+    return;
+  const taskId = entry.assignment?.taskId;
+  await workbench.refreshTasks();
+  if (!token.value || !taskId) return;
+  try {
+    const list = await workbenchApi(token.value).list();
+    const next = list.find(
+      (item) =>
+        item.taskId === taskId &&
+        item.id !== entry.assignment!.id &&
+        item.role === "annotator" &&
+        item.actions?.submit !== false &&
+        !item.closed &&
+        !item.submittedVersionId,
+    );
+    workflowBanner.value = next
+      ? {
+          text: "已提交当前版本。",
+          actionLabel: "下一份",
+          action: () => {
+            const target = next;
+            workflowBanner.value = null;
+            void workbench.openAssignment(target);
+          },
+        }
+      : {
+          text: "已提交当前版本，本任务当前没有待你继续处理的文书。",
+          actionLabel: "返回任务",
+          action: () => goTasks(),
+        };
+  } catch {
+    workflowBanner.value = {
+      text: "已提交当前版本。",
+      actionLabel: "返回任务",
+      action: () => goTasks(),
+    };
+  }
 }
 
 async function archive() {
@@ -1387,6 +1730,7 @@ async function onBatchUndone() {
 }
 
 function openTaskDetail(task: { id: string }) {
+  taskView.value = "created";
   taskDetailId.value = task.id;
   writeRoute(currentRoute());
 }
@@ -1414,7 +1758,8 @@ function openNewTaskFromTeaching(preset: {
   });
 }
 
-function openTaskExport() {
+function openTaskExport(ids: string[] = []) {
+  exportItemIds.value = ids;
   cloudExportsOpen.value = true;
 }
 
@@ -1453,7 +1798,7 @@ function keys(event: KeyboardEvent) {
       detailId.value = null;
       return;
     }
-    if (taskCreateOpen.value) {
+    if (taskCreateOpen.value && !dialog.value) {
       taskCreateOpen.value = false;
       return;
     }
@@ -1525,6 +1870,7 @@ onMounted(() => {
     .catch(error);
   window.addEventListener("keydown", keys);
   window.addEventListener("pointerdown", onAppPointerDown, true);
+  window.addEventListener("focus", syncOnFocus);
   window.addEventListener("focus", refreshWechatIdentity);
   window.addEventListener("hashchange", onHashChange);
   menuCommandCleanup = window.argDesktop?.onMenuCommand?.((command) => {
@@ -1538,6 +1884,7 @@ onUnmounted(() => {
   window.clearTimeout(noticeTimer);
   window.removeEventListener("keydown", keys);
   window.removeEventListener("pointerdown", onAppPointerDown, true);
+  window.removeEventListener("focus", syncOnFocus);
   window.removeEventListener("focus", refreshWechatIdentity);
   window.removeEventListener("hashchange", onHashChange);
   menuCommandCleanup?.();
@@ -1633,21 +1980,21 @@ onUnmounted(() => {
           fill="none"
           aria-hidden="true"
         >
-          <rect width="28" height="28" rx="7.5" fill="#1E2A3B" />
+          <rect width="28" height="28" rx="7.5" fill="#101010" />
           <path
             d="M8.2 20.4 14 8l5.8 12.4"
-            stroke="#F7F5EF"
+            stroke="#f5f5f5"
             stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
           />
           <path
             d="M10.9 16.1h6.2"
-            stroke="#F7F5EF"
+            stroke="#f5f5f5"
             stroke-width="2"
             stroke-linecap="round"
           />
-          <circle cx="14" cy="8" r="1.8" fill="#D6C29A" />
+          <circle cx="14" cy="8" r="1.8" fill="#cccccc" />
         </svg>
         <span class="brand-copy">
           <span class="brand-word">ARG</span>
@@ -1679,9 +2026,7 @@ onUnmounted(() => {
           <AppIcon name="bookmark" :size="17" />体验内置劳务合同纠纷案例
         </button>
       </section>
-      <p class="landing-note">
-        未登录仅可查看并尝试操作内置案例；体验数据不会保存到任何账号，也不构成正式文书。
-      </p>
+
       <section class="landing-case">
         <h2>内置体验案例</h2>
         <p>
@@ -1735,21 +2080,21 @@ onUnmounted(() => {
             fill="none"
             aria-hidden="true"
           >
-            <rect width="28" height="28" rx="7.5" fill="#1E2A3B" />
+            <rect width="28" height="28" rx="7.5" fill="#101010" />
             <path
               d="M8.2 20.4 14 8l5.8 12.4"
-              stroke="#F7F5EF"
+              stroke="#f5f5f5"
               stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
             />
             <path
               d="M10.9 16.1h6.2"
-              stroke="#F7F5EF"
+              stroke="#f5f5f5"
               stroke-width="2"
               stroke-linecap="round"
             />
-            <circle cx="14" cy="8" r="1.8" fill="#D6C29A" />
+            <circle cx="14" cy="8" r="1.8" fill="#cccccc" />
           </svg>
           <span class="brand-copy">
             <span class="brand-word">ARG</span>
@@ -1980,9 +2325,7 @@ onUnmounted(() => {
         <div class="editor-toolbar">
           <nav class="breadcrumbs" aria-label="文书路径">
             <template v-if="active.assignment">
-              <button class="crumb-link" @click="goTasks()">
-                我参与的任务
-              </button>
+              <button class="crumb-link" @click="goTasks()">我的任务</button>
               <AppIcon name="chevron-right" :size="13" class="crumb-sep" />
               <button
                 class="crumb-link"
@@ -2005,42 +2348,44 @@ onUnmounted(() => {
               <span class="crumb-current">{{ active.title }}</span>
             </template>
           </nav>
-          <div class="toolbar-actions">
-            <button
-              class="icon-btn"
-              aria-label="撤销"
-              title="撤销 (⌘Z / Ctrl+Z)"
-              :disabled="
-                !!preview ||
-                !!editingDocs[active.id] ||
-                activeEditLock !== 'owned' ||
-                !history?.undo.length
-              "
-              @click="travel('undo')"
-            >
-              <AppIcon name="undo" :size="16" />
-            </button>
-            <button
-              class="icon-btn"
-              aria-label="重做"
-              title="重做 (⇧⌘Z / Ctrl+Shift+Z)"
-              :disabled="
-                !!preview ||
-                !!editingDocs[active.id] ||
-                activeEditLock !== 'owned' ||
-                !history?.redo.length
-              "
-              @click="travel('redo')"
-            >
-              <AppIcon name="redo" :size="16" />
-            </button>
-            <span class="v-divider"></span>
+          <div class="toolbar-actions" v-if="!cloudReviewOpen">
+            <template v-if="!isResearchReview || reviewEditing">
+              <button
+                class="icon-btn"
+                aria-label="撤销"
+                title="撤销 (⌘Z / Ctrl+Z)"
+                :disabled="
+                  !!preview ||
+                  !!editingDocs[active.id] ||
+                  activeEditLock !== 'owned' ||
+                  !history?.undo.length
+                "
+                @click="travel('undo')"
+              >
+                <AppIcon name="undo" :size="16" />
+              </button>
+              <button
+                class="icon-btn"
+                aria-label="重做"
+                title="重做 (⇧⌘Z / Ctrl+Shift+Z)"
+                :disabled="
+                  !!preview ||
+                  !!editingDocs[active.id] ||
+                  activeEditLock !== 'owned' ||
+                  !history?.redo.length
+                "
+                @click="travel('redo')"
+              >
+                <AppIcon name="redo" :size="16" />
+              </button>
+              <span class="v-divider"></span>
+            </template>
             <span
-              v-if="saveStatus"
+              v-if="saveStatus || (!active.sample && !active.conflict)"
               class="save-state"
               :class="`state-${active.sync ?? 'idle'}`"
               role="status"
-              >{{ saveStatus }}</span
+              >{{ saveStatus || "已保存" }}</span
             >
             <button
               v-if="
@@ -2055,31 +2400,7 @@ onUnmounted(() => {
               重试保存
             </button>
             <button
-              v-if="active.assignment"
-              class="quiet"
-              aria-label="放入我的文书库"
-              title="将当前任务文书版本放入我的文书库"
-              :disabled="requestBusy || !!preview || !token"
-              @click="workbench.duplicate(active, undefined, false)"
-            >
-              <AppIcon name="copy" :size="15" />
-              <span class="btn-text">放入我的文书库</span>
-            </button>
-            <button
-              aria-label="保存当前版本"
-              title="保存当前版本 (⌘S / Ctrl+S)"
-              :disabled="
-                !canSaveVersion ||
-                !!editingDocs[active.id] ||
-                activeEditLock !== 'owned' ||
-                !!preview
-              "
-              @click="saveVersion"
-            >
-              <AppIcon name="bookmark" :size="15" />
-              <span class="btn-text">保存当前版本</span>
-            </button>
-            <button
+              v-if="!isResearchReview || reviewEditing"
               class="quiet"
               aria-label="版本历史"
               title="版本历史"
@@ -2087,63 +2408,180 @@ onUnmounted(() => {
               @click="openVersionHistory"
             >
               <AppIcon name="history" :size="15" />
-              <span class="btn-text">版本历史</span>
             </button>
             <button
-              v-if="active.assignment"
+              class="quiet"
+              popovertarget="doc-actions"
+              title="更多操作"
+              aria-label="更多操作"
+            >
+              <AppIcon name="more-horizontal" :size="16" />
+            </button>
+            <div
+              id="doc-actions"
+              popover
+              class="doc-actions"
+              @click="closeActions"
+            >
+              <button
+                v-if="active.assignment"
+                class="quiet"
+                aria-label="放入我的文书库"
+                title="将当前任务文书版本放入我的文书库"
+                :disabled="requestBusy || !!preview || !token"
+                @click="workbench.duplicate(active, undefined, false)"
+              >
+                <AppIcon name="copy" :size="15" />
+                <span class="btn-text">放入我的文书库</span>
+              </button>
+              <button
+                aria-label="保存当前版本"
+                title="保存当前版本 (⌘S / Ctrl+S)"
+                :disabled="
+                  !canSaveVersion ||
+                  !!editingDocs[active.id] ||
+                  activeEditLock !== 'owned' ||
+                  !!preview
+                "
+                @click="saveVersion"
+              >
+                <AppIcon name="bookmark" :size="15" />
+                <span class="btn-text">保存当前版本</span>
+              </button>
+              <button
+                v-if="active.assignment"
+                class="quiet"
+                aria-label="刷新分派"
+                title="刷新分派"
+                :disabled="!token || requestBusy || !!preview"
+                @click="
+                  active.assignment &&
+                  workbench.openAssignment(active.assignment)
+                "
+              >
+                <AppIcon name="rotate-ccw" :size="15" />
+                <span class="btn-text">刷新分派</span>
+              </button>
+              <button
+                v-if="active.assignment && !active.assignment.actions?.compare"
+                @click="openReview"
+              >
+                {{ activeTeaching ? "查看反馈" : "阶段反馈与定稿" }}
+              </button>
+            </div>
+            <template v-if="stagePrimary">
+              <button
+                v-if="stagePrimary.kind === 'submit'"
+                class="primary"
+                :title="stagePrimary.label"
+                :disabled="
+                  !!preview ||
+                  !token ||
+                  requestBusy ||
+                  ((!!active.conflict ||
+                    active.assignment?.closed ||
+                    !active.assignment?.actions?.submit) &&
+                    !active.pendingSubmission)
+                "
+                @click="requestSubmit"
+              >
+                {{ stagePrimary.label }}
+              </button>
+              <span
+                v-else-if="stagePrimary.kind === 'waiting'"
+                class="stage-wait"
+                role="status"
+                >{{ stagePrimary.label }}</span
+              >
+              <button
+                v-else-if="
+                  stagePrimary.kind === 'final' &&
+                  active.assignment?.role !== 'reviewer'
+                "
+                class="primary"
+                :disabled="!!preview"
+                @click="openReview"
+              >
+                {{ stagePrimary.label }}
+              </button>
+              <button
+                v-else-if="stagePrimary.kind === 'final'"
+                class="primary"
+                :disabled="!!preview"
+                @click="reviewWorkspace?.selectFinal()"
+              >
+                {{ stagePrimary.label }}
+              </button>
+              <span
+                v-else-if="stagePrimary.kind === 'observe'"
+                class="stage-wait"
+                role="status"
+                >{{ stagePrimary.label }}</span
+              >
+              <template v-else-if="stagePrimary.kind === 'confirm'">
+                <span
+                  v-if="reviewReason"
+                  class="stage-reason"
+                  role="status"
+                  :title="reviewReason"
+                  >{{ reviewReason }}</span
+                >
+                <button
+                  class="primary"
+                  :disabled="!!preview || !reviewReady"
+                  :title="reviewReason || stagePrimary.label"
+                  @click="reviewWorkspace?.startConfirm()"
+                >
+                  {{ stagePrimary.label }}
+                </button>
+              </template>
+              <button
+                v-else-if="stagePrimary.kind === 'back-review'"
+                class="primary"
+                :disabled="!!preview"
+                @click="reviewEditing = false"
+              >
+                返回比对
+              </button>
+              <button
+                v-else
+                class="primary"
+                :disabled="!!preview"
+                @click="cloudReviewOpen = true"
+              >
+                {{ stagePrimary.label }}
+              </button>
+            </template>
+            <button
+              v-if="active.cloud && !active.assignment && !active.sample"
               class="primary"
-              title="提交版本"
-              :disabled="
-                !!preview ||
-                !token ||
-                requestBusy ||
-                ((!!active.conflict ||
-                  active.assignment.closed ||
-                  !active.assignment.actions?.submit) &&
-                  !active.pendingSubmission)
-              "
-              @click="requestSubmit"
-            >
-              {{ active.pendingSubmission ? "重试原提交" : "提交版本" }}
-            </button>
-            <button
-              v-if="token && active.assignment"
-              class="quiet"
-              :aria-label="
-                active.assignment.actions?.compare
-                  ? '裁定与证据'
-                  : '阶段反馈与定稿'
-              "
-              :title="
-                active.assignment.actions?.compare
-                  ? '裁定与证据'
-                  : '阶段反馈与定稿'
-              "
               :disabled="!!preview"
-              @click="cloudReviewOpen = true"
+              @click="openSingleExport(active)"
             >
-              <AppIcon name="users" :size="15" />
-              <span class="btn-text">{{
-                active.assignment.actions?.compare
-                  ? "裁定与证据"
-                  : "阶段反馈与定稿"
-              }}</span>
-            </button>
-            <button
-              v-if="active.assignment?.closed"
-              class="quiet"
-              aria-label="刷新分派"
-              title="刷新分派"
-              :disabled="!token || requestBusy || !!preview"
-              @click="
-                active.assignment && workbench.openAssignment(active.assignment)
-              "
-            >
-              <AppIcon name="rotate-ccw" :size="15" />
-              <span class="btn-text">刷新分派</span>
+              导出
             </button>
           </div>
         </div>
+        <div v-if="workflowBanner" class="continue-banner" role="status">
+          <span>{{ workflowBanner.text }}</span>
+          <button class="primary btn-sm" @click="workflowBanner.action()">
+            {{ workflowBanner.actionLabel }}
+            <AppIcon name="arrow-right" :size="13" />
+          </button>
+          <button
+            class="quiet btn-sm"
+            aria-label="关闭提示"
+            title="关闭提示"
+            @click="workflowBanner = null"
+          >
+            <AppIcon name="x" :size="13" />
+          </button>
+        </div>
+        <DocumentPhaseBar
+          v-if="active.assignment && !activeTeaching && !preview"
+          :key="active.assignment.id"
+          :assignment="active.assignment"
+        />
         <div v-if="preview" class="preview-banner" role="status">
           <AppIcon name="history" :size="15" />
           <div class="preview-copy">
@@ -2163,7 +2601,10 @@ onUnmounted(() => {
             <AppIcon name="arrow-left" :size="14" />返回当前版本
           </button>
         </div>
-        <div v-if="originText(active)" class="origin-note">
+        <div
+          v-if="!active.assignment && originText(active)"
+          class="origin-note"
+        >
           {{ originText(active) }}
         </div>
         <div
@@ -2176,8 +2617,8 @@ onUnmounted(() => {
         >
           {{
             teachingRecordingNotice.record
-              ? "本练习已开启过程记录：会记录保存的时间和版本，供本任务教师回放查看；不记录按键或屏幕。"
-              : "本练习未开启过程记录：不会采集或向教师披露你的编辑过程。"
+              ? "本练习已开启过程记录：会记录保存的时间和版本，供本任务管理者回放查看；不记录按键或屏幕。"
+              : "本练习未开启过程记录：不会采集或向管理者披露你的编辑过程。"
           }}
         </div>
         <div v-if="active.conflict" class="banner">
@@ -2211,8 +2652,59 @@ onUnmounted(() => {
             </button>
           </template>
         </div>
+        <ReviewWorkspace
+          v-if="token && isResearchReview && active?.assignment"
+          ref="reviewWorkspace"
+          :key="
+            active.assignment.id +
+            ':' +
+            (active.assignment.epoch ?? '') +
+            ':' +
+            (active.assignment.stage ?? '')
+          "
+          :token="token"
+          :assignment="active.assignment"
+          :draft="active.document"
+          :dirty="workflowDirty"
+          :displayed-version="
+            active.savedVersion === active.document.versionId
+              ? active.savedVersion
+              : undefined
+          "
+          :editor-busy="requestBusy"
+          :save-status="saveStatus"
+          @confirmed="handleReviewConfirmed"
+          @edit-draft="(document, command) => edit(document, command)"
+          @save-draft="saveVersion"
+          @edit-mode="reviewEditing = true"
+          @reload-draft="reloadReviewDraft"
+          @sync="syncActiveReview"
+          @readiness="onReviewReadiness"
+          @stage-ready="reviewStageReady = $event"
+          @unauthorized="
+            (failure) => {
+              workbench.reportCloudError(failure);
+            }
+          "
+        />
+        <CloudReview
+          v-if="token && cloudReviewOpen && active?.assignment"
+          :key="active.assignment.id"
+          :token="token"
+          :assignment="active.assignment"
+          :teaching="activeTeaching"
+          @close="cloudReviewOpen = false"
+          @unauthorized="
+            (failure) => {
+              cloudReviewOpen = false;
+              workbench.reportCloudError(failure);
+            }
+          "
+        />
         <KeepAlive :max="4">
           <DocumentEditor
+            v-if="!cloudReviewOpen && (!isResearchReview || reviewEditing)"
+            :cutting="active.assignment?.stage === 'cut'"
             :key="active.id"
             :doc-key="active.id"
             :doc="preview?.document ?? active.document"
@@ -2362,6 +2854,13 @@ onUnmounted(() => {
               清除
             </button>
             <span class="library-select-spacer"></span>
+            <button
+              class="quiet btn-sm"
+              :disabled="!selectedDocs.length"
+              @click="openBatchMetadata"
+            >
+              设置属性
+            </button>
             <button
               class="primary btn-sm"
               :disabled="!selectedDocs.length"
@@ -2610,6 +3109,7 @@ onUnmounted(() => {
           :key="taskDetailTask.id"
           :token="token"
           :task="taskDetailTask"
+          :documents="cloudDocuments"
           :tasks="cloudTasks"
           @close="go('tasks')"
           @changed="workbench.refreshTasks()"
@@ -2639,16 +3139,33 @@ onUnmounted(() => {
           </div>
           <nav class="editor-tabs page-tabs" aria-label="任务视图">
             <button
-              :class="{ chosen: taskView === 'assigned' }"
+              :class="{
+                chosen: taskView === 'assigned' && taskFilter === 'all',
+              }"
               @click="selectTaskView('assigned')"
             >
-              我参与的任务
+              全部
             </button>
             <button
               :class="{ chosen: taskView === 'created' }"
               @click="selectTaskView('created')"
             >
-              我创建的任务
+              我管理的
+            </button>
+            <button
+              :class="{
+                chosen: taskView === 'assigned' && taskFilter === 'annotator',
+              }"
+              @click="selectTaskView('assigned', 'annotator')"
+            >
+              待标注</button
+            ><button
+              :class="{
+                chosen: taskView === 'assigned' && taskFilter === 'reviewer',
+              }"
+              @click="selectTaskView('assigned', 'reviewer')"
+            >
+              待裁定
             </button>
           </nav>
           <div
@@ -2667,6 +3184,7 @@ onUnmounted(() => {
             :tasks="cloudTasks"
             :assignments="assignments"
             :view="taskView"
+            :filter="taskFilter"
             @open-assignment="openTaskAssignment"
             @open-task="openTaskDetail"
             @unauthorized="workbench.reportCloudError"
@@ -2740,6 +3258,7 @@ onUnmounted(() => {
         </template>
         <template v-if="page === 'me'">
           <ProfilePage
+            @rename="workbench.updateProfile({ displayName: $event })"
             :key="token"
             :token="token"
             @unauthorized="workbench.reportCloudError"
@@ -2780,23 +3299,12 @@ onUnmounted(() => {
     @click.self="closeDialog"
   >
     <section
-      class="dialog stack"
+      class="dialog stack login-sheet"
       role="dialog"
       v-modal-focus="closeDialog"
       aria-modal="true"
       aria-label="微信登录"
     >
-      <h2>微信登录</h2>
-      <p v-if="pendingTask" class="muted small">
-        {{
-          pendingTask.mode === "document"
-            ? "登录后将继续新建文书。"
-            : "登录后将继续新建任务。"
-        }}
-      </p>
-      <p v-else-if="sessionExpired" class="muted small">
-        登录后可继续保存当前保留的修改。
-      </p>
       <DeviceLogin
         :client="desktop ? 'electron' : 'web'"
         :busy="requestBusy"
@@ -2819,7 +3327,13 @@ onUnmounted(() => {
         <button :disabled="requestBusy" @click="startDemo">使用测试身份</button>
       </details>
       <div class="dialog-actions">
-        <button :disabled="requestBusy" @click="cancelLogin">取消</button>
+        <button
+          class="icon-btn login-close"
+          aria-label="取消"
+          @click="cancelLogin"
+        >
+          <AppIcon name="x" :size="18" />
+        </button>
       </div>
     </section>
   </div>
@@ -2942,6 +3456,23 @@ onUnmounted(() => {
             </select>
           </label>
           <label class="field"
+            >文书类型
+            <select v-model="createMetadata.kind">
+              <option v-for="(_, kind) in metadataFields" :key="kind">
+                {{ kind }}
+              </option>
+            </select>
+          </label>
+          <div class="paste-case-fields">
+            <label
+              v-for="(name, key) in createMetadataFields"
+              :key="key"
+              class="field"
+              >{{ name }}
+              <input v-model="createMetadata[key]" :placeholder="name" />
+            </label>
+          </div>
+          <label class="field"
             >裁判文书原文<textarea v-model="paste" rows="8" required />
           </label>
           <div class="dialog-actions">
@@ -3033,12 +3564,57 @@ onUnmounted(() => {
             class="primary"
             @click="
               dialog = null;
-              active && workbench.submit(active);
+              active && submitAndAdvance(active);
             "
           >
             继续提交
           </button>
         </div>
+      </template>
+      <template v-else-if="dialog === 'metadata'">
+        <header class="dialog-head">
+          <h2>批量设置案例属性</h2>
+          <button
+            class="icon-btn"
+            aria-label="关闭"
+            title="关闭"
+            @click="closeDialog"
+          >
+            <AppIcon name="x" :size="16" />
+          </button>
+        </header>
+        <form class="stack" @submit.prevent="saveBatchMetadata">
+          <p class="muted small">
+            将为选中的 {{ selectedDocs.length }}
+            份个人文书统一填写以下已填写的属性，其余案例信息保持不变。
+          </p>
+          <label class="field"
+            >文书类型
+            <select v-model="batchMetadata.kind">
+              <option value="">不修改</option>
+              <option v-for="(_, kind) in metadataFields" :key="kind">
+                {{ kind }}
+              </option>
+            </select>
+          </label>
+          <label class="field"
+            >案件性质 / 案件类型
+            <input v-model="batchMetadata.category" placeholder="如 民事" />
+          </label>
+          <label class="field"
+            >案由
+            <input
+              v-model="batchMetadata.cause"
+              placeholder="如 劳务合同纠纷"
+            />
+          </label>
+          <div class="dialog-actions">
+            <button type="button" class="quiet" @click="closeDialog">
+              取消
+            </button>
+            <button class="primary">应用属性</button>
+          </div>
+        </form>
       </template>
       <template v-else-if="dialog === 'archive'">
         <header class="dialog-head">
@@ -3241,44 +3817,12 @@ onUnmounted(() => {
     :open="cloudExportsOpen"
     :token="token"
     :assignments="assignments"
+    :task-id="taskDetailId"
+    :item-ids="exportItemIds"
     @close="cloudExportsOpen = false"
     @unauthorized="
       (failure) => {
         cloudExportsOpen = false;
-        workbench.reportCloudError(failure);
-      }
-    "
-  />
-  <CloudReview
-    v-if="token && cloudReviewOpen && active?.assignment"
-    :key="active.assignment.id"
-    :token="token"
-    :assignment="active.assignment"
-    :dirty="
-      Boolean(
-        active.dirty ||
-        active.pendingSave ||
-        active.pendingSubmission ||
-        active.conflict,
-      )
-    "
-    :displayed-version="
-      active.savedVersion === active.document.versionId
-        ? active.savedVersion
-        : undefined
-    "
-    :editor-busy="requestBusy"
-    :teaching="
-      cloudTasks.find(({ id }) => id === active?.assignment?.taskId)?.teaching
-    "
-    @close="cloudReviewOpen = false"
-    @confirmed="syncReviewDraft"
-    @sync-view="syncReviewDraft"
-    @reload-draft="reloadReviewDraft"
-    @adopt-cut="adoptCut"
-    @unauthorized="
-      (failure) => {
-        cloudReviewOpen = false;
         workbench.reportCloudError(failure);
       }
     "
@@ -3305,7 +3849,8 @@ onUnmounted(() => {
     :key="taskCreatePreset ? JSON.stringify(taskCreatePreset) : 'new'"
     :token="token"
     :documents="cloudDocuments"
-    :create-document="workbench.createDocument"
+    ref="createTaskForm"
+    :suspended="!!dialog || importing"
     :preset="taskCreatePreset"
     @close="
       taskCreateOpen = false;

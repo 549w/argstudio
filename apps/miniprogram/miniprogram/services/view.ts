@@ -109,7 +109,6 @@ export function describeTaskError(error: unknown): string {
 export const ROLE_TEXT: Record<string, string> = {
   annotator: "标注者",
   reviewer: "裁定者",
-  student: "学生",
 };
 
 export function roleText(role: string | undefined): string {
@@ -909,7 +908,7 @@ export function describeCreatorTask(
   return {
     id: task.id,
     title: task.title || "任务",
-    managerLabel: task.created ? "创建者" : "受托管理",
+    managerLabel: task.created ? "创建者" : "管理者",
     statusText: allClosed ? "已结束" : "进行中",
     statusTone: allClosed ? "muted" : "success",
     completionText,
@@ -931,7 +930,7 @@ export function loadingCreatorTask(task: TaskParticipation): CreatorTaskView {
   return {
     id: task.id,
     title: task.title || "任务",
-    managerLabel: task.created ? "创建者" : "受托管理",
+    managerLabel: task.created ? "创建者" : "管理者",
     statusText: "读取中",
     statusTone: "muted",
     completionText: "",
@@ -955,7 +954,7 @@ export function failedCreatorTask(
   return {
     id: task.id,
     title: task.title || "任务",
-    managerLabel: task.created ? "创建者" : "受托管理",
+    managerLabel: task.created ? "创建者" : "管理者",
     statusText: "暂不可读",
     statusTone: "muted",
     completionText: "",

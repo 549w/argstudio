@@ -115,7 +115,7 @@
       <text>正在刷新…</text>
     </view>
 
-    <!-- 创建者 / 受托管理视角 -->
+    <!-- 创建者 / 管理者视角 -->
     <block wx:if="{{viewRole === 'creator' && creatorView}}">
       <view class="card hero-card">
         <view class="card-pad">

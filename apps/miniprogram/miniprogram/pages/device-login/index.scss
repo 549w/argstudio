@@ -11,37 +11,6 @@
   line-height: 1.7;
 }
 
-.code-card {
-  margin-bottom: 24rpx;
-}
-
-.code-pad {
-  padding: 40rpx 30rpx;
-  text-align: center;
-}
-
-.code-label {
-  margin-bottom: 12rpx;
-}
-
-.device-code {
-  color: var(--arg-ink);
-  font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  font-size: 76rpx;
-  font-weight: 600;
-  letter-spacing: 12rpx;
-  line-height: 1.25;
-  padding-left: 12rpx;
-}
-
-.code-expiry {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8rpx;
-  margin-top: 16rpx;
-}
-
 .device-hint {
   margin-top: 28rpx;
   padding: 0 12rpx;

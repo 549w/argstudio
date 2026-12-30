@@ -2,7 +2,14 @@ import { isDeepStrictEqual as same } from "node:util";
 import { cutAgreement } from "@arg/domain";
 import { z } from "zod";
 import { type Db, type Doc, uid, current, valid, requireThat } from "./db.ts";
-import { type Item, owned, announce } from "./access.ts";
+import {
+  type Item,
+  owned,
+  announce,
+  requireIndependentSubmission,
+  stageReadyForReview,
+  stageSubmissionState,
+} from "./access.ts";
 import { appendCopies, revision, checkNotation } from "./documents.ts";
 import { get, post, id, versionId, type Context } from "./http.ts";
 import { compare } from "./matching.ts";
@@ -22,6 +29,7 @@ function agreement(rows: { actor: string; body: Doc }[]) {
 async function reviewer({ db, user, params: p }: Context) {
   const { item, a } = await owned(db, user, p.id!);
   requireThat(a.duty === "reviewer");
+  await requireIndependentSubmission(db, item, user);
   return { item, a };
 }
 async function authority(ctx: Context) {
@@ -139,8 +147,12 @@ export const review = [
   ),
   get("/assignments/:id/comparison", "compareSubmissions", async (ctx) => {
     const { item: c, rows } = await authority(ctx);
+    const state = await stageSubmissionState(ctx.db, c);
     return {
       closed: c.closed,
+      ready: await stageReadyForReview(ctx.db, c),
+      assigned: state.assigned,
+      submitted: state.submitted,
       epoch: c.epoch,
       stage: c.stage,
       current: c.current_final,
@@ -248,8 +260,9 @@ export const review = [
     async (ctx, b) => {
       const { db, user } = ctx;
       const { a, item: c, rows } = await authority(ctx);
+      const ready = c.teaching ? c.closed : await stageReadyForReview(db, c);
       current(
-        c.closed &&
+        ready &&
           c.epoch === b.epoch &&
           c.current_final === b.expectedFinal &&
           b.version === a.head,
@@ -323,7 +336,7 @@ export const review = [
         );
       } else
         await db.query(
-          "update cases set current_final=$1,epoch=epoch+1 where id=$2",
+          "update cases set current_final=$1,closed=true,last_close=case when closed then last_close else epoch end,epoch=epoch+1 where id=$2",
           [key, c.id],
         );
       await announce(db, c, cut ? "aligned" : "finalized");

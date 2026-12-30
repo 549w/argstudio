@@ -12,9 +12,9 @@ const write: Record<string, string> = {
     "library revisions notations library_writes notation_versions document_creates",
   access: "cases notices",
   tasks:
-    "tasks cases invitations assignments lessons acceptances delegations lesson_policy_history",
+    "tasks cases invitations assignments lessons acceptances task_managers task_reviewers lesson_policy_history",
   invitations:
-    "invitations acceptances allocations assignments private_activities share_codes",
+    "invitations task_reviewers acceptances allocations assignments private_activities share_codes",
   assignments:
     "assignments submissions operations notices subscriptions deadline_grants revisions",
   review: "decisions cases reviews revisions assignments",
@@ -35,8 +35,10 @@ const read: Record<string, string> = {
   rosters: "tasks student_progress acceptances invitations",
   documents: "delegations",
   uploads: "delegations",
-  invitations: "tasks people cases wechat_issuer share_codes",
+  invitations:
+    "tasks people cases wechat_issuer share_codes task_managers task_reviewers",
   "private-message": "sessions private_activities",
+  lessonProgress: "lessons cases assignments submissions grades",
   "device-login": "sessions people wechat_issuer",
   access: "tasks people invitations assignments submissions allocations",
   assignments: "tasks people cases invitations acceptances visible_notices",
@@ -49,11 +51,12 @@ const read: Record<string, string> = {
     "people tasks assignments cases invitations visible_notices deadline_grants submissions",
   autofinal: "cases tasks submissions assignments revisions decisions",
   profile: "people oauth_clients oauth_grants agent_confirmations",
-  members: "tasks acceptances invitations assignments cases people",
+  members:
+    "tasks task_managers acceptances invitations assignments cases people",
   mcp: "oauth_clients",
   agentTools:
     "people library revisions acceptances assignments cases events invitations lessons notations tasks agent_previews agent_batches agent_confirmations agent_operations oauth_clients",
-  effectiveSubmissions: "submissions assignments revisions",
+  effectiveSubmissions: "submissions assignments revisions people",
   sensitiveActions:
     "oauth_clients oauth_grants cases people lessons submissions assignments grades library agent_confirmations",
   agentBatches:

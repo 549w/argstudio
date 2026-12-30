@@ -122,7 +122,14 @@ async function loadPeople() {
     return;
   }
   try {
-    people.value = await api.participants(task.value);
+    const current = task.value;
+    const list = await api.participants(current);
+    if (current === task.value)
+      people.value = [
+        ...new Map(
+          list.filter((p) => p.role === "annotator").map((p) => [p.actor, p]),
+        ).values(),
+      ];
   } catch {
     people.value = [];
   }
@@ -207,7 +214,7 @@ function editablePolicy(policy: ApiResult<"readItemPolicy">["policy"]) {
         : policy.feedback === "submitted"
           ? ("submitted" as const)
           : ("manual" as const),
-    record: policy.record,
+    record: true,
   };
 }
 
@@ -343,7 +350,9 @@ function query() {
   });
 }
 
-type Material = ApiBody<"publishTask">["materials"][number]["from"];
+type Material = NonNullable<
+  ApiBody<"publishTask">["materials"]
+>[number]["from"];
 function material(id: string): Material {
   const entry = library.value.find((row) => row.id === id);
   if (entry) return { library: entry.id, version: entry.head };
@@ -382,6 +391,8 @@ onMounted(() => {
       api.rosters(),
       api.documents(),
     ]);
+    if (props.focusTask && task.value)
+      learning.value = await api.learning(task.value, {});
   });
   if (task.value) void loadPeople();
 });
@@ -405,47 +416,50 @@ onMounted(() => {
       </select></label
     >
     <template v-if="task">
-      <form class="inset stack" @submit.prevent="saveRoster">
-        <label>私有名单名称 <input v-model="rosterName" required /></label>
+      <details class="task-disclosure">
+        <summary>导入与核对名单</summary>
+        <form class="inset stack" @submit.prevent="saveRoster">
+          <label>私有名单名称 <input v-model="rosterName" required /></label>
+          <label
+            >姓名与学号 CSV
+            <textarea v-model="csv" placeholder="姓名,学号" required />
+          </label>
+          <button :disabled="pending">保存名单</button>
+        </form>
         <label
-          >姓名与学号 CSV
-          <textarea v-model="csv" placeholder="姓名,学号" required />
-        </label>
-        <button :disabled="pending">保存名单</button>
-      </form>
-      <label
-        >复用名单
-        <select
-          v-model="roster"
-          :disabled="pending"
-          @change="reconciliation = undefined"
+          >复用名单
+          <select
+            v-model="roster"
+            :disabled="pending"
+            @change="reconciliation = undefined"
+          >
+            <option value="">选择名单</option>
+            <option v-for="row in rosters" :key="row.id" :value="row.id">
+              {{ row.title }}
+            </option>
+          </select></label
         >
-          <option value="">选择名单</option>
-          <option v-for="row in rosters" :key="row.id" :value="row.id">
-            {{ row.title }}
-          </option>
-        </select></label
-      >
-      <button
-        :disabled="pending || !roster"
-        @click="
-          run(async () => {
-            reconciliation = await api.checkRoster(task, roster);
-          })
-        "
-      >
-        核对名单
-      </button>
-      <ul v-if="reconciliation">
-        <li v-for="(row, index) in reconciliation.rows" :key="index">
-          {{ row.name }} · {{ row.number }} · {{ rosterLabels[row.status] }}
-          {{ rosterIssueText(row.issues) }}
-        </li>
-        <li v-for="row in reconciliation.unmatched" :key="row.actor">
-          {{ actorName(row.actor) }} · 待核对
-        </li>
-      </ul>
-      <form class="inset stack" @submit.prevent="query">
+        <button
+          :disabled="pending || !roster"
+          @click="
+            run(async () => {
+              reconciliation = await api.checkRoster(task, roster);
+            })
+          "
+        >
+          核对名单
+        </button>
+        <ul v-if="reconciliation">
+          <li v-for="(row, index) in reconciliation.rows" :key="index">
+            {{ row.name }} · {{ row.number }} · {{ rosterLabels[row.status] }}
+            {{ rosterIssueText(row.issues) }}
+          </li>
+          <li v-for="row in reconciliation.unmatched" :key="row.actor">
+            {{ actorName(row.actor) }} · 待核对
+          </li>
+        </ul>
+      </details>
+      <form class="inset stack learning-query" @submit.prevent="query">
         <label
           >学生
           <select v-model="actor" :disabled="pending">
@@ -485,7 +499,7 @@ onMounted(() => {
             查看参考版本
           </button>
           <button :disabled="pending" @click="openPolicy(row.item)">
-            反馈与记录设置
+            反馈设置
           </button>
           <button
             v-if="
@@ -514,7 +528,7 @@ onMounted(() => {
           class="inset stack"
           @submit.prevent="savePolicy"
         >
-          <h4>反馈与记录</h4>
+          <h4>反馈时机</h4>
           <p>
             当前状态：{{ policyState?.released ? "反馈已发布" : "反馈未发布" }}
             <span
@@ -540,12 +554,7 @@ onMounted(() => {
           <p v-if="policyDraft.feedback === 'live'" class="muted small">
             实时反馈允许学生在提交前查看完整参考答案与差异，可能影响独立判断。
           </p>
-          <label class="check"
-            ><input
-              v-model="policyDraft.record"
-              type="checkbox"
-            />记录编辑过程供教师回放</label
-          >
+
           <button
             class="primary"
             :disabled="pending || policyNeedsRead || policyUncertain"
@@ -557,7 +566,11 @@ onMounted(() => {
           </button>
         </form>
         <ul>
-          <li v-for="student in row.students" :key="student.copy">
+          <li
+            class="learning-result"
+            v-for="student in row.students"
+            :key="student.copy"
+          >
             <label
               ><input
                 type="checkbox"

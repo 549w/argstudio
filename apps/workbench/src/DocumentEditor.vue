@@ -28,6 +28,11 @@ import {
   type Span,
 } from "@arg/annotation-engine";
 import ArgumentCanvas from "./ArgumentCanvas.vue";
+import {
+  buildSourceRuns,
+  markTones as buildMarkTones,
+  toneFor as toneForMark,
+} from "./annotationView";
 import AppIcon from "./AppIcon.vue";
 import { automaticLayout, placeRelationNode } from "./diagram";
 import { matchRelationShortcut, relationTypeChoices } from "./relationMenu";
@@ -91,6 +96,7 @@ const props = defineProps<{
   doc: ArgumentDocument;
   title: string;
   locked: boolean;
+  cutting?: boolean;
   readonly?: boolean;
   readonlyHint?: string;
   allowReadonlyExport?: boolean;
@@ -188,40 +194,9 @@ const hasReasoningRange = computed(
   () => reasoningSpan.value[1] > reasoningSpan.value[0],
 );
 
-const sourceRuns = computed(() => {
-  const [start, end] = reasoningSpan.value;
-  const points = sourcePoints.value;
-  const boundaries = new Set([start, end]);
-  const starts = new Map<number, string[]>();
-  const ends = new Map<number, string[]>();
-  for (const {
-    id,
-    span: [from, to],
-  } of annotations.value) {
-    if (from < end && to > start) {
-      const left = Math.max(start, from);
-      const right = Math.min(end, to);
-      starts.set(left, [...(starts.get(left) ?? []), id]);
-      ends.set(right, [...(ends.get(right) ?? []), id]);
-      boundaries.add(left);
-      boundaries.add(right);
-    }
-  }
-  const sorted = [...boundaries].sort((a, b) => a - b);
-  const active = new Set<string>();
-  return sorted.slice(0, -1).map((from, i) => {
-    const to = sorted[i + 1]!;
-    for (const id of ends.get(from) ?? []) active.delete(id);
-    const starting = starts.get(from) ?? [];
-    for (const id of starting) active.add(id);
-    return {
-      from,
-      text: points.slice(from, to).join(""),
-      ids: [...active],
-      starting,
-    };
-  });
-});
+const sourceRuns = computed(() =>
+  buildSourceRuns(sourcePoints.value, reasoningSpan.value, annotations.value),
+);
 
 const activeMarkIds = computed(() => {
   const roots = multiSelected.value.length
@@ -273,13 +248,9 @@ const selectionSummaryText = computed(() => {
   }`;
 });
 const fields = computed(() => metadataFields[props.doc.metadata.kind] ?? {});
-const markTones = computed(() => {
-  const tones = new Map<string, number>();
-  annotations.value.forEach((item, index) => tones.set(item.id, index % 6));
-  return tones;
-});
+const markTones = computed(() => buildMarkTones(props.doc));
 function toneFor(id: string) {
-  return markTones.value.get(id) ?? 0;
+  return toneForMark(markTones.value, id);
 }
 const notationLocked = computed(() => isNotationLocked(props.doc));
 const notationChoices = computed(() => props.notations ?? []);
@@ -2198,6 +2169,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="editor-grid"
+    :class="{ cutting: cutting && !doc.relations.length }"
     :style="{
       '--left-width': firstWidth + '%',
       '--source-width': secondWidth + '%',
@@ -2470,7 +2442,7 @@ onBeforeUnmount(() => {
             <span>{{ item.message }}</span>
           </button>
         </template>
-        <div v-else-if="view === 'metadata'" class="inset">
+        <div v-else-if="view === 'metadata'" class="inset case-fields">
           <label class="field"
             >文书类型<select
               :disabled="locked || !canEdit"
@@ -2782,7 +2754,10 @@ onBeforeUnmount(() => {
         @scroll.passive="onPaperScroll"
       >
         <h3>{{ title }}</h3>
-        <div v-if="doc.metadata.caseNumber" class="case-number">
+        <div
+          v-if="doc.metadata.caseNumber && title !== doc.metadata.caseNumber"
+          class="case-number"
+        >
           {{ doc.metadata.caseNumber }}
         </div>
         <template v-if="fullText && contextPrefix">
@@ -2910,10 +2885,15 @@ onBeforeUnmount(() => {
     </section>
     <button
       class="resize-grip"
+      v-if="!cutting || doc.relations.length"
       aria-label="调整原文栏宽度"
       @pointerdown="resizePanel($event, 'second')"
     ></button>
-    <section class="pane diagram-pane" aria-label="论证图">
+    <section
+      v-if="!cutting || doc.relations.length"
+      class="pane diagram-pane"
+      aria-label="论证图"
+    >
       <div class="pane-heading">
         <h2>论证图</h2>
         <button

@@ -269,7 +269,7 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
           id: "inv-1",
           item: "item-9",
           actor: "u1",
-          role: "student",
+          role: "annotator",
           restricted: false,
         },
       ]);
@@ -346,7 +346,7 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
     )?.body,
   ).toMatchObject({
     items: ["item-9"],
-    targets: [{ actor: "u1", duty: "student" }],
+    targets: [{ actor: "u1", duty: "annotator" }],
   });
   expect(
     requests.filter((row) => row.url === "/api/tasks/task-9/share-code")[0]

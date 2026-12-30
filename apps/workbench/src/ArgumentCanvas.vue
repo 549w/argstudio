@@ -173,13 +173,26 @@ function draw() {
   );
   for (const cell of graph.getCells())
     if (!wanted.has(cell.id)) cell.remove({ disconnectEdges: true });
+  const tones = [
+    "#eef1f5",
+    "#eff5f1",
+    "#f8f4ec",
+    "#f6f0f8",
+    "#eff6f7",
+    "#f9f1ef",
+  ];
   for (const item of shapes) {
+    const fill =
+      item.kind === "P"
+        ? (tones[(Number(item.label.slice(1)) - 1) % tones.length] ?? "#fff")
+        : (kindFill[item.kind] ?? "#eef2ff");
+
     const existing = graph.getCellById(item.id);
     if (existing?.isNode()) {
       existing.position(item.x, item.y);
       existing.resize(item.width, item.height);
       existing.attr("label/text", item.label);
-      existing.attr("body/fill", kindFill[item.kind] ?? "#eef2ff");
+      existing.attr("body/fill", fill);
       existing.attr("body/stroke", ink);
       existing.attr("body/strokeWidth", 1.5);
       existing.attr("body/rx", shapeRadius(item));
@@ -197,7 +210,7 @@ function draw() {
       zIndex: 2,
       attrs: {
         body: {
-          fill: kindFill[item.kind] ?? "#eef2ff",
+          fill: fill,
           stroke: ink,
           strokeWidth: 1.5,
           rx: shapeRadius(item),

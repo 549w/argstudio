@@ -14,7 +14,7 @@ import {
   valid,
   requireThat,
 } from "./db.ts";
-import { itemAccess, owned } from "./access.ts";
+import { itemAccess, owned, markExported } from "./access.ts";
 import {
   OutsideTransaction,
   zipLimit,
@@ -259,6 +259,10 @@ export const exchange = [
             "update exports set state='ready',payload=$1,failure_code=null where id=$2",
             [bytes, p.job],
           );
+          for (const entry of m.entries) {
+            if ("item" in entry.source)
+              await markExported(fresh, entry.source.item);
+          }
           return done;
         },
       );

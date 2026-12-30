@@ -4,6 +4,7 @@ export type EffectiveSubmission = {
   id: string;
   copy: string;
   actor: string;
+  display: string;
   version: string;
   stage: string;
   created: Date;
@@ -21,10 +22,10 @@ export async function effectiveSubmissions(
 ): Promise<EffectiveSubmission[]> {
   return (
     await db.query<EffectiveSubmission>(
-      `select distinct on (a.actor) s.id,a.actor,s.copy,s.version,s.stage,s.created,r.body
+      `select distinct on (a.actor) s.id,a.actor,p.display,s.copy,s.version,s.stage,s.created,r.body
        from submissions s
        join assignments a on a.id=s.copy
-       join revisions r on r.copy=s.copy and r.id=s.version
+       join people p on p.id=a.actor join revisions r on r.copy=s.copy and r.id=s.version
        where a.item=$1 and a.active and a.duty<>'reviewer' and s.stage=$2
        order by a.actor,s.seq desc`,
       [item, stage],

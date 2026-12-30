@@ -60,11 +60,11 @@ export async function autoFinalize(db: Db, item: string) {
       c.epoch,
     ],
   );
-  const updated = await db.query(
+  const update = await db.query(
     "update cases set current_final=$1 where id=$2 and current_final is null and closed and epoch=$3",
     [key, c.id, c.epoch],
   );
-  if (!updated.rowCount) {
+  if (!update.rowCount) {
     await db.query("delete from decisions where id=$1", [key]);
     return null;
   }

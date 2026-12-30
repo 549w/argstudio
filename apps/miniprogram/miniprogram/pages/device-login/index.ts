@@ -8,7 +8,6 @@ import {
   describeDeviceError,
   describeLoginError,
   deviceClientText,
-  formatDateTime,
 } from "../../services/view";
 
 type State =
@@ -31,8 +30,6 @@ Page({
     requestId: "",
     state: "loading" as State,
     clientText: "",
-    code: "",
-    expiresAt: "",
     decision: "" as "" | "approve" | "reject",
     errorText: "",
     failedTitle: "无法打开电脑登录确认",
@@ -69,8 +66,6 @@ Page({
     this.setData({
       state: "login",
       clientText: "",
-      code: "",
-      expiresAt: "",
       decision: "",
       errorText: "",
       canRetry: true,
@@ -84,8 +79,6 @@ Page({
       failedHint: hint,
       canRetry,
       clientText: "",
-      code: "",
-      expiresAt: "",
       decision: "",
     });
   },
@@ -106,8 +99,6 @@ Page({
         failedHint: "",
         canRetry: true,
         clientText: "",
-        code: "",
-        expiresAt: "",
         decision: "",
       });
     }
@@ -117,8 +108,6 @@ Page({
       this.setData({
         state: "ready",
         clientText: deviceClientText(request.client),
-        code: request.code,
-        expiresAt: formatDateTime(request.expiresAt),
         errorText: "",
         failedHint: "",
       });

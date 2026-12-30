@@ -152,6 +152,35 @@ export function workbenchApi(token: string) {
         `/invitations/${segment(id)}/revoke`,
         {},
       ),
+    assignAnnotators: (task: string, body: ApiBody<"assignAnnotators">) =>
+      request<ApiResult<"assignAnnotators">>(
+        "/tasks/" + segment(task) + "/annotators",
+        body,
+      ),
+    balancedAllocation: (task: string, body: ApiBody<"balancedAllocation">) =>
+      request<ApiResult<"balancedAllocation">>(
+        "/tasks/" + segment(task) + "/allocations/balanced",
+        body,
+      ),
+    assignMemberRole: (task: string, body: ApiBody<"assignMemberRole">) =>
+      request<ApiResult<"assignMemberRole">>(
+        "/tasks/" + segment(task) + "/roles",
+        body,
+      ),
+    listManagers: (task: string) =>
+      request<ApiResult<"listManagers">>(
+        "/tasks/" + segment(task) + "/managers",
+      ),
+    setManager: (task: string, body: ApiBody<"setManager">) =>
+      request<ApiResult<"setManager">>(
+        "/tasks/" + segment(task) + "/managers",
+        body,
+      ),
+    addTaskItem: (task: string, body: ApiBody<"addTaskItem">) =>
+      request<ApiResult<"addTaskItem">>(
+        "/tasks/" + segment(task) + "/items",
+        body,
+      ),
     participants: (task: string) =>
       request<ApiResult<"participants">>(
         `/tasks/${segment(task)}/participants`,

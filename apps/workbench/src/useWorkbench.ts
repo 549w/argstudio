@@ -1443,7 +1443,9 @@ export function useWorkbench() {
     return Promise.resolve();
   }
 
-  function signInDevice(session: ApiResult<"wechatLogin">) {
+  function signInDevice(
+    session: Pick<ApiResult<"wechatLogin">, "id" | "token">,
+  ) {
     return connect(session.token, session.id, true);
   }
 
@@ -1924,6 +1926,17 @@ export function useWorkbench() {
     });
   }
 
+  function assignmentTitle(doc: LocalEntry["document"]) {
+    const title = documentTitle(doc);
+    return title === "未命名文书"
+      ? String(
+          doc.metadata.cause ||
+            doc.metadata.kind ||
+            doc.metadata.caseNumber ||
+            "任务文书",
+        )
+      : title;
+  }
   function reloadAssignment(entry: LocalEntry) {
     return run(async () => {
       if (!entry.assignment || !token.value) return;
@@ -1933,7 +1946,7 @@ export function useWorkbench() {
       await writeAssignment(entry.id, (stored) => ({
         ...(stored ?? {
           id: entry.id,
-          title: workspace.assignment.title,
+          title: assignmentTitle(workspace.document),
           updated: Date.now(),
           document: workspace.document,
         }),
@@ -2030,9 +2043,9 @@ export function useWorkbench() {
           return stored;
         const base = {
           id,
-          title: workspace.assignment.title,
           updated: Date.now(),
           ...stored,
+          title: assignmentTitle(workspace.document),
           assignment: workspace.assignment,
         };
         if (!stored?.dirty && !stored?.pendingSave) {
@@ -2060,7 +2073,12 @@ export function useWorkbench() {
   }
 
   function recordSave(assignment: Assignment, version?: string) {
-    if (assignment.role !== "student" || !token.value) return;
+    if (
+      assignment.role !== "annotator" ||
+      !cloudTasks.value.some((t) => t.id === assignment.taskId && t.teaching) ||
+      !token.value
+    )
+      return;
     const account = owner.value;
     const credential = token.value;
     const isCurrent = () =>

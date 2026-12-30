@@ -223,6 +223,7 @@ Page({
           ({
             id: taskId,
             title: myAssignments[0]?.title || "任务",
+            creatorAvatar: null,
             creatorId: myAssignments[0]?.creatorId || "",
             creator: myAssignments[0]?.creator || "创建者",
             participating: true,
@@ -285,6 +286,7 @@ Page({
           const meta: TaskParticipation = {
             id: task.id,
             title: task.title,
+            creatorAvatar: task.creatorAvatar ?? null,
             creatorId: task.creatorId,
             creator: task.creator,
             participating: true,
@@ -685,7 +687,7 @@ Page({
           i.actor ||
           i.item ||
           i.restricted ||
-          (i.role !== "annotator" && i.role !== "student")
+          i.role !== "annotator"
         )
           return fallback;
         return {

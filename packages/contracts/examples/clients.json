@@ -144,7 +144,14 @@
             "compare": false,
             "decide": false
           },
-          "epoch": 0
+          "epoch": 0,
+          "workflow": false,
+          "finalized": false,
+          "reviewReady": false,
+          "assignedCount": 1,
+          "submittedCount": 0,
+          "effectiveSubmittedCount": 0,
+          "exported": false
         }
       ]
     }
@@ -192,7 +199,14 @@
             "compare": false,
             "decide": false
           },
-          "epoch": 0
+          "epoch": 0,
+          "workflow": false,
+          "finalized": false,
+          "reviewReady": false,
+          "assignedCount": 1,
+          "submittedCount": 0,
+          "effectiveSubmittedCount": 0,
+          "exported": false
         }
       ]
     }
@@ -314,7 +328,14 @@
             "compare": false,
             "decide": false
           },
-          "epoch": 0
+          "epoch": 0,
+          "workflow": false,
+          "finalized": false,
+          "reviewReady": false,
+          "assignedCount": 1,
+          "submittedCount": 0,
+          "effectiveSubmittedCount": 0,
+          "exported": false
         },
         {
           "taskId": "t3",
@@ -337,7 +358,14 @@
             "compare": false,
             "decide": false
           },
-          "epoch": 0
+          "epoch": 0,
+          "workflow": false,
+          "finalized": false,
+          "reviewReady": false,
+          "assignedCount": 1,
+          "submittedCount": 0,
+          "effectiveSubmittedCount": 0,
+          "exported": false
         }
       ]
     }
@@ -385,7 +413,14 @@
             "compare": false,
             "decide": false
           },
-          "epoch": 0
+          "epoch": 0,
+          "workflow": false,
+          "finalized": false,
+          "reviewReady": false,
+          "assignedCount": 1,
+          "submittedCount": 0,
+          "effectiveSubmittedCount": 0,
+          "exported": false
         },
         {
           "taskId": "t3",
@@ -408,7 +443,14 @@
             "compare": false,
             "decide": false
           },
-          "epoch": 0
+          "epoch": 0,
+          "workflow": false,
+          "finalized": false,
+          "reviewReady": false,
+          "assignedCount": 1,
+          "submittedCount": 0,
+          "effectiveSubmittedCount": 0,
+          "exported": false
         }
       ]
     }
@@ -427,6 +469,7 @@
         "created": false,
         "teaching": false,
         "workflow": false,
+        "creatorAvatar": null,
         "participating": true,
         "canManage": false
       },
@@ -438,6 +481,7 @@
         "created": false,
         "teaching": false,
         "workflow": false,
+        "creatorAvatar": null,
         "participating": true,
         "canManage": false
       },
@@ -449,6 +493,7 @@
         "created": false,
         "teaching": false,
         "workflow": false,
+        "creatorAvatar": null,
         "participating": true,
         "canManage": false
       }
@@ -481,7 +526,14 @@
           "compare": false,
           "decide": false
         },
-        "epoch": 0
+        "epoch": 0,
+        "workflow": false,
+        "finalized": false,
+        "reviewReady": false,
+        "assignedCount": 1,
+        "submittedCount": 0,
+        "effectiveSubmittedCount": 0,
+        "exported": false
       },
       {
         "taskId": "t3",
@@ -504,7 +556,14 @@
           "compare": false,
           "decide": false
         },
-        "epoch": 0
+        "epoch": 0,
+        "workflow": false,
+        "finalized": false,
+        "reviewReady": false,
+        "assignedCount": 1,
+        "submittedCount": 0,
+        "effectiveSubmittedCount": 0,
+        "exported": false
       },
       {
         "taskId": "t1",
@@ -527,7 +586,14 @@
           "compare": false,
           "decide": false
         },
-        "epoch": 0
+        "epoch": 0,
+        "workflow": false,
+        "finalized": false,
+        "reviewReady": false,
+        "assignedCount": 1,
+        "submittedCount": 0,
+        "effectiveSubmittedCount": 0,
+        "exported": false
       }
     ]
   },

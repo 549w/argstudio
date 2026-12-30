@@ -128,12 +128,18 @@ export const identity = [
         [uid(), handle],
       );
       const person = (
-        await db.query("select id from people where wechat=$1", [handle])
+        await db.query(
+          "select id,(display='微信用户' and avatar is null) as incomplete from people where wechat=$1",
+          [handle],
+        )
       ).rows[0];
-      return issueSession(db, person.id, {
-        app,
-        key: verified.data.sessionKey,
-      });
+      return {
+        ...(await issueSession(db, person.id, {
+          app,
+          key: verified.data.sessionKey,
+        })),
+        needsProfile: person.incomplete,
+      };
     },
   ),
   post("/sessions/logout", "logout", empty, async ({ db, token }) => {

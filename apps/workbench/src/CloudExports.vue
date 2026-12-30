@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { vModalFocus } from "./modalFocus";
 import { exportName } from "./cloudRules";
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import ArgumentCanvas from "./ArgumentCanvas.vue";
 import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "./api";
@@ -13,17 +13,21 @@ const props = defineProps<{
   token: string;
   open: boolean;
   assignments: Assignment[];
+  taskId?: string | null;
+  itemIds?: string[];
 }>();
 const emit = defineEmits<{ close: []; unauthorized: [failure: ApiError] }>();
 type ExportEntry = ApiBody<"requestExport">["entries"][number];
 type Selection = {
-  kind: "assignment" | "library";
+  kind: "assignment" | "library" | "item";
   id: string;
   version: string;
+  decision?: string;
   name: string;
   png: boolean;
 };
 const documents = ref<ApiResult<"listDocuments">>([]);
+const taskItems = ref<ApiResult<"taskProgress">>([]);
 const history = ref<{ id: string; created: string }[]>([]);
 const source = ref("");
 const version = ref("");
@@ -68,24 +72,66 @@ async function run(
   }
 }
 
+function taskItemLabel(item: ApiResult<"taskProgress">[number]) {
+  const meta = item.metadata ?? {};
+  const title = typeof meta.title === "string" ? meta.title.trim() : "";
+  if (title) return title;
+  const candidate = [meta.cause, meta.caseName, item.kind].find(
+    (value) => typeof value === "string" && value.trim(),
+  );
+  return String(candidate ?? "任务成果");
+}
 watch(
   () => props.open,
   (open) => {
-    if (open)
-      void run(async (api) => {
-        documents.value = await api.documents();
-      });
+    if (!open) return;
+    void run(async (api) => {
+      documents.value = await api.documents();
+      taskItems.value = props.taskId ? await api.progress(props.taskId) : [];
+      if (props.taskId && props.itemIds?.length) {
+        batch.value = [];
+        let skipped = 0;
+        for (const id of props.itemIds) {
+          const row = taskItems.value.find((item) => item.id === id);
+          if (!row?.final) {
+            skipped += 1;
+            continue;
+          }
+          batch.value.push({
+            kind: "item",
+            id: row.id,
+            version: "",
+            decision: row.final,
+            name: exportName(taskItemLabel(row)),
+            png: false,
+          });
+        }
+        if (batch.value.length)
+          message.value = `已加入 ${batch.value.length} 份已定稿成果${
+            skipped ? `，${skipped} 份尚未定稿未加入` : ""
+          }`;
+      }
+    });
   },
 );
 
 function selectedSource() {
   const [kind, ...parts] = source.value.split(":");
+  if (kind === "item") {
+    const [id = "", decision = ""] = parts;
+    return {
+      kind: "item" as const,
+      id,
+      decision: decision || undefined,
+    };
+  }
   return {
     kind:
       kind === "assignment" ? ("assignment" as const) : ("library" as const),
     id: parts.join(":"),
   };
 }
+const isItemSource = computed(() => source.value.startsWith("item:"));
 
 function loadHistory() {
   version.value = "";
@@ -93,6 +139,18 @@ function loadHistory() {
   return run(async (api) => {
     const { kind, id } = selectedSource();
     if (!id) return;
+    if (kind === "item") {
+      const row = taskItems.value.find((item) => item.id === id);
+      if (!row?.final) {
+        message.value = "该文书尚未定稿，不能作为任务最终成果导出。";
+        return;
+      }
+      history.value = [];
+      version.value = row.final;
+      includePng.value = false;
+      name.value = exportName(taskItemLabel(row));
+      return;
+    }
     if (kind === "assignment") {
       history.value = (await api.assignmentHistory(id)).versions;
       name.value =
@@ -103,18 +161,25 @@ function loadHistory() {
       const title = value.document.metadata.title;
       name.value = typeof title === "string" ? title : "个人文书";
     }
+    includePng.value = true;
     name.value = exportName(name.value);
   });
 }
 
 function addSelection() {
+  const selected = selectedSource();
   const selection = {
-    ...selectedSource(),
+    ...selected,
     version: version.value,
     name: name.value.trim(),
-    png: includePng.value,
+    png: selected.kind === "item" ? false : includePng.value,
   };
-  if (!selection.id || !selection.version || !selection.name) return;
+  if (
+    !selection.id ||
+    !selection.name ||
+    (selection.kind === "item" ? !selection.decision : !selection.version)
+  )
+    return;
   if (exportName(selection.name) !== selection.name) {
     message.value = "成果名称限 80 个字，仅支持文字、数字、下划线和短横线";
     return;
@@ -157,11 +222,16 @@ function start() {
     let pixels = 0;
     for (const item of batch.value) {
       const source =
-        item.kind === "assignment"
-          ? { assignment: item.id, version: item.version }
-          : { library: item.id, version: item.version };
+        item.kind === "item"
+          ? {
+              item: item.id,
+              ...(item.decision ? { decision: item.decision } : {}),
+            }
+          : item.kind === "assignment"
+            ? { assignment: item.id, version: item.version }
+            : { library: item.id, version: item.version };
       const entry: ExportEntry = { name: item.name, source };
-      if (format.value === "zip" && item.png) {
+      if (format.value === "zip" && item.png && item.kind !== "item") {
         const document =
           item.kind === "assignment"
             ? await api.assignmentVersion(item.id, item.version)
@@ -287,6 +357,16 @@ function historyLabel(item: { created: string }, index: number) {
               }}<template v-if="item.creator"> · {{ item.creator }}</template>
             </option>
           </optgroup>
+          <optgroup v-if="taskItems.length" label="任务最终成果">
+            <option
+              v-for="item in taskItems"
+              :key="'item:' + item.id"
+              :value="'item:' + item.id + ':' + (item.final ?? '')"
+              :disabled="!item.final"
+            >
+              {{ taskItemLabel(item) }}{{ item.final ? "" : "（未定稿）" }}
+            </option>
+          </optgroup>
           <optgroup label="我的文书">
             <option
               v-for="item in documents"
@@ -300,8 +380,14 @@ function historyLabel(item: { created: string }, index: number) {
       </label>
       <label
         >固定版本
-        <select v-model="version" :disabled="busy || !history.length">
-          <option value="">选择一个版本</option>
+        <select
+          v-model="version"
+          :disabled="busy || !history.length || isItemSource"
+        >
+          <option v-if="!isItemSource" value="">选择一个版本</option>
+          <option v-if="isItemSource && version" :value="version">
+            当前定稿
+          </option>
           <option
             v-for="(item, index) in history"
             :key="item.id"
@@ -313,11 +399,15 @@ function historyLabel(item: { created: string }, index: number) {
       </label>
       <label>成果名称 <input v-model="name" :disabled="busy" /></label>
       <label
-        ><input v-model="includePng" type="checkbox" :disabled="busy" /> ZIP
-        附所选版本的 PNG</label
+        ><input
+          v-model="includePng"
+          type="checkbox"
+          :disabled="busy || isItemSource"
+        />
+        ZIP 附所选版本的 PNG</label
       >
       <button
-        :disabled="busy || !version || !name.trim()"
+        :disabled="busy || !name.trim() || (isItemSource ? !version : !version)"
         @click="addSelection"
       >
         加入导出列表

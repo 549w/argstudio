@@ -19,7 +19,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.14.0 沿用迁移 021 至 027（本轮新增迁移 027）：021 增加账号头像列，022 将既有教学策略中的旧开关移除并补齐默认值、增加自动入库方式与轮次，023 增加 OAuth 客户端、授权、授权码与令牌表，024 增加 Agent 预览、批次、确认与操作幂等表，025 增加小程序分享码场景表，026 增加 Agent 绑定应用/授权列与教学记录策略历史并放宽分享场景邀请约束，027 增加邀请激活时间列（既有邀请保持有效）并索引待激活开放邀请。全部为向前附加或就地规范化，保留既有业务数据；迁移在单一事务内执行，失败会整体回滚。历史迁移 001 至 026 不可改写。开放分享链接现在先在待激活状态（`revoked=true` 且 `activated_at is null`）准备邀请，链接成功后原子激活，所有并发请求失败时清理；不改变 200 响应字段。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
+契约 0.19.0 沿用迁移 021 至 031（本轮新增迁移 029–031：统一角色与管理者/裁定者授权、任务级裁定覆盖后续文书、教学旧角色归一化、案例导出定稿记录）：021 增加账号头像列，022 将既有教学策略中的旧开关移除并补齐默认值、增加自动入库方式与轮次，023 增加 OAuth 客户端、授权、授权码与令牌表，024 增加 Agent 预览、批次、确认与操作幂等表，025 增加小程序分享码场景表，026 增加 Agent 绑定应用/授权列与教学记录策略历史并放宽分享场景邀请约束，027 增加邀请激活时间列（既有邀请保持有效）并索引待激活开放邀请。全部为向前附加或就地规范化，保留既有业务数据；迁移在单一事务内执行，失败会整体回滚。历史迁移 001 至 026 不可改写。开放分享链接现在先在待激活状态（`revoked=true` 且 `activated_at is null`）准备邀请，链接成功后原子激活，所有并发请求失败时清理；不改变 200 响应字段。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
@@ -75,7 +75,8 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 
 ## 委派和教学核对
 
-- POST /delegations 指定 actor 和 createTask、upload、labels。受委派者在 /uploads、/notations 或 /tasks 指定 onBehalfOf。代建限普通任务，需建任务及上传授权，仅可用自己有权读取的素材。代建人可管理被委派的任务，撤销建任务授权后失去管理权，个人分派仍独立。不能更改已开始任务的规范。
+- 迁移 029 后，任务可用空 materials 创建。GET/POST /tasks/{task}/managers 查询和调整管理者，POST /tasks/{task}/roles 调整成员分派（`duty: reviewer` 不带 `item` 覆盖当前及后续文书），POST /tasks/{task}/annotators 批量追加标注人员并跳过已关闭文书。新增 POST /tasks/{task}/allocations/balanced 均衡分配（保留既有分工、确定性算法、事务与重复请求安全、返回 created/skipped/counts）。教学任务接受任务级学生邀请或追加练习时自动分派在册学生，指定文书邀请仅分派指定对象，管理者与裁定者不自动获得学生作业。
+- 文书级审核就绪：任务级提交关闭/截止或该文书当前阶段全部在册标注者已提交时，GET /assignments/{id}/comparison 返回 ready=true；裁定者可据此确认统一切割（至少两份有效提交）或定稿，无需结束整个任务。确认定稿关闭该文书提交。GET /tasks/{task}/progress 返回 metadata、effectiveSubmitted、exported、lesson（教学），Assignment 返回 workflow/finalized/reviewReady 及分配/提交/导出计数。
 - /items/{item}/revoke 撤某人的该篇分派，/tasks/{task}/participants/{actor}/revoke 撤整项参与。旧链接不能恢复已撤权限。/invitations/{id}/revoke 只撤邀请入口。受邀人可调用 POST /invitations/{id}/decline 拒绝待处理邀请（迁移 019）：重复拒绝幂等，不授予任务权限，不影响其他接收人；已接受返回 409，过期/撤销/归档返回 410，非目标账号 403；重新邀请会创建新邀请并正常通知。
 - POST /rosters 保存教师私有名单。entries 每行含 name、number 和可选的人工核对 actor。GET /rosters 复用名单。GET /tasks/{task}/rosters/{roster} 对照。重名、重复学号、身份冲突和未匹配返回 check，教师核对后可另存修订名单。名单本身不产生任何授权。
 - DD-030 候选 POST /learning/comparison 传 actor 与 tasks，逐任务复核教师权限，任一不符则整次拒绝。participating、submission、hasRecording 区分当前参与、已提交和有回放事件。按文书返回明细，不按姓名合并。

@@ -10,11 +10,10 @@ export const members = [
         title: string;
         owner_id: string;
         teacher: string | null;
-        delegate: string | null;
       }>(
-        `select t.id,t.title,t.owner_id,t.teacher,t.delegate from tasks t
+        `select t.id,t.title,t.owner_id,t.teacher from tasks t
          where not t.archived and (
-           t.owner_id=$1 or t.delegate=$1 or t.teacher=$1 or exists (
+           task_manager(t,$1) or exists (
              select 1 from acceptances b join invitations i on i.id=b.invitation
              where i.task=t.id and b.actor=$1 and not b.revoked))
          order by t.title,t.id`,
@@ -44,13 +43,13 @@ export const members = [
         }>(
           `select p.id actor,p.display,p.avatar from people p
            where p.id<>$2 and (
-             p.id = any($3::text[]) or exists (
+             p.id = any($3::text[]) or exists(select from task_managers m where m.task=$1 and m.actor=p.id) or exists (
                select 1 from acceptances b join invitations i on i.id=b.invitation
                where i.task=$1 and b.actor=p.id and not b.revoked) or exists (
                select 1 from assignments a join cases c on c.id=a.item
                where c.task=$1 and a.actor=p.id and a.active))
            order by p.display,p.id`,
-          [task.id, user, [task.owner_id, task.teacher, task.delegate]],
+          [task.id, user, [task.owner_id, task.teacher]],
         )
       ).rows;
       if (!rows.length) continue;

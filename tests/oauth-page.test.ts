@@ -230,7 +230,7 @@ pg(
       "qr started",
       () =>
         cancelled.calls.some((call) => call.endsWith("/oauth/device/start")) &&
-        cancelled.element("qr-code").textContent.length === 6,
+        cancelled.element("qr-status").textContent.includes("等待微信扫码"),
     );
     cancelled.element("cancel-login").click();
     await waitFor("cancel redirect", () => cancelled.navigated() !== null);

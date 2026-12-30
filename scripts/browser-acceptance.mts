@@ -289,7 +289,7 @@ async function main() {
       "mp-teacher",
       {
         items: teachingTask.items,
-        targets: [{ actor: "other", duty: "student" }],
+        targets: [{ actor: "other", duty: "annotator" }],
       },
     );
     const teachingAccepted = await api(
@@ -626,8 +626,7 @@ async function main() {
     await waitFor("landing 2", () => bodyIncludes(cdp!, "法律论证工作台"));
     const beforeLogin = await knownDeviceIds();
     await cdp.eval(`document.querySelector(".landing-login").click()`);
-    await waitFor("login dialog", () => bodyIncludes(cdp!, "发起微信确认"));
-    await clickButton(cdp, "发起微信确认");
+
     const webDevice = await newDeviceRow(beforeLogin, "web");
     await api(`/sessions/device/${webDevice.id}/decision`, "mp-teacher", {
       decision: "approve",
@@ -1016,6 +1015,77 @@ async function main() {
     );
     await capture("10b-task-open-link");
     assert.ok(await clickButton(cdp, "完成"));
+
+    console.log("6b. 任务阶段、参与者与均衡分配");
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的任务"]').click()`,
+    );
+    await waitFor("tasks page for created task", () =>
+      bodyIncludes(cdp!, "我的任务"),
+    );
+    await cdp.eval(`(() => {
+      const tab = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === "我管理的",
+      );
+      tab?.click();
+    })()`);
+    await waitFor("created task visible", () =>
+      bodyIncludes(cdp!, "浏览器新建任务"),
+    );
+    await cdp.eval(
+      `document.querySelector('button[aria-label="打开任务 浏览器新建任务"]').click()`,
+    );
+    await waitFor(
+      "task detail phases",
+      async () =>
+        (await bodyIncludes(cdp!, "任务准备")) &&
+        (await bodyIncludes(cdp!, "独立标注")) &&
+        (await bodyIncludes(cdp!, "审核裁定")) &&
+        (await bodyIncludes(cdp!, "成果输出")),
+    );
+    await capture("09b-task-progress");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const all = document.querySelector('input[aria-label="全选筛选结果"]');
+        if (!all) return false;
+        all.click();
+        return true;
+      })()`),
+      "select-all in task document list",
+    );
+    await waitFor("batch bar selected", () => bodyIncludes(cdp!, "已选 1 份"));
+    assert.ok(await clickButton(cdp, "分配标注"));
+    await waitFor("assign dialog", () => bodyIncludes(cdp!, "选择人员"));
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        document.querySelector(".assign-person input").click();
+        return true;
+      })()`),
+      "select assignee",
+    );
+    assert.ok(await clickButton(cdp, "均衡分配"));
+    await waitFor("balanced count selector", () =>
+      bodyIncludes(cdp!, "每份文书的标注人数"),
+    );
+    await capture("09c-balanced-assign");
+    assert.ok(await clickButton(cdp, "取消"));
+    await waitFor("assign dialog closed", () =>
+      cdp!.eval<boolean>('!document.querySelector(".task-assign-dialog")'),
+    );
+    assert.ok(await clickButton(cdp, "参与者"));
+    await waitFor("participant list", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".member-row")) || !document.querySelector(".member-list") === false`,
+      ),
+    );
+    assert.ok(await clickButton(cdp, "邀请成员"));
+    await waitFor("invite dialog without role checkboxes", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector("dialog[open]")) && !document.querySelector("dialog[open]").textContent.includes("邀请裁定者")`,
+      ),
+    );
+    await capture("09d-participant-invite");
+    await cdp.eval(`document.querySelector("dialog[open]")?.close()`);
 
     console.log("7. 学情统计与针对性练习入口");
     await cdp.eval(

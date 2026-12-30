@@ -378,7 +378,7 @@ const toolsInput = {
       .array(
         z.strictObject({
           actor: id,
-          duty: z.enum(["annotator", "student", "reviewer"]),
+          duty: z.enum(["annotator", "reviewer"]),
           restricted: z.boolean().default(false),
         }),
       )
@@ -867,16 +867,15 @@ const handlers: Record<
         await db.query<{
           id: string;
           owner_id: string;
-          delegate: string | null;
+          manager: boolean;
           teacher: string | null;
         }>(
-          "select id,owner_id,delegate,teacher from tasks where id=$1 and not archived",
-          [input.task],
+          "select id,owner_id,task_manager(tasks,$2) manager,teacher from tasks where id=$1 and not archived",
+          [input.task, base.user],
         )
       ).rows[0];
       requireThat(task, 404, "NOT_FOUND");
-      const manager =
-        task.owner_id === base.user || task.delegate === base.user;
+      const manager = task.manager;
       if (manager) {
         const rows = (await runDomain(
           base,
@@ -1258,7 +1257,7 @@ const handlers: Record<
       items: string[];
       targets: {
         actor: string;
-        duty: "annotator" | "student" | "reviewer";
+        duty: "annotator" | "reviewer";
         restricted: boolean;
       }[];
       expires?: string;

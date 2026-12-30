@@ -236,7 +236,7 @@ pg(
       (
         await server.pool.query(
           `select id from invitations
-           where task=$1 and item is null and actor is null and duty='student'
+           where task=$1 and item is null and actor is null and duty='annotator'
              and not restricted and not revoked and expires>clock_timestamp()
            order by id`,
           [task.id],
@@ -416,7 +416,10 @@ pg(
     const targeted = await server.call(
       `/tasks/${task.id}/invitations`,
       teacher,
-      { items: [item], targets: [{ actor: studentLogin.id, duty: "student" }] },
+      {
+        items: [item],
+        targets: [{ actor: studentLogin.id, duty: "annotator" }],
+      },
     );
     const targetedId = targeted[0].id as string;
     expect(targetedId).not.toBe(openInviteId);
@@ -574,7 +577,7 @@ pg(
           from: { library: reference.documentId, version: reference.versionId },
         },
       ],
-      targets: [{ actor: studentLogin.id, duty: "student" }],
+      targets: [{ actor: studentLogin.id, duty: "annotator" }],
     });
     const exerciseInvite = exercise.invitations[0];
     const exerciseAccepted = await server.call(

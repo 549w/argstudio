@@ -30,6 +30,7 @@ export async function loginWithWechat(
   const code = await getCode();
   const result = await wechatLogin(client, code);
   session.setToken(result.token);
+  if (result.needsProfile) wx.navigateTo({ url: "/pages/identity/index" });
   return result;
 }
 

@@ -229,7 +229,7 @@ async function createItem(
     teacher,
     {
       items: [item],
-      targets: [{ actor: student, duty: "student" }],
+      targets: [{ actor: student, duty: "annotator" }],
     },
   );
   const accepted = await ctx.call(
@@ -386,7 +386,7 @@ pg(
           ],
         );
         await pool.query(
-          "insert into invitations(id,task,item,actor,sender,duty,expires) values($1,$2,$3,'other','teacher','student',now()+interval '1 day')",
+          "insert into invitations(id,task,item,actor,sender,duty,expires) values($1,$2,$3,'other','teacher','annotator',now()+interval '1 day')",
           ["inv" + suffix, "task" + suffix, "item" + suffix],
         );
         await pool.query(
@@ -394,7 +394,7 @@ pg(
           ["inv" + suffix],
         );
         await pool.query(
-          "insert into assignments(id,item,actor,duty,head,sender) values($1,$2,'other','student',$3,'teacher')",
+          "insert into assignments(id,item,actor,duty,head,sender) values($1,$2,'other','annotator',$3,'teacher')",
           [copyId, "item" + suffix, version],
         );
       }
@@ -1087,7 +1087,7 @@ pg(
       (await call("/items/" + h.item + "/replay/" + h.copyId, teacher)).events,
     ).toHaveLength(1);
     await server.pool.query(
-      "update tasks set teacher='unrelated' where id=$1",
+      "update tasks set owner_id='unrelated' where id=$1",
       [h.taskId],
     );
     await call(
@@ -1097,7 +1097,7 @@ pg(
       403,
     );
     expect(hOn.captured.accepted).toBe(1);
-    await server.pool.query("update tasks set teacher='teacher' where id=$1", [
+    await server.pool.query("update tasks set owner_id='teacher' where id=$1", [
       h.taskId,
     ]);
 

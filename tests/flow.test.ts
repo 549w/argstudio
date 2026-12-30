@@ -80,7 +80,7 @@ pg(
       const itemId = task.items[0] as string;
       const firstInvite = await call(`/tasks/${taskId}/invitations`, teacher, {
         items: [itemId],
-        targets: [{ actor: student, duty: "student" }],
+        targets: [{ actor: student, duty: "annotator" }],
       });
       expect(firstInvite).toHaveLength(1);
       // 3. Phone declines the invitation; no task access or assignment is created.
@@ -98,7 +98,7 @@ pg(
       // 4. Teacher re-invites; a new invitation is issued and the student accepts.
       const secondInvite = await call(`/tasks/${taskId}/invitations`, teacher, {
         items: [itemId],
-        targets: [{ actor: student, duty: "student" }],
+        targets: [{ actor: student, duty: "annotator" }],
       });
       expect(secondInvite[0].id).not.toBe(firstInvite[0].id);
       const accepted = await call(
@@ -213,7 +213,7 @@ pg(
         teacher,
         {
           items: secondTask.items,
-          targets: [{ actor: student, duty: "student" }],
+          targets: [{ actor: student, duty: "annotator" }],
         },
       );
       const secondAccepted = await call(

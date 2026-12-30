@@ -1,0 +1,10 @@
+<view wx:if="{{needsIdentity && !skip}}" class="card-pad edit-panel">
+<view class="t-title">头像与昵称</view>
+<view class="t-sub">让协作成员认出你，也会显示在电脑端。</view>
+<button open-type="chooseAvatar" bindchooseavatar="acceptWechatAvatar" class="wechat-avatar" disabled="{{saving}}">
+<image wx:if="{{editAvatar}}" class="avatar avatar-lg" src="{{editAvatar}}" mode="aspectFill"/>
+<text wx:else>选择微信头像</text></button>
+<input type="nickname" class="edit-input" maxlength="40" placeholder="使用微信昵称" value="{{editName}}" bindinput="onNameInput" bindblur="onNameInput" bindchange="onNameInput" disabled="{{saving}}"/>
+<view wx:if="{{profileError}}" class="edit-error">{{profileError}}</view>
+<view class="actions-row"><t-button loading="{{saving}}" disabled="{{saving}}" theme="primary" bind:tap="confirmIdentity">确认并继续</t-button>
+<t-button variant="text" disabled="{{saving}}" bind:tap="skipIdentity">暂时跳过</t-button></view></view>

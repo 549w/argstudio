@@ -91,7 +91,7 @@ export const rosters = [
       requireThat(
         (
           await db.query(
-            "select id from tasks where id=$1 and teacher=$2 and teaching and not archived",
+            "select id from tasks where id=$1 and task_manager(tasks,$2) and teaching and not archived",
             [p.task, user],
           )
         ).rowCount,
@@ -100,7 +100,7 @@ export const rosters = [
         await db.query(
           `select distinct b.actor,exists(select 1 from student_progress p
  where p.actor=b.actor and p.task=i.task and p.submission is not null) submitted
- from acceptances b join invitations i on i.id=b.invitation where i.task=$1 and not b.revoked and i.duty='student'`,
+ from acceptances b join invitations i on i.id=b.invitation where i.task=$1 and not b.revoked and i.duty='annotator'`,
           [p.task],
         )
       ).rows;
