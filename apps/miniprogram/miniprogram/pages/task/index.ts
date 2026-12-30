@@ -294,6 +294,23 @@ Page({
             created: false,
             teaching: task.teaching,
             workflow: task.workflow,
+            targeted: task.targeted ?? false,
+            deadline: task.deadline ?? null,
+            submissionClosed: task.submissionClosed ?? false,
+            expired: task.expired ?? false,
+            capabilities: task.capabilities ?? {
+              isCreator: false,
+              manage: false,
+              manageManagers: false,
+              invite: false,
+              addDocuments: false,
+              allocate: false,
+              manageReviewers: false,
+              manageSchedule: false,
+              manageSubmissions: false,
+              removeParticipants: false,
+              review: false,
+            },
           };
           await this.renderParticipant(seq, token, meta, myAssignments);
           return;

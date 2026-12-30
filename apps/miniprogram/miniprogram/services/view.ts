@@ -430,6 +430,7 @@ export interface InvitationView {
   creator: string;
   role: string;
   stage: string;
+  scope: string;
   deadline: DeadlineView;
   restricted: boolean;
   canAccept: boolean;
@@ -478,6 +479,7 @@ export function describeInvitation(
     creator: info.creator || "创建者",
     role: roleText(info.role),
     stage: stageText(info.stage),
+    scope: info.item ? "指定文书" : "整个任务",
     deadline: deadlineView(info.deadline, now, closed),
     restricted: Boolean(info.restricted),
     canAccept: !accepted && info.canAccept,
@@ -840,6 +842,35 @@ function participantStatuses(
   });
 }
 
+function summarizeTaskDeadline(
+  task: TaskParticipation,
+  now: number,
+): TaskDeadlineSummary {
+  if (task.submissionClosed || task.expired) {
+    return {
+      text: task.deadline ? formatDateTime(task.deadline, now) : "未设截止时间",
+      relative: "已结束",
+      tone: "muted",
+      ended: true,
+    };
+  }
+  if (task.deadline) {
+    const view = deadlineView(task.deadline, now);
+    return {
+      text: view.text,
+      relative: view.relative,
+      tone: view.tone,
+      ended: false,
+    };
+  }
+  return {
+    text: "未设截止时间",
+    relative: "由创建者手动结束",
+    tone: "muted",
+    ended: false,
+  };
+}
+
 export function describeCreatorTask(
   task: TaskParticipation,
   progress: TaskProgressItem[],
@@ -847,9 +878,13 @@ export function describeCreatorTask(
   now = Date.now(),
   participantsError = "",
 ): CreatorTaskView {
-  const deadline = summarizeDeadlines(progress, now);
+  const deadline = progress.length
+    ? summarizeDeadlines(progress, now)
+    : summarizeTaskDeadline(task, now);
   const allClosed =
-    progress.length > 0 && progress.every((item) => item.closed);
+    task.submissionClosed ||
+    task.expired ||
+    (progress.length > 0 && progress.every((item) => item.closed));
   const unique = uniqueParticipants(participants);
   const participantViews = participantStatuses(progress, unique);
   const editors = unique.filter((person) => person.role !== "reviewer");
@@ -895,7 +930,8 @@ export function describeCreatorTask(
     key: item.id,
     label: labels[index]!,
     stage: stageText(item.stage),
-    statusText: item.closed ? "已结束" : "进行中",
+    statusText:
+      item.progress?.statusText || (item.closed ? "已结束" : "进行中"),
     statusTone: item.closed ? "muted" : "success",
     deadline: deadlineView(item.deadline, now, item.closed),
     assignedCount: item.assigned,
@@ -1080,7 +1116,7 @@ export function groupParticipatingTasks(
 }
 
 export const NOTICE_KIND_TEXT: Record<string, string> = {
-  accepted: "有成员接受任务",
+  accepted: "成员加入",
   invited: "任务邀请",
   assigned: "文书已分派",
   submitted: "有新提交",
@@ -1093,6 +1129,7 @@ export const NOTICE_KIND_TEXT: Record<string, string> = {
   close: "提交已关闭",
   reopen: "提交已重新开放",
   reschedule: "截止时间已调整",
+  review: "反馈与意见",
 };
 
 export function noticeKindText(kind: string): string {
@@ -1102,11 +1139,60 @@ export function noticeKindText(kind: string): string {
 export interface NoticeView {
   id: string;
   kindLabel: string;
+  detail: string;
   taskTitle: string;
   timeText: string;
   read: boolean;
+  resolved: boolean;
   targetType: "assignment" | "invitation" | "task";
   targetId: string;
+}
+
+function noticeDetail(notice: Notification, now: number): string {
+  const actor = notice.initiator?.displayName?.trim() || "";
+  const count = Math.max(1, notice.count || 1);
+  const deadline = notice.deadline ? formatDateTime(notice.deadline, now) : "";
+  switch (notice.kind) {
+    case "invited":
+      return actor ? actor + "邀请你加入任务" : "收到一份任务邀请";
+    case "assigned":
+      return actor
+        ? actor + "为你分配了 " + count + " 份工作"
+        : "为你分配了 " + count + " 份工作";
+    case "review-ready":
+      return "有 " + count + " 份文书等待你裁定";
+    case "aligned":
+      return actor
+        ? actor + "已确认统一切割，可以继续标注"
+        : "统一切割已确认，可以继续标注";
+    case "finalized":
+      if (count > 1) return count + " 份文书已定稿";
+      return actor ? actor + "已确认定稿" : "文书已定稿";
+    case "due":
+      return (
+        count + " 份文书临近截止" + (deadline ? "（" + deadline + "）" : "")
+      );
+    case "reschedule":
+      return actor
+        ? actor + "将截止时间调整至" + (deadline || "不限期")
+        : "截止时间已调整" + (deadline ? "至" + deadline : "");
+    case "closed":
+      return actor ? actor + "已结束任务提交" : "任务提交已结束";
+    case "reopen":
+      return actor ? actor + "已重新开放提交" : "提交已重新开放";
+    case "released":
+      return actor
+        ? actor + "开放了 " + count + " 份练习反馈"
+        : "练习反馈已开放";
+    case "review":
+      return actor ? actor + "留下了反馈或修改意见" : "收到反馈或修改意见";
+    case "submitted":
+      return count > 1 ? "有 " + count + " 份新提交" : "有新提交";
+    case "accepted":
+      return actor ? actor + "加入了任务" : "有成员加入任务";
+    default:
+      return noticeKindText(notice.kind);
+  }
 }
 
 export function describeNotice(
@@ -1114,18 +1200,33 @@ export function describeNotice(
   taskTitles: Record<string, string> = {},
   now = Date.now(),
 ): NoticeView {
+  const target =
+    notice.target?.type === "invitation"
+      ? { targetType: "invitation" as const, targetId: notice.target.id }
+      : notice.target?.type === "assignment"
+        ? { targetType: "assignment" as const, targetId: notice.target.id }
+        : notice.target?.type === "task"
+          ? { targetType: "task" as const, targetId: notice.target.id }
+          : notice.invitationId
+            ? {
+                targetType: "invitation" as const,
+                targetId: notice.invitationId,
+              }
+            : notice.assignmentId
+              ? {
+                  targetType: "assignment" as const,
+                  targetId: notice.assignmentId,
+                }
+              : { targetType: "task" as const, targetId: notice.taskId };
   return {
     id: notice.id,
     kindLabel: noticeKindText(notice.kind),
-    taskTitle: taskTitles[notice.taskId] || "任务通知",
-    timeText: formatNoticeTime(notice.createdAt, now),
-    read: Boolean(notice.read),
-    targetType: notice.invitationId
-      ? "invitation"
-      : notice.assignmentId
-        ? "assignment"
-        : "task",
-    targetId: notice.invitationId ?? notice.assignmentId ?? notice.taskId,
+    detail: noticeDetail(notice, now),
+    taskTitle: notice.taskTitle || taskTitles[notice.taskId] || "任务通知",
+    timeText: formatNoticeTime(notice.updatedAt || notice.createdAt, now),
+    read: Boolean(notice.read) || Boolean(notice.resolved),
+    resolved: Boolean(notice.resolved),
+    ...target,
   };
 }
 
@@ -1143,9 +1244,10 @@ export function buildNoticeItems(
     if (task.id && task.title) titles[task.id] = task.title;
   }
   return [...notices]
+    .filter((notice) => !notice.resolved)
     .sort((a, b) => {
-      const left = new Date(a.createdAt).getTime();
-      const right = new Date(b.createdAt).getTime();
+      const left = new Date(a.updatedAt || a.createdAt).getTime();
+      const right = new Date(b.updatedAt || b.createdAt).getTime();
       if (Number.isFinite(left) && Number.isFinite(right) && left !== right)
         return right - left;
       return 0;

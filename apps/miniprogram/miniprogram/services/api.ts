@@ -26,6 +26,8 @@ export type DeviceLoginRequest =
 export type DeviceDecision = "approve" | "reject";
 export type ShareableInvitation =
   operations["shareableInvitations"]["responses"][200]["content"]["application/json"][number];
+export type TaskShare =
+  operations["readTaskShare"]["responses"][200]["content"]["application/json"];
 export type PrivateActivity =
   operations["privateActivity"]["responses"][200]["content"]["application/json"];
 export type TaskProgressItem =
@@ -53,9 +55,27 @@ export function resolveShare(client: Client, scene: string) {
   return callApi<{
     task: string;
     title: string;
+    creator: string;
+    inviter: string;
+    deadline: string | null;
+    closed: boolean;
+    targeted: boolean;
     invitation: string | null;
     expiresAt: string;
   }>(client, "GET", resource("/shares", scene));
+}
+
+export function readTaskShare(client: Client, task: string) {
+  return callApi<TaskShare>(client, "GET", resource("/tasks", task) + "/share");
+}
+
+export function stopTaskShare(client: Client, task: string) {
+  return callApi<{ ok: boolean; revoked: number }>(
+    client,
+    "POST",
+    resource("/tasks", task) + "/share/stop",
+    {},
+  );
 }
 
 export function wechatLogin(client: Client, code: string) {
@@ -79,6 +99,15 @@ export function markNoticeRead(client: Client, id: string) {
     client,
     "POST",
     resource("/notifications", id) + "/read",
+  );
+}
+
+export function markAllNotificationsRead(client: Client) {
+  return callApi<{ ok: boolean; count: number }>(
+    client,
+    "POST",
+    "/notifications/read-all",
+    {},
   );
 }
 
@@ -132,12 +161,16 @@ export function listShareableInvitations(client: Client, task: string) {
   );
 }
 
-export function createOpenInvitation(client: Client, task: string) {
+export function createOpenInvitation(
+  client: Client,
+  task: string,
+  rotate = false,
+) {
   return callApi<ShareableInvitation>(
     client,
     "POST",
     resource("/tasks", task) + "/open-invitation",
-    {},
+    rotate ? { rotate: true } : {},
   );
 }
 

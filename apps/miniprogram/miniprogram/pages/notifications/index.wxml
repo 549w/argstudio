@@ -4,7 +4,7 @@
     <image class="state-icon" src="/assets/icons/bell.svg" />
     <view class="state-title">登录后查看通知</view>
     <view class="state-copy">
-      有新任务、文书分派、提交或截止变化时，会在这里提醒你。
+      有任务邀请、文书分配、待裁定、反馈或截止变化时，会在这里提醒你。
     </view>
     <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
@@ -61,7 +61,7 @@
       wx:for="{{items}}"
       wx:key="id"
       data-id="{{item.id}}"
-      aria-label="{{item.read ? '已读' : '未读'}}，{{item.kindLabel}}，{{item.taskTitle}}，{{item.timeText}}"
+      aria-label="{{item.read ? '已读' : '未读'}}，{{item.kindLabel}}，{{item.detail}}，{{item.taskTitle}}，{{item.timeText}}"
       bind:tap="open"
     >
       <view class="notice-dot" wx:if="{{!item.read}}"></view>
@@ -71,6 +71,7 @@
           <text class="notice-time">{{item.timeText}}</text>
         </view>
         <view class="notice-task">{{item.taskTitle}}</view>
+        <view class="notice-detail">{{item.detail}}</view>
       </view>
       <t-loading wx:if="{{openingId === item.id}}" size="32rpx" theme="circular" />
       <image wx:else class="icon icon-sm" src="/assets/icons/chevron-right.svg" />
@@ -80,7 +81,7 @@
       <image class="state-icon" src="/assets/icons/bell.svg" />
       <view class="state-title">暂无通知</view>
       <view class="state-copy">
-        有新的任务邀请、文书分派、提交或截止变化时，会显示在这里。
+        有新的任务邀请、文书分配、待办或截止变化时，会显示在这里。
       </view>
     </view>
   </block>

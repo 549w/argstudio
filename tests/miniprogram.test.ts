@@ -138,6 +138,7 @@ function invitationFixture(overrides: Partial<Invitation> = {}): Invitation {
   return {
     taskId: "task-1",
     title: "劳务合同案练习",
+    item: null,
     creatorId: "teacher",
     creator: "王老师",
     inviter: "王老师",
@@ -218,6 +219,19 @@ function workspaceFixture(
 function taskFixture(
   overrides: Partial<TaskParticipation> = {},
 ): TaskParticipation {
+  const capabilities = {
+    isCreator: false,
+    manage: false,
+    manageManagers: false,
+    invite: false,
+    addDocuments: false,
+    allocate: false,
+    manageReviewers: false,
+    manageSchedule: false,
+    manageSubmissions: false,
+    removeParticipants: false,
+    review: false,
+  };
   return {
     id: "task-1",
     title: "劳务合同案练习",
@@ -229,6 +243,11 @@ function taskFixture(
     created: false,
     teaching: false,
     workflow: false,
+    targeted: false,
+    deadline: null,
+    submissionClosed: false,
+    expired: false,
+    capabilities,
     ...overrides,
   };
 }
@@ -252,6 +271,19 @@ function progressFixture(
     submitted: 0,
     effectiveSubmitted: 0,
     reviewers: 0,
+    reviewReady: false,
+    progress: {
+      phase: "annotate",
+      detail: "annotating",
+      detailLabel: "结构化标注",
+      statusText: "进行中",
+      steps: [
+        { key: "annotate", label: "结构化标注", state: "active" },
+        { key: "review", label: "审核定稿", state: "pending" },
+        { key: "output", label: "成果输出", state: "pending" },
+      ],
+      activeStep: 0,
+    },
     exported: false,
     lesson: null,
     ...overrides,
@@ -264,11 +296,19 @@ function participantFixture(
   return {
     avatar: null,
     taskReviewer: false,
+    reviewer: false,
+    manager: false,
+    creator: false,
+    annotator: true,
+    roles: ["annotator"],
     invitation: "inv-1",
     actor: "student-a",
     display: "李同学",
     role: "annotator",
     assignments: ["assign-1"],
+    canToggleManager: false,
+    canToggleReviewer: true,
+    canRemove: true,
     ...overrides,
   };
 }
@@ -276,16 +316,33 @@ function participantFixture(
 function notificationFixture(
   overrides: Partial<Notification> = {},
 ): Notification {
-  return {
+  const merged: Notification = {
     id: "notice-1",
     kind: "assigned",
     taskId: "task-1",
+    taskTitle: "",
     assignmentId: "assign-1",
     invitationId: null,
     read: false,
+    count: 1,
+    initiator: null,
+    deadline: null,
+    resolved: false,
     createdAt: "2026-12-25T08:00:00Z",
+    updatedAt: "2026-12-25T08:00:00Z",
+    target: { type: "assignment", id: "assign-1" },
     ...overrides,
   };
+  if (overrides.updatedAt === undefined)
+    merged.updatedAt = overrides.createdAt ?? merged.createdAt;
+  if (!overrides.target) {
+    merged.target = merged.invitationId
+      ? { type: "invitation", id: merged.invitationId }
+      : merged.assignmentId
+        ? { type: "assignment", id: merged.assignmentId }
+        : { type: "task", id: merged.taskId };
+  }
+  return merged;
 }
 
 // ---------- Services and view model ----------
@@ -847,6 +904,84 @@ test("notifications map all server kinds, resolve task titles and keep ids out o
   expect(describeNoticeError(new ApiError("NOT_FOUND"))).toContain("已失效");
   expect(isNoticeGone(new ApiError("FORBIDDEN"))).toBe(true);
   expect(isNoticeGone(new ApiError("NETWORK"))).toBe(false);
+});
+
+test("notifications show initiator, aggregate count, detail and hide resolved todos", () => {
+  const now = Date.parse("2026-12-25T10:00:00+08:00");
+  const items = buildNoticeItems(
+    [
+      notificationFixture({
+        id: "n-ready",
+        kind: "review-ready",
+        taskId: "task-1",
+        taskTitle: "科研任务",
+        assignmentId: null,
+        count: 3,
+        resolved: false,
+        createdAt: "2026-12-25T09:00:00Z",
+      }),
+      notificationFixture({
+        id: "n-assigned",
+        kind: "assigned",
+        taskId: "task-2",
+        taskTitle: "教学任务",
+        assignmentId: "assign-2",
+        count: 2,
+        initiator: { id: "u-other", displayName: "小陈", avatar: null },
+        createdAt: "2026-12-25T08:30:00Z",
+      }),
+      notificationFixture({
+        id: "n-due",
+        kind: "due",
+        taskId: "task-3",
+        taskTitle: "截止任务",
+        assignmentId: null,
+        count: 2,
+        deadline: "2026-12-25T20:00:00Z",
+        createdAt: "2026-12-25T08:00:00Z",
+      }),
+      notificationFixture({
+        id: "n-resolved",
+        kind: "review-ready",
+        taskId: "task-1",
+        taskTitle: "科研任务",
+        assignmentId: null,
+        count: 0,
+        read: true,
+        resolved: true,
+        createdAt: "2026-12-24T08:00:00Z",
+      }),
+    ],
+    [],
+    [],
+    now,
+  );
+  expect(items.map((item) => item.id)).toEqual([
+    "n-ready",
+    "n-assigned",
+    "n-due",
+  ]);
+  expect(items.find((item) => item.id === "n-ready")).toMatchObject({
+    kindLabel: "待裁定",
+    detail: "有 3 份文书等待你裁定",
+    taskTitle: "科研任务",
+    read: false,
+  });
+  expect(items.find((item) => item.id === "n-assigned")).toMatchObject({
+    detail: "小陈为你分配了 2 份工作",
+    targetType: "assignment",
+    targetId: "assign-2",
+  });
+  expect(items.find((item) => item.id === "n-due")?.detail).toContain(
+    "2 份文书临近截止",
+  );
+  expect(unreadCount(items)).toBe(3);
+  expect(describeInvitation(invitationFixture({ item: null })).scope).toBe(
+    "整个任务",
+  );
+  expect(
+    describeInvitation(invitationFixture({ item: "doc-item-1" })).scope,
+  ).toBe("指定文书");
 });
 
 test("shareable invitations, device and error copy avoid internal mechanics", () => {
@@ -1733,6 +1868,7 @@ test("notifications tab lists unread notices, marks all read and opens targets",
 }) => {
   const wx = stubWx(onTestFinished);
   const readIds: string[] = [];
+  const readAllCalls: unknown[] = [];
   let noticeGone = false;
   usePageClient(
     onTestFinished,
@@ -1805,9 +1941,9 @@ test("notifications tab lists unread notices, marks all read and opens targets",
         readIds.push(new URL(req.url).pathname);
         return json(200, { ok: true });
       },
-      "POST /notifications/n2/read": (req) => {
-        readIds.push(new URL(req.url).pathname);
-        return json(200, { ok: true });
+      "POST /notifications/read-all": (req) => {
+        readAllCalls.push(req.body);
+        return json(200, { ok: true, count: 2 });
       },
     }),
   );
@@ -1827,6 +1963,9 @@ test("notifications tab lists unread notices, marks all read and opens targets",
     taskTitle: "判决书练习",
     read: true,
   });
+  expect(String((items[0] as { detail?: string }).detail || "")).not.toContain(
+    "assign-1",
+  );
   expect(page.data.unread).toBe(2);
   expect(wx.badges[wx.badges.length - 1]).toBe("2");
   expect(visibleText(items)).not.toContain("task-1");
@@ -1846,10 +1985,8 @@ test("notifications tab lists unread notices, marks all read and opens targets",
     "全部已读",
     () => page.data.markingAll === false && page.data.unread === 0,
   );
-  expect(readIds.sort()).toEqual([
-    "/notifications/n1/read",
-    "/notifications/n2/read",
-  ]);
+  expect(readAllCalls).toEqual([{}]);
+  expect(readIds).toEqual(["/notifications/n1/read"]);
   expect(wx.badges[wx.badges.length - 1]).toBeNull();
 
   await callPage(page, "open", tapEvent({ id: "n2" }));
@@ -3060,185 +3197,98 @@ test("missing task links fail with an exit instead of looping on retry", async (
 
 // ---------- Share page ----------
 
-function shareHandler(options: {
-  failList?: () => boolean;
-  failPrepare?: () => boolean;
-  progress?: TaskProgressItem[];
-}) {
-  return pageHandler({
-    "GET /tasks/t9/invitations": () => {
-      if (options.failList?.()) return forbidden();
-      return json(200, [
-        {
-          id: "task-open",
+test("share page shows share settings, forwards invitation cards, stops and regenerates without joining", async ({
+  onTestFinished,
+}) => {
+  const wx = stubWx(onTestFinished);
+  const requests: string[] = [];
+  let openSeq = 0;
+  usePageClient(
+    onTestFinished,
+    pageHandler({
+      "GET /tasks/t9/share": () => {
+        requests.push("GET share");
+        return json(200, {
+          taskId: "t9",
+          title: "邀请分享练习",
+          creator: "王老师",
+          deadline: "2099-01-01T00:00:00Z",
+          closed: false,
+          targeted: false,
+          openInvitation: null,
+          shareActive: false,
+        });
+      },
+      "POST /tasks/t9/open-invitation": (req) => {
+        const body = req.body as { rotate?: boolean } | undefined;
+        requests.push(body?.rotate ? "POST open rotate" : "POST open");
+        openSeq += 1;
+        return json(200, {
+          id: "open-" + openSeq,
           task: "t9",
           item: null,
           actor: null,
           role: "annotator",
           restricted: false,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-        {
-          id: "task-doc",
-          task: "t9",
-          item: "doc-item-1",
-          actor: "student-b",
-          role: "annotator",
-          restricted: false,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-        {
-          id: "restricted-ok",
-          task: "t9",
-          item: "doc-item-1",
-          actor: null,
-          role: "annotator",
-          restricted: true,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-      ]);
-    },
-    "GET /tasks": () =>
-      json(200, [
-        taskFixture({
-          id: "t9",
-          title: "邀请分享练习",
-          created: true,
-          canManage: true,
-        }),
-      ]),
-    "GET /tasks/t9/progress": () =>
-      json(200, options.progress ?? [progressFixture()]),
-    "POST /invitations/restricted-ok/private-activity": () => {
-      if (options.failPrepare?.()) return forbidden();
-      return json(200, {
-        activityId: "private-1",
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
-    },
-  });
-}
-
-test("share page lists readable invitations, prepares private sharing and preserves prepared state", async ({
-  onTestFinished,
-}) => {
-  const wx = stubWx(onTestFinished);
-  usePageClient(onTestFinished, shareHandler({}));
+          expiresAt: "2099-01-02T00:00:00Z",
+        });
+      },
+      "POST /tasks/t9/share/stop": () => {
+        requests.push("POST stop");
+        return json(200, { ok: true, revoked: 1 });
+      },
+    }),
+  );
   session.setToken("token-a");
   const page = await getPage("share");
-  await callPage(page, "onLoad", { task: "t9" });
+  await callPage(page, "onLoad", { task: "t9", title: "邀请分享练习" });
   await callPage(page, "onShow");
-  await waitUntil("分享列表加载", () => page.data.state === "ready");
-  expect(page.data.taskTitle).toBe("邀请分享练习");
-  const items = page.data.items as Array<Record<string, unknown>>;
-  expect(items.map((item) => item.title)).toEqual([
-    "标注者 · 整个任务",
-    "标注者 · 文书 · 原始判决书",
-    "标注者 · 文书 · 原始判决书",
+  await waitUntil("分享设置加载", () => page.data.state === "ready");
+  expect(page.data).toMatchObject({
+    taskTitle: "邀请分享练习",
+    taskCreator: "王老师",
+    closed: false,
+    targeted: false,
+    shareActive: true,
+    invitationId: "open-1",
+  });
+  expect(requests).toEqual(["GET share", "POST open"]);
+  const card = shareFor(page, "");
+  expect(card).toMatchObject({
+    title: "ARG 任务邀请",
+    path: "/pages/invitation/index?id=open-1",
+  });
+  expect(JSON.stringify(card)).not.toContain("taskId");
+  expect(wx.state.authPrivateCalls).toEqual([]);
+  await callPage(page, "stopShare");
+  await waitUntil(
+    "停止分享",
+    () => page.data.shareActive === false && page.data.stopBusy === false,
+  );
+  expect(page.data.invitationId).toBe("");
+  expect(wx.toasts).toContain("已停止当前分享");
+  expect(shareFor(page, "").path).toBe("/pages/index/index");
+  await callPage(page, "regenerateShare");
+  await waitUntil(
+    "重新生成分享入口",
+    () => page.data.invitationId === "open-2" && page.data.openBusy === false,
+  );
+  expect(page.data.shareActive).toBe(true);
+  expect(shareFor(page, "").path).toBe("/pages/invitation/index?id=open-2");
+  expect(requests).toEqual([
+    "GET share",
+    "POST open",
+    "POST stop",
+    "POST open rotate",
   ]);
-  expect(items[0]!.description).toContain("可转发给多人");
-  expect(items[1]!.description).toContain("指定成员");
-  expect(items[2]!.restrictedNote).toContain("不可二次转发");
-  expect(visibleText(items)).not.toContain("student-b");
-  expect(visibleText(items)).not.toContain("doc-item-1");
-
-  const normal = shareFor(page, "task-open");
-  expect(normal.path).toBe("/pages/invitation/index?id=task-open");
-  expect(normal.title).toBe("ARG 任务邀请");
-
-  await callPage(page, "prepare", tapEvent({ id: "restricted-ok" }));
-  await waitUntil(
-    "准备私密分享",
-    () => page.data.preparedId === "restricted-ok",
-  );
-  expect(page.data.preparedValid).toBe(true);
-  expect(
-    wx.state.sharedMenuCalls[wx.state.sharedMenuCalls.length - 1],
-  ).toMatchObject({
-    withShareTicket: true,
-    isPrivateMessage: true,
-    activityId: "private-1",
-  });
-  const restricted = shareFor(page, "restricted-ok");
-  expect(restricted.path).toBe("/pages/invitation/index?id=restricted-ok");
-  expect(restricted.title).toBe("ARG 任务邀请");
-  expect(JSON.stringify(restricted)).not.toContain("private-1");
-
-  await callPage(page, "onShow");
-  expect(page.data.preparedId).toBe("restricted-ok");
-  expect(page.data.preparedValid).toBe(true);
-
-  page.setData({
-    preparedExpiresAt: "2000-01-01T00:00:00Z",
-    preparedValid: true,
-  });
-  await callPage(page, "onShow");
-  await waitUntil("过期清理", () => page.data.preparedId === "");
-  expect(page.data.itemErrorId).toBe("restricted-ok");
-  expect(page.data.shareError).toContain("过期");
 });
 
-test("share page cleans private share menu before normal sharing and recovers from cleanup failure", async ({
-  onTestFinished,
-}) => {
-  const wx = stubWx(onTestFinished);
-  usePageClient(onTestFinished, shareHandler({}));
-  session.setToken("token-a");
-  const page = await getPage("share");
-  await callPage(page, "onLoad", { task: "t9" });
-  await callPage(page, "onShow");
-  await waitUntil("分享列表加载", () => page.data.state === "ready");
-  await callPage(page, "prepare", tapEvent({ id: "restricted-ok" }));
-  await waitUntil(
-    "准备私密分享",
-    () => page.data.preparedId === "restricted-ok",
-  );
-
-  const blocked = shareFor(page, "task-open");
-  expect(blocked.path).toBe("/pages/index/index");
-  await waitUntil(
-    "清理后恢复普通分享",
-    () =>
-      String(page.data.shareError) === "" &&
-      page.data.shareMenuState === "clean",
-  );
-  const normal = shareFor(page, "task-open");
-  expect(normal.path).toBe("/pages/invitation/index?id=task-open");
-
-  await callPage(page, "prepare", tapEvent({ id: "restricted-ok" }));
-  await waitUntil(
-    "再次准备私密分享",
-    () => page.data.preparedId === "restricted-ok",
-  );
-  wx.state.shareMenuFail = true;
-  const blockedAgain = shareFor(page, "task-open");
-  expect(blockedAgain.path).toBe("/pages/index/index");
-  await waitUntil(
-    "清理失败提示",
-    () =>
-      page.data.shareMenuState === "unclean" &&
-      String(page.data.shareError).includes("清理完成前"),
-  );
-  wx.state.shareMenuFail = false;
-  const retryShare = shareFor(page, "task-open");
-  expect(retryShare.path).toBe("/pages/index/index");
-  await waitUntil(
-    "重试清理成功",
-    () =>
-      page.data.shareMenuState === "clean" &&
-      String(page.data.shareError) === "",
-  );
-  const finalShare = shareFor(page, "task-open");
-  expect(finalShare.path).toBe("/pages/invitation/index?id=task-open");
-});
-
-test("share page handles login, forbidden lists and forbidden private preparation", async ({
+test("share page handles login, forbidden management and retryable failures", async ({
   onTestFinished,
 }) => {
   const wx = stubWx(onTestFinished);
   let loginFails = true;
-  let failList = true;
-  let failPrepare = false;
+  let mode: "forbidden" | "error" | "ok" | "forbidOpen" = "forbidden";
   usePageClient(onTestFinished, (req) => {
     const path = new URL(req.url).pathname;
     if (req.method === "POST" && path === "/sessions/wechat") {
@@ -3247,10 +3297,36 @@ test("share page handles login, forbidden lists and forbidden private preparatio
         : json(200, { id: "u1", token: "token-login" });
     }
     if (req.token !== "token-login") return unauthorized();
-    return shareHandler({
-      failList: () => failList,
-      failPrepare: () => failPrepare,
-    })(req);
+    if (path === "/tasks/t9/share") {
+      if (mode === "forbidden") return forbidden();
+      if (mode === "error") return json(500, { code: "INTERNAL_ERROR" });
+      return json(200, {
+        taskId: "t9",
+        title: "分享任务",
+        creator: "老师",
+        deadline: null,
+        closed: false,
+        targeted: false,
+        openInvitation: {
+          id: "open-1",
+          expiresAt: "2099-01-01T00:00:00Z",
+        },
+        shareActive: true,
+      });
+    }
+    if (path === "/tasks/t9/open-invitation") {
+      if (mode === "forbidOpen") return forbidden();
+      return json(200, {
+        id: "open-2",
+        task: "t9",
+        item: null,
+        actor: null,
+        role: "annotator",
+        restricted: false,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    return json(404, { code: "NOT_FOUND" });
   });
   const page = await getPage("share");
   await callPage(page, "onLoad", { task: "t9" });
@@ -3261,27 +3337,127 @@ test("share page handles login, forbidden lists and forbidden private preparatio
   expect(page.data.errorText).toContain("稍后重试");
   loginFails = false;
   await callPage(page, "loginAndReload");
-  await waitUntil("登录后分享页失败", () => page.data.state === "failed");
-  expect(page.data.failedTitle).toBe("无法管理这个任务的邀请");
+  await waitUntil("无权分享页", () => page.data.state === "failed");
+  expect(page.data.failedTitle).toBe("无法管理这个任务的分享");
   expect(page.data.errorText).toContain("无权");
-  expect(page.data.items).toEqual([]);
+  expect(page.data.canRetry).toBe(false);
 
-  failList = false;
-  const prepared = await getPage("share");
-  await callPage(prepared, "onLoad", { task: "t9" });
-  await callPage(prepared, "onShow");
-  await waitUntil("分享列表加载", () => prepared.data.state === "ready");
-  failPrepare = true;
-  await callPage(prepared, "prepare", tapEvent({ id: "restricted-ok" }));
-  await waitUntil("准备无权清空列表", () => prepared.data.state === "failed");
-  expect(prepared.data.items).toEqual([]);
-  expect(prepared.data.errorText).toContain("无权");
-  expect(prepared.data.shareMenuState).toBe("clean");
-  await callPage(prepared, "openTasks");
+  mode = "error";
+  const retryPage = await getPage("share");
+  await callPage(retryPage, "onLoad", { task: "t9" });
+  await callPage(retryPage, "onShow");
+  await waitUntil("暂时失败", () => retryPage.data.state === "failed");
+  expect(retryPage.data.canRetry).toBe(true);
+  mode = "ok";
+  await callPage(retryPage, "retry");
+  await waitUntil("重试成功", () => retryPage.data.state === "ready");
+  expect(retryPage.data.shareActive).toBe(true);
+  mode = "forbidOpen";
+  await callPage(retryPage, "regenerateShare");
+  await waitUntil("重新生成无权", () => retryPage.data.state === "failed");
+  expect(retryPage.data.failedTitle).toBe("无法管理这个任务的分享");
+  await callPage(retryPage, "openTasks");
   expect(wx.switchTabs).toContain("/pages/index/index");
 });
 
-test("share page without a task shows a dead-end-free error and empty lists offer refresh", async ({
+test("share page respects targeted and closed tasks and resolves scanned scenes without joining", async ({
+  onTestFinished,
+}) => {
+  stubWx(onTestFinished);
+  const requests: string[] = [];
+  usePageClient(onTestFinished, (req) => {
+    const path = new URL(req.url).pathname;
+    requests.push(req.method + " " + path);
+    if (path === "/shares/scene-1")
+      return json(200, {
+        task: "task-1",
+        title: "扫码分享任务",
+        creator: "林老师",
+        inviter: "王老师",
+        deadline: "2099-01-01T00:00:00Z",
+        closed: false,
+        targeted: false,
+        invitation: "inv-1",
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    if (path === "/tasks/task-1/share")
+      return json(200, {
+        taskId: "task-1",
+        title: "扫码分享任务",
+        creator: "林老师",
+        deadline: "2099-01-01T00:00:00Z",
+        closed: false,
+        targeted: false,
+        openInvitation: {
+          id: "inv-1",
+          expiresAt: "2099-01-01T00:00:00Z",
+        },
+        shareActive: true,
+      });
+    if (path === "/tasks/task-closed/share")
+      return json(200, {
+        taskId: "task-closed",
+        title: "关闭任务",
+        creator: "林老师",
+        deadline: null,
+        closed: true,
+        targeted: false,
+        openInvitation: null,
+        shareActive: false,
+      });
+    if (path === "/tasks/task-targeted/share")
+      return json(200, {
+        taskId: "task-targeted",
+        title: "针对性练习",
+        creator: "林老师",
+        deadline: null,
+        closed: false,
+        targeted: true,
+        openInvitation: null,
+        shareActive: false,
+      });
+    return json(404, { code: "NOT_FOUND" });
+  });
+  session.setToken("token-share");
+  const scanned = await getPage("share");
+  await callPage(scanned, "onLoad", { scene: "scene-1" });
+  await callPage(scanned, "onShow");
+  await waitUntil("扫码分享页", () => scanned.data.state === "ready");
+  expect(scanned.data).toMatchObject({
+    task: "task-1",
+    taskTitle: "扫码分享任务",
+    taskCreator: "林老师",
+    shareActive: true,
+    invitationId: "inv-1",
+  });
+  expect(requests).toEqual(["GET /shares/scene-1", "GET /tasks/task-1/share"]);
+  expect(shareFor(scanned, "").path).toBe("/pages/invitation/index?id=inv-1");
+
+  const closed = await getPage("share");
+  await callPage(closed, "onLoad", { task: "task-closed" });
+  await callPage(closed, "onShow");
+  await waitUntil("关闭任务分享页", () => closed.data.state === "ready");
+  expect(closed.data).toMatchObject({
+    closed: true,
+    shareActive: false,
+  });
+  expect(shareFor(closed, "").path).toBe("/pages/index/index");
+
+  const targeted = await getPage("share");
+  await callPage(targeted, "onLoad", { task: "task-targeted" });
+  await callPage(targeted, "onShow");
+  await waitUntil("针对性分享页", () => targeted.data.state === "ready");
+  expect(targeted.data).toMatchObject({
+    targeted: true,
+    shareActive: false,
+  });
+  expect(shareFor(targeted, "").path).toBe("/pages/index/index");
+  expect(requests.filter((entry) => entry.includes("open-invitation"))).toEqual(
+    [],
+  );
+});
+
+test("share page without a task shows a dead-end-free error", async ({
   onTestFinished,
 }) => {
   const wx = stubWx(onTestFinished);
@@ -3292,141 +3468,6 @@ test("share page without a task shows a dead-end-free error and empty lists offe
   expect(missing.data.errorText).toContain("任务信息");
   await callPage(missing, "openTasks");
   expect(wx.switchTabs).toContain("/pages/index/index");
-
-  usePageClient(
-    onTestFinished,
-    pageHandler({
-      "GET /tasks/t9/invitations": () => json(200, []),
-      "GET /tasks": () => json(200, []),
-      "GET /tasks/t9/progress": () => json(200, []),
-    }),
-  );
-  session.setToken("token-a");
-  const empty = await getPage("share");
-  await callPage(empty, "onLoad", { task: "t9" });
-  await callPage(empty, "onShow");
-  await waitUntil("空分享列表", () => empty.data.state === "ready");
-  expect(empty.data.items).toEqual([]);
-  await callPage(empty, "loadAgain");
-  await waitUntil("刷新空分享列表", () => empty.data.state === "ready");
-  expect(empty.data.items).toEqual([]);
-});
-
-test("share page with no invitations prepares open sharing explicitly and then shares its invitation card", async ({
-  onTestFinished,
-}) => {
-  const wx = stubWx(onTestFinished);
-  const requests: string[] = [];
-  let created = false;
-  usePageClient(
-    onTestFinished,
-    pageHandler({
-      "GET /tasks/t9/invitations": () => {
-        requests.push("GET invitations");
-        return json(
-          200,
-          created
-            ? [
-                {
-                  id: "open-new",
-                  task: "t9",
-                  item: null,
-                  actor: null,
-                  role: "annotator",
-                  restricted: false,
-                  expiresAt: "2099-01-01T00:00:00Z",
-                },
-              ]
-            : [],
-        );
-      },
-      "POST /tasks/t9/open-invitation": () => {
-        requests.push("POST open-invitation");
-        created = true;
-        return json(200, {
-          id: "open-new",
-          task: "t9",
-          item: null,
-          actor: null,
-          role: "annotator",
-          restricted: false,
-          expiresAt: "2099-01-01T00:00:00Z",
-        });
-      },
-      "GET /tasks": () =>
-        json(200, [taskFixture({ id: "t9", title: "空分享任务" })]),
-      "GET /tasks/t9/progress": () => json(200, [progressFixture()]),
-    }),
-  );
-  session.setToken("token-a");
-  const page = await getPage("share");
-  await callPage(page, "onLoad", { task: "t9", title: "空分享任务" });
-  await callPage(page, "onShow");
-  await waitUntil("空分享页加载", () => page.data.state === "ready");
-  expect(page.data.taskTitle).toBe("空分享任务");
-  expect(page.data.items).toEqual([]);
-  expect(page.data.hasOpenInvite).toBe(false);
-  expect(requests).toEqual(["GET invitations"]);
-  await callPage(page, "prepareOpenShare");
-  await waitUntil(
-    "准备开放分享",
-    () =>
-      (page.data.items as { id: string }[]).length === 1 &&
-      page.data.hasOpenInvite === true,
-  );
-  expect(requests).toEqual(["GET invitations", "POST open-invitation"]);
-  const item = (page.data.items as { id: string; title: string }[])[0]!;
-  expect(item.id).toBe("open-new");
-  expect(item.title).toBe("标注者 · 整个任务");
-  expect(page.data.openBusy).toBe(false);
-  const card = shareFor(page, item.id);
-  expect(card.title).toBe("ARG 任务邀请");
-  expect(card.path).toBe("/pages/invitation/index?id=open-new");
-  expect(wx.state.sharedMenuCalls).toEqual([]);
-});
-
-test("share page reports closed and forbidden open-share preparation without dead ends", async ({
-  onTestFinished,
-}) => {
-  stubWx(onTestFinished);
-  let openError: RawResponse = json(409, { code: "CLOSED" });
-  usePageClient(
-    onTestFinished,
-    pageHandler({
-      "GET /tasks/t9/invitations": () => json(200, []),
-      "POST /tasks/t9/open-invitation": () => openError,
-      "GET /tasks": () =>
-        json(200, [taskFixture({ id: "t9", title: "关闭分享任务" })]),
-      "GET /tasks/t9/progress": () => json(200, [progressFixture()]),
-    }),
-  );
-  session.setToken("token-a");
-  const closedPage = await getPage("share");
-  await callPage(closedPage, "onLoad", { task: "t9" });
-  await callPage(closedPage, "onShow");
-  await waitUntil("关闭任务分享页", () => closedPage.data.state === "ready");
-  await callPage(closedPage, "prepareOpenShare");
-  await waitUntil(
-    "关闭提示",
-    () =>
-      typeof closedPage.data.shareError === "string" &&
-      closedPage.data.shareError.includes("已结束"),
-  );
-  expect(closedPage.data.state).toBe("ready");
-  expect(closedPage.data.openBusy).toBe(false);
-
-  openError = forbidden();
-  const forbiddenPage = await getPage("share");
-  await callPage(forbiddenPage, "onLoad", { task: "t9" });
-  await callPage(forbiddenPage, "onShow");
-  await waitUntil("无权分享页", () => forbiddenPage.data.state === "ready");
-  await callPage(forbiddenPage, "prepareOpenShare");
-  await waitUntil(
-    "无权准备开放分享",
-    () => forbiddenPage.data.state === "failed",
-  );
-  expect(forbiddenPage.data.failedTitle).toBe("无法管理这个任务的邀请");
-  expect(forbiddenPage.data.items).toEqual([]);
 });
 
 // ---------- Device login page ----------
@@ -3920,50 +3961,6 @@ test("about page centralizes agreements and subpages do not repeat protocol foot
   expect(Object.keys(appJson)).toContain("tabBar");
   const appScss = readFileSync(new URL("app.scss", miniRoot), "utf8");
   expect(appScss).toContain("env(safe-area-inset-bottom)");
-});
-
-test("share page resolves scanned scene into the task share list", async ({
-  onTestFinished,
-}) => {
-  stubWx(onTestFinished);
-  const requests: string[] = [];
-  usePageClient(onTestFinished, (req) => {
-    const path = new URL(req.url).pathname;
-    requests.push(path);
-    if (path === "/shares/scene-1")
-      return json(200, {
-        task: "task-1",
-        title: "扫码分享任务",
-        invitation: "inv-1",
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
-    if (path === "/tasks/task-1/invitations")
-      return json(200, [
-        {
-          id: "inv-1",
-          task: "task-1",
-          item: null,
-          actor: null,
-          role: "annotator",
-          restricted: false,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-      ]);
-    if (path === "/tasks")
-      return json(200, [taskFixture({ id: "task-1", title: "扫码分享任务" })]);
-    if (path === "/tasks/task-1/progress")
-      return json(200, [progressFixture()]);
-    return json(404, { code: "NOT_FOUND" });
-  });
-  session.setToken("token-share");
-  const page = await getPage("share");
-  await callPage(page, "onLoad", { scene: "scene-1" });
-  await callPage(page, "onShow");
-  await waitUntil("扫码分享页加载", () => page.data.state === "ready");
-  expect(page.data.task).toBe("task-1");
-  expect(page.data.taskTitle).toBe("扫码分享任务");
-  expect(page.data.items).toHaveLength(1);
-  expect(requests).toContain("/shares/scene-1");
 });
 
 test("release date belongs to the installed WeChat version only", async () => {

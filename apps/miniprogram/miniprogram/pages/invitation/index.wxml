@@ -85,6 +85,10 @@
             <text class="meta-value">{{view.role}}</text>
           </view>
           <view class="invite-meta-row">
+            <text class="t-meta meta-key">邀请范围</text>
+            <text class="meta-value">{{view.scope}}</text>
+          </view>
+          <view class="invite-meta-row">
             <text class="t-meta meta-key">当前阶段</text>
             <text class="meta-value">{{view.stage}}</text>
           </view>

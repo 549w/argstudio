@@ -146,7 +146,7 @@
       <view class="actions creator-share">
         <button class="direct-share" open-type="share" data-kind="invite">分享邀请</button>
         <text class="t-meta">收到卡片的人可加入任务</text>
-        <t-button theme="primary" variant="text" bind:tap="openPrivateShare">指定与私密邀请</t-button>
+        <t-button theme="primary" variant="text" bind:tap="openPrivateShare">分享设置</t-button>
       </view>
 
       <view class="card" wx:if="{{creatorView.progressState === 'loading'}}">

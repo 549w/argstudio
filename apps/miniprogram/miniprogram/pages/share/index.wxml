@@ -1,22 +1,22 @@
 <!--pages/share/index.wxml-->
 <view class="page share-page">
   <view class="share-head">
-    <view class="t-meta share-eyebrow">分享邀请</view>
-    <view class="t-heading share-title">{{taskTitle || '任务邀请'}}</view>
+    <view class="t-meta share-eyebrow">分享任务</view>
+    <view class="t-heading share-title">{{taskTitle || '任务分享'}}</view>
     <view class="t-sub share-intro">
-      把邀请转发到微信好友或群聊，成员打开卡片并登录后，即可查看邀请并确认是否接受。
+      把任务卡片转发到微信好友或群聊；对方打开后预览任务并确认加入。扫码只打开这个分享页，不会自动加入任务。
     </view>
   </view>
 
   <view class="loading-box" wx:if="{{state === 'loading'}}">
-    <t-loading theme="circular" size="40rpx" text="正在读取可分享的邀请…" />
+    <t-loading theme="circular" size="40rpx" text="正在读取分享设置…" />
   </view>
 
   <view class="state-panel" wx:if="{{state === 'login'}}">
     <image class="state-icon" src="/assets/icons/lock.svg" />
     <view class="state-title">请先微信登录</view>
     <view class="state-copy">
-      登录后会按当前账号权限读取可分享的邀请；无权管理时不会显示旧列表。
+      登录后会按当前账号权限读取任务分享设置；登录不会自动加入任务。
     </view>
     <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
@@ -53,105 +53,78 @@
   </view>
 
   <block wx:if="{{state === 'ready'}}">
-    <view class="banner banner-error" wx:if="{{shareError && !itemErrorId}}">
+    <view class="card invite-card">
+      <view class="card-pad">
+        <view class="row-top">
+          <view class="t-title grow">{{taskTitle}}</view>
+          <view class="chip {{closed || targeted || !shareActive ? 'chip-warning' : 'chip-success'}}">
+            {{closed ? '已结束' : targeted ? '仅指定成员' : shareActive ? '分享中' : '已停止'}}
+          </view>
+        </view>
+        <view class="t-sub invite-desc">创建者 {{taskCreator}}</view>
+        <view class="t-sub invite-desc">截止时间 {{deadlineText}} · {{deadlineRelative}}</view>
+        <view class="t-sub invite-desc" wx:if="{{shareActive && invitationExpiresText}}">
+          当前分享有效期至 {{invitationExpiresText}}
+        </view>
+      </view>
+    </view>
+
+    <view class="banner banner-warn" wx:if="{{targeted}}">
+      <image class="icon icon-sm" src="/assets/icons/info.svg" />
+      <view class="grow">针对性练习仅向指定成员发出邀请，不支持开放分享。</view>
+    </view>
+    <view class="banner banner-warn" wx:if="{{closed && !targeted}}">
+      <image class="icon icon-sm" src="/assets/icons/info.svg" />
+      <view class="grow">任务已结束提交，当前不能再继续分享新的邀请。</view>
+    </view>
+    <view class="banner banner-warn" wx:if="{{!closed && !targeted && !shareActive}}">
+      <image class="icon icon-sm" src="/assets/icons/info.svg" />
+      <view class="grow">当前分享已停止，之前转发出去且尚未接受的卡片已失效；已经加入的成员不受影响。</view>
+    </view>
+    <view class="banner banner-error" wx:if="{{shareError}}">
       <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
       <view class="grow">{{shareError}}</view>
     </view>
-    <view class="state-panel" wx:if="{{items.length === 0}}">
-      <image class="state-icon" src="/assets/icons/share.svg" />
-      <view class="state-title">准备分享任务</view>
-      <view class="state-copy">
-        还没有可转发的邀请。准备开放分享后，即可转发给微信好友或群聊。
+
+    <block wx:if="{{!closed && !targeted}}">
+      <button
+        wx:if="{{shareActive && invitationId}}"
+        class="share-button"
+        open-type="share"
+        disabled="{{openBusy || stopBusy}}"
+      >
+        <image class="icon icon-sm" src="/assets/icons/share.svg" />
+        分享给微信好友或群聊
+      </button>
+      <view class="share-hint" wx:if="{{shareActive && invitationId}}">
+        对方打开卡片并登录后，可以查看任务并主动确认是否加入。
       </view>
       <view class="actions">
         <t-button
-          class="action-btn"
-          theme="primary"
-          block="{{true}}"
-          loading="{{openBusy}}"
-          disabled="{{openBusy}}"
-          bind:tap="prepareOpenShare"
-        >
-          准备开放分享
-        </t-button>
-        <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="loadAgain">刷新</t-button>
-        <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
-      </view>
-    </view>
-
-    <block wx:if="{{items.length > 0}}">
-      <view class="card invite-card" wx:for="{{items}}" wx:key="id">
-        <view class="card-pad">
-          <view class="row-top">
-            <view class="t-title grow">{{item.title}}</view>
-            <view class="chip {{item.restricted ? 'chip-warning' : 'chip-success'}}">
-              {{item.restricted ? '仅私发' : '可转发'}}
-            </view>
-          </view>
-          <view class="t-sub invite-desc">{{item.description}}</view>
-
-          <block wx:if="{{item.restricted && preparedId === item.id && preparedValid}}">
-            <view class="banner banner-success prepared-note">
-              <image class="icon icon-sm" src="/assets/icons/check-circle.svg" />
-              <view class="grow">
-                已准备私密分享，有效期至 {{preparedExpiresText}}。转发时只能发给指定微信好友，不可二次转发。
-              </view>
-            </view>
-            <button class="share-button" open-type="share" data-id="{{item.id}}">
-              <image class="icon icon-sm" src="/assets/icons/share.svg" />
-              转发私密邀请
-            </button>
-          </block>
-
-          <block wx:if="{{item.restricted && !(preparedId === item.id && preparedValid)}}">
-            <view class="t-sub invite-hint">
-              私密邀请需先准备，再转发到指定微信好友；准备失败或过期不会改为公开转发。
-            </view>
-            <t-button class="action-btn"
-              variant="outline"
-              block="{{true}}"
-              data-id="{{item.id}}"
-              loading="{{prepareBusyId === item.id}}"
-              disabled="{{!!prepareBusyId}}"
-              bind:tap="prepare"
-            >
-              准备私密分享
-            </t-button>
-          </block>
-
-          <block wx:if="{{!item.restricted}}">
-            <button
-              class="share-button"
-              open-type="share"
-              data-id="{{item.id}}"
-              disabled="{{!!prepareBusyId}}"
-            >
-              <image class="icon icon-sm" src="/assets/icons/share.svg" />
-              转发给好友或群聊
-            </button>
-          </block>
-
-          <view class="banner banner-error item-error" wx:if="{{itemErrorId === item.id && shareError}}">
-            <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
-            <view class="grow">{{shareError}}</view>
-          </view>
-        </view>
-      </view>
-      <view class="share-hint">
-        成员接受邀请后会加入任务；你也可以随时在任务详情中查看参与与提交情况。下拉可刷新。
-      </view>
-      <view wx:if="{{!hasOpenInvite}}" class="actions">
-        <t-button
+          wx:if="{{shareActive && invitationId}}"
           class="action-btn"
           variant="outline"
           block="{{true}}"
-          loading="{{openBusy}}"
-          disabled="{{openBusy}}"
-          bind:tap="prepareOpenShare"
+          loading="{{stopBusy}}"
+          disabled="{{openBusy || stopBusy}}"
+          bind:tap="stopShare"
         >
-          开放分享给更多人
+          停止当前分享
+        </t-button>
+        <t-button
+          class="action-btn"
+          variant="{{shareActive && invitationId ? 'outline' : 'primary'}}"
+          block="{{true}}"
+          loading="{{openBusy}}"
+          disabled="{{openBusy || stopBusy}}"
+          bind:tap="regenerateShare"
+        >
+          重新生成分享入口
         </t-button>
       </view>
     </block>
+    <view class="actions">
+      <t-button class="action-btn" variant="text" block="{{true}}" bind:tap="openTasks">返回任务</t-button>
+    </view>
   </block>
 </view>

@@ -2,6 +2,7 @@ import {
   listMyTasks,
   listNotifications,
   listPendingInvitations,
+  markAllNotificationsRead,
   markNoticeRead,
   openNotice,
 } from "../../services/api";
@@ -142,45 +143,30 @@ Page({
       return;
     const seq = requestSeq;
     const token = client.getToken();
-    const unreadItems = (this.data.items as NoticeView[]).filter(
-      (item) => !item.read,
-    );
-    if (!unreadItems.length) return;
     this.setData({ markingAll: true, openError: "", openErrorGone: false });
-    let authLost = false;
-    let failed = 0;
-    const outcomes = await Promise.all(
-      unreadItems.map(async (item) => {
-        try {
-          await markNoticeRead(client, item.id);
-          return { id: item.id, ok: true };
-        } catch (error) {
-          if (requiresWechatLogin(error)) authLost = true;
-          else failed += 1;
-          return { id: item.id, ok: false };
-        }
-      }),
-    );
-    if (seq !== requestSeq || client.getToken() !== token) return;
-    if (authLost) {
-      this.enterLogin();
-      return;
-    }
-    const done = new Set(
-      outcomes.filter((entry) => entry.ok).map((entry) => entry.id),
-    );
-    this.setData({ markingAll: false });
-    this.applyItems(
-      (this.data.items as NoticeView[]).map((item) =>
-        done.has(item.id) ? { ...item, read: true } : item,
-      ),
-    );
-    if (failed > 0) {
+    try {
+      await markAllNotificationsRead(client);
+    } catch (error) {
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      this.setData({ markingAll: false });
+      if (requiresWechatLogin(error)) {
+        this.enterLogin();
+        return;
+      }
       this.setData({
-        openError: "有 " + failed + " 条通知未能标为已读，请稍后重试。",
+        openError: "有通知未能标为已读，请稍后重试。",
         openErrorGone: false,
       });
+      return;
     }
+    if (seq !== requestSeq || client.getToken() !== token) return;
+    this.setData({ markingAll: false });
+    this.applyItems(
+      (this.data.items as NoticeView[]).map((item) => ({
+        ...item,
+        read: true,
+      })),
+    );
   },
   async open(event: WechatMiniprogram.BaseEvent) {
     const id = event.currentTarget.dataset.id;
