@@ -325,3 +325,17 @@ export function uniqueTitle(title: string, existing: Iterable<string>) {
   while (used.has(`${stem}（${next}）`)) next++;
   return `${stem}（${next}）`;
 }
+
+export function defaultCopyTitle(
+  sourceTitle: string,
+  existing: Iterable<string>,
+) {
+  const base = `${sourceTitle.trim() || "未命名文书"} 副本`;
+  const used = new Set(
+    [...existing].map((name) => name.trim()).filter(Boolean),
+  );
+  if (!used.has(base)) return base;
+  let next = 2;
+  while (used.has(`${base} ${next}`)) next++;
+  return `${base} ${next}`;
+}

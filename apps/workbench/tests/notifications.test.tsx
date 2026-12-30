@@ -292,12 +292,10 @@ it("falls back to per-item read requests when batch read-all is unavailable", as
 });
 
 async function waitForNotice(container: HTMLElement) {
-  let button: HTMLElement | null = null;
-  await waitFor(() => {
-    button = container.querySelector(".notice-item");
-    expect(button).not.toBeNull();
-  });
-  return button as HTMLButtonElement;
+  await waitFor(() =>
+    expect(container.querySelector(".notice-item")).not.toBeNull(),
+  );
+  return container.querySelector(".notice-item") as HTMLButtonElement;
 }
 
 function navigationPage(

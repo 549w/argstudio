@@ -44,6 +44,56 @@ export const metadataFields: Record<string, Record<string, string>> = {
   },
 };
 
+export type DocumentHints = {
+  title: string;
+  metadata: Record<string, string>;
+};
+
+// Derive a provisional title and only high-confidence metadata from pasted
+// text. The original text is never rewritten by extraction.
+export function extractDocumentHints(input: string): DocumentHints {
+  const lines = input
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const raw = lines.join("\n");
+  const caseNumberMatch = raw.match(
+    /[（(]\s*\d{4}\s*[）)][^\s，。,;；]{2,28}?号/,
+  );
+  const caseNumber = caseNumberMatch
+    ? caseNumberMatch[0].replace(/\s+/g, "")
+    : "";
+  const courtMatch = raw.match(/[\u4e00-\u9fa5]{2,24}(?:人民法院|法院)/);
+  const court = courtMatch ? courtMatch[0] : "";
+  const typeMatch = raw.match(
+    /(?:民事|刑事|行政|执行)?(?:判决书|裁定书|调解书)/,
+  );
+  const docType = typeMatch ? typeMatch[0] : "";
+  let title = "";
+  if (court && docType) title = court + docType;
+  if (!title) {
+    const headline = lines.find(
+      (line) =>
+        line.length <= 48 &&
+        /(?:判决书|裁定书|调解书)$/.test(line) &&
+        !/[。；;]/.test(line),
+    );
+    if (headline) title = headline;
+  }
+  if (!title && court) title = court + (docType || "裁判文书");
+  if (!title && docType) title = docType;
+  if (!title && lines[0]) {
+    const first = Array.from(lines[0]);
+    title = first.length > 30 ? first.slice(0, 30).join("") + "…" : lines[0];
+  }
+  if (!title) title = "未命名文书";
+  const metadata: Record<string, string> = { kind: "原始判决书" };
+  if (caseNumber) metadata.caseNumber = caseNumber;
+  if (court) metadata.court = court;
+  return { title: title.slice(0, 60), metadata };
+}
+
 export function textDocument(
   input: string,
   notation: Notation = defaultNotation,

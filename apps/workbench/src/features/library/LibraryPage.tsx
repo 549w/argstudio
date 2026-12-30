@@ -84,6 +84,7 @@ type LibraryPageProps = {
   onOpenSample: (sample: BuiltinSample) => void;
   onOpenDetail: (entry: LocalEntry) => void;
   onOpenExport: (entry: LocalEntry) => void;
+  onQuickCopy: (entry: LocalEntry) => void;
   onStartCopy: (entry: LocalEntry) => void;
   onUseForTask: (entry: LocalEntry) => void;
   onAskDelete: (entry: LocalEntry) => void;
@@ -113,6 +114,7 @@ export function LibraryPage({
   onOpenSample,
   onOpenDetail,
   onOpenExport,
+  onQuickCopy,
   onStartCopy,
   onUseForTask,
   onAskDelete,
@@ -414,10 +416,22 @@ export function LibraryPage({
             type="button"
             className="menu-item"
             role="menuitem"
-            onClick={() => onStartCopy(rowMenuEntry)}
+            onClick={() => {
+              onCloseRowMenu();
+              onQuickCopy(rowMenuEntry);
+            }}
           >
             <Icon name="copy" size={15} className="menu-icon" />
             <span className="menu-text">复制文书</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            onClick={() => onStartCopy(rowMenuEntry)}
+          >
+            <Icon name="settings" size={15} className="menu-icon" />
+            <span className="menu-text">复制选项…</span>
           </button>
           <button
             type="button"

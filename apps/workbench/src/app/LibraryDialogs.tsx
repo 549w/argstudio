@@ -4,6 +4,7 @@ import { Icon, Modal } from "@arg/ui";
 import type { ApiResult } from "../api";
 import type { LocalEntry } from "../library";
 import {
+  extractDocumentHints,
   metadataFields as allMetadataFields,
   type ArchiveFormat,
 } from "../files";
@@ -96,110 +97,71 @@ export function NewDocumentDialog({
 }
 
 export function PasteDialog({
-  title,
-  onTitleChange,
-  notationChoices,
-  notationKey,
-  onNotationChange,
-  metadataKind,
-  onKindChange,
-  metadata,
-  onMetadataChange,
   paste,
   onPasteChange,
   onBack,
   onSubmit,
   onClose,
 }: {
-  title: string;
-  onTitleChange: (value: string) => void;
-  notationChoices: CopyNotationChoice[];
-  notationKey: string;
-  onNotationChange: (value: string) => void;
-  metadataKind: string;
-  onKindChange: (value: string) => void;
-  metadata: Record<string, string>;
-  onMetadataChange: (key: string, value: string) => void;
   paste: string;
   onPasteChange: (value: string) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onSubmit: () => void;
   onClose: () => void;
 }) {
-  const fields = allMetadataFields[metadataKind] ?? {};
+  const hints = extractDocumentHints(paste);
+  const canSubmit = paste.trim().length > 0;
   return (
-    <Modal label="粘贴原文" onClose={onClose} closeOnBackdrop>
+    <Modal
+      className="dialog-paste"
+      label="粘贴原文"
+      onClose={onClose}
+      closeOnBackdrop
+    >
       <DialogHead title="粘贴原文" onClose={onClose} />
       <form
-        className="stack"
+        className="stack paste-form"
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit();
+          if (canSubmit) onSubmit();
         }}
       >
-        <label className="field">
-          文书名称
-          <input
-            value={title}
-            placeholder="文书标题"
-            onChange={(event) => onTitleChange(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          适用规范
-          <select
-            value={notationKey}
-            onChange={(event) => onNotationChange(event.target.value)}
-          >
-            {notationChoices.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          文书类型
-          <select
-            value={metadataKind}
-            onChange={(event) => onKindChange(event.target.value)}
-          >
-            {Object.keys(allMetadataFields).map((kind) => (
-              <option key={kind} value={kind}>
-                {kind}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="paste-case-fields">
-          {Object.entries(fields).map(([key, label]) => (
-            <label key={key} className="field">
-              {label}
-              <input
-                value={metadata[key] ?? ""}
-                placeholder={label}
-                onChange={(event) => onMetadataChange(key, event.target.value)}
-              />
-            </label>
-          ))}
-        </div>
-        <label className="field">
-          裁判文书原文
-          <textarea
-            value={paste}
-            rows={8}
-            required
-            onChange={(event) => onPasteChange(event.target.value)}
-          />
-        </label>
-        <div className="dialog-actions">
-          <button type="button" className="quiet" onClick={onBack}>
-            返回
-          </button>
-          <span className="detail-actions-spacer" />
-          <button type="submit" className="primary">
-            创建文书
-          </button>
+        <textarea
+          className="paste-input"
+          value={paste}
+          rows={16}
+          autoFocus
+          required
+          aria-label="裁判文书原文"
+          placeholder="粘贴裁判文书原文，创建后可直接补充文书信息"
+          onChange={(event) => onPasteChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              (event.metaKey || event.ctrlKey) &&
+              event.key === "Enter" &&
+              canSubmit
+            ) {
+              event.preventDefault();
+              onSubmit();
+            }
+          }}
+        />
+        <div className="paste-footer">
+          <span className="muted small">
+            {canSubmit
+              ? `将创建为《${hints.title}》，可在工作区补充信息或重命名`
+              : "原文将自动识别理由范围，标题与可识别信息会预先填写"}
+          </span>
+          <div className="dialog-actions">
+            {onBack ? (
+              <button type="button" className="quiet" onClick={onBack}>
+                返回
+              </button>
+            ) : null}
+            <button type="submit" className="primary" disabled={!canSubmit}>
+              创建并打开
+            </button>
+          </div>
         </div>
       </form>
     </Modal>

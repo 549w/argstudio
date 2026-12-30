@@ -310,9 +310,9 @@ it("opens the copy dialog with annotations included by default and can create a 
   await waitFor(() => expect(container.textContent).toContain("我的劳务案"));
   fireEvent.click(container.querySelector(".row-menu-btn")!);
   await waitFor(() =>
-    expect(buttonByText("复制文书", container)).toBeDefined(),
+    expect(buttonByText("复制选项…", container)).toBeDefined(),
   );
-  fireEvent.click(buttonByText("复制文书", container)!);
+  fireEvent.click(buttonByText("复制选项…", container)!);
   await waitFor(() =>
     expect(
       container.querySelector('.dialog[aria-label="复制文书"]'),

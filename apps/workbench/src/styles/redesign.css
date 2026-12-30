@@ -266,3 +266,44 @@ button.wechat-login:disabled {
   font-size: 12.5px;
   text-align: center;
 }
+
+/* Paste dialog: the source text area is the visual center. */
+.dialog-paste {
+  width: min(760px, 100%);
+}
+
+.paste-form {
+  gap: 12px;
+}
+
+.paste-input {
+  width: 100%;
+  min-height: min(52vh, 460px);
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.75;
+  resize: vertical;
+}
+
+.paste-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.paste-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.paste-footer .dialog-actions {
+  margin: 0;
+  flex: 0 0 auto;
+}

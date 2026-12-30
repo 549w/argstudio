@@ -9,14 +9,16 @@ import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
 import { Icon } from "@arg/ui";
 import { Sidebar, type SidebarPage } from "@arg/workbench-ui";
 import { ApiError, workbenchApi, type ApiResult } from "../api";
-import { cloneDocument } from "../cloudDocuments";
+import { cloneDocument, originSummary } from "../cloudDocuments";
 import {
   download,
   exportArchive,
+  extractDocumentHints,
   readFile,
   textDocument,
   type ArchiveFormat,
 } from "../files";
+import { defaultCopyTitle } from "../library";
 import type { LocalEntry } from "../library";
 import {
   hashForRoute,
@@ -132,7 +134,6 @@ export function App() {
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [editingDocs, setEditingDocs] = useState<Record<string, boolean>>({});
   const [noticeAction, setNoticeAction] = useState<NoticeAction | null>(null);
-  const [createNotationKey, setCreateNotationKey] = useState("");
   const [importing, setImporting] = useState(false);
   const [archiveName, setArchiveName] = useState("ARG-文书成果");
   const [archiveFormats, setArchiveFormats] = useState<ArchiveFormat[]>([
@@ -140,11 +141,7 @@ export function App() {
   ]);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveProgress, setArchiveProgress] = useState(0);
-  const [title, setTitle] = useState("");
   const [paste, setPaste] = useState("");
-  const [createMetadata, setCreateMetadata] = useState<Record<string, string>>({
-    kind: "原始判决书",
-  });
   const [batchMetadata, setBatchMetadata] = useState({
     kind: "",
     category: "",
@@ -486,7 +483,6 @@ export function App() {
 
   function startCreateDocument() {
     if (!requireLogin({ mode: "document" })) return;
-    if (!createNotationKey) setCreateNotationKey(notationChoices[0]?.id ?? "");
     setDialog("new-document");
   }
 
@@ -496,9 +492,23 @@ export function App() {
   }
 
   function openPasteDialog() {
-    if (!createNotationKey) setCreateNotationKey(notationChoices[0]?.id ?? "");
-    setCreateMetadata({ kind: "原始判决书" });
+    if (!requireLogin({ mode: "document" })) return;
     setDialog("paste");
+  }
+
+  function quickCopy(entry: LocalEntry) {
+    setRowMenu(null);
+    setDetailId(null);
+    void workbench.duplicate(
+      entry,
+      {
+        title: defaultCopyTitle(
+          entry.title,
+          personalDocuments.map((item) => item.title),
+        ),
+      },
+      false,
+    );
   }
 
   function startCopyDialog(entry: LocalEntry) {
@@ -616,22 +626,11 @@ export function App() {
 
   async function create() {
     try {
-      const choice = notationChoices.find(({ id }) => id === createNotationKey);
-      const document = textDocument(paste, choice?.notation);
-      const clean = Object.fromEntries(
-        Object.entries(createMetadata).filter(
-          ([key, value]) => key === "kind" || value.trim(),
-        ),
-      );
-      document.metadata = { ...document.metadata, ...clean };
-      const created = await workbench.createDocument(
-        title.trim() || "未命名文书",
-        document,
-      );
-      setTitle("");
+      const hints = extractDocumentHints(paste);
+      const document = textDocument(paste);
+      document.metadata = { ...document.metadata, ...hints.metadata };
+      const created = await workbench.createDocument(hints.title, document);
       setPaste("");
-      setCreateMetadata({ kind: "原始判决书" });
-      setCreateNotationKey(notationChoices[0]?.id ?? "");
       setDialog(null);
       if (!returnToTask(created.id)) void workbench.open(created.id);
       showNotice(`已创建《${created.title}》`);
@@ -1541,25 +1540,6 @@ export function App() {
       />
     ) : dialog === "paste" ? (
       <PasteDialog
-        title={title}
-        onTitleChange={setTitle}
-        notationChoices={notationChoices}
-        notationKey={createNotationKey}
-        onNotationChange={setCreateNotationKey}
-        metadataKind={createMetadata.kind ?? "原始判决书"}
-        onKindChange={(kind) =>
-          setCreateMetadata((metadata) => ({
-            ...metadata,
-            kind,
-          }))
-        }
-        metadata={createMetadata}
-        onMetadataChange={(key, value) =>
-          setCreateMetadata((metadata) => ({
-            ...metadata,
-            [key]: value,
-          }))
-        }
         paste={paste}
         onPasteChange={setPaste}
         onBack={() => setDialog("new-document")}
@@ -2197,7 +2177,8 @@ export function App() {
                 </div>
               ) : null}
               {!activeEntry.assignment &&
-              (activeEntry.cloud?.origin || activeEntry.assignment) ? (
+              activeEntry.cloud?.origin &&
+              !originSummary(activeEntry.cloud.origin, cloudTasks)?.copied ? (
                 <div className="origin-note">
                   <OriginText entry={activeEntry} cloudTasks={cloudTasks} />
                 </div>
@@ -2355,6 +2336,7 @@ export function App() {
                     setRowMenu(null);
                     setExportDocId(entry.id);
                   }}
+                  onQuickCopy={quickCopy}
                   onStartCopy={startCopyDialog}
                   onUseForTask={useForTask}
                   onAskDelete={(entry) => {
