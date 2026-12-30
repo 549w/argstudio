@@ -404,6 +404,7 @@ export const oauth = [
           redirectUrl: appendQuery(b.redirect_uri, {
             error: "access_denied",
             error_description: "用户拒绝了授权",
+            iss: origin,
             ...(b.state ? { state: b.state } : {}),
           }),
         };
@@ -431,6 +432,7 @@ export const oauth = [
       return {
         redirectUrl: appendQuery(b.redirect_uri, {
           code,
+          iss: origin,
           ...(b.state ? { state: b.state } : {}),
         }),
       };

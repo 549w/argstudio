@@ -60,6 +60,38 @@ async function gradingAccess(db: Db, user: string, item: string) {
   );
   return c;
 }
+export async function currentLessonAnswer(db: Db, user: string, item: string) {
+  const c = await itemAccess(db, item, user, "teacher");
+  await requireIndependentSubmission(db, c, user);
+  const l = await lesson(db, c);
+  return { answerRef: l.answer_ref, answer: l.answer };
+}
+
+export async function replaceLessonAnswer(
+  db: Db,
+  user: string,
+  item: string,
+  expected: string,
+  source: Parameters<typeof resolve>[2],
+) {
+  const c = await itemAccess(db, item, user, "teacher"),
+    l = await lesson(db, c);
+  await requireIndependentSubmission(db, c, user);
+  current(l.answer_ref === expected);
+  const d = await resolve(db, user, source);
+  valid(
+    isDeepStrictEqual(d.source, c.question.source) &&
+      isDeepStrictEqual(d.notation, c.question.notation),
+  );
+  valid(d.annotations.length > 0, "answer.annotations");
+  const answerRef = uid();
+  await db.query(
+    "update lessons set answer=$1,released=false,answer_ref=$3 where item=$2",
+    [d, c.id, answerRef],
+  );
+  return { version: d.versionId, answerRef };
+}
+
 export async function gradeSubmission(
   db: Db,
   user: string,
@@ -320,38 +352,15 @@ export const teaching = [
       ).rows;
     },
   ),
-  get(
-    "/items/:item/answer",
-    "currentAnswer",
-    async ({ db, user, params: p }) => {
-      const c = await itemAccess(db, p.item!, user, "teacher");
-      await requireIndependentSubmission(db, c, user);
-      const l = await lesson(db, c);
-      return { answerRef: l.answer_ref, answer: l.answer };
-    },
+  get("/items/:item/answer", "currentAnswer", ({ db, user, params: p }) =>
+    currentLessonAnswer(db, user, p.item!),
   ),
   post(
     "/items/:item/answer",
     "replaceAnswer",
     z.strictObject({ expected: id, answer: from }),
-    async ({ db, user, params: p }, b) => {
-      const c = await itemAccess(db, p.item!, user, "teacher"),
-        l = await lesson(db, c);
-      await requireIndependentSubmission(db, c, user);
-      current(l.answer_ref === b.expected);
-      const d = await resolve(db, user, b.answer);
-      valid(
-        isDeepStrictEqual(d.source, c.question.source) &&
-          isDeepStrictEqual(d.notation, c.question.notation),
-      );
-      valid(d.annotations.length > 0, "answer.annotations");
-      const answerRef = uid();
-      await db.query(
-        "update lessons set answer=$1,released=false,answer_ref=$3 where item=$2",
-        [d, c.id, answerRef],
-      );
-      return { version: d.versionId, answerRef };
-    },
+    ({ db, user, params: p }, b) =>
+      replaceLessonAnswer(db, user, p.item!, b.expected, b.answer),
   ),
   get(
     "/assignments/:id/policy",

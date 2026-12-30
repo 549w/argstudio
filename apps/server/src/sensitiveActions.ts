@@ -4,6 +4,7 @@ import {
   type Doc,
   Failure,
   canonical,
+  current,
   digest,
   requireThat,
   uid,
@@ -14,11 +15,18 @@ import { missingScopes, requireGrant, SENSITIVE_SCOPES } from "./oauth.ts";
 import { checkNotation, library, revision } from "./documents.ts";
 import { itemAccess } from "./access.ts";
 import { distribute, taskOwner } from "./invitations.ts";
-import { publishTask } from "./tasks.ts";
+import {
+  ensureRemovableParticipant,
+  publishTask,
+  removeParticipant,
+  resolve,
+} from "./tasks.ts";
 import {
   configurePolicy,
+  currentLessonAnswer,
   gradeSubmission,
   releaseLessonFeedback,
+  replaceLessonAnswer,
 } from "./teaching.ts";
 import { decideCase, decisionInput, prepareDecision } from "./review.ts";
 import { publishable } from "./validation.ts";
@@ -289,6 +297,102 @@ const targetedExecutor: Executor<Payload> = async (db, actor, payload) => {
   );
   return { taskId: created.id, items: created.items, invitations };
 };
+
+const lessonAnswerBuilder: Builder<Payload> = async (db, actor, payload) => {
+  const item = payload.item as string;
+  const itemRow = (
+    await db.query<{ id: string; task: string; question: Doc }>(
+      "select id,task,question from cases where id=$1",
+      [item],
+    )
+  ).rows[0];
+  requireThat(itemRow, 404, "NOT_FOUND");
+  const currentAnswer = await currentLessonAnswer(db, actor, item);
+  current(currentAnswer.answerRef === payload.expectedAnswerRef);
+  const source = payload.answer as { library: string; version: string };
+  const next = await resolve(db, actor, source);
+  valid(next.annotations.length > 0, "answer.annotations");
+  const contentDigest = digest(
+    JSON.stringify(
+      canonical({
+        action: "replace_lesson_answer",
+        item,
+        expected: payload.expectedAnswerRef,
+        library: source.library,
+        version: source.version,
+        title: docTitle(next),
+      }),
+    ),
+  );
+  return {
+    action: "replace_lesson_answer",
+    target: item,
+    contentDigest,
+    summary: {
+      heading: "更换教学参考答案",
+      lines: [
+        `练习：${docTitle(itemRow.question)}`,
+        `新的参考答案：${docTitle(next)}`,
+        "更换后该练习的手动反馈发布状态会重置为未发布。",
+        "已有评价不会自动重批，需要时请另行重新批改。",
+        "需由有权教师在 ARG 中确认后才会生效。",
+      ],
+    },
+  };
+};
+
+const lessonAnswerExecutor: Executor<Payload> = async (db, actor, payload) =>
+  replaceLessonAnswer(
+    db,
+    actor,
+    payload.item as string,
+    payload.expectedAnswerRef as string,
+    payload.answer as { library: string; version: string },
+  ) as Promise<Record<string, unknown>>;
+
+const participantBuilder: Builder<Payload> = async (db, actor, payload) => {
+  const task = (await taskOwner(db, payload.task as string, actor)) as {
+    id: string;
+    title: string;
+    owner_id: string;
+  };
+  const member = payload.actor as string;
+  await ensureRemovableParticipant(db, task, actor, member);
+  const display =
+    (
+      await db.query<{ display: string }>(
+        "select display from people where id=$1",
+        [member],
+      )
+    ).rows[0]?.display ?? "成员";
+  const contentDigest = digest(
+    JSON.stringify(
+      canonical({ action: "remove_participant", task: task.id, actor: member }),
+    ),
+  );
+  return {
+    action: "remove_participant",
+    target: task.id,
+    contentDigest,
+    summary: {
+      heading: "从任务中移除成员",
+      lines: [
+        `任务：${task.title}`,
+        `成员：${display}`,
+        "移除后该成员失去任务访问、未接受邀请与未完成分派；历史提交、裁定与版本保留。",
+        "需由有权管理者在 ARG 中确认后才会执行。",
+      ],
+    },
+  };
+};
+
+const participantExecutor: Executor<Payload> = async (db, actor, payload) =>
+  removeParticipant(
+    db,
+    actor,
+    payload.task as string,
+    payload.actor as string,
+  ) as Promise<Record<string, unknown>>;
 
 const inviteBuilder: Builder<Payload> = async (db, actor, payload) => {
   const task = (await taskOwner(db, payload.task as string, actor)) as {
@@ -789,6 +893,23 @@ const actions: Record<string, ActionDefinition> = {
     }),
     builder: gradeBuilder,
     executor: gradeExecutor,
+  },
+  replace_lesson_answer: {
+    normalize: (input) => ({
+      item: input.item as string,
+      expectedAnswerRef: (input.expectedAnswerRef ?? input.expected) as string,
+      answer: input.answer as { library: string; version: string },
+    }),
+    builder: lessonAnswerBuilder,
+    executor: lessonAnswerExecutor,
+  },
+  remove_participant: {
+    normalize: (input) => ({
+      task: input.task as string,
+      actor: input.actor as string,
+    }),
+    builder: participantBuilder,
+    executor: participantExecutor,
   },
   decide_case: {
     normalize: (input) => {

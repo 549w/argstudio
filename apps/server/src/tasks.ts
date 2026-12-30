@@ -144,6 +144,63 @@ async function addItem(
   return item;
 }
 
+export async function ensureRemovableParticipant(
+  db: Db,
+  task: { id: string; owner_id: string },
+  user: string,
+  actor: string,
+) {
+  requireThat(actor !== task.owner_id);
+  const targetManager = (
+    await db.query("select 1 from task_managers where task=$1 and actor=$2", [
+      task.id,
+      actor,
+    ])
+  ).rowCount;
+  if (targetManager) requireThat(task.owner_id === user);
+}
+
+export async function removeParticipant(
+  db: Db,
+  user: string,
+  task: string,
+  actor: string,
+) {
+  const t = await taskOwner(db, task, user);
+  await ensureRemovableParticipant(db, t, user, actor);
+  await db.query("delete from task_managers where task=$1 and actor=$2", [
+    task,
+    actor,
+  ]);
+  await db.query("delete from task_reviewers where task=$1 and actor=$2", [
+    task,
+    actor,
+  ]);
+  // Lock invitations before cases, in the same order as acceptance.
+  await db.query(
+    "select id from invitations where task=$1 order by id for update",
+    [task],
+  );
+  await db.query("select id from cases where task=$1 order by id for update", [
+    task,
+  ]);
+  await db.query(
+    "update invitations set revoked=true where task=$1 and actor=$2",
+    [task, actor],
+  );
+  await db.query(
+    "insert into acceptances(invitation,actor,revoked) select id,$2,true from invitations where task=$1 and (actor is null or actor=$2) on conflict(invitation,actor) do update set revoked=true",
+    [task, actor],
+  );
+  await db.query(
+    "update assignments set active=false where actor=$2 and item in(select id from cases where task=$1)",
+    [task, actor],
+  );
+  await syncReviewReady(db, task);
+  await syncDueNotices(db, task);
+  return { ok: true };
+}
+
 const publishInput = z.strictObject({
   title,
 
@@ -635,49 +692,8 @@ export const tasks = [
     "/tasks/:task/participants/:actor/revoke",
     "removeParticipant",
     z.strictObject({}),
-    async ({ db, user, params: p }) => {
-      const t = await taskOwner(db, p.task!, user);
-      requireThat(p.actor !== t.owner_id);
-      const targetManager = (
-        await db.query(
-          "select 1 from task_managers where task=$1 and actor=$2",
-          [p.task, p.actor],
-        )
-      ).rowCount;
-      if (targetManager) requireThat(t.owner_id === user);
-      await db.query("delete from task_managers where task=$1 and actor=$2", [
-        p.task,
-        p.actor,
-      ]);
-      await db.query("delete from task_reviewers where task=$1 and actor=$2", [
-        p.task,
-        p.actor,
-      ]);
-      // Lock invitations before cases, in the same order as acceptance.
-      await db.query(
-        "select id from invitations where task=$1 order by id for update",
-        [p.task],
-      );
-      await db.query(
-        "select id from cases where task=$1 order by id for update",
-        [p.task],
-      );
-      await db.query(
-        "update invitations set revoked=true where task=$1 and actor=$2",
-        [p.task, p.actor],
-      );
-      await db.query(
-        "insert into acceptances(invitation,actor,revoked) select id,$2,true from invitations where task=$1 and (actor is null or actor=$2) on conflict(invitation,actor) do update set revoked=true",
-        [p.task, p.actor],
-      );
-      await db.query(
-        "update assignments set active=false where actor=$2 and item in(select id from cases where task=$1)",
-        [p.task, p.actor],
-      );
-      await syncReviewReady(db, p.task!);
-      await syncDueNotices(db, p.task!);
-      return { ok: true };
-    },
+    async ({ db, user, params: p }) =>
+      removeParticipant(db, user, p.task!, p.actor!),
   ),
   post(
     "/items/:item/revoke",

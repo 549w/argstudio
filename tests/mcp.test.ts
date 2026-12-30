@@ -1044,6 +1044,179 @@ pg(
     expect(batch.body).toHaveLength(1);
     const emptyBatch = await rpc(server.url, active.access, []);
     expect(emptyBatch.status).toBe(400);
+
+    // 2026-07-28 stateless MCP: mandatory discover, request metadata,
+    // header validation, cache hints and resultType.
+    const modernVersion = "2026-07-28";
+    const modernMeta = {
+      "io.modelcontextprotocol/protocolVersion": modernVersion,
+      "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    const modern = async (
+      method: string,
+      id: number,
+      params: Record<string, unknown> = {},
+      headers: Record<string, string> = {},
+    ) =>
+      rpc(
+        server.url,
+        active.access,
+        {
+          jsonrpc: "2.0",
+          id,
+          method,
+          params: {
+            ...params,
+            _meta: {
+              ...modernMeta,
+              ...((params._meta as Record<string, unknown>) ?? {}),
+            },
+          },
+        },
+        {
+          "MCP-Protocol-Version": modernVersion,
+          "Mcp-Method": method,
+          ...headers,
+        },
+      );
+    const discover = await modern("server/discover", 10);
+    expect(discover.status).toBe(200);
+    expect(discover.body.result).toMatchObject({
+      resultType: "complete",
+      supportedVersions: expect.arrayContaining([modernVersion, "2025-11-25"]),
+      capabilities: { tools: { listChanged: false } },
+      ttlMs: 300000,
+      cacheScope: "public",
+      _meta: {
+        "io.modelcontextprotocol/serverInfo": { name: "arg-studio" },
+      },
+    });
+    const modernTools = await modern("tools/list", 11);
+    expect(modernTools.status).toBe(200);
+    expect(modernTools.body.result.resultType).toBe("complete");
+    expect(modernTools.body.result.ttlMs).toBe(60000);
+    expect(modernTools.body.result.cacheScope).toBe("private");
+    expect(modernTools.body.result.tools.length).toBeGreaterThanOrEqual(50);
+    const encodedName =
+      "=?base64?" + Buffer.from("get_account").toString("base64") + "?=";
+    const modernCall = await modern(
+      "tools/call",
+      12,
+      { name: "get_account", arguments: {} },
+      { "Mcp-Name": encodedName },
+    );
+    expect(modernCall.status).toBe(200);
+    expect(modernCall.body.result.resultType).toBe("complete");
+    expect(modernCall.body.result.isError).toBe(false);
+    expect(modernCall.body.result.structuredContent).toMatchObject({
+      displayName: "teacher",
+      scopes: expect.arrayContaining(["arg:read", "arg:write"]),
+    });
+    const missingMethod = await rpc(
+      server.url,
+      active.access,
+      {
+        jsonrpc: "2.0",
+        id: 13,
+        method: "tools/list",
+        params: { _meta: modernMeta },
+      },
+      { "MCP-Protocol-Version": modernVersion, "Mcp-Method": "tools/call" },
+    );
+    expect(missingMethod.status).toBe(400);
+    expect(missingMethod.body.error.code).toBe(-32020);
+    const wrongName = await modern(
+      "tools/call",
+      14,
+      { name: "get_account", arguments: {} },
+      { "Mcp-Name": "list_documents" },
+    );
+    expect(wrongName.status).toBe(400);
+    expect(wrongName.body.error.code).toBe(-32020);
+    const versionMismatch = await rpc(
+      server.url,
+      active.access,
+      {
+        jsonrpc: "2.0",
+        id: 15,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2025-11-25",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      },
+      { "MCP-Protocol-Version": modernVersion, "Mcp-Method": "tools/list" },
+    );
+    expect(versionMismatch.status).toBe(400);
+    expect(versionMismatch.body.error.code).toBe(-32020);
+    const missingCapabilities = await rpc(
+      server.url,
+      active.access,
+      {
+        jsonrpc: "2.0",
+        id: 16,
+        method: "tools/list",
+        params: {
+          _meta: { "io.modelcontextprotocol/protocolVersion": modernVersion },
+        },
+      },
+      { "MCP-Protocol-Version": modernVersion, "Mcp-Method": "tools/list" },
+    );
+    expect(missingCapabilities.status).toBe(400);
+    expect(missingCapabilities.body.error.code).toBe(-32602);
+    const modernUnknown = await modern("prompts/list", 17);
+    expect(modernUnknown.status).toBe(404);
+    expect(modernUnknown.body.error.code).toBe(-32601);
+    const modernInitialize = await modern("initialize", 18);
+    expect(modernInitialize.status).toBe(404);
+    expect(modernInitialize.body.error.code).toBe(-32601);
+    const modernBatch = await rpc(
+      server.url,
+      active.access,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 19,
+          method: "tools/list",
+          params: { _meta: modernMeta },
+        },
+      ],
+      { "MCP-Protocol-Version": modernVersion, "Mcp-Method": "tools/list" },
+    );
+    expect(modernBatch.status).toBe(400);
+    expect(modernBatch.body.error.code).toBe(-32600);
+    const unsupportedVersion = await rpc(
+      server.url,
+      active.access,
+      { jsonrpc: "2.0", id: 20, method: "tools/list" },
+      { "MCP-Protocol-Version": "2099-01-01" },
+    );
+    expect(unsupportedVersion.status).toBe(400);
+    expect(unsupportedVersion.body.error).toMatchObject({
+      code: -32022,
+      data: {
+        supported: expect.arrayContaining([modernVersion, "2025-11-25"]),
+        requested: "2099-01-01",
+      },
+    });
+    const modernLegacyVersion = await rpc(
+      server.url,
+      active.access,
+      {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1" },
+        },
+      },
+      { "MCP-Protocol-Version": "2025-11-25" },
+    );
+    expect(modernLegacyVersion.body.result.protocolVersion).toBe("2025-11-25");
     const rateClient = await registerClient(
       server.url,
       "http://127.0.0.1:9997/cb4",
@@ -1157,6 +1330,12 @@ pg(
         "get_task_progress",
         "list_learning",
         "get_grade_history",
+        "allocate_documents",
+        "remove_participant",
+        "get_lesson_answer",
+        "replace_lesson_answer",
+        "allocate_documents",
+        "remove_participant",
         "export_document",
         "download_export",
         "list_history_members",
@@ -2805,7 +2984,7 @@ pg(
 
     // Another independently authorized app is unaffected.
     const bTools = await listedTools(server.url, appB.access);
-    expect(bTools).toHaveLength(50);
+    expect(bTools).toHaveLength(54);
     expect(bTools).toContain("create_document");
     const bCreated = await callTool(
       server.url,
@@ -2854,7 +3033,7 @@ pg(
         })
       ).status,
     ).toBe(400);
-    expect(await listedTools(server.url, appB.access)).toHaveLength(50);
+    expect(await listedTools(server.url, appB.access)).toHaveLength(54);
   },
   90000,
 );
@@ -4110,6 +4289,35 @@ pg(
     const reviewerAssignment = acceptedReviewer.assignments[0].id as string;
     expect(otherAssignment).not.toBe(demoAssignment);
 
+    // Scenario 2 continuation: manager allocates the newly added document to
+    // accepted annotators with preview and without duplicating work.
+    const allocatePreview = await run(teacherApp.access, "allocate_documents", {
+      task: taskId,
+      items: [added.id],
+      actors: ["other", "demo-student"],
+      mode: "all",
+      preview: true,
+    });
+    expect(allocatePreview.preview).toBe(true);
+    expect(allocatePreview.planned).toHaveLength(2);
+    expect(allocatePreview.created).toEqual([]);
+    const allocated = await run(teacherApp.access, "allocate_documents", {
+      task: taskId,
+      items: [added.id],
+      actors: ["other", "demo-student"],
+      mode: "all",
+      preview: false,
+    });
+    expect(allocated.created).toHaveLength(2);
+    const allocatedAgain = await run(teacherApp.access, "allocate_documents", {
+      task: taskId,
+      items: [added.id],
+      actors: ["other", "demo-student"],
+      mode: "all",
+      preview: false,
+    });
+    expect(allocatedAgain.created).toEqual([]);
+
     // Scenario 3: independent cutting, comparison, review comment and
     // unified cut through human ARG confirmation.
     const otherDoc = await run(otherApp.access, "get_document", {
@@ -4481,6 +4689,330 @@ pg(
     expect(deniedSource.body.isError).toBe(true);
     expect(otherAnnotated.submission).not.toBe(demoAnnotated.submission);
     expect(cutApproved.result.versionId).not.toBe(finalApproved.id);
+  },
+  90000,
+);
+
+pg(
+  "MCP end-to-end teaching workflow covers exercise publication, submission, grading, feedback release, learning replay and follow-up practice",
+  async () => {
+    const server = await setup();
+    onTestFinished(server.close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    await prepareWechatAccounts(server.pool, {}, server.url);
+    const client = await registerClient(
+      server.url,
+      "http://127.0.0.1:9973/cb-teaching",
+      "教学全流程应用",
+    );
+    const teacherApp = await authorize(server.url, client, "mp-teacher");
+    const otherApp = await authorize(server.url, client, "mp-other");
+    const demoApp = await authorize(server.url, client, "mp-demo-student");
+    const unrelatedApp = await authorize(server.url, client, "mp-unrelated");
+    const run = async (access: string, name: string, args: unknown = {}) => {
+      const result = await callTool(server.url, access, name, args);
+      return result.body.structuredContent as Record<string, any>;
+    };
+    const approve = async (actor: string, confirmationId: string) => {
+      const result = await sessionCall(
+        server.url,
+        "/me/confirmations/" + confirmationId,
+        { token: "mp-" + actor, body: { decision: "approve" } },
+      );
+      expect(result.status).toBe("applied");
+      return result.result as Record<string, any>;
+    };
+
+    // A reference answer with one annotated proposition.
+    const reference = await run(teacherApp.access, "create_document", {
+      operationId: "teach-ref-doc",
+      title: "教学参考文书",
+      text: "甲向乙支付货款。乙方应当履行义务。",
+    });
+    const refPreview = await run(teacherApp.access, "preview_document_edits", {
+      library: reference.documentId,
+      operations: [
+        { op: "add_annotation", id: "ref-1", span: [0, 8], label: "GM-L" },
+      ],
+    });
+    const refApplied = await run(teacherApp.access, "apply_document_edits", {
+      previewId: refPreview.previewId,
+      operationId: "teach-ref-edit",
+    });
+
+    // Scenario 5: publish teaching exercise, student submits, teacher grades
+    // and releases feedback, student reads only the published feedback.
+    const taskRequest = await run(teacherApp.access, "create_task", {
+      operationId: "teach-task-1",
+      title: "MCP 教学练习",
+      type: "teaching",
+      feedback: "manual",
+      record: true,
+      materials: [
+        { library: reference.documentId, version: refApplied.resultVersion },
+      ],
+    });
+    expect(taskRequest.status).toBe("confirmation_required");
+    const task = await approve("teacher", taskRequest.confirmationId);
+    const taskId = task.id as string;
+    const item = task.items[0] as string;
+    const inviteRequest = await run(teacherApp.access, "invite_participants", {
+      operationId: "teach-invite-1",
+      task: taskId,
+      items: [item],
+      targets: [
+        { actor: "other", duty: "annotator" },
+        { actor: "demo-student", duty: "annotator" },
+      ],
+    });
+    expect(inviteRequest.status).toBe("confirmation_required");
+    const inviteResult = await approve("teacher", inviteRequest.confirmationId);
+    const invitations = inviteResult.invitations as Array<{
+      id: string;
+      actor: string;
+    }>;
+    const acceptedOther = await run(otherApp.access, "respond_invitation", {
+      invitation: invitations.find((row) => row.actor === "other")!.id,
+      decision: "accept",
+    });
+    const acceptedDemo = await run(demoApp.access, "respond_invitation", {
+      invitation: invitations.find((row) => row.actor === "demo-student")!.id,
+      decision: "accept",
+    });
+    expect(acceptedDemo.assignments).toHaveLength(1);
+    const assignment = acceptedOther.assignments[0].id as string;
+    const opened = await run(otherApp.access, "get_document", { assignment });
+    const preview = await run(otherApp.access, "preview_document_edits", {
+      assignment,
+      baseVersion: opened.document.versionId,
+      operations: [
+        { op: "add_annotation", id: "stud-1", span: [0, 8], label: "GM-L" },
+      ],
+    });
+    const applied = await run(otherApp.access, "apply_document_edits", {
+      previewId: preview.previewId,
+      operationId: "teach-student-edit",
+    });
+    const submitted = await run(otherApp.access, "submit_assignment", {
+      assignment,
+      versionId: applied.resultVersion,
+      operationId: "teach-student-submit",
+    });
+    expect(submitted.id).toBeTruthy();
+
+    const learning = await run(teacherApp.access, "list_learning", {
+      task: taskId,
+    });
+    const itemLearning = learning.items.find(
+      (row: { item: string }) => row.item === item,
+    );
+    const otherLearningRow = itemLearning.students.find(
+      (row: { actor: string }) => row.actor === "other",
+    );
+    expect(otherLearningRow.submission).toBeTruthy();
+    const demoLearningRow = itemLearning.students.find(
+      (row: { actor: string }) => row.actor === "demo-student",
+    );
+    expect(demoLearningRow.submission ?? null).toBeNull();
+    const filtered = await run(teacherApp.access, "list_learning", {
+      task: taskId,
+      actor: "other",
+    });
+    expect(filtered.items[0].students).toHaveLength(1);
+
+    // Manual feedback is unpublished before release.
+    const earlyFeedback = await callTool(
+      server.url,
+      otherApp.access,
+      "get_lesson_feedback",
+      { assignment, submission: submitted.id },
+    );
+    expect(earlyFeedback.body.isError).toBe(true);
+    const deniedGrade = await callTool(
+      server.url,
+      otherApp.access,
+      "grade_submission",
+      {
+        operationId: "teach-grade-denied",
+        item,
+        submission: submitted.id,
+        review: "越权批改",
+      },
+    );
+    expect(deniedGrade.body.isError).toBe(true);
+    const gradeRequest = await run(teacherApp.access, "grade_submission", {
+      operationId: "teach-grade-1",
+      item,
+      submission: submitted.id,
+      review: "教师人工复核：请补全关系说明。",
+    });
+    expect(gradeRequest.status).toBe("confirmation_required");
+    const graded = await approve("teacher", gradeRequest.confirmationId);
+    expect(graded.report.review).toBe("教师人工复核：请补全关系说明。");
+    const history = await run(teacherApp.access, "get_grade_history", {
+      item,
+      submission: submitted.id,
+    });
+    expect(history.grades).toHaveLength(2);
+    const releaseRequest = await run(teacherApp.access, "release_feedback", {
+      operationId: "teach-release-1",
+      item,
+    });
+    expect(releaseRequest.status).toBe("confirmation_required");
+    await approve("teacher", releaseRequest.confirmationId);
+    const feedback = await run(otherApp.access, "get_lesson_feedback", {
+      assignment,
+      submission: submitted.id,
+    });
+    expect(feedback).toMatchObject({
+      report: { method: "rules", review: "教师人工复核：请补全关系说明。" },
+    });
+    const deniedFeedback = await callTool(
+      server.url,
+      unrelatedApp.access,
+      "get_lesson_feedback",
+      { assignment, submission: submitted.id },
+    );
+    expect(deniedFeedback.body.isError).toBe(true);
+
+    // Scenario 6: learning history, replay data and follow-up practice.
+    const replay = await run(teacherApp.access, "get_replay", {
+      item,
+      copy: assignment,
+    });
+    expect(Array.isArray(replay.events)).toBe(true);
+    expect(Array.isArray(replay.versions)).toBe(true);
+    const deniedReplay = await callTool(
+      server.url,
+      otherApp.access,
+      "get_replay",
+      { item, copy: assignment },
+    );
+    expect(deniedReplay.body.isError).toBe(true);
+    const exerciseRequest = await run(
+      teacherApp.access,
+      "create_targeted_exercise",
+      {
+        operationId: "teach-followup-1",
+        title: "后续针对性练习",
+        material: {
+          library: reference.documentId,
+          version: refApplied.resultVersion,
+        },
+        learners: ["other"],
+        feedback: "manual",
+        record: true,
+      },
+    );
+    expect(exerciseRequest.status).toBe("confirmation_required");
+    const exercise = await approve("teacher", exerciseRequest.confirmationId);
+    expect(exercise.taskId).toBeTruthy();
+    const pendingExercise = await run(
+      otherApp.access,
+      "list_pending_invitations",
+    );
+    const followUp = pendingExercise.invitations.find(
+      (row: { task: string }) => row.task === exercise.taskId,
+    );
+    expect(followUp).toBeTruthy();
+    const followAccepted = await run(otherApp.access, "respond_invitation", {
+      invitation: followUp.id,
+      decision: "accept",
+    });
+    expect(followAccepted.assignments).toHaveLength(1);
+    expect(followAccepted.assignments[0].id).not.toBe(assignment);
+    const followDoc = await run(otherApp.access, "get_document", {
+      assignment: followAccepted.assignments[0].id,
+    });
+    expect(followDoc.document.annotations).toEqual([]);
+    // Configure lesson feedback through confirmation without regrading.
+    const configure = await run(teacherApp.access, "configure_lesson", {
+      operationId: "teach-config-1",
+      item,
+      feedback: "live",
+      record: true,
+    });
+    expect(configure.status).toBe("confirmation_required");
+    await approve("teacher", configure.confirmationId);
+    const liveFeedback = await run(otherApp.access, "get_lesson_feedback", {
+      assignment,
+      submission: submitted.id,
+    });
+    expect(liveFeedback.report.method).toBe("rules");
+    const backToManual = await run(teacherApp.access, "configure_lesson", {
+      operationId: "teach-config-2",
+      item,
+      feedback: "manual",
+      record: true,
+    });
+    expect(backToManual.status).toBe("confirmation_required");
+    await approve("teacher", backToManual.confirmationId);
+    // Replace the reference answer with another annotated version through
+    // human confirmation; manual feedback release resets without auto-regrade.
+    const currentAnswer = await run(teacherApp.access, "get_lesson_answer", {
+      item,
+    });
+    expect(currentAnswer.answerRef).toBeTruthy();
+    expect(currentAnswer.answer.annotations).toHaveLength(1);
+    const altPreview = await run(teacherApp.access, "preview_document_edits", {
+      library: reference.documentId,
+      operations: [
+        { op: "add_annotation", id: "ref-2", span: [8, 17], label: "GM-L" },
+      ],
+    });
+    const altApplied = await run(teacherApp.access, "apply_document_edits", {
+      previewId: altPreview.previewId,
+      operationId: "teach-alt-ref-edit",
+    });
+    const replaceRequest = await run(
+      teacherApp.access,
+      "replace_lesson_answer",
+      {
+        operationId: "teach-replace-answer-1",
+        item,
+        expectedAnswerRef: currentAnswer.answerRef,
+        answer: {
+          library: reference.documentId,
+          version: altApplied.resultVersion,
+        },
+      },
+    );
+    expect(replaceRequest.status).toBe("confirmation_required");
+    expect(replaceRequest.summary.lines.join("\n")).toContain("未发布");
+    await approve("teacher", replaceRequest.confirmationId);
+    const replacedAnswer = await run(teacherApp.access, "get_lesson_answer", {
+      item,
+    });
+    expect(replacedAnswer.answerRef).not.toBe(currentAnswer.answerRef);
+    expect(replacedAnswer.answer.annotations).toHaveLength(2);
+    expect(
+      await sessionCall(server.url, "/items/" + item + "/policy"),
+    ).toMatchObject({ released: false });
+    const hiddenAfterReplace = await callTool(
+      server.url,
+      otherApp.access,
+      "get_lesson_feedback",
+      { assignment, submission: submitted.id },
+    );
+    expect(hiddenAfterReplace.body.isError).toBe(true);
+    const removeRequest = await run(teacherApp.access, "remove_participant", {
+      operationId: "teach-remove-1",
+      task: taskId,
+      actor: "demo-student",
+    });
+    expect(removeRequest.status).toBe("confirmation_required");
+    expect(removeRequest.summary.lines.join("\n")).toContain("历史提交");
+    await approve("teacher", removeRequest.confirmationId);
+    const participantsAfterRemoval = await sessionCall(
+      server.url,
+      "/tasks/" + taskId + "/participants",
+    );
+    expect(
+      participantsAfterRemoval.some(
+        (row: { actor: string }) => row.actor === "demo-student",
+      ),
+    ).toBe(false);
   },
   90000,
 );

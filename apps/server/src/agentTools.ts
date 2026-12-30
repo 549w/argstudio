@@ -521,6 +521,26 @@ const toolsInput = {
     actor: id,
     enabled: z.boolean(),
   }),
+  allocate_documents: z.strictObject({
+    task: id,
+    items: z.array(id).min(1).max(2000),
+    actors: z.array(id).min(1).max(100),
+    mode: z.enum(["all", "balanced"]).default("all"),
+    perItem: z.int().min(1).max(50).optional(),
+    preview: z.boolean().default(false),
+  }),
+  remove_participant: z.strictObject({
+    operationId: id,
+    task: id,
+    actor: id,
+  }),
+  get_lesson_answer: z.strictObject({ item: id }),
+  replace_lesson_answer: z.strictObject({
+    operationId: id,
+    item: id,
+    expectedAnswerRef: id,
+    answer: z.strictObject({ library: id, version: versionId }),
+  }),
   record_case_review: z.strictObject({
     assignment: id,
     category: z.enum(["cut", "label", "relation", "graph", "expert"]),
@@ -952,6 +972,40 @@ export const toolSpecs: ToolSpec[] = [
     description:
       "Creator only: grant or revoke task manager status. Creator cannot be removed.",
     schema: toolsInput.set_task_manager,
+    dangerous: true,
+  },
+  {
+    name: "allocate_documents",
+    scopes: readWrite,
+    title: "Allocate task documents",
+    description:
+      "Task manager only: allocate selected task documents to accepted annotators in all or balanced mode, with optional preview and the same permissions, locks, idempotency and closed/finalized skips as the web workbench.",
+    schema: toolsInput.allocate_documents,
+  },
+  {
+    name: "remove_participant",
+    scopes: readWrite,
+    title: "Remove task participant",
+    description:
+      "Task manager (creator for managers): prepare removal of one participant from a task. Requires explicit confirmation in ARG; history submissions, decisions and versions are preserved.",
+    schema: toolsInput.remove_participant,
+    dangerous: true,
+  },
+  {
+    name: "get_lesson_answer",
+    scopes: ["arg:read"],
+    title: "Read lesson reference answer",
+    description:
+      "Teacher only: read the current reference answer document and its answerRef for one teaching exercise before replacing it.",
+    schema: toolsInput.get_lesson_answer,
+  },
+  {
+    name: "replace_lesson_answer",
+    scopes: readWrite,
+    title: "Replace lesson reference answer",
+    description:
+      "Teacher only: prepare replacing a teaching exercise reference answer with another annotated library version. Requires explicit confirmation in ARG; resets manual feedback release and does not auto-regrade.",
+    schema: toolsInput.replace_lesson_answer,
     dangerous: true,
   },
   {
@@ -2094,6 +2148,98 @@ const handlers: Record<
         ...(input.deadline !== undefined ? { deadline: input.deadline } : {}),
       },
     )) as Record<string, unknown>;
+  },
+  async get_lesson_answer(base, input: { item: string }) {
+    await transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+    });
+    return (await runDomain(
+      base,
+      "currentAnswer",
+      { item: input.item },
+      {},
+    )) as Record<string, unknown>;
+  },
+  async replace_lesson_answer(
+    base,
+    input: {
+      operationId: string;
+      item: string;
+      expectedAnswerRef: string;
+      answer: { library: string; version: string };
+    },
+  ) {
+    return transaction(base.pool, async (db) => {
+      const outcome = await requestSensitiveAction(
+        db,
+        {
+          actor: base.user,
+          client: base.client,
+          grant: base.grant,
+          tokenScope: base.scope,
+        },
+        "replace_lesson_answer",
+        input.operationId,
+        input as unknown as Record<string, unknown>,
+      );
+      if (outcome.status === "applied")
+        return {
+          status: "applied",
+          ...outcome.result,
+          replayed: outcome.replayed,
+        };
+      return outcome as unknown as Record<string, unknown>;
+    });
+  },
+  async allocate_documents(
+    base,
+    input: {
+      task: string;
+      items: string[];
+      actors: string[];
+      mode: "all" | "balanced";
+      perItem?: number;
+      preview: boolean;
+    },
+  ) {
+    return (await writeDomain(
+      base,
+      "allocateBatch",
+      { task: input.task },
+      {
+        mode: input.mode,
+        items: input.items,
+        actors: input.actors,
+        ...(input.perItem !== undefined ? { perItem: input.perItem } : {}),
+        preview: input.preview,
+      },
+    )) as Record<string, unknown>;
+  },
+  async remove_participant(
+    base,
+    input: { operationId: string; task: string; actor: string },
+  ) {
+    return transaction(base.pool, async (db) => {
+      const outcome = await requestSensitiveAction(
+        db,
+        {
+          actor: base.user,
+          client: base.client,
+          grant: base.grant,
+          tokenScope: base.scope,
+        },
+        "remove_participant",
+        input.operationId,
+        input as unknown as Record<string, unknown>,
+      );
+      if (outcome.status === "applied")
+        return {
+          status: "applied",
+          ...outcome.result,
+          replayed: outcome.replayed,
+        };
+      return outcome as unknown as Record<string, unknown>;
+    });
   },
   async set_task_role(
     base,

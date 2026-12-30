@@ -410,9 +410,9 @@ pg(
     });
     await client.connect(transport);
     expect(client.getServerVersion()?.name).toBe("arg-studio");
-    expect(transport.protocolVersion).toBe("2025-06-18");
+    expect(transport.protocolVersion).toBe("2025-11-25");
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(50);
+    expect(listed.tools).toHaveLength(54);
     const toolNames = listed.tools.map((tool) => tool.name);
     expect(toolNames).toEqual(
       expect.arrayContaining([
@@ -728,7 +728,7 @@ pg(
       access_token: "invalid-access-token-for-refresh",
     };
     const toolsAfterRefresh = await client.listTools();
-    expect(toolsAfterRefresh.tools).toHaveLength(50);
+    expect(toolsAfterRefresh.tools).toHaveLength(54);
     const tokenRequestsAfter = requests.filter((row) =>
       row.url.endsWith("/oauth/token"),
     );

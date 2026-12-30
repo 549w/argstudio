@@ -162,6 +162,7 @@ export function createOAuthHttp(
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none"],
           revocation_endpoint_auth_methods_supported: ["none"],
+          authorization_response_iss_parameter_supported: true,
           scopes_supported: [...ALLOWED_SCOPES],
         },
         res,
@@ -232,6 +233,7 @@ async function handleAuthorize(
       302,
       appendQuery(redirectUri, {
         error: "unsupported_response_type",
+        iss: origin,
         ...(state ? { state } : {}),
       }),
     );
@@ -243,6 +245,7 @@ async function handleAuthorize(
       appendQuery(redirectUri, {
         error: "invalid_request",
         error_description: "PKCE S256 必需",
+        iss: origin,
         ...(state ? { state } : {}),
       }),
     );
@@ -255,6 +258,7 @@ async function handleAuthorize(
       appendQuery(redirectUri, {
         error: "invalid_request",
         error_description: "PKCE challenge 无效",
+        iss: origin,
         ...(state ? { state } : {}),
       }),
     );
@@ -272,6 +276,7 @@ async function handleAuthorize(
       302,
       appendQuery(redirectUri, {
         error: checked.error,
+        iss: origin,
         ...(state ? { state } : {}),
       }),
     );
@@ -522,7 +527,15 @@ export function createMcpHttp(
 }
 
 type JsonRpcId = string | number | null;
-const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const MODERN_PROTOCOL_VERSION = "2026-07-28";
+const SUPPORTED_PROTOCOL_VERSIONS = [
+  MODERN_PROTOCOL_VERSION,
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+];
+const SERVER_INFO = { name: "arg-studio", version: "0.23.0" };
 class InsufficientScope extends Error {
   scopes: string[];
   constructor(scopes: string[]) {
@@ -568,7 +581,7 @@ async function handleMcp(
 ) {
   const origin = publicOrigin(req);
   const requestOrigin = header(req, "origin");
-  const allowedOrigins = new Set([origin]);
+  const allowedOrigins = new Set([origin, "arg://workbench"]);
   for (const extra of (process.env.ARG_ALLOWED_ORIGINS ?? "").split(",")) {
     const trimmed = extra.trim().replace(/\/+$/, "");
     if (trimmed) allowedOrigins.add(trimmed);
@@ -580,7 +593,7 @@ async function handleMcp(
     res.setHeader("Vary", "Origin");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "authorization, content-type, mcp-protocol-version, accept",
+      "authorization, content-type, mcp-protocol-version, mcp-method, mcp-name, accept",
     );
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
     res.setHeader("Access-Control-Expose-Headers", "www-authenticate");
@@ -648,9 +661,35 @@ async function handleMcp(
   const protocolHeader = header(req, "mcp-protocol-version");
   if (protocolHeader && !SUPPORTED_PROTOCOL_VERSIONS.includes(protocolHeader)) {
     res.status(400);
-    safeJson(rpcError(null, -32600, "unsupported protocol version"), res);
+    safeJson(
+      rpcError(null, -32022, "Unsupported protocol version", {
+        supported: SUPPORTED_PROTOCOL_VERSIONS,
+        requested: protocolHeader,
+      }),
+      res,
+    );
     return;
   }
+  const modern = protocolHeader === MODERN_PROTOCOL_VERSION;
+  const requestMeta = (params: unknown) => {
+    const meta = (params as { _meta?: unknown } | undefined)?._meta;
+    return meta && typeof meta === "object" && !Array.isArray(meta)
+      ? (meta as Record<string, unknown>)
+      : undefined;
+  };
+  const modernResult = (result: Record<string, unknown>) =>
+    modern
+      ? {
+          ...result,
+          resultType: "complete",
+          _meta: { "io.modelcontextprotocol/serverInfo": SERVER_INFO },
+        }
+      : result;
+  const decodeHeaderName = (value: string) =>
+    value.startsWith("=?base64?") && value.endsWith("?=")
+      ? Buffer.from(value.slice(9, -2), "base64").toString("utf8")
+      : value;
+  let httpStatus: number | undefined;
   const now = Date.now();
   const window = limits.windowMs();
   const bucket = (limits.rate.get(grant.grant_id) ?? []).filter(
@@ -710,82 +749,178 @@ async function handleMcp(
     const isNotification = message.id === undefined;
     const method = message.method;
     if (method.startsWith("notifications/")) return null;
+    if (modern) {
+      const meta = requestMeta(message.params);
+      const bodyVersion = meta?.["io.modelcontextprotocol/protocolVersion"];
+      const methodHeader = header(req, "mcp-method");
+      if (
+        protocolHeader !== MODERN_PROTOCOL_VERSION ||
+        bodyVersion !== MODERN_PROTOCOL_VERSION
+      ) {
+        httpStatus = 400;
+        return rpcError(
+          id,
+          -32020,
+          "Header mismatch: MCP-Protocol-Version must match _meta",
+        );
+      }
+      if (!methodHeader || methodHeader !== method) {
+        httpStatus = 400;
+        return rpcError(
+          id,
+          -32020,
+          "Header mismatch: Mcp-Method must match method",
+        );
+      }
+      const capabilities = meta?.["io.modelcontextprotocol/clientCapabilities"];
+      if (
+        !capabilities ||
+        typeof capabilities !== "object" ||
+        Array.isArray(capabilities)
+      ) {
+        httpStatus = 400;
+        return rpcError(
+          id,
+          -32602,
+          "Invalid params: _meta clientCapabilities is required",
+        );
+      }
+      if (method === "tools/call") {
+        const name = (message.params as { name?: unknown } | undefined)?.name;
+        const nameHeader = header(req, "mcp-name");
+        if (typeof name !== "string") {
+          httpStatus = 400;
+          return rpcError(id, -32602, "invalid params");
+        }
+        if (!nameHeader || decodeHeaderName(nameHeader) !== name) {
+          httpStatus = 400;
+          return rpcError(
+            id,
+            -32020,
+            "Header mismatch: Mcp-Name must match params.name",
+          );
+        }
+      }
+    }
+    if (method === "server/discover") {
+      if (isNotification) return null;
+      if (!modern) return rpcError(id, -32601, "method not found");
+      return rpcResult(
+        id,
+        modernResult({
+          supportedVersions: SUPPORTED_PROTOCOL_VERSIONS,
+          capabilities: { tools: { listChanged: false } },
+          instructions:
+            "ARG Studio exposes authorized legal argument annotation and teaching tools. Writes are previewed and atomic; delete, invite, release, schedule and reviewer finalization require explicit confirmation in ARG.",
+          ttlMs: 300000,
+          cacheScope: "public",
+        }),
+      );
+    }
     if (method === "initialize") {
+      if (modern) {
+        httpStatus = 404;
+        return rpcError(id, -32601, "method not found");
+      }
       const requested = (
         message.params as { protocolVersion?: string } | undefined
       )?.protocolVersion;
+      const legacy = SUPPORTED_PROTOCOL_VERSIONS.filter(
+        (version) => version !== MODERN_PROTOCOL_VERSION,
+      );
+      const fallback =
+        protocolHeader && legacy.includes(protocolHeader)
+          ? protocolHeader
+          : legacy[0];
       const protocolVersion =
-        requested && SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
-          ? requested
-          : SUPPORTED_PROTOCOL_VERSIONS[0];
+        requested && legacy.includes(requested) ? requested : fallback;
       return rpcResult(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "arg-studio", version: "0.15.0" },
+        serverInfo: SERVER_INFO,
         instructions:
           "ARG Studio exposes authorized legal argument annotation tools. Writes are previewed and atomic; delete, invite and feedback release require explicit confirmation in ARG.",
       });
     }
-    if (method === "ping") return isNotification ? null : rpcResult(id, {});
+    if (method === "ping") {
+      if (modern) {
+        httpStatus = 404;
+        return rpcError(id, -32601, "method not found");
+      }
+      return isNotification ? null : rpcResult(id, {});
+    }
     if (method === "tools/list") {
       if (isNotification) return null;
-      return rpcResult(id, { tools: toolDefinitions(grant.scope) });
+      return rpcResult(
+        id,
+        modernResult({
+          tools: toolDefinitions(grant.scope),
+          ...(modern ? { ttlMs: 60000, cacheScope: "private" } : {}),
+        }),
+      );
     }
     if (method === "tools/call") {
       if (isNotification) return null;
       const params = message.params as
         { name?: unknown; arguments?: unknown } | undefined;
-      if (!params || typeof params.name !== "string")
+      if (!params || typeof params.name !== "string") {
+        if (modern) httpStatus = 400;
         return rpcError(id, -32602, "invalid params");
+      }
       const required = toolScopes(params.name);
-      if (!required) return rpcError(id, -32602, "unknown tool");
+      if (!required) {
+        if (modern) httpStatus = 400;
+        return rpcError(id, -32602, "unknown tool");
+      }
       const missing = missingScopes(grant.scope, required);
       if (missing.length) throw new InsufficientScope(missing);
+      const toolResult = (value: Record<string, unknown>, isError: boolean) =>
+        modernResult({
+          content: [{ type: "text", text: JSON.stringify(value) }],
+          structuredContent: value,
+          isError,
+        });
       try {
         const result = await callTool(
           base,
           params.name,
           params.arguments ?? {},
         );
-        return rpcResult(id, {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          structuredContent: result,
-          isError: false,
-        });
+        return rpcResult(id, toolResult(result, false));
       } catch (error) {
         if (error instanceof Failure)
-          return rpcResult(id, {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({
-                  error: { code: error.code, issues: error.issues },
-                }),
-              },
-            ],
-            structuredContent: {
-              error: { code: error.code, issues: error.issues },
-            },
-            isError: true,
-          });
+          return rpcResult(
+            id,
+            toolResult(
+              { error: { code: error.code, issues: error.issues } },
+              true,
+            ),
+          );
         console.error("MCP tool failed", params.name);
-        return rpcResult(id, {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ error: { code: "INTERNAL_ERROR" } }),
-            },
-          ],
-          structuredContent: { error: { code: "INTERNAL_ERROR" } },
-          isError: true,
-        });
+        return rpcResult(
+          id,
+          toolResult({ error: { code: "INTERNAL_ERROR" } }, true),
+        );
       }
     }
     if (isNotification) return null;
+    if (modern) httpStatus = 404;
     return rpcError(id, -32601, "method not found");
   };
   try {
     if (Array.isArray(body)) {
+      if (modern) {
+        res.status(400);
+        safeJson(
+          rpcError(
+            null,
+            -32600,
+            "batch is not supported in this protocol version",
+          ),
+          res,
+        );
+        return;
+      }
       if (!body.length) {
         res.status(400);
         safeJson(rpcError(null, -32600, "empty batch"), res);
@@ -813,6 +948,7 @@ async function handleMcp(
       res.status(202).end();
       return;
     }
+    if (httpStatus) res.status(httpStatus);
     safeJson(response, res);
   } catch (error) {
     if (error instanceof InsufficientScope) {
