@@ -91,6 +91,7 @@ Invoke-RestMethod "$base/operations/submit7" -Headers $headers
 - 文书级审核就绪：任务级提交关闭/截止或该文书当前阶段全部在册标注者已提交时，GET /assignments/{id}/comparison 返回 ready=true；裁定者可据此确认统一切割（至少两份有效提交）或定稿，无需结束整个任务。确认定稿关闭该文书提交。GET /tasks/{task}/progress 返回 metadata、effectiveSubmitted、exported、lesson（教学），Assignment 返回 workflow/finalized/reviewReady 及分配/提交/导出计数。
 - /items/{item}/revoke 撤某人的该篇分派，/tasks/{task}/participants/{actor}/revoke 撤整项参与。旧链接不能恢复已撤权限。/invitations/{id}/revoke 只撤邀请入口。受邀人可调用 POST /invitations/{id}/decline 拒绝待处理邀请（迁移 019）：重复拒绝幂等，不授予任务权限，不影响其他接收人；已接受返回 409，过期/撤销/归档返回 410，非目标账号 403；重新邀请会创建新邀请并正常通知。
 - 名单导入与核对接口（`/rosters`、`GET /tasks/{task}/rosters/{roster}`）已移除；迁移 033 删除 `rosters` 表。历史迁移 007 保留用于追溯。
+- `POST /documents/{copy}/rename` 重命名个人云端文书（仅更新 head 标题元数据）；`GET /items/{item}/submissions/{submission}` 供任务教师只读学生提交，遵守独立提交限制。
 - DD-030 候选 POST /learning/comparison 传 actor 与 tasks，逐任务复核教师权限，任一不符则整次拒绝。participating、submission、hasRecording 区分当前参与、已提交和有回放事件。按文书返回明细，不按姓名合并。
 
 ## 身份与外部服务
@@ -152,6 +153,7 @@ node scripts/client-scenarios.mts --restricted
 - 同源 HTTPS `/mcp` 使用 Streamable HTTP；`GET /.well-known/oauth-protected-resource` 与 `GET /.well-known/oauth-authorization-server` 发布受保护资源与 OAuth 2.1 元数据。`POST /oauth/register` 动态识别客户端（公开客户端 + PKCE S256，回调精确校验，仅允许 HTTPS、回环 HTTP 或非危险私有 scheme）。`GET /oauth/authorize` 展示应用与申请权限，沿用微信扫码电脑登录确认身份，用户在 `POST /oauth/consent` 明确同意或拒绝；`POST /oauth/token` 签发访问令牌（1 小时）与刷新令牌（30 天，轮换并使旧刷新失效）；`POST /oauth/revoke` 或 ARG“我的 → 已连接的应用”撤销后立即拒绝访问与刷新。授权码仅短时有效且一次性使用；令牌不在 URL 或日志中出现。
 - 工具按授权 scope 过滤（`arg:read` / `arg:write`）：读取账号获准的文书与版本、规范、诊断、导出、任务与进度、规则批改与学情；写入提供文书命题/嵌套关系/布局的预览（绑定对象、基础版本与操作标识）、整批原子应用（一次修订、可追溯、工作台历史可见并可一次撤销，冲突不覆盖）及任务创建、课程设置、规则批改、针对性练习。删除文书、发送邀请与发布反馈必须先在 ARG“通知 → 待确认的操作”中确认具体内容；内容变化或确认过期会要求重新确认，工具参数中的确认标志不构成授权。不提供人工定稿工具。
 - 客户端接入：在支持 Streamable HTTP 与 OAuth 2.1 的 MCP 客户端中只填写 `https://<域名>/mcp`；客户端会读取受保护资源元数据并引导浏览器扫码授权，无需安装本地服务、CLI 或配置密钥。协议与安全边界由 `tests/mcp.test.ts` 用真实 HTTP、Nest 与 PostgreSQL 验证；未对所有第三方客户端逐一实测，不声称未经测试的兼容性。
+- 工具覆盖（共 42 个）：账户与规范（get_account、list_notations）、文书（list_documents 支持 query/limit/offset 搜索分页、get_document、list_document_versions、diagnose_document、create_document、copy_document、rename_document、delete_document、export_document、download_export、preview/apply_document_edits、undo_edit_batch、list_edit_batches）、科研任务（list_tasks、get_task_progress、get_task_schedule、create_task、invite_participants、add_task_document、change_task_schedule、set_task_role、set_task_manager、get_comparison、record_case_review、submit_assignment、list_history_members）、教学（list_learning、get_grade_history、get_replay、get_lesson_feedback、configure_lesson、release_feedback、grade_submission、create_targeted_exercise）、通知与邀请（list_notifications、mark_notifications_read、list_pending_invitations、respond_invitation、get_confirmation_status）。敏感发布/邀请/删除/批改/角色调整在工具注解中标记危险提示并复用正式服务端权限判断；创建任务、邀请、删除、发布、批改等仍要求在 ARG 内明确确认。人工定稿（decideCase）保留在 ARG 工作区由有权裁定者本人完成，不提供代理最终裁定工具。
 
 ## 数据归属和恢复
 

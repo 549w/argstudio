@@ -1,6 +1,6 @@
 # ARG 法律论证标注与教学支持系统软件设计说明书
 
-**SDD v0.2.11** · 依据[设计基线 v0.69](design-baseline.md)
+**SDD v0.2.11** · 依据[设计基线 v0.70](design-baseline.md)
 
 ## 目录
 
