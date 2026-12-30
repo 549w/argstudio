@@ -767,7 +767,7 @@ async function main() {
     await waitFor(
       "profile page",
       async () =>
-        (await bodyIncludes(cdp, "个人资料")) &&
+        (await bodyIncludes(cdp, "修改昵称")) &&
         (await bodyIncludes(cdp, "王老师")),
     );
     await capture(cdp, "03-profile");

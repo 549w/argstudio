@@ -502,7 +502,9 @@ async function main() {
     await waitFor("trial mode", () => bodyIncludes(cdp!, "体验模式"));
     assert.ok(await bodyIncludes(cdp, "修改仅保留在当前会话"));
     await capture("01-trial");
-    await cdp.eval(`document.querySelector(".trial-brand").click()`);
+    await cdp.eval(
+      `document.querySelector(".trial-brand .brand-button").click()`,
+    );
     await waitFor("back to landing", () =>
       bodyIncludes(cdp!, "法律论证工作台"),
     );
@@ -1023,17 +1025,48 @@ async function main() {
     await waitFor("tasks page for created task", () =>
       bodyIncludes(cdp!, "我的任务"),
     );
-    await cdp.eval(`(() => {
-      const tab = [...document.querySelectorAll("button")].find(
-        (button) => button.textContent.trim() === "我管理的",
-      );
-      tab?.click();
-    })()`);
+    await waitFor("tasks filter control", () =>
+      cdp!.eval<boolean>('Boolean(document.querySelector(".filter-btn"))'),
+    );
+    await cdp.eval(`document.querySelector(".filter-btn").click()`);
+    await waitFor("tasks filter panel", () =>
+      cdp!.eval<boolean>(
+        'Boolean(document.querySelector(".tasks-filter-panel"))',
+      ),
+    );
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const label = [...document.querySelectorAll(".tasks-filter-panel .filter-radio")].find(
+          (item) => item.textContent.trim() === "我管理的",
+        );
+        const input = label?.querySelector('input[type="radio"]');
+        if (!input) return false;
+        input.click();
+        return true;
+      })()`),
+      "managed scope filter option",
+    );
+    await waitFor("managed scope applied", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('.tasks-filter-chips [aria-label="移除筛选 我管理的"]'))`,
+      ),
+    );
+    await cdp.eval(`document.querySelector(".filter-btn").click()`);
     await waitFor("created task visible", () =>
       bodyIncludes(cdp!, "浏览器新建任务"),
     );
-    await cdp.eval(
-      `document.querySelector('button[aria-label="打开任务 浏览器新建任务"]').click()`,
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const card = document.querySelector('article.arg-task-card[aria-label="浏览器新建任务"]');
+        if (!card) return false;
+        const button = [...card.querySelectorAll("button")].find(
+          (item) => item.textContent.trim() === "管理任务",
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "manage created task",
     );
     await waitFor(
       "task detail phases",
@@ -1044,25 +1077,33 @@ async function main() {
         (await bodyIncludes(cdp!, "成果输出")),
     );
     await capture("09b-task-progress");
-    assert.ok(
-      await cdp.eval<boolean>(`(() => {
-        const all = document.querySelector('input[aria-label="全选筛选结果"]');
-        if (!all) return false;
-        all.click();
-        return true;
-      })()`),
-      "select-all in task document list",
+    const selectedAll = await waitFor(
+      "task document list selectable",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const all = document.querySelector('input[aria-label="全选筛选结果"]');
+          if (!all) return false;
+          all.click();
+          return true;
+        })()`),
+      12000,
     );
+    assert.ok(selectedAll, "select-all in task document list");
     await waitFor("batch bar selected", () => bodyIncludes(cdp!, "已选 1 份"));
     assert.ok(await clickButton(cdp, "分配标注"));
     await waitFor("assign dialog", () => bodyIncludes(cdp!, "选择人员"));
-    assert.ok(
-      await cdp.eval<boolean>(`(() => {
-        document.querySelector(".assign-person input").click();
+    const selectedAssignee = await waitFor(
+      "assignee option",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+        const input = document.querySelector(".assign-person input");
+        if (!input) return false;
+        input.click();
         return true;
       })()`),
-      "select assignee",
+      10000,
     );
+    assert.ok(selectedAssignee, "select assignee");
     assert.ok(await clickButton(cdp, "均衡分配"));
     await waitFor("balanced count selector", () =>
       bodyIncludes(cdp!, "每份文书的标注人数"),
@@ -1072,7 +1113,17 @@ async function main() {
     await waitFor("assign dialog closed", () =>
       cdp!.eval<boolean>('!document.querySelector(".task-assign-dialog")'),
     );
-    assert.ok(await clickButton(cdp, "参与者"));
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll(".page-tabs button")].find(
+          (button) => button.textContent.trim().startsWith("参与者"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+      "participants tab",
+    );
     await waitFor("participant list", () =>
       cdp!.eval<boolean>(
         `Boolean(document.querySelector(".member-row")) || !document.querySelector(".member-list") === false`,
@@ -1080,20 +1131,36 @@ async function main() {
     );
     assert.ok(await clickButton(cdp, "邀请成员"));
     await waitFor("invite dialog without role checkboxes", () =>
-      cdp!.eval<boolean>(
-        `Boolean(document.querySelector("dialog[open]")) && !document.querySelector("dialog[open]").textContent.includes("邀请裁定者")`,
-      ),
+      cdp!.eval<boolean>(`(() => {
+        const dialog = document.querySelector(".task-invite-dialog");
+        return Boolean(dialog) && !dialog.textContent.includes("邀请裁定者");
+      })()`),
     );
     await capture("09d-participant-invite");
-    await cdp.eval(`document.querySelector("dialog[open]")?.close()`);
+    await cdp.eval(
+      `document.querySelector('.task-invite-dialog button[aria-label="关闭"]')?.click()`,
+    );
+    await waitFor("invite dialog closed", () =>
+      cdp!.eval<boolean>('!document.querySelector(".task-invite-dialog")'),
+    );
 
     console.log("7. 学情统计与针对性练习入口");
     await cdp.eval(
       `document.querySelector('button[aria-label="我的任务"]').click()`,
     );
     await waitFor("tasks page", () => bodyIncludes(cdp!, "浏览器教学任务"));
-    await cdp.eval(
-      `document.querySelector('button[aria-label="打开任务 浏览器教学任务"]').click()`,
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const card = document.querySelector('article.arg-task-card[aria-label="浏览器教学任务"]');
+        if (!card) return false;
+        const button = [...card.querySelectorAll("button")].find(
+          (item) => item.textContent.trim() === "管理任务",
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "manage teaching task",
     );
     await waitFor("task detail teaching", () => bodyIncludes(cdp!, "练习反馈"));
     assert.ok(await clickButton(cdp, "练习反馈"));
@@ -1148,10 +1215,12 @@ async function main() {
     );
     assert.ok(prefilled, "targeted exercise dialog not prefilled");
     await capture("12-targeted-exercise-prefill");
-    assert.ok(
-      await cdp.eval<boolean>(`(() => {
+    const focusTrapped = await waitFor(
+      "task dialog focus trap",
+      () =>
+        cdp!.eval<boolean>(`(() => {
       const panel = document.querySelector(".task-create-dialog");
-      if (!panel.contains(document.activeElement)) return false;
+      if (!panel || !panel.contains(document.activeElement)) return false;
       panel.focus();
       const press = (key,shiftKey=false) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key,shiftKey,bubbles:true,cancelable:true}));
       press("Tab",true);
@@ -1163,8 +1232,9 @@ async function main() {
       press("Escape");
       return wrapped;
     })()`),
-      "dialog focus should wrap in both directions",
+      4000,
     );
+    assert.ok(focusTrapped, "dialog focus should wrap in both directions");
     await waitFor("close exercise with Escape", () =>
       cdp!.eval<boolean>('!document.querySelector(".task-create-dialog")'),
     );
