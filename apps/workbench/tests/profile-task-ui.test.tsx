@@ -364,81 +364,22 @@ it("opens the copy dialog with annotations included by default and can create a 
   expect(confirm).toBeTruthy();
 });
 
-it("shares teaching task creation skeleton, validates annotations, previews and invites historical members", async () => {
+it("validates teaching references in the task create form and creates directly without a confirm screen", async () => {
   const requests: any[] = [];
   const taskResponse = {
     id: "task-1",
     items: ["item-1"],
     invitations: [],
   };
-  const collaborators = [
-    {
-      actor: "u1",
-      display: "张同学",
-      avatar: null,
-      lastCollaboratedAt: "2026-01-01T00:00:00Z",
-      sharedTaskCount: 2,
-    },
-    {
-      actor: "u2",
-      display: "李同学",
-      avatar: "data:image/png;base64,AAAA",
-      lastCollaboratedAt: "2026-01-01T00:00:00Z",
-      sharedTaskCount: 1,
-    },
-  ];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ url, method, body });
     if (method === "POST" && url === "/api/tasks")
       return Response.json(taskResponse);
-    if (method === "POST" && url === "/api/tasks/task-1/share-code")
-      return Response.json({
-        task: "task-1",
-        invitation: "inv-1",
-        scene: "scene1",
-        qrImage: "data:image/png;base64,AAAA",
-        link: "https://wxaurl.cn/mock-share",
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
-    if (method === "GET" && url === "/api/me")
-      return Response.json({ id: "teacher" });
-    if (method === "GET" && url.startsWith("/api/collaborators")) {
-      const parsed = new URL(url, "http://localhost");
-      const q = (parsed.searchParams.get("q") ?? "").toLowerCase();
-      return Response.json({
-        people: collaborators.filter((person) =>
-          person.display.toLowerCase().includes(q),
-        ),
-        nextCursor: null,
-      });
-    }
-    if (method === "POST" && url === "/api/tasks/task-1/invitations")
-      return Response.json([
-        {
-          id: "inv-u1",
-          actor: "u1",
-          item: "item-1",
-          role: "annotator",
-          restricted: false,
-        },
-        {
-          id: "inv-u2",
-          actor: "u2",
-          item: "item-1",
-          role: "annotator",
-          restricted: false,
-        },
-      ]);
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
-  const writeText = vi.fn(async () => undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    value: { writeText },
-    configurable: true,
-  });
   const annotated = {
     id: "doc-annotated",
     title: "已标注文书",
@@ -528,7 +469,7 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   expect(buttonByText("创建任务", container)!.disabled).toBe(true);
   fireEvent.click(buttonByText("去标注", container)!);
   expect(opened).toEqual(["doc-clean"]);
-  // Replace with the annotated reference and confirm a preview before creation.
+  // Replace with the annotated reference and create directly.
   fireEvent.click(docCheckboxes()[1]!);
   fireEvent.click(docCheckboxes()[0]!);
   expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
@@ -541,10 +482,6 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
     expect(buttonByText("创建任务", container)!.disabled).toBe(false),
   );
   fireEvent.click(buttonByText("创建任务", container)!);
-  await waitFor(() => expect(container.textContent).toContain("确认创建任务"));
-  expect(container.textContent).toContain("组合关系练习");
-  expect(requests.filter((r) => r.url === "/api/tasks")).toHaveLength(0);
-  fireEvent.click(buttonByText("确认创建", container)!);
   await waitFor(() =>
     expect(requests.filter((r) => r.url === "/api/tasks")).toHaveLength(1),
   );
@@ -556,62 +493,8 @@ it("shares teaching task creation skeleton, validates annotations, previews and 
   });
   expect(taskPosts[0]!.body.deadline).toBe(new Date(time).toISOString());
   await waitFor(() => expect(created).toHaveLength(1));
-  // Share step: scan QR, copy share link, pick historical members, send invite.
-  await waitFor(() => expect(container.textContent).toContain("任务已创建"));
-  await waitFor(() =>
-    expect(
-      container.querySelector('img[alt="ARG 小程序分享码"]'),
-    ).not.toBeNull(),
-  );
-  expect(container.textContent).toContain("微信扫码分享");
-  fireEvent.click(buttonByText("复制分享链接", container)!);
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith("https://wxaurl.cn/mock-share"),
-  );
-  const search = container.querySelector(".member-search") as HTMLInputElement;
-  await waitFor(() => expect(container.textContent).toContain("张同学"));
-  // Collaborators are deduplicated by actor by the server.
-  const memberCheckboxes = [
-    ...container.querySelectorAll(".member-row input"),
-  ] as HTMLInputElement[];
-  expect(memberCheckboxes).toHaveLength(2);
-  fireEvent.click(memberCheckboxes[0]!);
-  fireEvent.click(memberCheckboxes[1]!);
-  await waitFor(() => expect(container.textContent).toContain("已选 2 位成员"));
-  fireEvent.change(search, { target: { value: "不存在的名字" } });
-  await waitFor(() =>
-    expect(container.textContent).toContain("其中 2 位不在当前列表中"),
-  );
-  fireEvent.keyDown(search, {
-    key: "Escape",
-    bubbles: true,
-    cancelable: true,
-  });
-  await waitFor(() => expect(search.value).toBe(""));
-  await waitFor(() =>
-    expect(container.querySelectorAll(".member-row input")).toHaveLength(2),
-  );
-  fireEvent.click(buttonByText("发送邀请（2）", container)!);
-  await waitFor(() =>
-    expect(
-      requests.filter(
-        (r) => r.method === "POST" && r.url === "/api/tasks/task-1/invitations",
-      ),
-    ).toHaveLength(1),
-  );
-  const invitePost = requests.find(
-    (r) => r.method === "POST" && r.url === "/api/tasks/task-1/invitations",
-  );
-  expect(invitePost.body).toMatchObject({
-    items: ["item-1"],
-    targets: [
-      { actor: "u1", duty: "annotator" },
-      { actor: "u2", duty: "annotator" },
-    ],
-  });
-  await waitFor(() =>
-    expect(container.textContent).toContain("已向 2 位成员发送邀请"),
-  );
+  expect(container.textContent).not.toContain("确认创建任务");
+  expect(container.textContent).not.toContain("任务已创建");
 });
 
 it("keeps account controls out of the inbox, lists grants and confirms pending operations", async () => {

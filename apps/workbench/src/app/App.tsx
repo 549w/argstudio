@@ -1185,13 +1185,14 @@ export function App() {
   }
 
   async function onTaskCreated(task: ApiResult<"publishTask">) {
-    void task;
-    setTaskDetailId(null);
+    setTaskCreateOpen(false);
+    setTaskCreatePreset(null);
     await workbench.refreshTasks();
     setPage("tasks");
     setTaskView("created");
+    setTaskDetailId(task.id);
     workbench.activeId.value = null;
-    writeRoute({ name: "tasks", view: "created" });
+    writeRoute({ name: "tasks", view: "created", id: task.id });
   }
 
   function openNewTaskFromTeaching(preset: {

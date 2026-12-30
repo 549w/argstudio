@@ -269,17 +269,8 @@ it("tags agent result and undo versions in the unified version model", () => {
   expect(undoneVersion?.undoOf?.id).toBe("batch-1");
 });
 
-it("keeps targeted preset tasks from auto-creating an open invitation until chosen explicitly", async () => {
-  const requests: { url: string; method: string; body: any }[] = [];
-  const toasts: string[] = [];
-  const writeText = vi.fn(async (text: string) => {
-    toasts.push(text);
-  });
-  Object.defineProperty(navigator, "clipboard", {
-    value: { writeText },
-    configurable: true,
-  });
-  let shareCalls = 0;
+it("creates targeted teaching exercises with invitations at creation", async () => {
+  const requests: any[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -290,51 +281,6 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
         items: ["item-9"],
         invitations: [],
       });
-    if (method === "POST" && url === "/api/tasks/task-9/invitations")
-      return Response.json([
-        {
-          id: "inv-1",
-          item: "item-9",
-          actor: "u1",
-          role: "annotator",
-          restricted: false,
-        },
-      ]);
-    if (method === "POST" && url === "/api/tasks/task-9/share-code") {
-      shareCalls += 1;
-      if (body?.open === true)
-        return Response.json({
-          task: "task-9",
-          invitation: "open-1",
-          scene: "scene-open",
-          qrImage: "data:image/png;base64,AAAA",
-          link: "https://wxaurl.cn/open-link",
-          expiresAt: "2099-01-01T00:00:00Z",
-        });
-      return Response.json({
-        task: "task-9",
-        invitation: null,
-        scene: "scene-closed",
-        qrImage: "data:image/png;base64,AAAA",
-        link: null,
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
-    }
-    if (method === "GET" && url === "/api/me")
-      return Response.json({ id: "teacher" });
-    if (method === "GET" && url.startsWith("/api/collaborators"))
-      return Response.json({
-        people: [
-          {
-            actor: "u1",
-            display: "张同学",
-            avatar: null,
-            lastCollaboratedAt: "2026-01-01T00:00:00Z",
-            sharedTaskCount: 1,
-          },
-        ],
-        nextCursor: null,
-      });
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -351,6 +297,7 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
       history: [],
     },
   };
+  const created: any[] = [];
   const { container } = render(
     <TaskCreateDialog
       token="session"
@@ -358,63 +305,37 @@ it("keeps targeted preset tasks from auto-creating an open invitation until chos
       preset={{
         type: "teaching",
         title: "定向练习",
-        learners: ["u1"],
+        learners: ["u1", "u2"],
         material: "doc-1",
       }}
       onClose={() => undefined}
-      onCreated={() => undefined}
+      onCreated={(task) => created.push(task)}
       onRefreshed={() => undefined}
       onUnauthorized={() => undefined}
       onOpenDocument={() => undefined}
     />,
   );
   fireEvent.click(requireButton("创建任务"));
-  await waitFor(() => expect(container.textContent).toContain("确认创建任务"));
-  fireEvent.click(requireButton("确认创建"));
-  await waitFor(() => expect(container.textContent).toContain("任务已创建"));
-  // No share code is requested automatically for a targeted preset task.
-  expect(shareCalls).toBe(0);
-  expect(container.textContent).toContain("请先向下方选定的成员发送邀请");
-  fireEvent.click(requireButton("发送邀请（1）"));
-  await waitFor(() => expect(shareCalls).toBe(1));
-  expect(
-    requests.find(
-      (row) =>
-        row.url === "/api/tasks/task-9/invitations" && row.method === "POST",
-    )?.body,
-  ).toMatchObject({
-    items: ["item-9"],
-    targets: [{ actor: "u1", duty: "annotator" }],
+  await waitFor(() => expect(created).toHaveLength(1));
+  const post = requests.find((row) => row.url === "/api/tasks");
+  expect(post?.body).toMatchObject({
+    title: "定向练习",
+    targeted: true,
+    teaching: { feedback: "submitted", record: true },
+    targets: [
+      { actor: "u1", duty: "annotator" },
+      { actor: "u2", duty: "annotator" },
+    ],
+    materials: [{ from: { library: "doc-1", version: "ver-1" } }],
   });
   expect(
-    requests.filter((row) => row.url === "/api/tasks/task-9/share-code")[0]
-      ?.body,
-  ).toEqual({ open: false });
-  await waitFor(() =>
-    expect(container.textContent).toContain("未创建开放链接"),
-  );
-  const enable = requireButton("允许通过链接邀请并复制");
-  fireEvent.click(enable);
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith("https://wxaurl.cn/open-link"),
-  );
-  expect(
-    requests.filter((row) => row.url === "/api/tasks/task-9/share-code")[1]
-      ?.body,
-  ).toEqual({ open: true });
-  expect(container.textContent).toContain("已复制分享链接");
+    requests.filter((row) => row.url === "/api/tasks/task-9/share-code"),
+  ).toEqual([]);
+  expect(requests.filter((row) => row.url === "/api/tasks")).toHaveLength(1);
 });
 
-it("requests open invitations only from the explicit copy-link action and keeps link-only sharing usable", async () => {
-  const requests: { url: string; method: string; body: any }[] = [];
-  const toasts: string[] = [];
-  const writeText = vi.fn(async (text: string) => {
-    toasts.push(text);
-  });
-  Object.defineProperty(navigator, "clipboard", {
-    value: { writeText },
-    configurable: true,
-  });
+it("creates research tasks directly without share or confirmation screens", async () => {
+  const requests: any[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -425,29 +346,6 @@ it("requests open invitations only from the explicit copy-link action and keeps 
         items: ["item-7"],
         invitations: [],
       });
-    if (method === "POST" && url === "/api/tasks/task-7/share-code") {
-      if (body?.open === true)
-        return Response.json({
-          task: "task-7",
-          invitation: "open-7",
-          scene: "scene-open-7",
-          qrImage: null,
-          link: "https://wxaurl.cn/link-only-7",
-          expiresAt: "2099-01-01T00:00:00Z",
-        });
-      return Response.json({
-        task: "task-7",
-        invitation: null,
-        scene: "scene-closed-7",
-        qrImage: "data:image/png;base64,AAAA",
-        link: null,
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
-    }
-    if (method === "GET" && url === "/api/me")
-      return Response.json({ id: "teacher" });
-    if (method === "GET" && url.startsWith("/api/collaborators"))
-      return Response.json({ people: [], nextCursor: null });
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -464,47 +362,27 @@ it("requests open invitations only from the explicit copy-link action and keeps 
       history: [],
     },
   };
+  const created: any[] = [];
   const { container } = render(
     <TaskCreateDialog
       token="session"
       documents={[annotated as any]}
       preset={{ type: "research", title: "普通任务", material: "doc-1" }}
       onClose={() => undefined}
-      onCreated={() => undefined}
+      onCreated={(task) => created.push(task)}
       onRefreshed={() => undefined}
       onUnauthorized={() => undefined}
       onOpenDocument={() => undefined}
     />,
   );
   fireEvent.click(requireButton("创建任务"));
-  await waitFor(() => expect(container.textContent).toContain("确认创建任务"));
-  fireEvent.click(requireButton("确认创建"));
-  await waitFor(() => expect(container.textContent).toContain("任务已创建"));
-  await waitFor(() =>
-    expect(container.querySelector('img[alt="ARG 小程序分享码"]')).toBeTruthy(),
-  );
-  // Only the creator QR was loaded automatically.
-  expect(
-    requests.filter((row) => row.url === "/api/tasks/task-7/share-code"),
-  ).toEqual([
-    {
-      url: "/api/tasks/task-7/share-code",
-      method: "POST",
-      body: { open: false },
-    },
-  ]);
-  expect(container.textContent).not.toContain("未创建开放链接");
-  const copy = requireButton("复制邀请链接");
-  fireEvent.click(copy);
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith("https://wxaurl.cn/link-only-7"),
-  );
-  expect(container.textContent).toContain("已复制分享链接");
-  expect(
-    requests
-      .filter((row) => row.url === "/api/tasks/task-7/share-code")
-      .map((row) => row.body),
-  ).toEqual([{ open: false }, { open: true }]);
-  expect(container.querySelector('img[alt="ARG 小程序分享码"]')).toBeTruthy();
-  expect(buttonByText("复制分享链接")).toBeTruthy();
+  await waitFor(() => expect(created).toHaveLength(1));
+  const post = requests.find((row) => row.url === "/api/tasks");
+  expect(post?.body).toMatchObject({ title: "普通任务", creatorReviews: true });
+  expect(post?.body.targeted).toBeUndefined();
+  expect(post?.body.targets).toBeUndefined();
+  expect(container.textContent).not.toContain("任务已创建");
+  expect(container.textContent).not.toContain("确认创建任务");
+  expect(requests.filter((row) => row.url.includes("/share-code"))).toEqual([]);
+  expect(requests.filter((row) => row.url === "/api/tasks")).toHaveLength(1);
 });
