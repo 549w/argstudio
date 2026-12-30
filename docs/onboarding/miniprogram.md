@@ -8,7 +8,7 @@
 
 **本地准备**　从最新主线新建个人工作分支。在根目录用 Node 24.14+（24 系列）或 26、pnpm 12.4.2 运行 `pnpm install --frozen-lockfile`、`pnpm check`，再运行 `pnpm mock`，按[联调样例](../../packages/contracts/README.md)验证。初始化微信原生 TypeScript 与 TDesign，在开发者工具中预览邀请并接受。当前应用只有包清单，首个 PR 补充所选依赖版本、启动命令及验证步骤。
 
-**开工前**　按[决策复用与职责边界](../collaboration.md#决策复用与职责边界)核对已有决策和在途工作。在 `apps/miniprogram` 沿用 DD-025、026、033。自主设计微信端交互，复用后端身份、分派及授权结果。与工作台共用同一邀请样例和预期状态，不复制 Vue 组件、完整编辑模型或角色权限表。
+**开工前**　按[决策复用与职责边界](../collaboration.md#决策复用与职责边界)核对已有决策和在途工作。在 `apps/miniprogram` 沿用 DD-025、026、033。自主设计微信端交互，复用后端身份、分派及授权结果。与工作台共用同一邀请样例和预期状态，不复制 React 组件、完整编辑模型或角色权限表。
 
 **范围**　[SDD §4.5](../design/sdd/workbench.md)、[微信技术评审](../design/sdd/miniprogram-options.md)。原生 TypeScript、WXML、WXSS、TDesign，接入统一 NestJS。小程序不做复杂任务创建和管理、完整论证图编辑、标注规范管理、复杂裁定工作台。
 

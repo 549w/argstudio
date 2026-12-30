@@ -27,12 +27,12 @@
 | 业务接口、错误、文书和成果格式 | 后端与消费端共同维护 `packages/contracts` 下的交换定义，客户端类型与 Mock 依据同一契约。数据库实体和界面状态留在各自模块 | DD-005、038、042，[SDD §6–8](design/sdd/architecture.md) |
 | 命题、嵌套关系、位置与版本 | 共用领域定义归 `packages/domain`，语法诊断和推导归 `packages/annotation-engine`。共享类型优先从契约导入或生成，避免手抄。不同运行环境不能共用实现时复用同一组输入与预期结果 | DD-007–012、023–024，[SDD §3](design/sdd/domain.md) |
 | 权限、任务、提交和裁定 | `apps/server` 统一校验资源、操作与分派。客户端可据授权结果控制入口，不自行推导角色权限。教学扩展维护答案与评价，文书模块不依赖教学 | DD-015–019、027–030，[授权场景](design/sdd/review.md) |
-| 工作台与桌面 | `apps/workbench` 复用 Vue、AntV X6 原生 SVG 和 elkjs 主动排版，`apps/desktop` 仅做 Electron 宿主与平台适配。布局不改变论证语义 | DD-033、035–037，[工作台选型](design/sdd/workbench-options.md)、[画布选型](design/sdd/graph-options.md) |
+| 工作台与桌面 | `apps/workbench` 复用 React、AntV X6 原生 SVG 和 elkjs 主动排版，`apps/desktop` 仅做 Electron 宿主与平台适配。布局不改变论证语义 | DD-033、035–037，[工作台选型](design/sdd/workbench-options.md)、[画布选型](design/sdd/graph-options.md) |
 | 小程序与服务端 | `apps/miniprogram` 使用微信原生 TypeScript、WXML、WXSS、TDesign MiniProgram，接入同一 TypeScript、NestJS、PostgreSQL 后端。各端自行适配传输和界面 | DD-025–026、033–034，[小程序选型](design/sdd/miniprogram-options.md)、[后端选型](design/sdd/backend-options.md) |
 
-沿用 Vue 3、TypeScript、Vite 与 Electron 的验证路线。Dockview 是可选组件，ORM 尚未指定。选型评审中的备选方案不自动成为强制依赖。[劳务案样例](design/examples/labor.html)用于评审，字段尚未冻结。
+沿用 React 19、TypeScript、Vite 与 Electron 的验证路线。Dockview 是可选组件，ORM 尚未指定。选型评审中的备选方案不自动成为强制依赖。[劳务案样例](design/examples/labor.html)用于评审，字段尚未冻结。
 
-**两个复用检查。** 工作台移动 P2 后，R3 仍从匹配关系 M 出发，验证时对照同一份嵌套数据，禁止用 X6 的边替代领域关系。文书分派被撤销后，即使旧页面仍显示按钮，后端也要拒绝越权操作；小程序和 Vue 无需再各写一张角色权限表。
+**两个复用检查。** 工作台移动 P2 后，R3 仍从匹配关系 M 出发，验证时对照同一份嵌套数据，禁止用 X6 的边替代领域关系。文书分派被撤销后，即使旧页面仍显示按钮，后端也要拒绝越权操作；小程序和 React 无需再各写一张角色权限表。
 
 ## 接口协作
 

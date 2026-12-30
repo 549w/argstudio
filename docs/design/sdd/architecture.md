@@ -26,7 +26,7 @@
 
 微信小程序确定采用原生 TypeScript、WXML、WXSS，按需使用 TDesign MiniProgram，复用 NestJS 业务服务。见[小程序技术选型评审](miniprogram-options.md)。微信是唯一登录方式，用户无需注册或绑定独立的 ARG 账号。后端将三端核验通过的同一微信身份映射到同一内部用户，按该用户校验会话、权限和分派。桌面纯本机编辑仍免登录。电脑端微信接入路线和平台资格待核验。
 
-第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，验证 Vue 与 Electron，Dockview 为可选组件。见[论证画布评审](graph-options.md)，已确认采用 X6 原生 SVG 图元与 elkjs 主动排版。ARG 维护论证模型，外部契约与持久化均独立于 X6。已复核发布包，集成与性能尚待实测。后端选型依据见[后端选型评审](backend-options.md)。Prisma、部署方式和异步作业机制仍为候选。
+第一轮[工作台技术路线评审](workbench-options.md)已核对上游文档、源码仓库和许可声明。采用可调三栏，Web 与 Electron 共享 React 工作台，Dockview 为可选组件。见[论证画布评审](graph-options.md)，已确认采用 X6 原生 SVG 图元与 elkjs 主动排版。ARG 维护论证模型，外部契约与持久化均独立于 X6。已复核发布包，集成与性能尚待实测。后端选型依据见[后端选型评审](backend-options.md)。Prisma、部署方式和异步作业机制仍为候选。
 
 ## 6 数据与持久化
 
