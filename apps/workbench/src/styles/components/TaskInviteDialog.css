@@ -1,0 +1,267 @@
+.task-invite-dialog {
+  width: min(400px, 92vw);
+  max-height: 86vh;
+  padding: 20px 22px;
+  border-radius: 20px;
+}
+.task-invite-dialog .invite-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.task-invite-dialog .invite-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.task-invite-dialog .invite-task-title {
+  margin: 4px 0 12px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-invite-dialog .invite-share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.task-invite-dialog .invite-qr {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 0 4px;
+  text-align: center;
+}
+.task-invite-dialog .invite-qr img {
+  display: block;
+  width: 168px;
+  height: 168px;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  background: #fff;
+  object-fit: contain;
+}
+.task-invite-dialog .invite-hint {
+  margin: 0;
+  max-width: 280px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.task-invite-dialog .invite-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-soft);
+  color: var(--text-3);
+}
+.task-invite-dialog .invite-share-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.task-invite-dialog .invite-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.task-invite-dialog .invite-copy:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.task-invite-dialog .invite-copy:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.task-invite-dialog .invite-error {
+  margin: 0;
+  text-align: center;
+}
+.task-invite-dialog .share-link-text {
+  width: 100%;
+  margin: 2px 0 0;
+}
+.task-invite-dialog .share-link-text input {
+  width: 100%;
+  height: 32px;
+  font-size: 12px;
+}
+.task-invite-dialog .invite-divider {
+  height: 1px;
+  margin: 14px 0 2px;
+  background: var(--border-soft);
+}
+.task-invite-dialog .invite-recent-toggle {
+  width: 100%;
+  height: 40px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.task-invite-dialog .invite-recent-toggle:hover {
+  background: var(--bg-hover);
+}
+.task-invite-dialog .invite-recent {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.task-invite-dialog .invite-details {
+  font-size: 12px;
+}
+.task-invite-dialog .invite-details summary {
+  cursor: pointer;
+  color: var(--text-2);
+  padding: 4px 0;
+  user-select: none;
+}
+.task-invite-dialog .invite-details[open] summary {
+  margin-bottom: 6px;
+}
+.task-invite-dialog .invite-restricted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.task-invite-dialog .invite-item-list {
+  display: grid;
+  gap: 4px;
+  max-height: 140px;
+  overflow: auto;
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+.task-invite-dialog .invite-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.task-invite-dialog .invite-item > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-invite-dialog .invite-item small {
+  flex: none;
+}
+.task-invite-dialog .invite-send-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.task-invite-dialog .invite-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12.5px;
+}
+.task-invite-dialog .invite-success svg {
+  flex: none;
+  margin-top: 1px;
+}
+.task-invite-dialog .invite-success p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+.task-invite-dialog .invite-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+.task-invite-dialog .invite-menu {
+  position: relative;
+}
+.task-invite-dialog .invite-menu-list {
+  position: absolute;
+  left: 0;
+  bottom: 34px;
+  z-index: 6;
+  width: 224px;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 12px 32px rgba(24, 24, 32, 0.14);
+}
+.task-invite-dialog .invite-menu-list > button {
+  justify-content: flex-start;
+  width: 100%;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 12.5px;
+}
+.task-invite-dialog .invite-menu-list > button:hover {
+  background: var(--bg-hover);
+}
+.task-invite-dialog .invite-menu-list > button.danger-text {
+  color: var(--danger);
+}
+.task-invite-dialog .invite-menu-confirm {
+  padding: 6px 8px;
+}
+.task-invite-dialog .invite-menu-confirm p {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.task-invite-dialog .invite-menu-message {
+  margin: 4px 6px 2px;
+}
+.task-invite-dialog .invite-loading {
+  margin: 12px 0;
+}

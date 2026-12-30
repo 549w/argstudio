@@ -1,0 +1,235 @@
+.task-page .task-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-self: start;
+  gap: 4px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.task-page .task-back:hover {
+  background: transparent;
+  color: var(--text);
+}
+.task-page .task-back:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.task-page .task-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+.task-page .task-title-row h1 {
+  margin: 0;
+  min-width: 0;
+}
+.task-page-head .compact-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.task-page .invite-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--user-border);
+  border-radius: 8px;
+  background: var(--user-soft);
+  color: var(--user);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.task-page .invite-button:hover {
+  background: #eae2f7;
+  border-color: #cbbbe8;
+}
+.task-page .invite-button:focus-visible {
+  outline: 2px solid rgba(118, 82, 189, 0.22);
+  outline-offset: 1px;
+}
+.task-page .task-more {
+  position: relative;
+}
+.task-page .task-more-trigger {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  color: var(--text-2);
+}
+.task-page .task-more-trigger:hover,
+.task-page .task-more-trigger[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.task-page .task-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 25;
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: 0 12px 32px rgba(24, 24, 32, 0.14);
+}
+.task-page .task-more-menu button {
+  height: auto;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+.task-page .task-more-menu button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.task-page .task-more-menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.task-page .task-basic-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.task-page .task-creator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.task-page .task-creator .team-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+.task-page .task-creator-label {
+  color: var(--text-3);
+}
+.task-page .task-creator .user-name {
+  font-size: 13px;
+  font-weight: 650;
+}
+.task-page .task-deadline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-page .task-basic-info .deadline-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-page .task-basic-info .deadline-picker > legend {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.task-page .deadline-relative {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.task-page .deadline-relative.tone-warning {
+  color: var(--warning);
+}
+.task-page .deadline-relative.tone-danger {
+  color: var(--danger);
+}
+.task-page .deadline-note {
+  margin: 0;
+}
+.task-page .task-progress-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 2px 0 6px;
+}
+.task-page .task-progress-strip .phase-bar {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.task-page .task-error {
+  margin: 0;
+  padding: 6px 2px;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+.task-page .task-schedule-status {
+  margin: 0;
+  padding: 2px 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.task-page .task-schedule-status.form-error {
+  color: var(--danger);
+}
+.task-page .page-tabs .tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #f5f5f5;
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.task-page .page-tabs button.chosen .tab-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.task-confirm-dialog {
+  width: min(440px, 100%);
+}
+.task-confirm-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.task-confirm-dialog p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+@media (max-width: 640px) {
+  .task-page .task-title-row {
+    align-items: flex-start;
+  }
+  .task-page-head .compact-actions {
+    width: 100%;
+  }
+  .task-page .task-basic-info {
+    align-items: flex-start;
+  }
+}

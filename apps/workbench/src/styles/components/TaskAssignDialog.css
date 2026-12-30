@@ -1,0 +1,87 @@
+.task-assign-dialog {
+  max-width: 560px;
+  width: min(560px, 100%);
+}
+.task-assign-dialog .assign-summary {
+  margin: 0;
+}
+.task-assign-dialog .assign-people-head,
+.task-assign-dialog .assign-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.task-assign-dialog .assign-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 2px;
+}
+.task-assign-dialog .assign-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.task-assign-dialog .assign-person:hover {
+  background: var(--bg-hover);
+}
+.task-assign-dialog .assign-person:has(input:checked) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.task-assign-dialog .assign-person .team-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+}
+.task-assign-dialog .assign-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.task-assign-dialog .stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-assign-dialog .stepper button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-surface);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.task-assign-dialog .stepper button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.task-assign-dialog .stepper output {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 600;
+}
+.task-assign-dialog .assign-estimate {
+  margin: 0;
+  font-weight: 600;
+}
+.task-assign-dialog .assign-estimate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.task-assign-dialog .assign-estimate-list p {
+  margin: 0;
+}

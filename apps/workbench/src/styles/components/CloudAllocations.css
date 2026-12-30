@@ -1,0 +1,484 @@
+.member-list {
+  display: flex;
+  flex-direction: column;
+}
+.member-list .member-row.team-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
+  cursor: default;
+}
+.member-list .member-row.team-line:hover {
+  background: var(--bg-subtle);
+}
+.member-list .member-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.member-list .member-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.member-list .member-name-line .user-name {
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.member-list .role-chip {
+  font-size: 11px;
+  color: var(--text-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  padding: 1px 7px;
+  line-height: 1.5;
+  background: var(--bg-subtle);
+}
+.member-list .member-progress {
+  font-size: 12px;
+}
+.member-list .member-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.member-list .member-row .role-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 1;
+}
+.member-list .member-row .role-icon:hover,
+.member-list .member-row .role-icon:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-2);
+}
+.member-list .member-row .role-icon:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+.member-list .member-row .role-icon.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+.member-list .member-row .role-icon.selected:hover:not(:disabled) {
+  background: var(--accent-soft-strong);
+  color: var(--accent);
+}
+.member-list .member-row .role-icon.selected.role-manager {
+  background: var(--user-soft);
+  color: var(--user);
+}
+.member-list .member-row .role-icon.selected.role-manager:hover:not(:disabled) {
+  background: var(--user-soft);
+  color: var(--user);
+  filter: brightness(0.97);
+}
+.member-list .member-row .role-icon:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.member-list .member-row .role-icon.grantable {
+  opacity: 0;
+  color: var(--text-3);
+}
+.member-list .member-row:hover .role-icon.grantable,
+.member-list .member-row:focus-within .role-icon.grantable,
+.member-list .member-row.menu-open .role-icon.grantable,
+.member-list .member-row .role-icon.grantable:focus-visible {
+  opacity: 1;
+}
+.member-list .member-row .role-icon.has-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: #2b2b31;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  z-index: 20;
+}
+.member-list .member-row .role-icon.has-tip:hover::after,
+.member-list .member-row .role-icon.has-tip:focus-visible::after {
+  opacity: 1;
+}
+@media (hover: none) {
+  .member-list .member-row .role-icon.grantable {
+    opacity: 1;
+  }
+}
+.member-list .member-more {
+  position: relative;
+}
+.member-list .member-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 148px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+  z-index: 12;
+}
+.member-list .member-menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  height: auto;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+.member-list .member-menu button:hover,
+.member-list .member-menu button:focus-visible {
+  background: var(--bg-hover);
+}
+.member-list .member-menu button.danger {
+  color: var(--danger);
+}
+
+.doc-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  min-height: 38px;
+  padding: 6px 12px 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.doc-list-toolbar .doc-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.doc-list-toolbar .doc-select-all input,
+.doc-rows .doc-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+}
+.doc-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.doc-toolbar-actions .docs-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  color: var(--text-2);
+}
+.doc-toolbar-actions .docs-filter-toggle:hover,
+.doc-toolbar-actions .docs-filter-toggle[aria-expanded="true"],
+.doc-toolbar-actions .docs-filter-toggle.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.doc-filter-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 10px;
+  margin: 8px 12px 8px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+.doc-filter-panel .compact-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.doc-filter-panel .compact-field select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 24px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg-surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 2px;
+}
+.filter-chips .filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.filter-chips .filter-chip:hover {
+  background: var(--accent-soft-strong);
+}
+.filter-chips .filter-clear-all {
+  height: 26px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 12px 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.batch-bar .batch-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.batch-bar button {
+  height: 28px;
+  font-size: 12.5px;
+}
+.doc-rows {
+  display: flex;
+  flex-direction: column;
+}
+.doc-rows .doc-row-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.doc-rows .doc-row-item.selected {
+  background: var(--accent-soft);
+}
+.doc-rows .doc-row-item:hover {
+  background: var(--bg-subtle);
+}
+.doc-rows .doc-row-item.selected:hover {
+  background: var(--accent-soft);
+}
+.doc-rows .doc-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 15px;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.doc-rows .doc-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.doc-rows .doc-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-rows .doc-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-rows .doc-status-text {
+  flex: 0 1 auto;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.doc-rows .doc-status-text.tone-muted {
+  color: var(--text-3);
+}
+.doc-rows .doc-status-text.tone-active {
+  color: var(--accent);
+}
+.doc-rows .doc-status-text.tone-warn {
+  color: var(--warning);
+}
+.doc-rows .doc-status-text.tone-ok {
+  color: var(--success);
+}
+.doc-rows .doc-faces {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.doc-rows .doc-faces:hover,
+.doc-rows .doc-faces:focus-visible {
+  background: var(--bg-hover);
+}
+.doc-rows .doc-faces .team-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+  margin-right: -8px;
+  border: 2px solid var(--bg-surface);
+  box-sizing: content-box;
+}
+.doc-rows .doc-faces .team-avatar:last-of-type {
+  margin-right: 0;
+}
+.doc-rows .doc-faces .team-avatar.more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  margin-right: 0;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+.doc-rows .doc-faces .doc-unassigned-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-3);
+  font-size: 12px;
+}
+.task-message {
+  padding: 6px 12px;
+}
+.member-list + .task-message,
+.doc-rows + .task-message,
+.doc-list-toolbar + .task-message {
+  padding-left: 4px;
+}
+
+.member-assign-dialog .member-doc-list {
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+.member-assign-dialog .member-doc-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border-soft);
+  cursor: pointer;
+}
+.member-assign-dialog .member-doc-option > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-assign-dialog .member-doc-option small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.doc-annotators-dialog .team-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  margin: 0;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
+}
+.doc-annotators-dialog .team-line .user-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.doc-annotators-dialog > input[type="search"] {
+  width: 100%;
+  height: 34px;
+  margin-top: 6px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.doc-annotators-dialog .check.team-line {
+  cursor: pointer;
+}
+.doc-annotators-dialog .compact-actions {
+  margin-top: 8px;
+}
+.doc-annotators-dialog > .quiet.btn-sm {
+  margin-top: 8px;
+}
