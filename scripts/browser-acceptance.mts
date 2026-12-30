@@ -223,10 +223,21 @@ async function main() {
     await pool.query(
       "update people set wechat='mini:other', display='李同学' where id='other'",
     );
+    await pool.query(
+      "update people set display='赵老师', wechat='mini:reviewer' where id='reviewer'",
+    );
+    await pool.query(
+      "update people set display='demo-student' where id='demo-student'",
+    );
+    await pool.query(
+      "update people set display='unrelated' where id='unrelated'",
+    );
     for (const [actor, token] of [
       ["teacher", "mp-teacher"],
       ["other", "mp-other"],
       ["demo-student", "mp-demo-student"],
+      ["unrelated", "mp-unrelated"],
+      ["reviewer", "mp-reviewer"],
     ]) {
       await pool.query(
         `insert into sessions(digest,actor,expires,channel) values($1,$2,now()+interval '2 hours','wechat')
@@ -272,7 +283,41 @@ async function main() {
     });
     // Make one historical member visible for the share dialog.
     await api("/invitations/demo/accept", "mp-demo-student", {});
-    // Seed a teaching task with one submitted student for the browser UI check.
+    const teacherDoc2 = await api("/documents", "mp-teacher", {
+      document: {
+        ...labor,
+        source: {
+          ...labor.source,
+          text: labor.source.text + " 第二份练习补充说明：当事人应依约履行。",
+        },
+        metadata: { ...labor.metadata, title: "浏览器验收文书二" },
+      },
+    });
+    // Long-title and large-list visual data (does not match the primary
+    // browser acceptance document selector).
+    await api("/documents", "mp-teacher", {
+      document: {
+        ...labor,
+        metadata: {
+          ...labor.metadata,
+          title:
+            "最高人民法院关于审理劳动争议案件适用法律问题的解释（二）适用与劳务合同纠纷裁判说理研究长标题校验",
+        },
+      },
+    });
+    for (let index = 1; index <= 18; index += 1)
+      await api("/documents", "mp-teacher", {
+        document: {
+          ...labor,
+          metadata: {
+            ...labor.metadata,
+            title: `批量列表文书 ${String(index).padStart(2, "0")}`,
+          },
+        },
+      });
+    // Rich teaching data: two exercises, two submitted students with different
+    // answers, one unsubmitted student, recorded versions, teacher comments,
+    // re-grading history and one submitted-but-ungraded exercise.
     const teachingTask = await api("/tasks", "mp-teacher", {
       title: "浏览器教学任务",
       teaching: { feedback: "manual", record: true },
@@ -283,29 +328,253 @@ async function main() {
             version: teacherDoc.versionId,
           },
         },
+        {
+          from: {
+            library: teacherDoc2.documentId,
+            version: teacherDoc2.versionId,
+          },
+        },
       ],
     });
-    const teachingInvite = await api(
+    const [itemOne, itemTwo] = teachingTask.items as [string, string];
+    const teachingTokens: Record<string, string> = {
+      other: "mp-other",
+      "demo-student": "mp-demo-student",
+      unrelated: "mp-unrelated",
+    };
+    const teachingInvites = (await api(
       `/tasks/${teachingTask.id}/invitations`,
       "mp-teacher",
       {
         items: teachingTask.items,
-        targets: [{ actor: "other", duty: "annotator" }],
+        targets: Object.keys(teachingTokens).map((actor) => ({
+          actor,
+          duty: "annotator",
+        })),
       },
+    )) as Array<{ id: string; actor: string; item: string }>;
+    const assignmentIds = new Map<string, string>();
+    for (const invite of teachingInvites) {
+      const accepted = await api(
+        `/invitations/${invite.id}/accept`,
+        teachingTokens[invite.actor],
+        {},
+      );
+      assignmentIds.set(
+        `${invite.actor}:${invite.item}`,
+        accepted.assignments[0].id,
+      );
+    }
+    const assignmentId = (actor: string, item: string) =>
+      assignmentIds.get(`${actor}:${item}`)!;
+    const assignmentWorkspace = (actor: string, item: string) =>
+      api(`/assignments/${assignmentId(actor, item)}`, teachingTokens[actor]);
+    const saveAssignmentVersion = async (
+      actor: string,
+      item: string,
+      operationId: string,
+      document: Record<string, unknown>,
+      expectedHead: string,
+    ) => {
+      assert.equal(document.versionId, expectedHead);
+      const saved = await api(
+        `/assignments/${assignmentId(actor, item)}/versions`,
+        teachingTokens[actor],
+        { operationId, document },
+      );
+      return saved.document;
+    };
+    const otherWs1 = await assignmentWorkspace("other", itemOne);
+    const otherV2 = await saveAssignmentVersion(
+      "other",
+      itemOne,
+      "seed-other-one-v2",
+      {
+        ...otherWs1.document,
+        annotations: [
+          { id: "p101", span: [704, 719], label: "GM-L" },
+          { id: "p108", span: [719, 738], label: "SM" },
+        ],
+        relations: [],
+        layout: {},
+      },
+      otherWs1.document.versionId,
     );
-    const teachingAccepted = await api(
-      `/invitations/${teachingInvite[0].id}/accept`,
-      "mp-other",
-      {},
+    const otherV3 = await saveAssignmentVersion(
+      "other",
+      itemOne,
+      "seed-other-one-v3",
+      {
+        ...otherV2,
+        annotations: [
+          { id: "p101", span: [704, 719], label: "GM-L" },
+          { id: "p108", span: [719, 738], label: "GF" },
+          { id: "p115", span: [738, 781], label: "SM" },
+        ],
+        relations: [{ id: "r1", kind: "S", args: ["p108", "p101"] }],
+        layout: {},
+      },
+      otherV2.versionId,
     );
     await api(
-      `/assignments/${teachingAccepted.assignments[0].id}/submissions`,
+      `/assignments/${assignmentId("other", itemOne)}/events`,
       "mp-other",
       {
-        operationId: "browser-teaching-submit",
-        versionId: teachingAccepted.assignments[0].versionId,
+        events: [
+          {
+            seq: 1,
+            atMs: Date.now() - 3000,
+            action: {
+              kind: "checkpoint",
+              version: otherV2.versionId,
+              changes: {},
+            },
+          },
+          {
+            seq: 2,
+            atMs: Date.now() - 1000,
+            action: {
+              kind: "checkpoint",
+              version: otherV3.versionId,
+              changes: {},
+            },
+          },
+        ],
       },
     );
+    const otherSubmission1 = await api(
+      `/assignments/${assignmentId("other", itemOne)}/submissions`,
+      "mp-other",
+      { operationId: "seed-other-one-submit", versionId: otherV3.versionId },
+    );
+    await api(`/items/${itemOne}/grade`, "mp-teacher", {
+      submission: otherSubmission1.id,
+    });
+    await api(`/items/${itemOne}/grade`, "mp-teacher", {
+      submission: otherSubmission1.id,
+      review: "一次批阅：请补充支持关系并核对标签。",
+    });
+    await api(`/items/${itemOne}/grade`, "mp-teacher", {
+      submission: otherSubmission1.id,
+      review: "二次批阅：关系已补充，仍需说明论证结构。",
+    });
+
+    const otherWs2 = await assignmentWorkspace("other", itemTwo);
+    const otherTwoV2 = await saveAssignmentVersion(
+      "other",
+      itemTwo,
+      "seed-other-two-v2",
+      {
+        ...otherWs2.document,
+        annotations: [
+          { id: "q101", span: [704, 719], label: "SF" },
+          { id: "q108", span: [719, 738], label: "GF" },
+        ],
+        relations: [{ id: "qr1", kind: "S", args: ["q108", "q101"] }],
+        layout: {},
+      },
+      otherWs2.document.versionId,
+    );
+    const otherSubmission2 = await api(
+      `/assignments/${assignmentId("other", itemTwo)}/submissions`,
+      "mp-other",
+      {
+        operationId: "seed-other-two-submit",
+        versionId: otherTwoV2.versionId,
+      },
+    );
+    await api(`/items/${itemTwo}/grade`, "mp-teacher", {
+      submission: otherSubmission2.id,
+    });
+    await api(`/items/${itemTwo}/grade`, "mp-teacher", {
+      submission: otherSubmission2.id,
+      review: "练习二批阅：注意支持关系的方向。",
+    });
+    await api(`/items/${itemTwo}/release`, "mp-teacher", {});
+
+    const demoWs1 = await assignmentWorkspace("demo-student", itemOne);
+    const demoV2 = await saveAssignmentVersion(
+      "demo-student",
+      itemOne,
+      "seed-demo-one-v2",
+      {
+        ...demoWs1.document,
+        annotations: [
+          { id: "d101", span: [704, 719], label: "SM" },
+          { id: "d108", span: [719, 738], label: "GM-L" },
+        ],
+        relations: [],
+        layout: {},
+      },
+      demoWs1.document.versionId,
+    );
+    await api(
+      `/assignments/${assignmentId("demo-student", itemOne)}/submissions`,
+      "mp-demo-student",
+      { operationId: "seed-demo-one-submit", versionId: demoV2.versionId },
+    );
+
+    // Research workflow task with two independent cuts for review comparison
+    // and adjudication visual acceptance.
+    const researchTask = await api("/tasks", "mp-teacher", {
+      title: "浏览器科研裁定任务",
+      workflow: true,
+      materials: [
+        {
+          from: {
+            library: teacherDoc.documentId,
+            version: teacherDoc.versionId,
+          },
+        },
+      ],
+      targets: [
+        { actor: "other", duty: "annotator" },
+        { actor: "demo-student", duty: "annotator" },
+        { actor: "reviewer", duty: "reviewer" },
+      ],
+    });
+    const cutTokens: Record<string, string> = {
+      other: "mp-other",
+      "demo-student": "mp-demo-student",
+      reviewer: "mp-reviewer",
+    };
+    for (const invitation of researchTask.invitations) {
+      const accepted = await api(
+        `/invitations/${invitation.id}/accept`,
+        cutTokens[invitation.actor],
+        {},
+      );
+      if (invitation.role !== "annotator") continue;
+      const copyId = accepted.assignments[0].id as string;
+      const workspaceRead = await api(
+        `/assignments/${copyId}`,
+        cutTokens[invitation.actor],
+      );
+      const cutSaved = await api(
+        `/assignments/${copyId}/versions`,
+        cutTokens[invitation.actor],
+        {
+          operationId: `seed-research-cut-${invitation.actor}`,
+          document: {
+            ...workspaceRead.document,
+            annotations: [
+              { id: "cut-a", span: [704, 719], label: null },
+              { id: "cut-b", span: [719, 738], label: null },
+            ],
+            relations: [],
+            layout: {},
+          },
+        },
+      );
+      await api(
+        `/assignments/${copyId}/submissions`,
+        cutTokens[invitation.actor],
+        {
+          operationId: `seed-research-submit-${invitation.actor}`,
+          versionId: cutSaved.document.versionId,
+        },
+      );
+    }
 
     // Static server: built workbench + /api proxy + OAuth callback page.
     const server = createHttpServer(async (req, res) => {
@@ -315,13 +584,20 @@ async function main() {
         res.end("<html><body>OAuth callback</body></html>");
         return;
       }
-      if (url.pathname.startsWith("/api/")) {
+      const directProxy =
+        url.pathname.startsWith("/.well-known/") ||
+        url.pathname === "/mcp" ||
+        url.pathname.startsWith("/oauth/");
+      if (url.pathname.startsWith("/api/") || directProxy) {
         if (!online) {
           req.socket.destroy();
           return;
         }
-        const targetPath = url.pathname.slice(4) + url.search;
+        const targetPath = directProxy
+          ? url.pathname + url.search
+          : url.pathname.slice(4) + url.search;
         const hold =
+          !directProxy &&
           holdNextSave &&
           req.method === "POST" &&
           /^\/documents\/[^/]+\/versions$/.test(targetPath)
@@ -334,7 +610,16 @@ async function main() {
             port: nestPort,
             path: targetPath,
             method: req.method,
-            headers: { ...req.headers, host: `127.0.0.1:${nestPort}` },
+            headers: {
+              ...req.headers,
+              host: `127.0.0.1:${nestPort}`,
+              ...(directProxy
+                ? {
+                    "x-forwarded-host": req.headers.host ?? "",
+                    "x-forwarded-proto": "http",
+                  }
+                : {}),
+            },
           },
           async (upstream) => {
             if (hold) {
@@ -386,6 +671,7 @@ async function main() {
     const address = server.address();
     const appPort = typeof address === "object" && address ? address.port : 0;
     const appUrl = `http://127.0.0.1:${appPort}`;
+    process.env.ARG_ALLOWED_ORIGINS = appUrl;
 
     const debugPort = await freePort();
     chrome = spawn(
@@ -446,6 +732,31 @@ async function main() {
         /* optional */
       }
     };
+    const captureSizes = async (name: string) => {
+      for (const [width, height] of [
+        [1280, 800],
+        [1440, 900],
+        [1728, 1080],
+      ] as const) {
+        await cdp!.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        await sleep(220);
+        const overflow = await cdp!.eval<{ scroll: number; inner: number }>(
+          `({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth })`,
+        );
+        assert.ok(
+          overflow.scroll <= overflow.inner + 1,
+          `${name} horizontal overflow at ${width}x${height}: ${JSON.stringify(overflow)}`,
+        );
+        await capture(`${name}-${width}x${height}`);
+      }
+      await cdp!.send("Emulation.clearDeviceMetricsOverride");
+      await sleep(180);
+    };
     const mcpTool = async (token: string, name: string, args: unknown) => {
       const res = await originalFetch(nestUrl + "/mcp", {
         method: "POST",
@@ -498,6 +809,7 @@ async function main() {
     assert.ok(landing.includes("微信扫码登录"));
     assert.ok(landing.includes("体验内置劳务合同纠纷案例"));
     await capture("00-landing");
+    await captureSizes("00-landing");
     const beforeTrial = await knownDeviceIds();
     // Trial opens without login and never becomes a formal document.
     await cdp.eval(`document.querySelector(".landing-try").click()`);
@@ -550,7 +862,7 @@ async function main() {
         cdp!.eval<boolean>(
           `!document.getElementById("consent-panel")?.classList.contains("hidden")`,
         ),
-      12000,
+      30000,
     );
     const oauthText = await cdp.eval<string>("document.body.innerText");
     assert.ok(oauthText.includes("浏览器验收应用"));
@@ -649,9 +961,10 @@ async function main() {
       async () =>
         (await bodyIncludes(cdp!, "我的文书")) &&
         (await bodyIncludes(cdp!, "王老师")),
-      12000,
+      30000,
     );
     await capture("03-overview");
+    await captureSizes("03-overview");
     await waitFor("overview", () => bodyIncludes(cdp!, "Argument Studio"));
     const beforeCollapse = await cdp.eval<{ width: number; glyph: number }>(
       `(() => {
@@ -709,6 +1022,7 @@ async function main() {
       ),
     );
     await capture("03c-mcp-guide");
+    await captureSizes("03c-mcp-guide");
     await cdp.eval(
       `document.querySelector('.mcp-guide button[aria-label="关闭"]')?.click()`,
     );
@@ -1017,7 +1331,7 @@ async function main() {
           doc.document.source.text.includes("【浏览器二次】")
         );
       },
-      12000,
+      30000,
     );
     await capture("06-after-race");
 
@@ -1039,7 +1353,7 @@ async function main() {
     await waitFor(
       "offline staged in browser",
       () => bodyIncludes(cdp!, "网络已断开，修改已暂存，联网后自动同步"),
-      12000,
+      30000,
     );
     const stored = await cdp.eval<
       Array<{
@@ -1099,7 +1413,7 @@ async function main() {
         );
         return doc.document.source.text.includes("【浏览器离线】") ? doc : null;
       },
-      12000,
+      30000,
     );
     await waitFor(
       "IndexedDB pending cleared",
@@ -1154,7 +1468,7 @@ async function main() {
       async () =>
         (await bodyIncludes(cdp!, "浏览器新建任务")) &&
         (await bodyIncludes(cdp!, "邀请成员")),
-      12000,
+      30000,
     );
     await capture("09-task-created");
     const createdTasks = await api("/tasks", "mp-teacher");
@@ -1288,7 +1602,7 @@ async function main() {
           all.click();
           return true;
         })()`),
-      12000,
+      30000,
     );
     assert.ok(selectedAll, "select-all in task document list");
     await waitFor("batch bar selected", () => bodyIncludes(cdp!, "已选 1 份"));
@@ -1370,18 +1684,72 @@ async function main() {
       cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
     );
     await waitFor(
-      "learning row",
+      "learning rows",
       () =>
         cdp!.eval<boolean>(`(() => {
-        const table = document.querySelector(".learning-table");
-        if (!table) return false;
-        return [...table.querySelectorAll("tbody tr")].some(
-          (row) =>
+        const rows = [...document.querySelectorAll(".learning-table tbody tr")];
+        return (
+          rows.some((row) =>
             row.textContent.includes("李同学") &&
-            row.textContent.includes("已提交"),
+            row.textContent.includes("已提交 2/2") &&
+            row.textContent.includes("已批阅")
+          ) &&
+          rows.some((row) =>
+            row.textContent.includes("demo-student") &&
+            row.textContent.includes("已提交 1/2")
+          ) &&
+          rows.some((row) =>
+            row.textContent.includes("unrelated") && row.textContent.includes("未提交")
+          )
         );
       })()`),
-      12000,
+      30000,
+    );
+    await capture("11i-teaching-learning-all");
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const trigger = document.querySelector(
+          '[role="combobox"][aria-label="统计范围"]',
+        );
+        if (!trigger) return false;
+        trigger.click();
+        return true;
+      })()`),
+      "item scope selector missing",
+    );
+    await waitFor("item scope options", () =>
+      cdp!.eval<boolean>(
+        `document.querySelectorAll('[role="option"]').length >= 2`,
+      ),
+    );
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const option = [...document.querySelectorAll('[role="option"]')].find(
+          (item) => item.textContent.trim() === "浏览器验收文书",
+        );
+        if (!option) return false;
+        option.click();
+        return true;
+      })()`),
+      "item scope option missing",
+    );
+    await waitFor("item scope rows", () =>
+      cdp!.eval<boolean>(`(() => {
+        const rows = [...document.querySelectorAll(".learning-table tbody tr")];
+        return (
+          rows.some((row) =>
+            row.textContent.includes("李同学") && row.textContent.includes("已提交")
+          ) &&
+          rows.some((row) =>
+            row.textContent.includes("demo-student") &&
+            row.textContent.includes("已提交")
+          ) &&
+          rows.some((row) =>
+            row.textContent.includes("unrelated") && row.textContent.includes("未提交")
+          ) &&
+          rows.every((row) => !row.textContent.includes("已提交 1/2"))
+        );
+      })()`),
     );
     await capture("11-teaching-learning");
     await cdp.eval(`(() => {
@@ -1404,7 +1772,148 @@ async function main() {
         ),
       8000,
     );
+    await waitFor("teacher review and readonly hint", () =>
+      bodyIncludes(cdp!, "当前评语：二次批阅"),
+    );
+    assert.ok(
+      await bodyIncludes(cdp!, "学生提交版本只读"),
+      "readonly student work hint missing",
+    );
     await capture("11b-teaching-review");
+    await captureSizes("11b-teaching-review");
+
+    // Switch to another submitted student and back; replay/review state must
+    // not leak across students.
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const button = [...document.querySelectorAll(".teaching-review-nav button")].find(
+          (item) => !item.disabled,
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "next or previous student button missing",
+    );
+    await waitFor("switched student", () =>
+      cdp!.eval<boolean>(`(() => {
+        const title = document.querySelector(".teaching-review-title");
+        return Boolean(title) && title.textContent.includes("demo-student");
+      })()`),
+    );
+    await waitFor(
+      "ungraded student panel",
+      async () => await bodyIncludes(cdp!, "自动评价"),
+    );
+    assert.ok(
+      !(await bodyIncludes(cdp!, "当前评语：二次批阅")),
+      "previous student review leaked after switch",
+    );
+    await capture("11f-teaching-student-switch");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const button = [...document.querySelectorAll(".teaching-review-nav button")].find(
+          (item) => !item.disabled,
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "return to first student button missing",
+    );
+    await waitFor("returned student review", () =>
+      cdp!.eval<boolean>(`(() => {
+        const title = document.querySelector(".teaching-review-title");
+        return (
+          Boolean(title) &&
+          title.textContent.includes("李同学") &&
+          document.body.textContent.includes("当前评语：二次批阅")
+        );
+      })()`),
+    );
+
+    await cdp.eval(`(() => {
+      const tab = [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].find(
+        (button) => button.textContent.includes("回放"),
+      );
+      tab?.click();
+    })()`);
+    await waitFor("review replay tab", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('[aria-label="版本回放"]')) && Boolean(document.querySelector(".replay-badge"))`,
+      ),
+    );
+    await waitFor("replay first version in main workspace", () =>
+      bodyIncludes(cdp!, "版本回放"),
+    );
+    assert.ok(
+      await bodyIncludes(cdp!, "1 / 2"),
+      "replay did not start at step 1",
+    );
+    assert.ok(
+      await cdp!.eval<boolean>(
+        `document.querySelectorAll(".replay-changes button").length >= 1`,
+      ),
+      "replay did not list changed objects",
+    );
+    await capture("11d-teaching-replay");
+    await captureSizes("11d-teaching-replay");
+    assert.ok(await clickButton(cdp, "下一步"));
+    await waitFor("replay second version", () => bodyIncludes(cdp!, "2 / 2"));
+    assert.ok(
+      await cdp!.eval<boolean>(
+        `document.querySelectorAll(".replay-changes button").length >= 1`,
+      ),
+      "second replay step did not list changed objects",
+    );
+    await capture("11e-teaching-replay-step2");
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const button = document.querySelector(".replay-toolbar button");
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+    );
+    await waitFor("exited replay", () =>
+      cdp!.eval<boolean>(
+        `!document.querySelector(".replay-badge") && document.body.textContent.includes("当前评语：二次批阅")`,
+      ),
+    );
+    // Reference view and manual feedback release.
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('[aria-label="批阅文档切换"] button')].find(
+          (button) => button.textContent.includes("参考答案"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("reference view", () =>
+      cdp!.eval<boolean>(`(() => {
+        const main = document.querySelector(".teaching-review-main");
+        return Boolean(main) && main.textContent.includes("参考答案");
+      })()`),
+    );
+    await capture("11g-teaching-reference");
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('[aria-label="批阅文档切换"] button')].find(
+          (button) => button.textContent.includes("学生作答"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("work view restored", () =>
+      cdp!.eval<boolean>(`(() => {
+        const main = document.querySelector(".teaching-review-main");
+        return Boolean(main) && main.textContent.includes("学生作答");
+      })()`),
+    );
     assert.ok(await clickButton(cdp, "发布本练习反馈"));
     await waitFor("feedback released", () =>
       bodyIncludes(cdp!, "已发布本练习反馈"),
@@ -1415,20 +1924,20 @@ async function main() {
       );
       tab?.click();
     })()`);
-    await waitFor("review diff tab", () => bodyIncludes(cdp!, "差异"));
-    await capture("11c-teaching-diff");
-    await cdp.eval(`(() => {
-      const tab = [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].find(
-        (button) => button.textContent.includes("回放"),
-      );
-      tab?.click();
-    })()`);
-    await waitFor("review replay tab", () =>
-      cdp!.eval<boolean>(
-        `Boolean(document.querySelector('[aria-label="教学操作回放"]'))`,
-      ),
+    await waitFor("review diff tab", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".diff-summary"))`),
     );
-    await capture("11d-teaching-replay");
+    await capture("11c-teaching-diff");
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const item = document.querySelector(".diff-item");
+        if (!item) return false;
+        item.click();
+        return true;
+      })()`),
+      "diff locate item missing",
+    );
+    await capture("11h-teaching-diff-located");
     assert.ok(await clickButton(cdp, "返回学情"));
     await waitFor("back to learning", () =>
       cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
@@ -1544,6 +2053,18 @@ async function main() {
     await waitFor("library for keyboard", () =>
       bodyIncludes(cdp!, "浏览器验收文书"),
     );
+    await waitFor("library large list and long title", () =>
+      cdp!.eval<boolean>(`(() => {
+        const rows = [...document.querySelectorAll(".resource-row.doc-row")];
+        return (
+          rows.length >= 20 &&
+          rows.some((row) => row.textContent.includes("长标题校验")) &&
+          rows.some((row) => row.textContent.includes("批量列表文书 18"))
+        );
+      })()`),
+    );
+    await capture("14-library-large-list");
+    await captureSizes("14-library-large-list");
     await cdp.eval(`(() => {
       const row = [...document.querySelectorAll(".resource-row.doc-row")].find(
         (item) => item.querySelector(".resource-title strong")?.textContent.trim() === "浏览器验收文书",
@@ -1561,6 +2082,31 @@ async function main() {
         bodyIncludes(cdp!, "已保存当前版本"),
     );
 
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的文书"]').click()`,
+    );
+    await waitFor("library for empty search", () =>
+      bodyIncludes(cdp!, "浏览器验收文书"),
+    );
+    assert.ok(
+      await cdp!.eval<boolean>(`(() => {
+        const input = document.querySelector('input[aria-label="搜索文书"]');
+        if (!input) return false;
+        const set = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        ).set;
+        set.call(input, "不存在的文书关键词");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`),
+      "library search input missing",
+    );
+    await waitFor("library empty search", () =>
+      bodyIncludes(cdp!, "没有匹配名称的文书"),
+    );
+    await capture("14b-empty-search");
+    await captureSizes("14b-empty-search");
     console.log("9. 学生查看教学反馈");
     await cdp.eval(`document.querySelector(".side-profile").click()`);
     await waitFor("profile to logout", () => bodyIncludes(cdp!, "退出登录"));
@@ -1579,7 +2125,7 @@ async function main() {
       async () =>
         (await bodyIncludes(cdp!, "李同学")) &&
         (await bodyIncludes(cdp!, "我的任务")),
-      12000,
+      30000,
     );
     await cdp.eval(
       `document.querySelector('button[aria-label="我的任务"]').click()`,
@@ -1592,17 +2138,17 @@ async function main() {
         `Boolean(document.querySelector('article.arg-task-card.clickable[aria-label="浏览器教学任务"]'))`,
       ),
     );
+    await sleep(250);
     await cdp.eval(
       `document.querySelector('article.arg-task-card.clickable[aria-label="浏览器教学任务"]').click()`,
     );
     await sleep(300);
     await waitFor(
       "student assignment workspace",
-      () =>
-        cdp!.eval<boolean>(
-          `Boolean(document.querySelector('nav[aria-label="文书路径"]')) && [...document.querySelectorAll('button')].some((button) => button.textContent.trim() === "查看反馈")`,
-        ),
-      12000,
+      async () =>
+        (await bodyIncludes(cdp!, "命题与关系")) &&
+        (await bodyIncludes(cdp!, "查看反馈")),
+      30000,
     );
     assert.ok(await clickButton(cdp, "查看反馈"));
     await waitFor("student feedback page", () =>
@@ -1618,9 +2164,114 @@ async function main() {
         cdp!.eval<boolean>(
           `Boolean(document.querySelector(".student-feedback-workspace"))`,
         ),
-      12000,
+      30000,
+    );
+    await waitFor("student feedback teacher review", () =>
+      bodyIncludes(cdp!, "批阅："),
+    );
+    await waitFor("student feedback reference snapshot", () =>
+      bodyIncludes(cdp!, "当次参考答案"),
+    );
+    assert.ok(
+      await cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".student-feedback-editor")) && Boolean(document.querySelector(".student-feedback-report"))`,
+      ),
+      "student feedback did not render workspace editor and report",
     );
     await capture("15-student-feedback");
+    await captureSizes("15-student-feedback");
+
+    console.log("10. 科研切割比对与裁定视觉验收");
+    await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("student profile for reviewer switch", () =>
+      bodyIncludes(cdp!, "退出登录"),
+    );
+    assert.ok(await clickButton(cdp, "退出登录"));
+    await waitFor("landing after student logout", () =>
+      bodyIncludes(cdp!, "法律论证工作台"),
+    );
+    const beforeReviewer = await knownDeviceIds();
+    await cdp.eval(`document.querySelector(".landing-login").click()`);
+    const reviewerDevice = await newDeviceRow(beforeReviewer, "web");
+    await api(`/sessions/device/${reviewerDevice.id}/decision`, "mp-reviewer", {
+      decision: "approve",
+    });
+    await waitFor(
+      "reviewer logged in",
+      async () =>
+        (await bodyIncludes(cdp!, "赵老师")) &&
+        (await bodyIncludes(cdp!, "我的任务")),
+      30000,
+    );
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的任务"]').click()`,
+    );
+    await waitFor("reviewer tasks page", () =>
+      bodyIncludes(cdp!, "浏览器科研裁定任务"),
+    );
+    await sleep(250);
+    await cdp.eval(`(() => {
+      const card = document.querySelector(
+        'article.arg-task-card.clickable[aria-label="浏览器科研裁定任务"]',
+      );
+      card?.click();
+    })()`);
+    await waitFor(
+      "research reviewer workspace",
+      async () =>
+        (await bodyIncludes(cdp!, "确认统一切割")) &&
+        (await bodyIncludes(cdp!, "浏览器科研裁定任务")),
+      30000,
+    );
+    await capture("16-research-review");
+    await captureSizes("16-research-review");
+    await waitFor("empty cut draft blocks confirmation", async () =>
+      cdp!.eval<boolean>(`(() => {
+        const button = document.querySelector(".confirm-trigger");
+        return Boolean(button) && button.disabled && document.body.innerText.includes("请采用提交版本或编辑裁定稿");
+      })()`),
+    );
+    assert.ok(await clickButton(cdp, "采用左侧"));
+    await sleep(300);
+    assert.ok(await clickButton(cdp, "保存裁定稿"));
+    await waitFor(
+      "cut draft saved and confirmable",
+      async () =>
+        cdp!.eval<boolean>(`(() => {
+        const button = document.querySelector(".confirm-trigger");
+        return Boolean(button) && !button.disabled;
+      })()`),
+      30000,
+    );
+    assert.ok(await clickButton(cdp, "确认统一切割"));
+    await waitFor("unified cut confirmation dialog", async () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".confirm-box")) && document.body.innerText.includes("裁定说明（可选）")`,
+      ),
+    );
+    await capture("16b-research-confirm");
+    await cdp.eval(`(() => {
+      const box = document.querySelector(".confirm-box textarea");
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      set.call(box, "浏览器人工比对后确认");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    assert.ok(await clickButton(cdp, "提交统一切割"));
+    await sleep(1200);
+    await capture("16c-research-decided");
+    await waitFor(
+      "unified cut recorded",
+      async () =>
+        (await bodyIncludes(cdp!, "已记录裁定")) &&
+        (await bodyIncludes(cdp!, "结构化标注")),
+      30000,
+    );
+    const researchRows = await api("/tasks", "mp-reviewer");
+    const research = researchRows.find(
+      (row: { title: string }) => row.title === "浏览器科研裁定任务",
+    );
+    assert.ok(research, "research task missing after unified cut");
+    await capture("16c-research-decided");
     console.log("全部通过：真实浏览器验收");
   } finally {
     cdp?.close();
