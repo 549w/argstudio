@@ -216,3 +216,53 @@ button.danger:hover:not(:disabled) {
   font-size: 13.5px;
   line-height: 1.75;
 }
+
+/* WeChat brand semantic for WeChat login actions only. */
+:root {
+  --wechat: #07c160;
+  --wechat-hover: #06ad56;
+  --wechat-active: #059a4c;
+}
+
+button.wechat-login {
+  background: var(--wechat);
+  border-color: var(--wechat-hover);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+button.wechat-login:hover:not(:disabled) {
+  background: var(--wechat-hover);
+  border-color: var(--wechat-border, var(--wechat-hover));
+}
+
+button.wechat-login:active:not(:disabled) {
+  background: var(--wechat-active);
+}
+
+button.wechat-login:disabled {
+  background: #9edcba;
+  border-color: #9edcba;
+  color: #fff;
+  box-shadow: none;
+}
+
+.login-placeholder {
+  width: 218px;
+  height: 218px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-paper);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.login-scan-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: center;
+}

@@ -63,7 +63,11 @@ export function TrialShell({
             重置体验
           </button>
           {!loggedIn ? (
-            <button type="button" className="primary btn-sm" onClick={onLogin}>
+            <button
+              type="button"
+              className="wechat-login btn-sm"
+              onClick={onLogin}
+            >
               微信登录
             </button>
           ) : null}

@@ -26,7 +26,7 @@ export function LandingPage({
         <div className="brand landing-brand">
           <BrandWordmark />
         </div>
-        <button type="button" className="primary" onClick={onLogin}>
+        <button type="button" className="wechat-login" onClick={onLogin}>
           微信登录
         </button>
       </header>
@@ -54,7 +54,7 @@ export function LandingPage({
         <section className="landing-actions">
           <button
             type="button"
-            className="primary landing-login"
+            className="wechat-login landing-login"
             onClick={onLogin}
           >
             <Icon name="log-in" size={17} />
@@ -68,13 +68,8 @@ export function LandingPage({
         <section className="landing-case">
           <h2>内置体验案例</h2>
           <p>
-            劳务合同纠纷案 ·
-            裁判理由含命题标注与嵌套论证关系。可在体验模式中编辑命题、建立与修改关系、操作论证图。
+            劳务合同纠纷案：裁判理由含命题标注与嵌套论证关系，可在体验模式中编辑命题、建立关系并操作论证图。
           </p>
-          <button type="button" className="link-action" onClick={onOpenTrial}>
-            打开体验案例
-            <Icon name="arrow-right" size={14} />
-          </button>
         </section>
         {restoreFailed ? (
           <p className="muted landing-retry">

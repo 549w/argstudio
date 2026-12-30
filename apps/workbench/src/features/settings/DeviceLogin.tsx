@@ -77,7 +77,7 @@ export function DeviceLogin({
     const active = requestRef.current;
     if (active && Date.now() >= Date.parse(active.expiresAt)) {
       clear();
-      if (aliveRef.current) setMessage("登录请求已到期，请重新发起。");
+      if (aliveRef.current) setMessage("登录小程序码已过期，请重新获取。");
       return;
     }
     try {
@@ -99,7 +99,8 @@ export function DeviceLogin({
         void workbenchApi(result.session.token)
           .logout()
           .catch(() => {});
-        if (aliveRef.current) setMessage("本次会话未完成，请重新发起。");
+        if (aliveRef.current)
+          setMessage("本次登录未完成，请重新获取小程序码。");
       }
     } catch (error) {
       if (current !== generationRef.current) return;
@@ -107,10 +108,10 @@ export function DeviceLogin({
       if (!aliveRef.current) return;
       setMessage(
         error instanceof ApiError && error.status === 410
-          ? "登录请求已结束，可能已拒绝、到期或领取。请重新发起。"
+          ? "登录请求已结束或已取消，请重新获取小程序码。"
           : error instanceof ApiError && error.status === 503
-            ? "电脑端微信登录暂不可用。"
-            : "登录结果未确认，请重新发起。",
+            ? "微信登录暂不可用，请稍后重试。"
+            : "登录结果未确认，请重新获取小程序码。",
       );
     }
   }
@@ -132,7 +133,7 @@ export function DeviceLogin({
       if (!value.qrImage.startsWith("data:image/")) {
         clear();
         void api.cancelDeviceLogin(proof).catch(() => {});
-        if (aliveRef.current) setMessage("登录小程序码生成失败，请重新发起。");
+        if (aliveRef.current) setMessage("登录小程序码生成失败，请重新获取。");
         return;
       }
       setRequest({
@@ -147,8 +148,8 @@ export function DeviceLogin({
       if (!aliveRef.current) return;
       setMessage(
         error instanceof ApiError && error.status === 503
-          ? "电脑端微信登录暂不可用，请稍后重试。"
-          : "无法发起微信登录，请稍后重试。",
+          ? "微信登录暂不可用，请稍后重试。"
+          : "无法获取登录小程序码，请稍后重试。",
       );
     } finally {
       if (startSeq === startSeqRef.current) {
@@ -184,18 +185,24 @@ export function DeviceLogin({
             height={218}
             alt="ARG 登录小程序码"
           />
+          <p className="login-scan-hint">请使用微信扫码并在手机上确认登录</p>
         </div>
       ) : (
-        <button
-          type="button"
-          className="primary"
-          disabled={starting || busy}
-          onClick={() => void start()}
-        >
-          {starting ? "发起中…" : busy ? "正在连接…" : "发起微信确认"}
-        </button>
+        <div className="login-placeholder" role="status">
+          {starting || busy ? "正在获取登录小程序码…" : "正在准备登录…"}
+        </div>
       )}
       {message ? <p role="status">{message}</p> : null}
+      {!request && !starting && message ? (
+        <button
+          type="button"
+          className="quiet btn-sm"
+          disabled={busy}
+          onClick={() => void start()}
+        >
+          重新获取小程序码
+        </button>
+      ) : null}
     </div>
   );
 }

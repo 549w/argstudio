@@ -122,7 +122,7 @@ it("shows one ICP filing link on the landing page, trial experience and logged-i
     expect(landing.container.textContent).toContain("体验内置劳务合同纠纷案例"),
   );
   expectSingleFilingLink(landing.container);
-  fireEvent.click(landing.container.querySelector(".landing-case button")!);
+  fireEvent.click(landing.container.querySelector(".landing-try")!);
   await waitFor(() =>
     expect(landing.container.querySelector(".stub-title")?.textContent).toBe(
       "劳务合同纠纷案",

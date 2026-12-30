@@ -1373,7 +1373,7 @@ export function createWorkbenchStore() {
       readCloudTasks(credential),
     ]);
     if (expectedId !== undefined && me.id !== expectedId)
-      throw new Error("设备会话身份不一致，请重新发起微信确认");
+      throw new Error("设备会话身份不一致，请重新微信登录");
     const resuming =
       owner.value === me.id &&
       (sessionExpired.value || token.value === credential);
