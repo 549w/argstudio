@@ -1,0 +1,85 @@
+.cloud-review {
+  color: var(--text, #1f1f1f);
+}
+
+.cloud-review .student-list {
+  align-items: flex-start;
+}
+
+.cloud-review .student-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #ddd);
+  background: var(--bg-surface, #fff);
+  color: var(--text, #222);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.cloud-review .student-chip:hover:not(:disabled) {
+  border-color: var(--accent-border, #c9cdea);
+  background: var(--accent-soft, #eef0fb);
+}
+
+.cloud-review .student-chip.active {
+  border-color: var(--accent-border, #c9cdea);
+  background: var(--accent-soft-strong, #e3e6f8);
+  color: var(--accent-hover, #444a9b);
+  font-weight: 600;
+}
+
+.cloud-review .grading-panel {
+  gap: 8px;
+}
+
+.cloud-review .grading-panel p {
+  margin: 0;
+}
+
+.cloud-review .grading-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.cloud-review .grading-panel textarea {
+  width: 100%;
+  font: inherit;
+  border-radius: 8px;
+  border: 1px solid var(--border, #ddd);
+  background: var(--bg-surface, #fff);
+  color: var(--text, #222);
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+.cloud-review .grading-panel > button {
+  align-self: flex-start;
+}
+
+.cloud-review .cloud-warning {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #e6d2ae;
+  background: var(--warning-soft, #fbf5e8);
+  color: #7a4a0d;
+  font-size: 12px;
+}
+
+.cloud-review .cloud-note-feedback {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-2, #555);
+}
+
+.cloud-review .review-message {
+  margin: 0;
+  font-size: 12.5px;
+}

@@ -1,0 +1,111 @@
+.compare-sheet {
+  min-width: 0;
+  color: var(--text, #1f1f1f);
+}
+
+.compare-focus {
+  padding: 16px 0;
+}
+
+.compare-focus > .compact-actions span {
+  color: #9a4c10;
+  font-weight: 600;
+}
+
+.compare-sheet blockquote {
+  font: 21px/1.9 var(--font-serif, Georgia, serif);
+  margin: 18px 0;
+}
+
+.compare-sheet mark,
+.compare-sheet .diff {
+  background: #fff1cc;
+  color: #59310d;
+}
+
+.compare-sheet mark {
+  padding: 4px 2px;
+  border-bottom: 2px solid #db9934;
+}
+
+.compare-local-state {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--text-2, #555);
+}
+
+.compare-adopt-hint {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+
+.compare-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.compare-columns > div {
+  background: var(--bg-subtle, #f6f6f6);
+  border: 1px solid var(--border-soft, #ececec);
+  padding: 16px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.compare-columns > div strong {
+  display: block;
+  word-break: break-word;
+}
+
+.compare-columns > div small {
+  color: var(--text-2, #666);
+  font-size: 11.5px;
+}
+
+.compare-columns > div button {
+  margin-top: 2px;
+}
+
+.compare-orphan-hint {
+  display: block;
+  color: var(--danger, #b23b3b) !important;
+  line-height: 1.45;
+}
+
+.compare-table {
+  overflow: auto;
+  max-height: 47vh;
+  border: 1px solid var(--border-soft, #eee);
+  border-radius: 10px;
+}
+
+.compare-sheet table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.compare-sheet th,
+.compare-sheet td {
+  padding: 12px;
+  text-align: left;
+  min-width: 100px;
+  border-bottom: 1px solid var(--border-soft, #eee);
+  vertical-align: top;
+}
+
+.compare-sheet th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface, #fff);
+  z-index: 1;
+  font-size: 12px;
+}
+
+.compare-sheet tbody tr:last-child td {
+  border-bottom: 0;
+}
