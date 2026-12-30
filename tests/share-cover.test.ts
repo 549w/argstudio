@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildShareCover,
   drawShareCover,
@@ -100,5 +100,81 @@ describe("miniprogram dynamic share cover", () => {
     await expect(buildShareCover({ title: "任务" })).resolves.toBe(
       SHARE_COVER_FALLBACK,
     );
+  });
+});
+
+describe("miniprogram dynamic share cover async behavior", () => {
+  const globals = globalThis as unknown as { wx?: unknown };
+  const previous = globals.wx;
+  afterEach(() => {
+    globals.wx = previous;
+  });
+
+  function stubCanvas(result: "ok" | "fail" | "throw") {
+    globals.wx = {
+      createOffscreenCanvas: () => ({
+        getContext: () => ({
+          font: "",
+          fillStyle: "",
+          strokeStyle: "",
+          lineWidth: 1,
+          textAlign: "left",
+          measureText: (text: string) => ({ width: text.length * 14 }),
+          fillText: () => undefined,
+          fillRect: () => undefined,
+          beginPath: () => undefined,
+          moveTo: () => undefined,
+          lineTo: () => undefined,
+          stroke: () => undefined,
+        }),
+      }),
+      canvasToTempFilePath: (options: {
+        success?: (value: { tempFilePath: string }) => void;
+        fail?: () => void;
+      }) => {
+        if (result === "throw") throw new Error("canvas crashed");
+        if (result === "fail") options.fail?.();
+        else options.success?.({ tempFilePath: "wxfile://cover.png" });
+      },
+    };
+  }
+
+  it("resolves the generated temp file path when canvas is ready", async () => {
+    stubCanvas("ok");
+    await expect(
+      buildShareCover({
+        title: "长标题任务",
+        teaching: true,
+        inviter: "林老师",
+        deadlineText: "2026/01/15 23:59",
+      }),
+    ).resolves.toBe("wxfile://cover.png");
+  });
+
+  it("falls back to the static cover on provider failure or synchronous throw", async () => {
+    stubCanvas("fail");
+    await expect(buildShareCover({ title: "任务" })).resolves.toBe(
+      SHARE_COVER_FALLBACK,
+    );
+    stubCanvas("throw");
+    await expect(buildShareCover({ title: "任务" })).resolves.toBe(
+      SHARE_COVER_FALLBACK,
+    );
+  });
+
+  it("never renders invitation credentials or student data into cover copy", () => {
+    const text = JSON.stringify(
+      shareCoverCopy({
+        title: "任务",
+        teaching: false,
+        creator: "张老师",
+        inviter: "林老师",
+        deadlineText: "",
+      }),
+    );
+    expect(text).not.toContain("invitationId");
+    expect(text).not.toContain("activityId");
+    expect(text).not.toContain("token");
+    expect(text).not.toContain("成绩");
   });
 });
