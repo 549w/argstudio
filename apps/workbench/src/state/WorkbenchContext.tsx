@@ -26,7 +26,8 @@ export function WorkbenchProvider({
 
 export function useWorkbench(): WorkbenchStore {
   const store = useContext(WorkbenchContext);
-  if (!store) throw new Error("useWorkbench must be used inside WorkbenchProvider");
+  if (!store)
+    throw new Error("useWorkbench must be used inside WorkbenchProvider");
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
   return store;
 }

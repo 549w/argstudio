@@ -33,7 +33,7 @@ export function useCloudWrite() {
   }, [update]);
 
   const send = useCallback(
-    async <T,>(
+    async <T>(
       post: () => Promise<T>,
       describe: (result: T) => string,
       action: string,

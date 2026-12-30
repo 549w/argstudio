@@ -112,7 +112,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text, #202124);
-  font-family: var(--font-serif, "Songti SC", "STSong", "Noto Serif CJK SC", SimSun, serif);
+  font-family: var(
+    --font-serif,
+    "Songti SC",
+    "STSong",
+    "Noto Serif CJK SC",
+    SimSun,
+    serif
+  );
   font-size: 16.5px;
   line-height: 1.95;
   letter-spacing: 0.01em;

@@ -6,8 +6,7 @@ function conciseStatus(assignment: Assignment) {
   const assigned = assignment.assignedCount ?? 0;
   const submitted = assignment.submittedCount ?? 0;
   const effective = assignment.effectiveSubmittedCount ?? submitted;
-  if (assignment.finalized)
-    return assignment.exported ? "已导出" : "已定稿";
+  if (assignment.finalized) return assignment.exported ? "已导出" : "已定稿";
   if (!assigned) return "尚未分配标注人员";
   if (assignment.reviewReady) return "等待裁定";
   if (assignment.stage === "cut") {

@@ -312,8 +312,7 @@ export function ElementPane({
           <NotationPanel doc={doc} locked={locked} />
         )}
       </div>
-      {(view === "elements" || view === "relations") &&
-      multiSelected.length ? (
+      {(view === "elements" || view === "relations") && multiSelected.length ? (
         <SelectionInspector
           doc={doc}
           names={names}

@@ -40,7 +40,11 @@ export function DocumentReader({
                 : "裁判文书")}
           </h3>
         ) : null}
-        <div className="arg-document-reader-modes" role="group" aria-label="显示范围">
+        <div
+          className="arg-document-reader-modes"
+          role="group"
+          aria-label="显示范围"
+        >
           <button
             type="button"
             className={fullText ? "mode-pill" : "mode-pill active"}

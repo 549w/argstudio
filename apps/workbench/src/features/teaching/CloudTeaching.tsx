@@ -122,7 +122,8 @@ export function CloudTeaching({
   const [rosterName, setRosterName] = useState("");
   const [csv, setCsv] = useState("");
   const [rosters, setRosters] = useState<ApiResult<"listRosters">>([]);
-  const [reconciliation, setReconciliation] = useState<ApiResult<"checkRoster">>();
+  const [reconciliation, setReconciliation] =
+    useState<ApiResult<"checkRoster">>();
   const [people, setPeople] = useState<ApiResult<"participants">>([]);
   const [actor, setActor] = useState("");
   const [metadataKey, setMetadataKey] = useState("");
@@ -202,9 +203,7 @@ export function CloudTeaching({
         policy.reset();
         setMessage(failure.message);
       } else {
-        setMessage(
-          failure instanceof Error ? failure.message : "教学操作失败",
-        );
+        setMessage(failure instanceof Error ? failure.message : "教学操作失败");
       }
     } finally {
       if (current()) {
@@ -309,8 +308,7 @@ export function CloudTeaching({
   async function loadGradeHistory(itemId: string, submission: string) {
     if (aliveRef.current) setEvaluation({ item: itemId, submission });
     const history = await api.gradeHistory(itemId, submission);
-    if (aliveRef.current)
-      setEvaluation({ item: itemId, submission, history });
+    if (aliveRef.current) setEvaluation({ item: itemId, submission, history });
   }
 
   function regrade(review?: string) {
@@ -365,9 +363,10 @@ export function CloudTeaching({
 
   function saveRoster() {
     return run(async () => {
-      const entries = parseRosterCsv(csv).map(
-        ({ name, studentNumber }) => ({ name, number: studentNumber }),
-      );
+      const entries = parseRosterCsv(csv).map(({ name, studentNumber }) => ({
+        name,
+        number: studentNumber,
+      }));
       if (!entries.length) throw new Error("名单至少需要一行姓名和学号");
       const saved = await api.saveRoster({
         title: rosterName.trim(),
@@ -422,9 +421,7 @@ export function CloudTeaching({
         if (error instanceof ApiError && error.status === 409) {
           setAnswer(await api.answer(item));
           setAnswerSource("");
-          setMessage(
-            "参考版本已被另一窗口更新。已刷新，请重新确认后再切换。",
-          );
+          setMessage("参考版本已被另一窗口更新。已刷新，请重新确认后再切换。");
         } else throw error;
       }
     });
@@ -491,11 +488,7 @@ export function CloudTeaching({
         {history && history.grades.length ? (
           <>
             {history.grades.map((grade) => (
-              <GradeEntry
-                key={grade.id}
-                grade={grade}
-                work={history.work}
-              />
+              <GradeEntry key={grade.id} grade={grade} work={history.work} />
             ))}
           </>
         ) : null}
@@ -838,9 +831,7 @@ export function CloudTeaching({
                             setLearners((current) =>
                               checked
                                 ? [...new Set([...current, student.actor])]
-                                : current.filter(
-                                    (id) => id !== student.actor,
-                                  ),
+                                : current.filter((id) => id !== student.actor),
                             );
                           }}
                         />
@@ -879,10 +870,7 @@ export function CloudTeaching({
             </section>
           ))}
           {learners.length ? (
-            <button
-              disabled={pending}
-              onClick={() => requestNewTask()}
-            >
+            <button disabled={pending} onClick={() => requestNewTask()}>
               为选中的 {learners.length} 人布置练习
             </button>
           ) : null}

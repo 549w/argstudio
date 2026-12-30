@@ -5,11 +5,7 @@ import type {
   Relation,
 } from "@arg/annotation-engine";
 import { Icon } from "@arg/ui";
-import {
-  operandLabel,
-  operandOptions,
-  relationKindOptions,
-} from "./helpers";
+import { operandLabel, operandOptions, relationKindOptions } from "./helpers";
 
 type Props = {
   doc: ArgumentDocument;
@@ -121,9 +117,7 @@ export function SelectionInspector({
               <select
                 value={singleRelation.kind}
                 disabled={!canEdit}
-                onChange={(event) =>
-                  onKindChange(singleRelation.id, event)
-                }
+                onChange={(event) => onKindChange(singleRelation.id, event)}
               >
                 {relationKindOptions(singleRelation, doc).map(
                   ([code, name]) => (

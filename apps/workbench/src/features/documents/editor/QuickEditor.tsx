@@ -1,16 +1,7 @@
-import {
-  useEffect,
-  useRef,
-  type ChangeEvent,
-  type CSSProperties,
-} from "react";
+import { useEffect, useRef, type ChangeEvent, type CSSProperties } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { Icon } from "@arg/ui";
-import {
-  operandLabel,
-  operandOptions,
-  relationKindOptions,
-} from "./helpers";
+import { operandLabel, operandOptions, relationKindOptions } from "./helpers";
 import type { QuickEditorState } from "./types";
 
 type Props = {
@@ -60,7 +51,9 @@ export function QuickEditor({
 
   useEffect(() => {
     const target = rootRef.current?.querySelector<HTMLElement>(
-      editor.type === "label" ? ".label-option" : "select, button:not(:disabled)",
+      editor.type === "label"
+        ? ".label-option"
+        : "select, button:not(:disabled)",
     );
     target?.focus({ preventScroll: true });
   }, [editor]);
@@ -134,17 +127,13 @@ export function QuickEditor({
               关系类型
               <select
                 value={quickRelation.kind}
-                onChange={(event) =>
-                  onKindChange(quickRelation.id, event)
-                }
+                onChange={(event) => onKindChange(quickRelation.id, event)}
               >
-                {relationKindOptions(quickRelation, doc).map(
-                  ([code, name]) => (
-                    <option key={code} value={code}>
-                      {code} · {name}
-                    </option>
-                  ),
-                )}
+                {relationKindOptions(quickRelation, doc).map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {code} · {name}
+                  </option>
+                ))}
               </select>
             </label>
             {quickRelation.args.map((arg, index) => (
@@ -198,11 +187,7 @@ export function QuickEditor({
                   添加操作数
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="btn-sm quiet"
-                onClick={onClose}
-              >
+              <button type="button" className="btn-sm quiet" onClick={onClose}>
                 完成
               </button>
             </div>

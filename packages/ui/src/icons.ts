@@ -96,8 +96,7 @@ export const icons: Record<string, string> = {
   calendar:
     '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
-  filter:
-    '<path d="M3.5 5h17l-6.5 7.5V19l-4 1.5v-8Z"/>',
+  filter: '<path d="M3.5 5h17l-6.5 7.5V19l-4 1.5v-8Z"/>',
   share:
     '<path d="M12 3v12"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
   "qr-code":
@@ -107,7 +106,7 @@ export const icons: Record<string, string> = {
     '<path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
   "user-minus":
     '<path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M16 11h6"/>',
-  "circle": '<circle cx="12" cy="12" r="9"/>',
+  circle: '<circle cx="12" cy="12" r="9"/>',
   "check-square":
     '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.2 2.8 2.8L16.2 9.5"/>',
   refresh:

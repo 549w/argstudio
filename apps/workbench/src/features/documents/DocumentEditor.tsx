@@ -29,10 +29,7 @@ import {
   selectSourceRange,
   type ReadingAnchor,
 } from "../../readingAnchor";
-import {
-  matchRelationShortcut,
-  relationTypeChoices,
-} from "../../relationMenu";
+import { matchRelationShortcut, relationTypeChoices } from "../../relationMenu";
 import type {
   ArgumentCanvasHandle,
   CanvasEditTarget,
@@ -161,8 +158,7 @@ export function DocumentEditor({
   } = useSourceSelection({ paperRef, editing, readonly });
 
   const canEdit = !readonly;
-  const canExport =
-    !disableExport && (canEdit || Boolean(allowReadonlyExport));
+  const canExport = !disableExport && (canEdit || Boolean(allowReadonlyExport));
   const names = useMemo(() => displayNames(doc), [doc]);
   const annotations = useMemo(() => orderedAnnotations(doc), [doc]);
   const sourcePoints = useMemo(
@@ -207,8 +203,7 @@ export function DocumentEditor({
         : [];
     const result = new Set<string>();
     for (const root of roots)
-      for (const item of reachableAnnotations(doc, root))
-        result.add(item.id);
+      for (const item of reachableAnnotations(doc, root)) result.add(item.id);
     return result;
   }, [doc, multiSelected, selected]);
   const activeMarkIdsRef = useRef(activeMarkIds);
@@ -363,9 +358,8 @@ export function DocumentEditor({
 
   function scheduleScrollSourceMarks() {
     window.cancelAnimationFrame(scrollMarksFrame.current);
-    scrollMarksFrame.current = window.requestAnimationFrame(
-      scrollSourceMarksNow,
-    );
+    scrollMarksFrame.current =
+      window.requestAnimationFrame(scrollSourceMarksNow);
   }
 
   function focusRow(id: string) {
@@ -640,7 +634,8 @@ export function DocumentEditor({
     const grip = event.currentTarget;
     const width = grip.parentElement?.clientWidth ?? 1;
     const start = event.clientX;
-    const initial = panel === "first" ? firstWidthRef.current : secondWidthRef.current;
+    const initial =
+      panel === "first" ? firstWidthRef.current : secondWidthRef.current;
     grip.setPointerCapture(event.pointerId);
     const resize = (moveEvent: PointerEvent) => {
       const other =
@@ -750,8 +745,7 @@ export function DocumentEditor({
   function setReasoning() {
     if (!selection || locked || !canEdit) return;
     const span: Span = [selection[0], selection[1]];
-    if (span[0] === reasoningSpan[0] && span[1] === reasoningSpan[1])
-      return;
+    if (span[0] === reasoningSpan[0] && span[1] === reasoningSpan[1]) return;
     const scrollTop = paperRef.current?.scrollTop ?? 0;
     pendingReasoningRestoreRef.current = { span, scrollTop };
     onEdit(
@@ -792,8 +786,7 @@ export function DocumentEditor({
     closeQuickEditor();
     closeCanvasRelationMenu();
     if (relationComposer) commands.closeRelationComposer();
-    if (!target.closest(".document-paper") && selection)
-      clearSourceSelection();
+    if (!target.closest(".document-paper") && selection) clearSourceSelection();
   }
 
   function onWindowResize() {
@@ -1029,7 +1022,11 @@ export function DocumentEditor({
     ? buildComposerOptions(doc, names, relationComposer, relationIds)
     : [];
   const composerError = relationComposer
-    ? validateRelationChange(doc, relationComposer.kind, relationComposer.operands)
+    ? validateRelationChange(
+        doc,
+        relationComposer.kind,
+        relationComposer.operands,
+      )
     : null;
   const composerPreview = relationComposer
     ? `${relationComposer.kind}(${relationComposer.operands

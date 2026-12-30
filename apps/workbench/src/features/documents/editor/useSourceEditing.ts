@@ -160,9 +160,9 @@ export function useSourceEditing({
     }
     const text = node as Text;
     const points = Array.from(text.data);
-    const utf = points.slice(0, Math.max(0, Math.min(point, points.length))).join(
-      "",
-    ).length;
+    const utf = points
+      .slice(0, Math.max(0, Math.min(point, points.length)))
+      .join("").length;
     const range = document.createRange();
     range.setStart(text, utf);
     range.collapse(true);

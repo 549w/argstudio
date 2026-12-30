@@ -68,9 +68,7 @@ export function CloudStudentFeedback({
       setSubmissions([]);
       setSelected("");
     }
-    setMessage(
-      error instanceof Error ? error.message : "暂时无法读取教学反馈",
-    );
+    setMessage(error instanceof Error ? error.message : "暂时无法读取教学反馈");
   }
 
   async function perform(
@@ -233,9 +231,7 @@ export function CloudStudentFeedback({
           )}
         </>
       ) : null}
-      {feedback ? (
-        <GradeDetails report={feedback.report} work={work} />
-      ) : null}
+      {feedback ? <GradeDetails report={feedback.report} work={work} /> : null}
       {message ? <p role="status">{message}</p> : null}
     </section>
   );

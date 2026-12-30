@@ -73,8 +73,7 @@ export function PropositionList({
               className="row-main"
               onClick={() => onRowClick(item.id)}
               onDoubleClick={(event) => {
-                if (canEdit)
-                  onOpenLabel(item.id, event.clientX, event.clientY);
+                if (canEdit) onOpenLabel(item.id, event.clientX, event.clientY);
               }}
               onContextMenu={(event) => onOpenMenu(event, item.id)}
             >

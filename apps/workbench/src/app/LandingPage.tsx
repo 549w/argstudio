@@ -60,11 +60,7 @@ export function LandingPage({
             <Icon name="log-in" size={17} />
             微信扫码登录
           </button>
-          <button
-            type="button"
-            className="landing-try"
-            onClick={onOpenTrial}
-          >
+          <button type="button" className="landing-try" onClick={onOpenTrial}>
             <Icon name="bookmark" size={17} />
             体验内置劳务合同纠纷案例
           </button>

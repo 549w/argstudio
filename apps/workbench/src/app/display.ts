@@ -1,4 +1,7 @@
-import { notationVersionLabel, type ArgumentDocument } from "@arg/annotation-engine";
+import {
+  notationVersionLabel,
+  type ArgumentDocument,
+} from "@arg/annotation-engine";
 import type { ApiResult } from "../api";
 import { originSummary } from "../cloudDocuments";
 import type { LocalEntry } from "../library";
@@ -12,9 +15,7 @@ export type TaskCreatePreset = {
 };
 
 export type PendingTask =
-  | { mode: "task"; preset?: TaskCreatePreset }
-  | { mode: "document" }
-  | null;
+  { mode: "task"; preset?: TaskCreatePreset } | { mode: "document" } | null;
 
 export type WorkbenchDialog =
   | "new-document"

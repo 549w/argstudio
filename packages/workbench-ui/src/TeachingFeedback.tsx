@@ -62,8 +62,7 @@ export function TeachingFeedback({
   work,
   className,
 }: TeachingFeedbackProps) {
-  const matchedWork =
-    work?.versionId === report.workVersion ? work : undefined;
+  const matchedWork = work?.versionId === report.workVersion ? work : undefined;
   const reference =
     report.reference?.versionId === report.answerVersion
       ? report.reference
@@ -71,9 +70,7 @@ export function TeachingFeedback({
   const metrics = describeDifferences(report.differences);
   return (
     <section
-      className={
-        className ? `arg-feedback ${className}` : "arg-feedback"
-      }
+      className={className ? `arg-feedback ${className}` : "arg-feedback"}
       aria-label="评价内容"
     >
       {matchedWork ? (
@@ -91,9 +88,7 @@ export function TeachingFeedback({
           {metrics ? (
             <>
               <h4>分项匹配率</h4>
-              {!metrics.comparable ? (
-                <p className="muted">暂无可比项</p>
-              ) : null}
+              {!metrics.comparable ? <p className="muted">暂无可比项</p> : null}
               <ul className="arg-feedback-metrics">
                 {metrics.boundaries ? (
                   <li>

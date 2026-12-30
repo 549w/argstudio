@@ -24,11 +24,7 @@ export type DocumentEditorProps = {
 };
 
 export type EditorView =
-  | "elements"
-  | "relations"
-  | "diagnostics"
-  | "metadata"
-  | "notation";
+  "elements" | "relations" | "diagnostics" | "metadata" | "notation";
 
 export type MenuTarget = {
   kind: "element" | "relation" | "blank";

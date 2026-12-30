@@ -1,11 +1,10 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "../../api";
+  ApiError,
+  workbenchApi,
+  type ApiBody,
+  type ApiResult,
+} from "../../api";
 import "../../styles/components/DeviceLogin.css";
 
 type Session = Extract<
@@ -65,8 +64,7 @@ export function DeviceLogin({
   }
 
   function later(current: number) {
-    if (timerRef.current !== undefined)
-      window.clearTimeout(timerRef.current);
+    if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = undefined;
       void poll(current);
@@ -134,8 +132,7 @@ export function DeviceLogin({
       if (!value.qrImage.startsWith("data:image/")) {
         clear();
         void api.cancelDeviceLogin(proof).catch(() => {});
-        if (aliveRef.current)
-          setMessage("登录小程序码生成失败，请重新发起。");
+        if (aliveRef.current) setMessage("登录小程序码生成失败，请重新发起。");
         return;
       }
       setRequest({
@@ -172,8 +169,7 @@ export function DeviceLogin({
     return () => {
       aliveRef.current = false;
       const previous = clear();
-      if (previous)
-        void api.cancelDeviceLogin(previous).catch(() => {});
+      if (previous) void api.cancelDeviceLogin(previous).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

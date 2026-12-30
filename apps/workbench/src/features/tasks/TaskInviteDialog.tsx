@@ -56,9 +56,9 @@ export function TaskInviteDialog({
   const [pickedItems, setPickedItems] = useState<string[]>([]);
   const [inviting, setInviting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<
-    "stop" | "rotate" | null
-  >(null);
+  const [confirmAction, setConfirmAction] = useState<"stop" | "rotate" | null>(
+    null,
+  );
   const [menuBusy, setMenuBusy] = useState(false);
   const [menuMessage, setMenuMessage] = useState("");
   const requestRef = useRef(0);
@@ -396,10 +396,7 @@ export function TaskInviteDialog({
         onClick={() => setRecentOpen((current) => !current)}
       >
         <span>邀请最近合作的人</span>
-        <Icon
-          name={recentOpen ? "chevron-down" : "chevron-right"}
-          size={15}
-        />
+        <Icon name={recentOpen ? "chevron-down" : "chevron-right"} size={15} />
       </button>
 
       {recentOpen ? (
@@ -422,7 +419,8 @@ export function TaskInviteDialog({
               仅通过微信私密卡片加入
             </label>
             <p className="muted small">
-              可随邀请分派文书（最多 100 份）；不选择时按任务级邀请，加入后再分配文书。
+              可随邀请分派文书（最多 100
+              份）；不选择时按任务级邀请，加入后再分配文书。
             </p>
             {selectableItems.length ? (
               <div className="invite-item-list">

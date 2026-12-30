@@ -210,3 +210,10 @@ button.danger:hover:not(:disabled) {
 .toast {
   border-radius: 12px;
 }
+
+/* Proposition list quotes use the judgment serif face, like other reading surfaces. */
+.element-row .row-text {
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  line-height: 1.75;
+}

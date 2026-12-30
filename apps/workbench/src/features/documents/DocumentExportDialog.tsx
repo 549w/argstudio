@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  diagnose,
-  type ArgumentDocument,
-} from "@arg/annotation-engine";
+import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
 import { Icon, useModalFocus } from "@arg/ui";
 import { exportName } from "../../cloudRules";
-import { download, exportSpreadsheet, type SingleExportFormat } from "../../files";
+import {
+  download,
+  exportSpreadsheet,
+  type SingleExportFormat,
+} from "../../files";
 import type { LocalEntry } from "../../library";
 import { ArgumentCanvas, type ArgumentCanvasHandle } from "./ArgumentCanvas";
 
@@ -160,7 +161,9 @@ export function DocumentExportDialog({
                 key={item.value}
                 type="button"
                 className={
-                  chosen ? "export-format-option chosen" : "export-format-option"
+                  chosen
+                    ? "export-format-option chosen"
+                    : "export-format-option"
                 }
                 role="radio"
                 aria-checked={chosen}

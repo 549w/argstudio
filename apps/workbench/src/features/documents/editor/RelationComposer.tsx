@@ -100,9 +100,7 @@ export function RelationComposer({
           <div key={id} className="composer-operand-row">
             <span className="compose-index">{index + 1}</span>
             <span className="code-badge">{elementName(id)}</span>
-            <span className="composer-operand-detail">
-              {operandDetail(id)}
-            </span>
+            <span className="composer-operand-detail">{operandDetail(id)}</span>
             <button
               type="button"
               className="icon-btn xs"

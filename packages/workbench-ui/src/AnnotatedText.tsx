@@ -1,8 +1,5 @@
 import { useMemo } from "react";
-import {
-  displayNames,
-  type ArgumentDocument,
-} from "@arg/annotation-engine";
+import { displayNames, type ArgumentDocument } from "@arg/annotation-engine";
 import { buildSourceRuns } from "./model/annotationView";
 
 function toneIndexMap(doc: ArgumentDocument) {
@@ -64,7 +61,9 @@ export function AnnotatedText({
   );
   return (
     <div
-      className={className ? `arg-annotated-text ${className}` : "arg-annotated-text"}
+      className={
+        className ? `arg-annotated-text ${className}` : "arg-annotated-text"
+      }
       role="document"
       aria-label={ariaLabel}
     >

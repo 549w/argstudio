@@ -80,8 +80,7 @@ export function suggestedCopyTitle(
   if (!source) return "新文书";
   const sameNotation =
     !!notationSpec &&
-    JSON.stringify(notationSpec) ===
-      JSON.stringify(source.document.notation);
+    JSON.stringify(notationSpec) === JSON.stringify(source.document.notation);
   const base =
     !includeAnnotations && notationSpec && !sameNotation
       ? `${source.title} · ${copyNotationLabel(notationSpec, choices)}`

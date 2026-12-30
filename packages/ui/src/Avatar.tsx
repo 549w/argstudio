@@ -23,17 +23,11 @@ export function Avatar({
   const display = person.display ?? person.name ?? "";
   return (
     <span
-      className={
-        className ? `team-avatar ${className}` : "team-avatar"
-      }
+      className={className ? `team-avatar ${className}` : "team-avatar"}
       style={size ? { width: size, height: size } : undefined}
       title={display || undefined}
     >
-      {person.avatar ? (
-        <img src={person.avatar} alt="" />
-      ) : (
-        initialOf(display)
-      )}
+      {person.avatar ? <img src={person.avatar} alt="" /> : initialOf(display)}
     </span>
   );
 }

@@ -39,11 +39,7 @@ export function DocumentProgress({
             aria-current={step.state === "active" ? "step" : undefined}
           >
             <span className="arg-doc-node" aria-hidden="true">
-              {step.state === "done" ? (
-                <Icon name="check" size={11} />
-              ) : (
-                <i />
-              )}
+              {step.state === "done" ? <Icon name="check" size={11} /> : <i />}
             </span>
             <span className="arg-doc-label">{step.label}</span>
           </li>

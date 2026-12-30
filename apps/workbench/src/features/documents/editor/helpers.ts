@@ -27,11 +27,7 @@ export function namesExpression(
   id: string,
   names: ReadonlyMap<string, string>,
 ) {
-  return expression(
-    doc,
-    id,
-    names as Map<string, `P${number}` | `R${number}`>,
-  );
+  return expression(doc, id, names as Map<string, `P${number}` | `R${number}`>);
 }
 
 export function anchorPoint(event?: AnchorEvent) {
@@ -63,11 +59,7 @@ export function elementNameOf(
 ) {
   return (
     names.get(id) ??
-    (annotationIds.has(id)
-      ? "命题"
-      : relationIds.has(id)
-        ? "关系"
-        : "标注对象")
+    (annotationIds.has(id) ? "命题" : relationIds.has(id) ? "关系" : "标注对象")
   );
 }
 

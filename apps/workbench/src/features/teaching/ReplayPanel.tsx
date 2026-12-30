@@ -46,10 +46,7 @@ export function ReplayPanel({ owner, documentId, cloud }: ReplayPanelProps) {
     const interval = next.at - event.at;
     const timer = window.setTimeout(
       () => setIndex((current) => current + 1),
-      Math.max(
-        80,
-        (skip ? Math.min(interval, 2400) : interval) / speed,
-      ),
+      Math.max(80, (skip ? Math.min(interval, 2400) : interval) / speed),
     );
     return () => window.clearTimeout(timer);
   }, [index, playing, speed, skip, events, event]);

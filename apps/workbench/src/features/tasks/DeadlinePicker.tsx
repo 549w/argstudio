@@ -135,7 +135,10 @@ export function DeadlinePicker({
     const above = rect.top - height - 8;
     const top =
       below + height <= window.innerHeight - margin || above < margin
-        ? Math.min(below, Math.max(margin, window.innerHeight - height - margin))
+        ? Math.min(
+            below,
+            Math.max(margin, window.innerHeight - height - margin),
+          )
         : above;
     setPosition({ left, top });
   }, []);
@@ -209,7 +212,10 @@ export function DeadlinePicker({
     );
   }
 
-  function onDayKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, date: Date) {
+  function onDayKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    date: Date,
+  ) {
     let delta: number | null = null;
     if (event.key === "ArrowLeft") delta = -1;
     else if (event.key === "ArrowRight") delta = 1;
@@ -248,7 +254,8 @@ export function DeadlinePicker({
     close(true);
   }
 
-  const display = value && isValidLocal(value) ? value.replace("T", " ") : value;
+  const display =
+    value && isValidLocal(value) ? value.replace("T", " ") : value;
 
   return (
     <fieldset
@@ -329,7 +336,11 @@ export function DeadlinePicker({
                   下周
                 </button>
               </div>
-              <div className="grid" role="grid" aria-label={`${year} 年 ${month + 1} 月`}>
+              <div
+                className="grid"
+                role="grid"
+                aria-label={`${year} 年 ${month + 1} 月`}
+              >
                 {WEEKDAYS.map((name) => (
                   <small key={name} aria-hidden="true">
                     {name}
@@ -361,7 +372,8 @@ export function DeadlinePicker({
               </div>
               <div className="calendar-time">
                 <span className="calendar-time-label">
-                  <Icon name="clock" size={14} />时间
+                  <Icon name="clock" size={14} />
+                  时间
                 </span>
                 <select
                   aria-label="截止小时"
@@ -393,11 +405,7 @@ export function DeadlinePicker({
                 </p>
               ) : null}
               <div className="calendar-actions">
-                <button
-                  type="button"
-                  className="quiet"
-                  onClick={clear}
-                >
+                <button type="button" className="quiet" onClick={clear}>
                   不限期
                 </button>
                 <span className="calendar-spacer"></span>

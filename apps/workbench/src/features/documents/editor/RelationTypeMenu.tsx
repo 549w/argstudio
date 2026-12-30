@@ -44,9 +44,7 @@ export function RelationTypeMenu({
         ".relation-menu-item:not(:disabled)",
       ),
     ];
-    const index = items.indexOf(
-      document.activeElement as HTMLButtonElement,
-    );
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === "ArrowDown") {
       event.preventDefault();
       event.stopPropagation();
@@ -138,9 +136,7 @@ export function RelationTypeMenu({
           {error}
         </p>
       ) : (
-        <p className="relation-menu-hint">
-          点击或按对应字母键创建 · Esc 取消
-        </p>
+        <p className="relation-menu-hint">点击或按对应字母键创建 · Esc 取消</p>
       )}
     </div>
   );

@@ -21,12 +21,7 @@ export interface ReactiveScope {
   getVersion(): number;
 }
 
-const mutatingMapMethods = new Set([
-  "set",
-  "delete",
-  "clear",
-  "add",
-]);
+const mutatingMapMethods = new Set(["set", "delete", "clear", "add"]);
 
 export function createReactiveScope(): ReactiveScope {
   let version = 0;
@@ -66,10 +61,9 @@ export function createReactiveScope(): ReactiveScope {
         if (typeof current === "function") {
           if (target instanceof Map || target instanceof Set) {
             return (...args: unknown[]) => {
-              const result = (current as (...input: unknown[]) => unknown).apply(
-                target,
-                args,
-              );
+              const result = (
+                current as (...input: unknown[]) => unknown
+              ).apply(target, args);
               if (
                 typeof property === "string" &&
                 mutatingMapMethods.has(property)

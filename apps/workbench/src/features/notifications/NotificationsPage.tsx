@@ -36,7 +36,11 @@ type NotificationsPageProps = {
 };
 
 function dayStart(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  ).getTime();
 }
 
 function groupLabel(createdAt: string, now = new Date()) {
@@ -109,7 +113,8 @@ function NoticeSentence({
     case "submitted":
       return actorNode ? (
         <>
-          {actorNode}提交了{item.assignmentTitle ? `「${item.assignmentTitle}」` : "文书"}
+          {actorNode}提交了
+          {item.assignmentTitle ? `「${item.assignmentTitle}」` : "文书"}
         </>
       ) : (
         <>有新的提交</>
@@ -244,9 +249,7 @@ export function NotificationsPage({
           .markNotificationRead(id)
           .then(() => {
             setNotifications((list) =>
-              list.map((row) =>
-                row.id === id ? { ...row, read: true } : row,
-              ),
+              list.map((row) => (row.id === id ? { ...row, read: true } : row)),
             );
           })
           .catch(() => {
@@ -349,7 +352,9 @@ export function NotificationsPage({
                     <li key={item.id}>
                       <button
                         type="button"
-                        className={item.read ? "notice-item" : "notice-item unread"}
+                        className={
+                          item.read ? "notice-item" : "notice-item unread"
+                        }
                         aria-busy={opening === item.id}
                         aria-disabled={Boolean(opening)}
                         onClick={() => void openNotification(item.id)}
@@ -375,7 +380,10 @@ export function NotificationsPage({
                         <span className="notice-time">
                           {opening === item.id
                             ? "正在打开…"
-                            : naturalTime(item.updatedAt ?? item.createdAt, now)}
+                            : naturalTime(
+                                item.updatedAt ?? item.createdAt,
+                                now,
+                              )}
                         </span>
                         <Icon
                           name="chevron-right"

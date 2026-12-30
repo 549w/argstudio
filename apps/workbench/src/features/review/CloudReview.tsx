@@ -5,11 +5,7 @@ import {
   type ArgumentDocument,
 } from "@arg/annotation-engine";
 import { UserName } from "@arg/ui";
-import {
-  ApiError,
-  workbenchApi,
-  type ApiResult,
-} from "../../api";
+import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { compactMetrics } from "../../feedbackMetrics";
 import type { Assignment } from "../../taskParticipation";
 import { stageLabel } from "../../taskDisplay";
@@ -267,12 +263,7 @@ export function CloudReview({
     run(async (seq) => {
       const item = assignment.taskDocumentId;
       const submission = source?.id;
-      if (
-        !item ||
-        !submission ||
-        !comment.trim() ||
-        selected !== submission
-      )
+      if (!item || !submission || !comment.trim() || selected !== submission)
         return;
       await api.grade(item, {
         submission,
@@ -338,7 +329,9 @@ export function CloudReview({
         )}
         {workflow && (
           <>
-            <p>{teaching ? "当前进度" : "当前阶段"}：{stageLabel(workflow.stage)}</p>
+            <p>
+              {teaching ? "当前进度" : "当前阶段"}：{stageLabel(workflow.stage)}
+            </p>
             {workflow.warnings.map((warning) => (
               <p key={warning} className="cloud-warning">
                 {warning === "EARLY_ANNOTATIONS"
@@ -404,23 +397,23 @@ export function CloudReview({
                 {final.differences && (
                   <ul>
                     <li>
-                      边界缺少{" "}
-                      {final.differences.boundaries.missing.length} 处，额外{" "}
-                      {final.differences.boundaries.extra.length} 处
+                      边界缺少 {final.differences.boundaries.missing.length}{" "}
+                      处，额外 {final.differences.boundaries.extra.length} 处
                     </li>
                     <li>
                       标签差异 {final.differences.labels.different.length} 处
                     </li>
                     <li>
-                      关系缺少{" "}
-                      {final.differences.relations.missing.length} 处，额外{" "}
-                      {final.differences.relations.extra.length} 处
+                      关系缺少 {final.differences.relations.missing.length}{" "}
+                      处，额外 {final.differences.relations.extra.length} 处
                     </li>
                   </ul>
                 )}
                 {final.work && (
                   <details>
-                    <summary>{teaching ? "我的作答标注" : "本人提交标注"}</summary>
+                    <summary>
+                      {teaching ? "我的作答标注" : "本人提交标注"}
+                    </summary>
                     {final.work.annotations.map((mark) => (
                       <p key={mark.id}>
                         {displayElement(final.work!, mark.id)} ·{" "}
@@ -486,9 +479,7 @@ export function CloudReview({
                     {grading && grading.grades.length > 0 && latestGrade && (
                       <div className="stack inset grading-panel">
                         <strong>参考答案比对</strong>
-                        <p>
-                          {compactMetrics(latestGrade.report.differences)}
-                        </p>
+                        <p>{compactMetrics(latestGrade.report.differences)}</p>
                         {latestGrade.report.review && (
                           <p>评语 · {latestGrade.report.review}</p>
                         )}

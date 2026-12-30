@@ -46,7 +46,11 @@ export type ArgumentCanvasProps = {
   onSelectRange: (ids: string[], additive: boolean) => void;
   onClear: () => void;
   onMove: (id: string, x: number, y: number) => void;
-  onConnect: (source: string, target: string, point: { x: number; y: number }) => void;
+  onConnect: (
+    source: string,
+    target: string,
+    point: { x: number; y: number },
+  ) => void;
   onContextmenu: (menu: CanvasMenuTarget) => void;
   onEdit: (target: CanvasEditTarget) => void;
   onModeChange: (mode: "select" | "pan") => void;
@@ -278,7 +282,8 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
       for (const item of shapes) {
         const fill =
           item.kind === "P"
-            ? (tones[(Number(item.label.slice(1)) - 1) % tones.length] ?? "#fff")
+            ? (tones[(Number(item.label.slice(1)) - 1) % tones.length] ??
+              "#fff")
             : (kindFill[item.kind] ?? "#eef2ff");
 
         const existing = graph.getCellById(item.id);
@@ -554,15 +559,17 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
       const rects: DOMRect[] = [];
       for (const node of graph.getNodes()) {
         if (!wanted.has(node.id)) continue;
-        const rect =
-          graph.findViewByCell(node)?.container.getBoundingClientRect();
+        const rect = graph
+          .findViewByCell(node)
+          ?.container.getBoundingClientRect();
         if (rect) rects.push(rect);
       }
       for (const edge of graph.getEdges()) {
         const relation = edge.getData() as string | undefined;
         if (!relation || !wanted.has(relation)) continue;
-        const rect =
-          graph.findViewByCell(edge)?.container.getBoundingClientRect();
+        const rect = graph
+          .findViewByCell(edge)
+          ?.container.getBoundingClientRect();
         if (rect && (rect.width || rect.height)) rects.push(rect);
       }
       if (!rects.length) return null;
@@ -571,7 +578,10 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
       const top = Math.min(...rects.map((rect) => rect.top));
       const bottom = Math.max(...rects.map((rect) => rect.bottom));
       return {
-        x: Math.min(Math.max((left + right) / 2, area.left + 24), area.right - 24),
+        x: Math.min(
+          Math.max((left + right) / 2, area.left + 24),
+          area.right - 24,
+        ),
         y: Math.min(Math.max(bottom, top + 16), area.bottom - 16),
       };
     }
@@ -596,7 +606,10 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
     function focusArgument() {
       const selected = latest.current.selected;
       if (!selected) return;
-      const ids = argumentComponent(diagram(latest.current.doc).links, selected);
+      const ids = argumentComponent(
+        diagram(latest.current.doc).links,
+        selected,
+      );
       const nodes = graph.getNodes().filter(({ id }) => ids.has(id));
       if (nodes.length) {
         graph.zoomToRect(graph.getCellsBBox(nodes), {
@@ -639,8 +652,10 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
       if (!marqueeStart) return;
       if (
         !marqueeStart.active &&
-        Math.hypot(event.clientX - marqueeStart.x, event.clientY - marqueeStart.y) <
-          4
+        Math.hypot(
+          event.clientX - marqueeStart.x,
+          event.clientY - marqueeStart.y,
+        ) < 4
       )
         return;
       marqueeStart.active = true;
@@ -755,8 +770,7 @@ export function ArgumentCanvas(props: ArgumentCanvasProps) {
     const wheelEngine = createWheelEngine();
     let wheelTimer: number | undefined;
     let marqueeStart:
-      | { x: number; y: number; additive: boolean; active: boolean }
-      | undefined;
+      { x: number; y: number; additive: boolean; active: boolean } | undefined;
     let frame: number | undefined;
 
     function scheduleInitialView() {

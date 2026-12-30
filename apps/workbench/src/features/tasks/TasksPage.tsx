@@ -244,8 +244,7 @@ export function TasksPage({
   });
 
   entries.sort((left, right) => {
-    if (left.completed !== right.completed)
-      return left.completed ? 1 : -1;
+    if (left.completed !== right.completed) return left.completed ? 1 : -1;
     if (left.hasTodo !== right.hasTodo) return left.hasTodo ? -1 : 1;
     const leftTime = left.task.deadline
       ? Date.parse(left.task.deadline)
@@ -295,12 +294,7 @@ export function TasksPage({
         : undefined;
     let statusText = view.statusText;
     let statusTone = view.statusTone as
-      | "default"
-      | "success"
-      | "warning"
-      | "danger"
-      | "muted"
-      | "brand";
+      "default" | "success" | "warning" | "danger" | "muted" | "brand";
     if (hasTodo) {
       statusText = "进行中";
       statusTone = "success";
@@ -444,7 +438,11 @@ export function TasksPage({
           <div className="tasks-filter" ref={filterRef}>
             <button
               type="button"
-              className={filterOpen || activeFilters.length ? "filter-btn active" : "filter-btn"}
+              className={
+                filterOpen || activeFilters.length
+                  ? "filter-btn active"
+                  : "filter-btn"
+              }
               aria-haspopup="dialog"
               aria-expanded={filterOpen}
               onClick={() => setFilterOpen((open) => !open)}
@@ -456,7 +454,11 @@ export function TasksPage({
               ) : null}
             </button>
             {filterOpen ? (
-              <div className="tasks-filter-panel" role="dialog" aria-label="筛选任务">
+              <div
+                className="tasks-filter-panel"
+                role="dialog"
+                aria-label="筛选任务"
+              >
                 <fieldset>
                   <legend>范围</legend>
                   {(
@@ -517,11 +519,7 @@ export function TasksPage({
               <Icon name="x" size={12} />
             </button>
           ))}
-          <button
-            type="button"
-            className="link-action"
-            onClick={clearFilters}
-          >
+          <button type="button" className="link-action" onClick={clearFilters}>
             清除全部
           </button>
         </div>
@@ -534,7 +532,11 @@ export function TasksPage({
               : "还没有任务"}
           </p>
           {activeFilters.length ? (
-            <button type="button" className="quiet btn-sm" onClick={clearFilters}>
+            <button
+              type="button"
+              className="quiet btn-sm"
+              onClick={clearFilters}
+            >
               清除筛选
             </button>
           ) : null}
@@ -578,8 +580,10 @@ function mineAssignment(
       item.taskId === taskId &&
       item.role === role &&
       (role === "annotator"
-        ? !item.closed && !item.submittedVersionId && item.actions?.submit !== false
+        ? !item.closed &&
+          !item.submittedVersionId &&
+          item.actions?.submit !== false
         : (item.reviewReady ??
-            Boolean(item.closed && item.actions?.decide && !item.finalized))),
+          Boolean(item.closed && item.actions?.decide && !item.finalized))),
   );
 }

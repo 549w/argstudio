@@ -20,7 +20,9 @@ type Options = {
 
 export function useSourceSelection({ paperRef, editing, readonly }: Options) {
   const [selection, setSelection] = useState<Span | null>(null);
-  const [selectionRect, setSelectionRect] = useState<SelectionRect | null>(null);
+  const [selectionRect, setSelectionRect] = useState<SelectionRect | null>(
+    null,
+  );
   const [overlapChoices, setOverlapChoices] = useState<string[]>([]);
   const frameRef = useRef(0);
   const guardRef = useRef({ editing, readonly });

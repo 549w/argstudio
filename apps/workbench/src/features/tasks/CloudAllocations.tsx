@@ -154,7 +154,9 @@ export function CloudAllocations({
       const failure = managersResult.reason;
       if (failure instanceof ApiError && failure.status === 401) {
         unauthorizedRef.current(failure);
-      } else if (!(failure instanceof ApiError && [403, 404].includes(failure.status))) {
+      } else if (!(
+        failure instanceof ApiError && [403, 404].includes(failure.status)
+      )) {
         setManagers([]);
       }
     }
@@ -279,7 +281,10 @@ export function CloudAllocations({
       .sort(
         (a, b) =>
           b.rank - a.rank ||
-          String(a.display ?? "").localeCompare(String(b.display ?? ""), "zh-CN") ||
+          String(a.display ?? "").localeCompare(
+            String(b.display ?? ""),
+            "zh-CN",
+          ) ||
           a.actor.localeCompare(b.actor),
       );
   }, [roster, managers, items, creatorActor]);
@@ -289,32 +294,27 @@ export function CloudAllocations({
     rosterCountRef.current?.(rosterCount);
   }, [rosterCount]);
 
-  const run = useCallback(
-    async (action: () => Promise<void>) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      setMessage("");
-      try {
-        await action();
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
-          unauthorizedRef.current(error);
-        } else {
-          if (error instanceof ApiError && [403, 404].includes(error.status)) {
-            setPeople([]);
-          }
-          setMessage(
-            error instanceof Error ? error.message : "无法完成分派操作",
-          );
+  const run = useCallback(async (action: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        unauthorizedRef.current(error);
+      } else {
+        if (error instanceof ApiError && [403, 404].includes(error.status)) {
+          setPeople([]);
         }
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
+        setMessage(error instanceof Error ? error.message : "无法完成分派操作");
       }
-    },
-    [],
-  );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
 
   function personByActor(actor: string) {
     return rosterByActor.get(actor);
@@ -440,7 +440,8 @@ export function CloudAllocations({
       setMenuActor("");
     }
     document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", onPointerDown, true);
   }, [menuActor]);
 
   const [memberActor, setMemberActor] = useState("");
@@ -501,8 +502,7 @@ export function CloudAllocations({
         meta.caseTitle,
         item.kind,
       ].find((value) => typeof value === "string" && value.trim()) as
-        | string
-        | undefined;
+        string | undefined;
       return (candidate ?? fallback[index] ?? `文书 ${index + 1}`).trim();
     });
   }
@@ -598,7 +598,11 @@ export function CloudAllocations({
     if (filters.kind)
       chips.push({ key: "kind", label: "文书类型", value: filters.kind });
     if (filters.category)
-      chips.push({ key: "category", label: "案件性质", value: filters.category });
+      chips.push({
+        key: "category",
+        label: "案件性质",
+        value: filters.category,
+      });
     if (filters.cause)
       chips.push({ key: "cause", label: "案由", value: filters.cause });
     if (filters.status) {
@@ -611,8 +615,7 @@ export function CloudAllocations({
       const label =
         filters.annotator === "__none__"
           ? "未分配标注人员"
-          : rosterByActor.get(filters.annotator)?.display ||
-            filters.annotator;
+          : rosterByActor.get(filters.annotator)?.display || filters.annotator;
       chips.push({ key: "annotator", label: "标注人员", value: label });
     }
     return chips;
@@ -661,9 +664,7 @@ export function CloudAllocations({
   function toggleAllFiltered() {
     if (allFilteredSelected) {
       const visible = new Set(filteredItems.map((item) => item.id));
-      setSelectedDocs((current) =>
-        current.filter((id) => !visible.has(id)),
-      );
+      setSelectedDocs((current) => current.filter((id) => !visible.has(id)));
     } else {
       setSelectedDocs((current) => [
         ...new Set([...current, ...filteredItems.map((item) => item.id)]),
@@ -782,9 +783,7 @@ export function CloudAllocations({
             data-tip="取消裁定者"
             aria-pressed="true"
             disabled={busy}
-            onClick={() =>
-              void setDuty(person.actor, "reviewer", false)
-            }
+            onClick={() => void setDuty(person.actor, "reviewer", false)}
           >
             <Icon name="gavel" size={16} />
           </button>
@@ -821,13 +820,13 @@ export function CloudAllocations({
           {loading && !statusList.length ? (
             <p className="muted small">正在读取参与者…</p>
           ) : !statusList.length && !busy ? (
-            <p className="empty-message">还没有参与者，点击「邀请成员」添加。</p>
+            <p className="empty-message">
+              还没有参与者，点击「邀请成员」添加。
+            </p>
           ) : null}
           {statusList.map((person) => {
             const canRemove =
-              canRemoveParticipants &&
-              !person.creator &&
-              !person.isManager;
+              canRemoveParticipants && !person.creator && !person.isManager;
             const hasMenu = canAllocate || canRemove;
             const progressParts: string[] = [];
             if (person.annotatedCount) {
@@ -903,9 +902,7 @@ export function CloudAllocations({
                               type="button"
                               role="menuitem"
                               className="danger"
-                              onClick={() =>
-                                askRemoveParticipant(person.actor)
-                              }
+                              onClick={() => askRemoveParticipant(person.actor)}
                             >
                               从任务中移除
                             </button>
@@ -1090,11 +1087,7 @@ export function CloudAllocations({
                 </div>
               ) : null}
               {selectedDocs.length ? (
-                <div
-                  className="batch-bar"
-                  role="toolbar"
-                  aria-label="批量操作"
-                >
+                <div className="batch-bar" role="toolbar" aria-label="批量操作">
                   <span className="batch-count">
                     已选 {selectedDocs.length} 份
                     {selectedAssignable.length !== selectedDocs.length
@@ -1241,10 +1234,10 @@ export function CloudAllocations({
               <Icon name="x" size={15} />
             </button>
           </header>
-          {!items.length ? (
-            <p className="muted small">尚未添加文书</p>
-          ) : null}
-          <p className="muted small">取消分工只停止继续编辑，历史提交仍保留。</p>
+          {!items.length ? <p className="muted small">尚未添加文书</p> : null}
+          <p className="muted small">
+            取消分工只停止继续编辑，历史提交仍保留。
+          </p>
           <div className="member-doc-list">
             {items.map((item) => {
               const assigned = hasDuty(item.id, memberActor, "annotator");
@@ -1254,10 +1247,7 @@ export function CloudAllocations({
                 Boolean(task.teaching),
               );
               return (
-                <label
-                  key={item.id}
-                  className="check member-doc-option"
-                >
+                <label key={item.id} className="check member-doc-option">
                   <input
                     type="checkbox"
                     disabled={
@@ -1267,12 +1257,7 @@ export function CloudAllocations({
                     }
                     checked={assigned}
                     onChange={() =>
-                      void setDuty(
-                        memberActor,
-                        "annotator",
-                        !assigned,
-                        item.id,
-                      )
+                      void setDuty(memberActor, "annotator", !assigned, item.id)
                     }
                   />
                   <span>{docLabel(item)}</span>
@@ -1321,9 +1306,7 @@ export function CloudAllocations({
                 type="button"
                 className="quiet btn-sm"
                 disabled={busy || !canAllocate}
-                onClick={() =>
-                  askRemoveAnnotator(person.actor, docItem.id)
-                }
+                onClick={() => askRemoveAnnotator(person.actor, docItem.id)}
               >
                 移除
               </button>

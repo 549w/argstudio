@@ -27,11 +27,7 @@ export function ProfilePage({
       <header className="profile-head">
         <div className="profile-avatar">
           {identity.avatar ? (
-            <img
-              src={identity.avatar}
-              alt=""
-              className="profile-avatar-img"
-            />
+            <img src={identity.avatar} alt="" className="profile-avatar-img" />
           ) : (
             <Icon name="user" size={28} />
           )}

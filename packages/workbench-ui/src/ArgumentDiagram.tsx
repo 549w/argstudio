@@ -1,12 +1,6 @@
 import { useId } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
-import {
-  diagram,
-  ink,
-  kindFill,
-  type Link,
-  type Shape,
-} from "./model/diagram";
+import { diagram, ink, kindFill, type Link, type Shape } from "./model/diagram";
 
 function shapeRadius(shape: Shape) {
   if (shape.kind === "P") return 7;

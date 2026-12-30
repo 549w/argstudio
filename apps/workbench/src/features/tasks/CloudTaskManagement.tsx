@@ -292,25 +292,23 @@ export function CloudTaskManagement({
                     />
                   ) : null}
                 </>
-              ) : (
-                selectedTask ? (
-                  <CloudAllocations
-                    key={`${selectedTask.id}:people`}
-                    peopleTab
-                    token={token}
-                    task={selectedTask}
-                    items={currentRows}
-                    inviteOpen={inviteOpen}
-                    stageFilter={stageFilter}
-                    onUnauthorized={onUnauthorized}
-                    onChanged={afterAllocationChange}
-                    onReadInvitations={handleReadInvitations}
-                    onDismiss={onDismiss}
-                    onRosterCount={onRosterCount}
-                    onExport={onExport}
-                  />
-                ) : null
-              )}
+              ) : selectedTask ? (
+                <CloudAllocations
+                  key={`${selectedTask.id}:people`}
+                  peopleTab
+                  token={token}
+                  task={selectedTask}
+                  items={currentRows}
+                  inviteOpen={inviteOpen}
+                  stageFilter={stageFilter}
+                  onUnauthorized={onUnauthorized}
+                  onChanged={afterAllocationChange}
+                  onReadInvitations={handleReadInvitations}
+                  onDismiss={onDismiss}
+                  onRosterCount={onRosterCount}
+                  onExport={onExport}
+                />
+              ) : null}
             </>
           ) : null}
           {notice && !pickerOpen ? (

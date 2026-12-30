@@ -34,13 +34,12 @@ export type TaskCardProps = {
 // Presentation-only task card driven by a view model and callbacks.
 export function TaskCard({ task, className }: TaskCardProps) {
   const hasActions = Boolean(
-    (task.continueLabel && task.onContinue) || (task.manageLabel && task.onManage),
+    (task.continueLabel && task.onContinue) ||
+    (task.manageLabel && task.onManage),
   );
   return (
     <article
-      className={
-        className ? `arg-task-card ${className}` : "arg-task-card"
-      }
+      className={className ? `arg-task-card ${className}` : "arg-task-card"}
       aria-label={task.title}
     >
       <header className="arg-task-card-head">

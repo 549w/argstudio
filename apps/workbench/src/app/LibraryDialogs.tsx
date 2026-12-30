@@ -3,7 +3,10 @@ import { notationVersionLabel } from "@arg/annotation-engine";
 import { Icon, Modal } from "@arg/ui";
 import type { ApiResult } from "../api";
 import type { LocalEntry } from "../library";
-import { metadataFields as allMetadataFields, type ArchiveFormat } from "../files";
+import {
+  metadataFields as allMetadataFields,
+  type ArchiveFormat,
+} from "../files";
 import {
   cloudCreatedAt,
   cloudUpdatedAt,
@@ -175,9 +178,7 @@ export function PasteDialog({
               <input
                 value={metadata[key] ?? ""}
                 placeholder={label}
-                onChange={(event) =>
-                  onMetadataChange(key, event.target.value)
-                }
+                onChange={(event) => onMetadataChange(key, event.target.value)}
               />
             </label>
           ))}
@@ -368,11 +369,7 @@ export function MetadataDialog({
   onSubmit: () => void;
 }) {
   return (
-    <Modal
-      label="批量设置案例属性"
-      onClose={onClose}
-      closeOnBackdrop
-    >
+    <Modal label="批量设置案例属性" onClose={onClose} closeOnBackdrop>
       <DialogHead title="批量设置案例属性" onClose={onClose} />
       <form
         className="stack"

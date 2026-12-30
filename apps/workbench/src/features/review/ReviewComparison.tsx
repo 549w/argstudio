@@ -38,9 +38,7 @@ export function ReviewComparison({
   }, [data]);
 
   useEffect(() => {
-    setCursor((value) =>
-      Math.min(value, Math.max(0, differences.length - 1)),
-    );
+    setCursor((value) => Math.min(value, Math.max(0, differences.length - 1)));
   }, [differences.length]);
 
   const local = useMemo(() => {
@@ -73,8 +71,7 @@ export function ReviewComparison({
     return data.rows.map((row) => {
       const next = row.body.annotations.find(
         (annotation) =>
-          annotation.span[0] === mark.start &&
-          annotation.span[1] === loc.end,
+          annotation.span[0] === mark.start && annotation.span[1] === loc.end,
       );
       const orphan = Boolean(loc.hit && !next && loc.referenced);
       return { row, next, orphan };
@@ -111,8 +108,8 @@ export function ReviewComparison({
     <section className="compare-sheet">
       <header className="compact-actions">
         <strong>
-          {data.stage === "cut" ? "切割" : "标注"}比对 ·{" "}
-          {data.rows.length} 人提交
+          {data.stage === "cut" ? "切割" : "标注"}比对 · {data.rows.length}{" "}
+          人提交
         </strong>
         {data.rows.length > 1 && <span>{differences.length} 处差异</span>}
         {differences.length > 0 && (
@@ -178,11 +175,11 @@ export function ReviewComparison({
               const values = current.values[index] ?? "";
               const canAdopt = Boolean(
                 local &&
-                  !local.overlap &&
-                  !orphan &&
-                  (data.stage === "cut"
-                    ? !draft?.relations.length
-                    : local.hit && Boolean(next)),
+                !local.overlap &&
+                !orphan &&
+                (data.stage === "cut"
+                  ? !draft?.relations.length
+                  : local.hit && Boolean(next)),
               );
               return (
                 <div key={row.id}>

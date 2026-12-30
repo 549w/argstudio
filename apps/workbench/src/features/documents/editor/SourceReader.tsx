@@ -94,11 +94,7 @@ export function SourceReader({
       <div className="pane-heading source-heading">
         <h2>裁判原文</h2>
         {!editing ? (
-          <div
-            className="segmented"
-            role="tablist"
-            aria-label="阅读范围"
-          >
+          <div className="segmented" role="tablist" aria-label="阅读范围">
             <button
               type="button"
               role="tab"
@@ -166,9 +162,7 @@ export function SourceReader({
         ) : (
           <>
             {selectionInfo.status !== "none" ? (
-              <span
-                className={`selection-status ${selectionInfo.status}`}
-              >
+              <span className={`selection-status ${selectionInfo.status}`}>
                 {selectionInfo.reason}
               </span>
             ) : null}

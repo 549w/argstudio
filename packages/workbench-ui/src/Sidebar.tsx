@@ -2,11 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BrandMark, BrandWordmark, Icon, Avatar } from "@arg/ui";
 
 export type SidebarPage =
-  | "welcome"
-  | "library"
-  | "tasks"
-  | "notifications"
-  | "me";
+  "welcome" | "library" | "tasks" | "notifications" | "me";
 
 export type SidebarUser = {
   displayName?: string | null;
@@ -73,10 +69,7 @@ export function Sidebar({
       }
     }
     function onPointer(event: PointerEvent) {
-      if (
-        wrapRef.current &&
-        !wrapRef.current.contains(event.target as Node)
-      )
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node))
         setMenuOpen(false);
     }
     document.addEventListener("keydown", onKey);

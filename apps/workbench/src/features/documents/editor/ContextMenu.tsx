@@ -32,9 +32,7 @@ export function ContextMenu({ menu, items, style, onRun, onClose }: Props) {
       ),
     ].filter((item) => item.offsetParent !== null);
     if (!entries.length) return;
-    const index = entries.indexOf(
-      document.activeElement as HTMLButtonElement,
-    );
+    const index = entries.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === "ArrowDown") {
       event.preventDefault();
       entries[(index + 1 + entries.length) % entries.length]?.focus();
@@ -89,11 +87,7 @@ export function ContextMenu({ menu, items, style, onRun, onClose }: Props) {
                   }}
                 >
                   {child.icon ? (
-                    <Icon
-                      name={child.icon}
-                      size={15}
-                      className="menu-icon"
-                    />
+                    <Icon name={child.icon} size={15} className="menu-icon" />
                   ) : null}
                   <span className="menu-text">{child.label}</span>
                 </button>

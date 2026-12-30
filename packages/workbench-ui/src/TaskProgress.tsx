@@ -25,7 +25,9 @@ export function TaskProgress({
 }: TaskProgressProps) {
   return (
     <nav
-      className={className ? `arg-task-progress ${className}` : "arg-task-progress"}
+      className={
+        className ? `arg-task-progress ${className}` : "arg-task-progress"
+      }
       aria-label={label}
     >
       <ol className="arg-phase-steps">
@@ -36,11 +38,7 @@ export function TaskProgress({
             aria-current={phase.state === "active" ? "step" : undefined}
           >
             <span className="arg-phase-node" aria-hidden="true">
-              {phase.state === "done" ? (
-                <Icon name="check" size={12} />
-              ) : (
-                <i />
-              )}
+              {phase.state === "done" ? <Icon name="check" size={12} /> : <i />}
             </span>
             <span className="arg-phase-label">{phase.label}</span>
             {phase.count !== undefined ? (

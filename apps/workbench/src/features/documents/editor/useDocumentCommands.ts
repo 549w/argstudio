@@ -283,15 +283,11 @@ export function useDocumentCommands({
   }
 
   function setComposerKind(kind: string) {
-    setRelationComposer((editor) =>
-      editor ? { ...editor, kind } : editor,
-    );
+    setRelationComposer((editor) => (editor ? { ...editor, kind } : editor));
   }
 
   function setComposerQuery(query: string) {
-    setRelationComposer((editor) =>
-      editor ? { ...editor, query } : editor,
-    );
+    setRelationComposer((editor) => (editor ? { ...editor, query } : editor));
   }
 
   function addComposerOperand(id: string) {
@@ -366,12 +362,7 @@ export function useDocumentCommands({
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
     };
-    openCanvasRelationMenu(
-      [...multiSelected],
-      anchor.x,
-      anchor.y,
-      "selection",
-    );
+    openCanvasRelationMenu([...multiSelected], anchor.x, anchor.y, "selection");
   }
 
   function chooseRelationType(code: string) {
@@ -391,11 +382,7 @@ export function useDocumentCommands({
     if (id) closeCanvasRelationMenu();
   }
 
-  function updateRelation(
-    id: string,
-    kind: string,
-    args: (string | null)[],
-  ) {
+  function updateRelation(id: string, kind: string, args: (string | null)[]) {
     if (!canEdit) return false;
     const relation = doc.relations.find((item) => item.id === id);
     if (!relation) return false;

@@ -11,7 +11,12 @@ import {
 } from "react";
 import { notationVersionLabel } from "@arg/annotation-engine";
 import { Icon, useModalFocus } from "@arg/ui";
-import { ApiError, workbenchApi, type ApiBody, type ApiResult } from "../../api";
+import {
+  ApiError,
+  workbenchApi,
+  type ApiBody,
+  type ApiResult,
+} from "../../api";
 import type { LocalEntry } from "../../library";
 import DeadlinePicker from "./DeadlinePicker";
 import MemberPicker from "./MemberPicker";
@@ -132,12 +137,10 @@ export const TaskCreateDialog = forwardRef<
   const [notice, setNotice] = useState("");
   const [unknown, unknownRef, setUnknown] = useSyncedState(false);
   const [previewing, setPreviewing] = useState(false);
-  const [createdTask, createdTaskRef, setCreatedTask] = useSyncedState<
-    ApiResult<"publishTask"> | null
-  >(null);
-  const [shareCode, shareCodeRef, setShareCode] = useSyncedState<
-    ApiResult<"taskShareCode"> | null
-  >(null);
+  const [createdTask, createdTaskRef, setCreatedTask] =
+    useSyncedState<ApiResult<"publishTask"> | null>(null);
+  const [shareCode, shareCodeRef, setShareCode] =
+    useSyncedState<ApiResult<"taskShareCode"> | null>(null);
   const [shareBusy, shareBusyRef, setShareBusy] = useSyncedState(false);
   const [shareMessage, setShareMessage] = useState("");
   const [shareError, setShareError] = useState("");
@@ -428,10 +431,7 @@ export const TaskCreateDialog = forwardRef<
                         height={168}
                       />
                       <div>
-                        <p>
-                          用微信扫码打开 ARG
-                          小程序分享页，转发给参与者。
-                        </p>
+                        <p>用微信扫码打开 ARG 小程序分享页，转发给参与者。</p>
                         {targetedPreset && !shareCode.link ? (
                           <p className="muted small">
                             当前任务仅向指定成员发出邀请，未创建开放链接。
@@ -547,11 +547,7 @@ export const TaskCreateDialog = forwardRef<
           </div>
           <div className="dialog-actions">
             <span className="detail-actions-spacer"></span>
-            <button
-              type="button"
-              disabled={inviting}
-              onClick={close}
-            >
+            <button type="button" disabled={inviting} onClick={close}>
               稍后邀请
             </button>
             <button
@@ -603,18 +599,12 @@ export const TaskCreateDialog = forwardRef<
             </div>
             <div>
               <dt>截止时间</dt>
-              <dd>
-                {deadline
-                  ? new Date(deadline).toLocaleString()
-                  : "不限"}
-              </dd>
+              <dd>{deadline ? new Date(deadline).toLocaleString() : "不限"}</dd>
             </div>
             {type === "research" ? (
               <div>
                 <dt>阶段工作流</dt>
-                <dd>
-                  {workflow ? "使用切割、标注与裁定阶段" : "不使用"}
-                </dd>
+                <dd>{workflow ? "使用切割、标注与裁定阶段" : "不使用"}</dd>
               </div>
             ) : (
               <div>
@@ -747,10 +737,7 @@ export const TaskCreateDialog = forwardRef<
                         {type === "teaching" &&
                         selected.includes(entry.id) &&
                         entry.document.annotations.length === 0 ? (
-                          <div
-                            className="task-doc-warning"
-                            role="status"
-                          >
+                          <div className="task-doc-warning" role="status">
                             <span>需先完成标注才能作为参考发布。</span>
                             <button
                               type="button"
@@ -809,19 +796,13 @@ export const TaskCreateDialog = forwardRef<
                             onChange={(event) =>
                               setFeedback(
                                 event.target.value as
-                                  | "live"
-                                  | "submitted"
-                                  | "manual",
+                                  "live" | "submitted" | "manual",
                               )
                             }
                           >
-                            <option value="submitted">
-                              提交后立即反馈
-                            </option>
+                            <option value="submitted">提交后立即反馈</option>
                             <option value="live">实时反馈</option>
-                            <option value="manual">
-                              教师手动发布反馈
-                            </option>
+                            <option value="manual">教师手动发布反馈</option>
                           </select>
                         </label>
                         {feedback === "live" ? (

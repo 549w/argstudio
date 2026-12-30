@@ -22,9 +22,9 @@ export function ConnectedApps({
   onUnauthorized,
 }: ConnectedAppsProps): ReactNode {
   const [message, setMessage] = useState("");
-  const [connections, setConnections] = useState<
-    ApiResult<"connectedApps">
-  >([]);
+  const [connections, setConnections] = useState<ApiResult<"connectedApps">>(
+    [],
+  );
   const [revokeTarget, setRevokeTarget] = useState("");
   const [deciding, setDecidingState] = useState("");
   const decidingRef = useRef("");

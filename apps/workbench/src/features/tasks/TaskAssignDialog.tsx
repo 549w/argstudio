@@ -1,11 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Icon, Modal } from "@arg/ui";
 import { BalancedAllocationError, planBalancedAllocation } from "@arg/domain";
-import {
-  ApiError,
-  workbenchApi,
-  type BatchAllocationResult,
-} from "../../api";
+import { ApiError, workbenchApi, type BatchAllocationResult } from "../../api";
 import type { TaskProgressItem } from "../../taskDisplay";
 import { TeamAvatar } from "./TeamAvatar";
 import "../../styles/components/TaskAssignDialog.css";
@@ -70,7 +66,8 @@ export function TaskAssignDialog({
   );
   const closedSelected = selectedItems.length - eligible.length;
   const allPicked =
-    roster.length > 0 && roster.every((person) => actors.includes(person.actor));
+    roster.length > 0 &&
+    roster.every((person) => actors.includes(person.actor));
 
   const taskLoads = useMemo(() => {
     const loads: Record<string, number> = {};
@@ -172,12 +169,7 @@ export function TaskAssignDialog({
   async function submit() {
     if (busyRef.current) return;
     const current = plan;
-    if (
-      !actors.length ||
-      !eligible.length ||
-      !current?.result ||
-      current.error
-    )
+    if (!actors.length || !eligible.length || !current?.result || current.error)
       return;
     busyRef.current = true;
     setBusy(true);
@@ -230,9 +222,9 @@ export function TaskAssignDialog({
             result.totals?.items ?? items.length,
           );
           merged.totals.additions +=
-            result.totals?.additions ?? (result.created?.length ?? 0);
+            result.totals?.additions ?? result.created?.length ?? 0;
           merged.totals.skippedItems +=
-            result.totals?.skippedItems ?? (result.skipped?.length ?? 0);
+            result.totals?.skippedItems ?? result.skipped?.length ?? 0;
         }
       }
       for (const count of merged.counts) {

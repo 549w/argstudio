@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, Modal, UserName } from "@arg/ui";
-import {
-  ApiError,
-  workbenchApi,
-  type TaskSchedule,
-} from "../../api";
+import { ApiError, workbenchApi, type TaskSchedule } from "../../api";
 import type { LocalEntry } from "../../library";
 import {
   deadlineView,
@@ -144,13 +140,15 @@ export function TaskPage({
     : !openRow;
   const scheduleAction: "close" | "reopen" = closed ? "reopen" : "close";
   const hasScheduleTarget = Boolean(schedule || fallbackTarget);
-  const deadline = schedule ? schedule.deadline : openRow?.deadline ?? null;
+  const deadline = schedule ? schedule.deadline : (openRow?.deadline ?? null);
   const deadlineState = deadlineView(deadline, Date.now(), closed);
+  const scheduleLocked = write.needsRead || write.uncertain;
   const canEditDeadline =
     Boolean(task.canManage) &&
     !closed &&
     Boolean(schedule || openRow) &&
-    !scheduleBusy;
+    !scheduleBusy &&
+    !scheduleLocked;
   const taskExtras = task as TaskWithExtras;
 
   useEffect(() => {
@@ -201,9 +199,16 @@ export function TaskPage({
 
   async function refreshRows() {
     try {
-      await loadData();
-    } catch {
-      /* progress errors are reflected in state */
+      await write.read(async () => {
+        await loadData();
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401)
+        unauthorizedRef.current(error);
+      else
+        setScheduleError(
+          error instanceof Error ? error.message : "任务状态暂不可读，请重试",
+        );
     }
   }
 
@@ -212,8 +217,11 @@ export function TaskPage({
     void loadData().catch(() => {});
   }, [loadData]);
 
-  async function runSchedule(action: ScheduleAction, deadlineIso?: string | null) {
-    if (scheduleBusyRef.current) return;
+  async function runSchedule(
+    action: ScheduleAction,
+    deadlineIso?: string | null,
+  ) {
+    if (scheduleBusyRef.current || write.needsRead || write.uncertain) return;
     scheduleBusyRef.current = true;
     setScheduleBusy(true);
     setScheduleError("");
@@ -291,7 +299,7 @@ export function TaskPage({
   }
 
   function askScheduleAction() {
-    if (!hasScheduleTarget || scheduleBusy) return;
+    if (!hasScheduleTarget || scheduleBusy || scheduleLocked) return;
     setMoreOpen(false);
     setConfirmAction(scheduleAction);
   }
@@ -303,11 +311,7 @@ export function TaskPage({
 
   return (
     <section className="task-page stack">
-      <button
-        type="button"
-        className="quiet task-back"
-        onClick={onClose}
-      >
+      <button type="button" className="quiet task-back" onClick={onClose}>
         <Icon name="arrow-left" size={15} />
         <span>我管理的任务</span>
       </button>
@@ -345,11 +349,15 @@ export function TaskPage({
                     <button
                       type="button"
                       role="menuitem"
-                      disabled={!hasScheduleTarget || scheduleBusy}
+                      disabled={
+                        !hasScheduleTarget || scheduleBusy || scheduleLocked
+                      }
                       title={
-                        hasScheduleTarget
-                          ? undefined
-                          : "当前任务暂无可操作的提交"
+                        !hasScheduleTarget
+                          ? "当前任务暂无可操作的提交"
+                          : scheduleLocked
+                            ? "请先重试核对任务状态，或确认已核对结果"
+                            : undefined
                       }
                       onClick={askScheduleAction}
                     >
@@ -381,9 +389,7 @@ export function TaskPage({
               disabled={!canEditDeadline}
             />
             {deadlineState.relative ? (
-              <span
-                className={`deadline-relative tone-${deadlineState.tone}`}
-              >
+              <span className={`deadline-relative tone-${deadlineState.tone}`}>
                 {deadlineState.relative}
               </span>
             ) : null}
@@ -401,9 +407,7 @@ export function TaskPage({
             <TaskPhaseBar
               phases={phaseModel.phases}
               empty={phaseModel.empty}
-              label={
-                task.teaching ? "教学任务阶段进度" : "科研任务阶段进度"
-              }
+              label={task.teaching ? "教学任务阶段进度" : "科研任务阶段进度"}
             />
           </div>
           {rowsError && !loadingRows ? (

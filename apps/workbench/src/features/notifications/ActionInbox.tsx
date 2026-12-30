@@ -64,8 +64,9 @@ function summaryHeading(summary: unknown) {
 
 export const ActionInbox = forwardRef<ActionInboxHandle, ActionInboxProps>(
   function ActionInbox({ token, onUnauthorized }, ref): ReactNode {
-    const [confirmations, confirmationsRef, setConfirmations] =
-      useSyncedState<Confirmation[]>([]);
+    const [confirmations, confirmationsRef, setConfirmations] = useSyncedState<
+      Confirmation[]
+    >([]);
     const [, loadingRef, setLoading] = useSyncedState(false);
     const [message, messageRef, setMessage] = useSyncedState("");
     const [deciding, decidingRef, setDeciding] = useSyncedState("");
@@ -174,10 +175,7 @@ export const ActionInbox = forwardRef<ActionInboxHandle, ActionInboxProps>(
     return (
       <>
         {confirmations.length ? (
-          <section
-            className="inset stack"
-            aria-label="待确认的操作"
-          >
+          <section className="inset stack" aria-label="待确认的操作">
             <h2 className="section-title">待确认的操作</h2>
             {confirmations.map((item) => (
               <article key={item.id} className="confirm-card">
@@ -198,9 +196,7 @@ export const ActionInbox = forwardRef<ActionInboxHandle, ActionInboxProps>(
                     type="button"
                     className="primary btn-sm"
                     disabled={Boolean(deciding)}
-                    onClick={() =>
-                      void decideConfirmation(item.id, "approve")
-                    }
+                    onClick={() => void decideConfirmation(item.id, "approve")}
                   >
                     确认执行
                   </button>

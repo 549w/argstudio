@@ -122,13 +122,15 @@ export function VersionHistory({
     (failure: unknown, fallback: string) => {
       if (failure instanceof ApiError && failure.status === 401)
         onUnauthorizedRef.current(failure);
-      else if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
+      else if (
+        failure instanceof ApiError &&
+        [403, 404].includes(failure.status)
+      ) {
         setServer(undefined);
         setCloudHistory(undefined);
         setBatches([]);
         setMessage(failure.message);
-      } else
-        setMessage(failure instanceof Error ? failure.message : fallback);
+      } else setMessage(failure instanceof Error ? failure.message : fallback);
     },
     [setMessage],
   );
@@ -183,7 +185,9 @@ export function VersionHistory({
 
   function formatTime(version: UnifiedVersion) {
     if (version.timeText) return new Date(version.timeText).toLocaleString();
-    return version.time ? new Date(version.time).toLocaleString() : "时间未提供";
+    return version.time
+      ? new Date(version.time).toLocaleString()
+      : "时间未提供";
   }
 
   function dateTime(version: UnifiedVersion) {
@@ -443,9 +447,7 @@ export function VersionHistory({
                 <li
                   key={version.versionId}
                   className={
-                    version.current
-                      ? "version-entry current"
-                      : "version-entry"
+                    version.current ? "version-entry current" : "version-entry"
                   }
                 >
                   <span className="version-marker" aria-hidden="true" />
@@ -459,10 +461,7 @@ export function VersionHistory({
                       </time>
                       <span className="version-tags">
                         {version.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className={`version-tag tag-${tag}`}
-                          >
+                          <span key={tag} className={`version-tag tag-${tag}`}>
                             {versionTagLabels[tag]}
                           </span>
                         ))}
@@ -474,8 +473,8 @@ export function VersionHistory({
                     {batch ? (
                       <div className="version-batch">
                         <p>
-                          <strong>{batch.clientName}</strong>{" "}
-                          发起的外部应用编辑 · {batchSummary(batch)}
+                          <strong>{batch.clientName}</strong> 发起的外部应用编辑
+                          · {batchSummary(batch)}
                         </p>
                         {batch.changes.length ? (
                           <details>
@@ -540,13 +539,14 @@ export function VersionHistory({
                                 type="button"
                                 className="btn-sm quiet"
                                 disabled={busy}
-                                onClick={() => void recover(version, submission)}
+                                onClick={() =>
+                                  void recover(version, submission)
+                                }
                               >
                                 核对提交回执
                               </button>
                             ) : null}
-                            {receipt &&
-                            receipt.submission === submission.id ? (
+                            {receipt && receipt.submission === submission.id ? (
                               <p className="receipt-line" role="status">
                                 原提交回执已确认
                               </p>

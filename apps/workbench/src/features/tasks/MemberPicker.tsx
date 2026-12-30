@@ -24,9 +24,10 @@ function initial(name: string) {
   return text ? Array.from(text)[0]!.toUpperCase() : "·";
 }
 
-function fallbackPeople(
-  data: { tasks?: Array<{ id: string; title: string; members?: Person[] }>; people?: Person[] },
-): Person[] {
+function fallbackPeople(data: {
+  tasks?: Array<{ id: string; title: string; members?: Person[] }>;
+  people?: Person[];
+}): Person[] {
   if (Array.isArray(data.people) && data.people.length) {
     return data.people.map((person) => ({
       actor: person.actor,
@@ -123,7 +124,11 @@ export function MemberPicker({
           .historyMembers()
           .then((data) => {
             if (requestId !== requestRef.current) return;
-            setLegacyData(data && Array.isArray(data.tasks) ? data : { tasks: [], people: [] });
+            setLegacyData(
+              data && Array.isArray(data.tasks)
+                ? data
+                : { tasks: [], people: [] },
+            );
           })
           .catch((failure) => {
             if (requestId !== requestRef.current) return;
@@ -157,7 +162,10 @@ export function MemberPicker({
         })
         .catch((failure) => {
           if (requestId !== requestRef.current) return;
-          if (failure instanceof ApiError && (failure.status === 404 || failure.status === 405)) {
+          if (
+            failure instanceof ApiError &&
+            (failure.status === 404 || failure.status === 405)
+          ) {
             setLegacy(true);
             return;
           }
@@ -187,19 +195,23 @@ export function MemberPicker({
         )
       : all;
     return filtered.slice(0, legacyLimit);
-  }, [legacy, legacyData, keyword, legacyLimit]);
+  }, [legacy, legacyData, keyword, legacyLimit, people]);
 
   const visible = useMemo(
-    () => source.filter((person) => person.actor && !excluded.has(person.actor)),
+    () =>
+      source.filter((person) => person.actor && !excluded.has(person.actor)),
     [source, excluded],
   );
   const selectedSet = useMemo(() => new Set(value), [value]);
   const hiddenSelected = useMemo(
-    () => value.filter((actor) => !visible.some((person) => person.actor === actor)).length,
+    () =>
+      value.filter((actor) => !visible.some((person) => person.actor === actor))
+        .length,
     [value, visible],
   );
   const allVisibleSelected =
-    visible.length > 0 && visible.every((person) => selectedSet.has(person.actor));
+    visible.length > 0 &&
+    visible.every((person) => selectedSet.has(person.actor));
   const hasMore = legacy
     ? Boolean(legacyData) &&
       fallbackPeople(legacyData!).filter((person) =>
@@ -234,7 +246,10 @@ export function MemberPicker({
       }));
       setPeople((current) => {
         const seen = new Set(current.map((person) => person.actor));
-        return [...current, ...additions.filter((person) => !seen.has(person.actor))];
+        return [
+          ...current,
+          ...additions.filter((person) => !seen.has(person.actor)),
+        ];
       });
       setNextCursor(page.nextCursor ?? null);
     } catch (failure) {
@@ -290,7 +305,10 @@ export function MemberPicker({
         setNextCursor(page.nextCursor ?? null);
       })
       .catch((failure) => {
-        if (failure instanceof ApiError && (failure.status === 404 || failure.status === 405)) {
+        if (
+          failure instanceof ApiError &&
+          (failure.status === 404 || failure.status === 405)
+        ) {
           setLegacy(true);
           return;
         }

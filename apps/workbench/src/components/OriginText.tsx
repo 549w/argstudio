@@ -16,8 +16,7 @@ export function OriginText({
         来源任务 {entry.assignment.title}
         {entry.assignment.inviter ? (
           <>
-            {" · "}分派者{" "}
-            <UserName>{entry.assignment.inviter}</UserName>
+            {" · "}分派者 <UserName>{entry.assignment.inviter}</UserName>
           </>
         ) : null}
       </>
@@ -28,7 +27,9 @@ export function OriginText({
   if (!summary) return null;
   return (
     <>
-      {summary.taskTitle ? `${summary.label} ${summary.taskTitle}` : summary.label}
+      {summary.taskTitle
+        ? `${summary.label} ${summary.taskTitle}`
+        : summary.label}
       {summary.inviter ? (
         <>
           {" · "}分派者 <UserName>{summary.inviter}</UserName>
