@@ -56,16 +56,42 @@ export function GalleryApp() {
 
   const [workDocument] = useState(() => {
     const copy = structuredClone(document);
-    copy.annotations = copy.annotations.slice(0, 4).map((annotation, index) =>
-      index === 0 ? { ...annotation, label: "SF" } : annotation,
-    );
+    copy.annotations = copy.annotations
+      .slice(0, 4)
+      .map((annotation, index) =>
+        index === 0 ? { ...annotation, label: "SF" } : annotation,
+      );
     return copy;
   });
   const phaseSteps: PhaseStep[] = [
-    { key: "prepare", label: "任务准备", count: 0, state: "done", hint: "已完成" },
-    { key: "annotate", label: "独立标注", count: 32, state: "active", hint: "32 份" },
-    { key: "review", label: "审核裁定", count: 12, state: "pending", hint: "待开始" },
-    { key: "output", label: "成果输出", count: 6, state: "pending", hint: "待开始" },
+    {
+      key: "prepare",
+      label: "任务准备",
+      count: 0,
+      state: "done",
+      hint: "已完成",
+    },
+    {
+      key: "annotate",
+      label: "独立标注",
+      count: 32,
+      state: "active",
+      hint: "32 份",
+    },
+    {
+      key: "review",
+      label: "审核裁定",
+      count: 12,
+      state: "pending",
+      hint: "待开始",
+    },
+    {
+      key: "output",
+      label: "成果输出",
+      count: 6,
+      state: "pending",
+      hint: "待开始",
+    },
   ];
   const docSteps: DocumentStep[] = [
     { key: "cut", label: "文本切割", state: "done" },
@@ -148,7 +174,10 @@ export function GalleryApp() {
               <small>展开（216px）</small>
             </div>
             <div className="gallery-sidebar-frame narrow">
-              <div className="shell sidebar-collapsed" style={{ height: 420, width: 56 }}>
+              <div
+                className="shell sidebar-collapsed"
+                style={{ height: 420, width: 56 }}
+              >
                 <Sidebar
                   collapsed
                   active={page}
@@ -206,11 +235,7 @@ export function GalleryApp() {
           title="文书阶段进度"
           hint="文书工作区使用的五阶段（或三步）紧凑进度。"
         >
-          <DocumentProgress
-            steps={docSteps}
-            detailLabel="结构化标注"
-            statusText="结构化标注 1/2"
-          />
+          <DocumentProgress steps={docSteps} statusText="结构化标注 1/2" />
         </Section>
 
         <Section
@@ -258,7 +283,9 @@ export function GalleryApp() {
             <div className="gallery-review-pane">
               <header>
                 <strong>小陈的独立提交</strong>
-                <span className="arg-task-badge tone-brand">独立提交 · 只读参考</span>
+                <span className="arg-task-badge tone-brand">
+                  独立提交 · 只读参考
+                </span>
               </header>
               <DocumentReader
                 document={document}
@@ -368,7 +395,8 @@ export function GalleryApp() {
                   assumptions: ["本页为固定样例数据，仅用于组件展示。"],
                 },
               },
-              review: "命题切分基本准确，注意第 1 个命题的标签与上一讲要求一致。",
+              review:
+                "命题切分基本准确，注意第 1 个命题的标签与上一讲要求一致。",
             }}
             work={workDocument}
           />

@@ -142,9 +142,9 @@ export function App() {
   const [archiveProgress, setArchiveProgress] = useState(0);
   const [title, setTitle] = useState("");
   const [paste, setPaste] = useState("");
-  const [createMetadata, setCreateMetadata] = useState<Record<string, string>>(
-    { kind: "原始判决书" },
-  );
+  const [createMetadata, setCreateMetadata] = useState<Record<string, string>>({
+    kind: "原始判决书",
+  });
   const [batchMetadata, setBatchMetadata] = useState({
     kind: "",
     category: "",
@@ -209,19 +209,17 @@ export function App() {
     !activeTeaching;
   const workflowDirty = Boolean(
     active &&
-      (active.dirty ||
-        active.pendingSave ||
-        active.pendingSubmission ||
-        active.conflict),
+    (active.dirty ||
+      active.pendingSave ||
+      active.pendingSubmission ||
+      active.conflict),
   );
   const activeEditLock =
     !active || !active.cloud || active.assignment || active.sample
       ? "owned"
       : workbench.editAccess(active.id);
   const notationChoices = buildNotationChoices(personalDocuments);
-  const copySource = personalDocuments.find(
-    ({ id }) => id === copySourceId,
-  );
+  const copySource = personalDocuments.find(({ id }) => id === copySourceId);
   const copyNotationSpec = buildCopyNotationSpec(
     copyNotationKey,
     copyNotationVersion,
@@ -284,13 +282,11 @@ export function App() {
       if (!(assignment.reviewReady || reviewStageReady))
         return {
           kind: "observe" as const,
-          label:
-            assignment.stage === "cut" ? "查看切割进度" : "查看标注进度",
+          label: assignment.stage === "cut" ? "查看切割进度" : "查看标注进度",
         };
       return {
         kind: "confirm" as const,
-        label:
-          assignment.stage === "cut" ? "确认统一切割" : "确认定稿",
+        label: assignment.stage === "cut" ? "确认统一切割" : "确认定稿",
       };
     }
     if (assignment.finalized)
@@ -323,20 +319,15 @@ export function App() {
   const saveStateText = (() => {
     if (!active || active.sample) return "";
     if (active.conflict) return "保存失败";
-    if (active.sync === "saving" || saveStatus === "正在保存…")
-      return "保存中";
-    if (active.sync === "error" || active.sync === "offline")
-      return "保存失败";
+    if (active.sync === "saving" || saveStatus === "正在保存…") return "保存中";
+    if (active.sync === "error" || active.sync === "offline") return "保存失败";
     if (active.dirty || active.pendingSave) return "保存中";
     return "已保存";
   })();
 
   function writeRoute(route: WorkbenchRoute, replace = false) {
     const hash = hashForRoute(route);
-    if (
-      location.hash === hash ||
-      (location.hash === "" && hash === "#/")
-    )
+    if (location.hash === hash || (location.hash === "" && hash === "#/"))
       return;
     if (replace) window.history.replaceState(null, "", hash);
     else location.hash = hash;
@@ -451,11 +442,10 @@ export function App() {
     setPage(next);
     if (next !== "library") exitSelectMode();
     writeRoute(
-      next === "tasks"
-        ? { name: "tasks", view: taskView }
-        : { name: next },
+      next === "tasks" ? { name: "tasks", view: taskView } : { name: next },
     );
     if (next === "tasks" && token) void workbench.refreshTasks();
+    if (next === "library" && token) void workbench.refresh();
   }
 
   function goTasks() {
@@ -468,7 +458,10 @@ export function App() {
     if (!session || !identity) return;
     try {
       const me = await workbenchApi(session).myIdentity();
-      if (workbench.token.value === session && workbench.identity.value?.id === me.id)
+      if (
+        workbench.token.value === session &&
+        workbench.identity.value?.id === me.id
+      )
         workbench.identity.value = me;
     } catch (failure) {
       if (
@@ -493,8 +486,7 @@ export function App() {
 
   function startCreateDocument() {
     if (!requireLogin({ mode: "document" })) return;
-    if (!createNotationKey)
-      setCreateNotationKey(notationChoices[0]?.id ?? "");
+    if (!createNotationKey) setCreateNotationKey(notationChoices[0]?.id ?? "");
     setDialog("new-document");
   }
 
@@ -504,8 +496,7 @@ export function App() {
   }
 
   function openPasteDialog() {
-    if (!createNotationKey)
-      setCreateNotationKey(notationChoices[0]?.id ?? "");
+    if (!createNotationKey) setCreateNotationKey(notationChoices[0]?.id ?? "");
     setCreateMetadata({ kind: "原始判决书" });
     setDialog("paste");
   }
@@ -567,8 +558,7 @@ export function App() {
   }
 
   function requestCreateTask(preset: TaskCreatePreset | null = null) {
-    if (!requireLogin({ mode: "task", preset: preset ?? undefined }))
-      return;
+    if (!requireLogin({ mode: "task", preset: preset ?? undefined })) return;
     openTaskCreate(preset);
   }
 
@@ -600,10 +590,7 @@ export function App() {
           count += 1;
         }
       } catch (failure) {
-        if (
-          failure instanceof Error &&
-          failure.message.includes("登录")
-        )
+        if (failure instanceof Error && failure.message.includes("登录"))
           openLogin({ mode: "document" });
         failures.push(
           `${file.name}：${failure instanceof Error ? failure.message : "导入失败"}`,
@@ -625,9 +612,7 @@ export function App() {
 
   async function create() {
     try {
-      const choice = notationChoices.find(
-        ({ id }) => id === createNotationKey,
-      );
+      const choice = notationChoices.find(({ id }) => id === createNotationKey);
       const document = textDocument(paste, choice?.notation);
       const clean = Object.fromEntries(
         Object.entries(createMetadata).filter(
@@ -651,10 +636,7 @@ export function App() {
     }
   }
 
-  function openRowMenu(
-    event: React.MouseEvent,
-    entry: LocalEntry,
-  ) {
+  function openRowMenu(event: React.MouseEvent, entry: LocalEntry) {
     event.preventDefault();
     event.stopPropagation();
     const element = event.currentTarget as HTMLElement;
@@ -717,7 +699,8 @@ export function App() {
       return;
     }
     const entries = personalDocuments.filter(
-      (entry) => selectedDocs.includes(entry.id) && entry.cloud && !entry.sample,
+      (entry) =>
+        selectedDocs.includes(entry.id) && entry.cloud && !entry.sample,
     );
     if (!entries.length || !token) return;
     const api = workbenchApi(token);
@@ -790,10 +773,7 @@ export function App() {
     session: Pick<ApiResult<"wechatLogin">, "id" | "token">,
   ) {
     await workbench.signInDevice(session);
-    if (
-      !workbench.token.value ||
-      workbench.token.value !== session.token
-    )
+    if (!workbench.token.value || workbench.token.value !== session.token)
       return false;
     finishSignIn();
     return true;
@@ -1077,7 +1057,8 @@ export function App() {
   function travel(direction: "undo" | "redo", expectedToken?: string) {
     if (preview) return;
     if (workbench.active.value && activeEditLock !== "owned") return;
-    if (workbench.active.value && editingDocs[workbench.active.value.id]) return;
+    if (workbench.active.value && editingDocs[workbench.active.value.id])
+      return;
     const result = workbench.travel(direction, expectedToken);
     if (!result) return;
     if (direction === "undo") {
@@ -1428,7 +1409,9 @@ export function App() {
     setPreview(null);
     if (!readyForRouting.current) return;
     if (activeId) {
-      const entry = workbench.library.value.find((item) => item.id === activeId);
+      const entry = workbench.library.value.find(
+        (item) => item.id === activeId,
+      );
       if (entry?.sample) writeRoute({ name: "experience" });
       else writeRoute({ name: "document", id: activeId });
     } else {
@@ -1438,8 +1421,7 @@ export function App() {
   }, [activeId]);
 
   useEffect(() => {
-    if (!active?.assignment || active.assignment.role !== "annotator")
-      return;
+    if (!active?.assignment || active.assignment.role !== "annotator") return;
     if (!activeTeaching || !token) {
       setTeachingRecordingNotice(null);
       return;
@@ -1471,12 +1453,7 @@ export function App() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    active?.assignment?.id,
-    active?.assignment?.role,
-    activeTeaching,
-    token,
-  ]);
+  }, [active?.assignment?.id, active?.assignment?.role, activeTeaching, token]);
 
   useEffect(() => {
     const entry = active;
@@ -1504,13 +1481,7 @@ export function App() {
     }, 1600);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    active?.document,
-    active?.dirty,
-    requestBusy,
-    activeEditLock,
-    preview,
-  ]);
+  }, [active?.document, active?.dirty, requestBusy, activeEditLock, preview]);
 
   useEffect(() => {
     const text = workbench.notice.value;
@@ -1722,11 +1693,7 @@ export function App() {
 
   return (
     <>
-      <div
-        className={
-          sidebarCollapsed ? "shell sidebar-collapsed" : "shell"
-        }
-      >
+      <div className={sidebarCollapsed ? "shell sidebar-collapsed" : "shell"}>
         <Sidebar
           collapsed={sidebarCollapsed}
           active={
@@ -1982,9 +1949,9 @@ export function App() {
                         <Icon name="history" size={15} />
                       </button>
                     ) : null}
-                    {activeEntry.cloud &&
-                    !activeEntry.assignment &&
-                    !activeEntry.sample ? (
+                    {!activeEntry.sample &&
+                    !isResearchReview &&
+                    (activeEntry.cloud || activeEntry.assignment) ? (
                       <div className="more-actions-wrap">
                         <button
                           type="button"
@@ -2001,25 +1968,49 @@ export function App() {
                             className="context-menu doc-actions-menu"
                             role="menu"
                           >
-                            <button
-                              type="button"
-                              role="menuitem"
-                              aria-label="保存当前版本"
-                              title="保存当前版本 (⌘S / Ctrl+S)"
-                              disabled={
-                                !canSaveVersion ||
-                                Boolean(editingDocs[activeEntry.id]) ||
-                                activeEditLock !== "owned" ||
-                                Boolean(preview)
-                              }
-                              onClick={() => {
-                                closeActionsMenu();
-                                void saveVersion();
-                              }}
-                            >
-                              <Icon name="bookmark" size={15} />
-                              <span className="btn-text">保存当前版本</span>
-                            </button>
+                            {activeEntry.assignment ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                aria-label="放入我的文书库"
+                                title="将当前任务文书版本放入我的文书库"
+                                disabled={
+                                  requestBusy || Boolean(preview) || !token
+                                }
+                                onClick={() => {
+                                  closeActionsMenu();
+                                  void workbench.duplicate(
+                                    activeEntry,
+                                    undefined,
+                                    false,
+                                  );
+                                }}
+                              >
+                                <Icon name="copy" size={15} />
+                                <span className="btn-text">放入我的文书库</span>
+                              </button>
+                            ) : null}
+                            {activeEntry.cloud && !activeEntry.assignment ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                aria-label="保存当前版本"
+                                title="保存当前版本 (⌘S / Ctrl+S)"
+                                disabled={
+                                  !canSaveVersion ||
+                                  Boolean(editingDocs[activeEntry.id]) ||
+                                  activeEditLock !== "owned" ||
+                                  Boolean(preview)
+                                }
+                                onClick={() => {
+                                  closeActionsMenu();
+                                  void saveVersion();
+                                }}
+                              >
+                                <Icon name="bookmark" size={15} />
+                                <span className="btn-text">保存当前版本</span>
+                              </button>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>
@@ -2177,10 +2168,7 @@ export function App() {
                     <span>{previewTimeLabel}</span>
                     <span className="preview-tags">
                       {preview.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className={`version-tag tag-${tag}`}
-                        >
+                        <span key={tag} className={`version-tag tag-${tag}`}>
                           {versionTagLabels[tag]}
                         </span>
                       ))}
@@ -2247,9 +2235,7 @@ export function App() {
                   )}
                 </div>
               ) : null}
-              {token &&
-              isResearchReview &&
-              activeEntry.assignment ? (
+              {token && isResearchReview && activeEntry.assignment ? (
                 <ReviewWorkspace
                   ref={reviewWorkspace}
                   key={`${activeEntry.assignment.id}:${activeEntry.assignment.epoch ?? ""}:${activeEntry.assignment.stage ?? ""}`}
@@ -2275,6 +2261,7 @@ export function App() {
                   onUnauthorized={(failure) =>
                     workbench.reportCloudError(failure)
                   }
+                  hideTopline
                 />
               ) : null}
               {token && cloudReviewOpen && activeEntry.assignment ? (
@@ -2299,7 +2286,10 @@ export function App() {
                   docKey={activeEntry.id}
                   doc={sourceDocument}
                   title={activeEntry.title}
-                  locked={Boolean(activeEntry.assignment) || Boolean(activeEntry.sample)}
+                  locked={
+                    Boolean(activeEntry.assignment) ||
+                    Boolean(activeEntry.sample)
+                  }
                   readonly={Boolean(preview) || activeEditLock !== "owned"}
                   readonlyHint={
                     preview
@@ -2328,7 +2318,6 @@ export function App() {
               ) : null}
               {page === "library" ? (
                 <LibraryPage
-                  token={token}
                   documents={filteredDocuments}
                   allPersonalCount={personalDocuments.length}
                   cloudTasks={cloudTasks}
@@ -2338,8 +2327,6 @@ export function App() {
                   selectedDocs={selectedDocs}
                   hiddenSelected={hiddenSelected}
                   allVisibleSelected={allVisibleSelected}
-                  requestBusy={requestBusy}
-                  onRefresh={() => void workbench.refresh()}
                   onStartSelectMode={startSelectMode}
                   onExitSelectMode={exitSelectMode}
                   onToggleDocSelection={toggleDocSelection}
@@ -2463,7 +2450,9 @@ export function App() {
           )}
           <Statusbar
             saveStatus={saveStatus}
-            submitted={Boolean(activeEntry?.assignment && activeEntry.submission)}
+            submitted={Boolean(
+              activeEntry?.assignment && activeEntry.submission,
+            )}
             pendingSubmission={Boolean(activeEntry?.pendingSubmission)}
             recordingFailure={
               recordingFailure && activeEntry?.assignment
@@ -2472,10 +2461,7 @@ export function App() {
             }
             onRetryRecord={
               activeEntry?.assignment
-                ? () =>
-                    workbench.recordSave(
-                      activeEntry.assignment!,
-                    )
+                ? () => workbench.recordSave(activeEntry.assignment!)
                 : undefined
             }
           />
@@ -2501,11 +2487,7 @@ export function App() {
         onChange={(event) => void imports(event)}
       />
       {notice && !activeEntry?.sample && showWorkspace ? (
-        <Toast
-          text={notice}
-          action={noticeAction}
-          onClose={closeNotice}
-        />
+        <Toast text={notice} action={noticeAction} onClose={closeNotice} />
       ) : null}
       {dialog && dialog !== "login" && showWorkspace ? dialogNode : null}
       {detailEntry ? (

@@ -49,8 +49,7 @@ function base64(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error);
-    reader.onload = () =>
-      resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
     reader.readAsDataURL(blob);
   });
 }
@@ -148,13 +147,11 @@ export function CloudExports({
   onUnauthorized,
 }: CloudExportsProps): ReactNode {
   const [documents, setDocuments] = useState<ApiResult<"listDocuments">>([]);
-  const [taskItems, setTaskItemsState] = useState<
-    ApiResult<"taskProgress">
-  >([]);
-  const taskItemsRef = useRef<ApiResult<"taskProgress">>([]);
-  const [history, setHistory] = useState<{ id: string; created: string }[]>(
+  const [taskItems, setTaskItemsState] = useState<ApiResult<"taskProgress">>(
     [],
   );
+  const taskItemsRef = useRef<ApiResult<"taskProgress">>([]);
+  const [history, setHistory] = useState<{ id: string; created: string }[]>([]);
   const [source, setSource] = useState("");
   const [version, setVersion] = useState("");
   const [name, setName] = useState("");
@@ -172,9 +169,7 @@ export function CloudExports({
   const tokenRef = useRef(token);
   const onCloseRef = useRef(onClose);
   const onUnauthorizedRef = useRef(onUnauthorized);
-  const pendingTimers = useRef(
-    new Set<{ id: number; resolve: () => void }>(),
-  );
+  const pendingTimers = useRef(new Set<{ id: number; resolve: () => void }>());
 
   function setTaskItems(next: ApiResult<"taskProgress">) {
     taskItemsRef.current = next;
@@ -209,9 +204,7 @@ export function CloudExports({
       if (failure instanceof ApiError && failure.status === 401)
         onUnauthorizedRef.current(failure);
       else if (aliveRef.current)
-        setMessage(
-          failure instanceof Error ? failure.message : "成果操作失败",
-        );
+        setMessage(failure instanceof Error ? failure.message : "成果操作失败");
     } finally {
       setBusy(false);
       setStage(undefined);
@@ -323,9 +316,7 @@ export function CloudExports({
         const value = await api.document(id);
         setHistory(value.history);
         const title = value.document.metadata.title;
-        setName(
-          exportName(typeof title === "string" ? title : "个人文书"),
-        );
+        setName(exportName(typeof title === "string" ? title : "个人文书"));
       }
       setIncludePng(true);
     });
@@ -339,7 +330,7 @@ export function CloudExports({
       ...(selected.kind === "item" ? { decision: selected.decision } : {}),
       version,
       name: name.trim(),
-      png: selected.kind === "item" ? false : includePng,
+      png: includePng,
     };
     if (
       !selection.id ||
@@ -355,10 +346,7 @@ export function CloudExports({
     setBatch((current) => [...current, selection]);
   }
 
-  async function build(
-    api: ReturnType<typeof workbenchApi>,
-    jobId: string,
-  ) {
+  async function build(api: ReturnType<typeof workbenchApi>, jobId: string) {
     let failure: unknown;
     try {
       await api.buildExport(jobId);
@@ -404,42 +392,53 @@ export function CloudExports({
               ? { assignment: item.id, version: item.version }
               : { library: item.id, version: item.version };
         const entry: ExportEntry = { name: item.name, source: itemSource };
-        if (format === "zip" && item.png && item.kind !== "item") {
-          const document =
-            item.kind === "assignment"
-              ? await api.assignmentVersion(item.id, item.version)
-              : await api.revision(item.id, item.version);
-          if (!aliveRef.current) return;
-          setStage(document);
-          await settleCanvas();
-          if (!aliveRef.current) return;
-          if (!canvasRef.current)
-            throw new Error("画布尚未准备好，请重试");
-          const png = await canvasRef.current.saveImage("png");
-          const size = new DataView(await png.slice(16, 24).arrayBuffer());
-          const width = size.getUint32(0);
-          const height = size.getUint32(4);
-          pixels += width * height;
-          if (
-            width > 8192 ||
-            height > 8192 ||
-            pixels > 12_000_000 ||
-            4 * Math.ceil(png.size / 3) > 4 * mib
-          )
-            throw new Error("图片超出容量限制，请减少图示或拆批导出");
-          entry.diagram = {
-            documentId: document.documentId,
-            versionId: document.versionId,
-            png: await base64(png),
-          };
+        if (format === "zip" && item.png) {
+          let document: ArgumentDocument | undefined;
+          if (item.kind === "assignment") {
+            document = await api.assignmentVersion(item.id, item.version);
+          } else if (item.kind === "library") {
+            document = await api.revision(item.id, item.version);
+          } else {
+            try {
+              document = (await api.itemFinal(item.id)).result;
+            } catch (failure) {
+              if (
+                failure instanceof ApiError &&
+                [404, 405].includes(failure.status)
+              ) {
+                document = undefined;
+              } else throw failure;
+            }
+          }
+          if (document) {
+            if (!aliveRef.current) return;
+            setStage(document);
+            await settleCanvas();
+            if (!aliveRef.current) return;
+            if (!canvasRef.current) throw new Error("画布尚未准备好，请重试");
+            const png = await canvasRef.current.saveImage("png");
+            const size = new DataView(await png.slice(16, 24).arrayBuffer());
+            const width = size.getUint32(0);
+            const height = size.getUint32(4);
+            pixels += width * height;
+            if (
+              width > 8192 ||
+              height > 8192 ||
+              pixels > 12_000_000 ||
+              4 * Math.ceil(png.size / 3) > 4 * mib
+            )
+              throw new Error("图片超出容量限制，请减少图示或拆批导出");
+            entry.diagram = {
+              documentId: document.documentId,
+              versionId: document.versionId,
+              png: await base64(png),
+            };
+          }
         }
         entries.push(entry);
       }
       const body: ApiBody<"requestExport"> = { format, entries };
-      if (
-        new TextEncoder().encode(JSON.stringify(body)).byteLength >
-        10 * mib
-      )
+      if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 10 * mib)
         throw new Error("成果请求超过 10 MiB，请拆批导出");
       let requested: ApiResult<"requestExport">;
       try {
@@ -487,8 +486,7 @@ export function CloudExports({
     input.value = "";
     if (!file) return;
     void run(async (api) => {
-      if (file.size > 24 * mib)
-        throw new Error("ZIP 超过 24 MiB，请拆批导入");
+      if (file.size > 24 * mib) throw new Error("ZIP 超过 24 MiB，请拆批导入");
       await api.importResults({ zip: await base64(file) });
       setDocuments(await api.documents());
       setMessage("已导入为独立文书");
@@ -645,9 +643,7 @@ export function CloudExports({
       </label>
       <button
         type="button"
-        disabled={
-          busy || !name.trim() || (isItemSource ? !version : !version)
-        }
+        disabled={busy || !name.trim() || (isItemSource ? !version : !version)}
         onClick={addSelection}
       >
         加入导出列表
@@ -678,9 +674,7 @@ export function CloudExports({
         <select
           value={format}
           disabled={busy}
-          onChange={(event) =>
-            setFormat(event.target.value as "json" | "zip")
-          }
+          onChange={(event) => setFormat(event.target.value as "json" | "zip")}
         >
           <option value="zip">ZIP</option>
           <option value="json">单份 JSON</option>
@@ -736,12 +730,7 @@ export function CloudExports({
       ) : null}
       <label>
         导入成果 ZIP
-        <input
-          type="file"
-          accept=".zip"
-          disabled={busy}
-          onChange={reimport}
-        />
+        <input type="file" accept=".zip" disabled={busy} onChange={reimport} />
       </label>
       {message ? <p role="status">{message}</p> : null}
       <button type="button" disabled={busy} onClick={requestClose}>

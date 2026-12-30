@@ -62,7 +62,6 @@ function originTextPresent(entry: LocalEntry) {
 }
 
 type LibraryPageProps = {
-  token: string;
   documents: LocalEntry[];
   allPersonalCount: number;
   cloudTasks: ApiResult<"myTasks">;
@@ -72,8 +71,6 @@ type LibraryPageProps = {
   selectedDocs: string[];
   hiddenSelected: number;
   allVisibleSelected: boolean;
-  requestBusy: boolean;
-  onRefresh: () => void;
   onStartSelectMode: () => void;
   onExitSelectMode: () => void;
   onToggleDocSelection: (id: string) => void;
@@ -94,7 +91,6 @@ type LibraryPageProps = {
 };
 
 export function LibraryPage({
-  token,
   documents,
   allPersonalCount,
   cloudTasks,
@@ -104,8 +100,6 @@ export function LibraryPage({
   selectedDocs,
   hiddenSelected,
   allVisibleSelected,
-  requestBusy,
-  onRefresh,
   onStartSelectMode,
   onExitSelectMode,
   onToggleDocSelection,
@@ -144,10 +138,15 @@ export function LibraryPage({
     return (
       <div
         key={entry.id}
-        className={selected ? "resource-row doc-row selected" : "resource-row doc-row"}
+        className={
+          selected ? "resource-row doc-row selected" : "resource-row doc-row"
+        }
       >
         {selectMode ? (
-          <label className="row-check" onClick={(event) => event.stopPropagation()}>
+          <label
+            className="row-check"
+            onClick={(event) => event.stopPropagation()}
+          >
             <input
               type="checkbox"
               checked={selected}
@@ -171,7 +170,9 @@ export function LibraryPage({
             <span>更新于 {formatStamp(entry.updated)}</span>
             <span>{entry.document.annotations.length} 命题</span>
             <span>{entry.document.relations.length} 关系</span>
-            <span>规范 {notationVersionLabel(entry.document.notation.version)}</span>
+            <span>
+              规范 {notationVersionLabel(entry.document.notation.version)}
+            </span>
           </small>
           {originTextPresent(entry) ? (
             <small className="doc-origin">
@@ -202,19 +203,6 @@ export function LibraryPage({
         <div>
           <h1>我的文书</h1>
         </div>
-        {token ? (
-          <button
-            type="button"
-            className="icon-btn has-tip"
-            data-tip="刷新文书"
-            aria-label="刷新文书"
-            title="刷新文书"
-            disabled={requestBusy}
-            onClick={onRefresh}
-          >
-            <Icon name="refresh" size={16} />
-          </button>
-        ) : null}
       </div>
       <div className="filter-strip">
         <div className="search-box">
@@ -224,8 +212,7 @@ export function LibraryPage({
             type="search"
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && query)
-                onQueryChange("");
+              if (event.key === "Escape" && query) onQueryChange("");
             }}
             aria-label="搜索文书"
             placeholder="按文书名称搜索"
@@ -344,10 +331,7 @@ export function LibraryPage({
         </div>
         <div className="list-rows">
           {builtinSamples.map((sample) => (
-            <div
-              key={sample.id}
-              className="resource-row doc-row sample-row"
-            >
+            <div key={sample.id} className="resource-row doc-row sample-row">
               <span className="resource-icon sample-icon">
                 <Icon name="bookmark" size={16} />
               </span>

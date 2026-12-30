@@ -87,6 +87,7 @@ export type ReviewWorkspaceProps = {
   onReadiness?: (ready: boolean, reason: string) => void;
   onStageReady?: (ready: boolean) => void;
   onUnauthorized?: (failure: ApiError) => void;
+  hideTopline?: boolean;
   ref?: Ref<ReviewWorkspaceHandle>;
 };
 
@@ -136,7 +137,9 @@ function markLabelFor(
 }
 
 function relationSignature(doc: ArgumentDocument, root: string) {
-  const spans = new Map(doc.annotations.map((item) => [item.id, item.span.join(":")]));
+  const spans = new Map(
+    doc.annotations.map((item) => [item.id, item.span.join(":")]),
+  );
   const edges = new Map(doc.relations.map((item) => [item.id, item]));
   const visit = (id: string | null, path: ReadonlySet<string>): string => {
     if (!id) return "?";
@@ -176,7 +179,10 @@ function buildVersionDetail(
   };
 }
 
-function diffVersionDetail(mine: VersionDetail, other: VersionDetail): VersionDiff {
+function diffVersionDetail(
+  mine: VersionDetail,
+  other: VersionDetail,
+): VersionDiff {
   const otherMarks = new Map(
     other.marks.map((mark) => [`${mark.span[0]}:${mark.span[1]}`, mark]),
   );
@@ -184,7 +190,8 @@ function diffVersionDetail(mine: VersionDetail, other: VersionDetail): VersionDi
   for (const mark of mine.marks) {
     const match = otherMarks.get(`${mark.span[0]}:${mark.span[1]}`);
     if (!match) markDiffs.set(mark.id, "另一侧没有相同边界的命题");
-    else if (match.label !== mark.label) markDiffs.set(mark.id, `另一侧：${match.label}`);
+    else if (match.label !== mark.label)
+      markDiffs.set(mark.id, `另一侧：${match.label}`);
   }
   const otherRelations = new Set(other.relations.map((item) => item.signature));
   const relationDiffs = new Set(
@@ -242,9 +249,7 @@ function nextSelections(keys: string[], left: string, right: string) {
   if (!keys.includes(nextRight)) {
     nextRight =
       rowKeys.find((key) => key !== nextLeft) ??
-      (nextLeft !== "draft"
-        ? "draft"
-        : (rowKeys[0] ?? keys[0] ?? "draft"));
+      (nextLeft !== "draft" ? "draft" : (rowKeys[0] ?? keys[0] ?? "draft"));
   }
   return [nextLeft, nextRight] as const;
 }
@@ -314,6 +319,7 @@ export function ReviewWorkspace({
   onReadiness,
   onStageReady,
   onUnauthorized,
+  hideTopline = false,
   ref,
 }: ReviewWorkspaceProps) {
   const api = useMemo(() => workbenchApi(token), [token]);
@@ -419,11 +425,13 @@ export function ReviewWorkspace({
   );
 
   const leftNames = useMemo(
-    () => (leftOption ? displayNames(leftOption.body) : new Map<string, string>()),
+    () =>
+      leftOption ? displayNames(leftOption.body) : new Map<string, string>(),
     [leftOption],
   );
   const rightNames = useMemo(
-    () => (rightOption ? displayNames(rightOption.body) : new Map<string, string>()),
+    () =>
+      rightOption ? displayNames(rightOption.body) : new Map<string, string>(),
     [rightOption],
   );
   const leftTones = useMemo(
@@ -431,7 +439,8 @@ export function ReviewWorkspace({
     [leftOption],
   );
   const rightTones = useMemo(
-    () => (rightOption ? markTones(rightOption.body) : new Map<string, number>()),
+    () =>
+      rightOption ? markTones(rightOption.body) : new Map<string, number>(),
     [rightOption],
   );
 
@@ -439,7 +448,11 @@ export function ReviewWorkspace({
     function make(option: VersionOption | undefined): SourceRun[] {
       if (!option) return [];
       const points = Array.from(option.body.source.text);
-      return buildSourceRuns(points, [0, points.length], option.body.annotations);
+      return buildSourceRuns(
+        points,
+        [0, points.length],
+        option.body.annotations,
+      );
     }
     return { left: make(leftOption), right: make(rightOption) };
   }, [leftOption, rightOption]);
@@ -472,8 +485,7 @@ export function ReviewWorkspace({
     if (!results) return "正在读取提交…";
     if (!rows.length) return "还没有有效提交";
     if (isCut && rows.length < 2) return "当前需要至少两份独立切割提交";
-    if (publishedVersion)
-      return "此版本已发布，保存新的裁定稿后可以再次确认";
+    if (publishedVersion) return "此版本已发布，保存新的裁定稿后可以再次确认";
     if (!displayedVersion || displayedVersion !== draft.versionId)
       return "裁定稿版本已发生变化，请载入或保存裁定稿";
     if (dirty || editorBusy || write.needsRead || write.uncertain)
@@ -570,9 +582,7 @@ export function ReviewWorkspace({
       side,
       otherOption,
       otherSameLabel:
-        same && otherOption
-          ? labelOf(otherOption, same, isCut)
-          : undefined,
+        same && otherOption ? labelOf(otherOption, same, isCut) : undefined,
       otherOverlapLabels: otherOption
         ? overlap.map(
             (item) =>
@@ -682,7 +692,8 @@ export function ReviewWorkspace({
     setPickedSpan((previous) => {
       if (!previous) return previous;
       const option = nextOptions.find(
-        (entry) => entry.key === (previous.side === "left" ? nextLeft : nextRight),
+        (entry) =>
+          entry.key === (previous.side === "left" ? nextLeft : nextRight),
       );
       const exists = option?.body.annotations.some(
         (item) =>
@@ -780,7 +791,11 @@ export function ReviewWorkspace({
   useEffect(() => {
     const maybeRefresh = () => {
       if (document.visibilityState !== "visible") return;
-      if (busyRef.current || propsRef.current.dirty || propsRef.current.editorBusy)
+      if (
+        busyRef.current ||
+        propsRef.current.dirty ||
+        propsRef.current.editorBusy
+      )
         return;
       void refresh();
     };
@@ -842,7 +857,8 @@ export function ReviewWorkspace({
     applyAnchor(pane, pending.anchor);
     cancelAnimationFrame(resetFrameRef.current);
     resetFrameRef.current = requestAnimationFrame(() => {
-      if (programmaticRef.current === pending.side) programmaticRef.current = null;
+      if (programmaticRef.current === pending.side)
+        programmaticRef.current = null;
     });
   }, [leftKey, rightKey]);
 
@@ -862,7 +878,8 @@ export function ReviewWorkspace({
       applyAnchor(other, anchor);
       cancelAnimationFrame(resetFrameRef.current);
       resetFrameRef.current = requestAnimationFrame(() => {
-        if (programmaticRef.current === otherSide) programmaticRef.current = null;
+        if (programmaticRef.current === otherSide)
+          programmaticRef.current = null;
       });
     });
   };
@@ -930,11 +947,7 @@ export function ReviewWorkspace({
   const adoptWhole = (side: Side) => {
     const option = side === "left" ? leftOption : rightOption;
     const currentDraft = propsRef.current.draft;
-    if (
-      !option ||
-      propsRef.current.dirty ||
-      propsRef.current.editorBusy
-    )
+    if (!option || propsRef.current.dirty || propsRef.current.editorBusy)
       return;
     if (
       option.body.source.revisionId !== currentDraft.source.revisionId ||
@@ -981,11 +994,10 @@ export function ReviewWorkspace({
     setRightView("review");
   }, []);
 
-  useImperativeHandle(
-    ref,
-    () => ({ startConfirm, selectFinal }),
-    [startConfirm, selectFinal],
-  );
+  useImperativeHandle(ref, () => ({ startConfirm, selectFinal }), [
+    startConfirm,
+    selectFinal,
+  ]);
 
   const submitDecision = async () => {
     if (busyRef.current) return;
@@ -1042,8 +1054,7 @@ export function ReviewWorkspace({
         expectedFinal: latest.current ?? null,
         version: propsRef.current.draft.versionId,
         targets,
-        reason:
-          confirmReasonRef.current?.value.trim() || "人工比对后确认",
+        reason: confirmReasonRef.current?.value.trim() || "人工比对后确认",
       };
       const accepted = await writeRef.current.send(
         () => api.decide(id, body),
@@ -1144,9 +1155,7 @@ export function ReviewWorkspace({
               {option ? kindLabel(option.kind) : "暂无版本"}
             </span>
           </div>
-          <small className="compare-meta">
-            {option?.detail || "暂无版本"}
-          </small>
+          <small className="compare-meta">{option?.detail || "暂无版本"}</small>
         </header>
         {option && (
           <div className="compare-owner">
@@ -1171,10 +1180,7 @@ export function ReviewWorkspace({
           </div>
         )}
         {detail.marks.length > 0 && (
-          <div
-            className="version-marks"
-            aria-label={`${paneLabel}命题与标签`}
-          >
+          <div className="version-marks" aria-label={`${paneLabel}命题与标签`}>
             {detail.marks.map((mark) => {
               const difference = diff.markDiffs.get(mark.id);
               return (
@@ -1198,10 +1204,7 @@ export function ReviewWorkspace({
           </div>
         )}
         {detail.relations.length > 0 && (
-          <div
-            className="version-relations"
-            aria-label={`${paneLabel}关系`}
-          >
+          <div className="version-relations" aria-label={`${paneLabel}关系`}>
             {detail.relations.map((relation) => (
               <code
                 key={relation.id}
@@ -1262,7 +1265,9 @@ export function ReviewWorkspace({
           <article
             ref={side === "left" ? leftPaneRef : rightPaneRef}
             className="review-source-pane"
-            aria-label={side === "left" ? "左侧完整原文与标注" : "右侧完整原文与标注"}
+            aria-label={
+              side === "left" ? "左侧完整原文与标注" : "右侧完整原文与标注"
+            }
             onScroll={() => onPaneScroll(side)}
           >
             <div className="review-source-inner">
@@ -1344,34 +1349,34 @@ export function ReviewWorkspace({
     .join(" ");
 
   return (
-    <section
-      className={`review-workspace${showLeft ? "" : " left-hidden"}`}
-    >
-      <div className="review-topline">
-        <div className="review-title">
-          <strong>
-            {assignment.role === "reviewer"
-              ? isCut
-                ? "切割裁定"
-                : "标注裁定"
-              : "标注比对"}
-          </strong>
-          <span className="review-stage">{stageLabel(stage)}</span>
-          {results?.closed ? (
-            <span className="review-closed">提交已结束</span>
-          ) : (
-            <span className="review-open">
-              提交开放中
-              {results?.assigned ? (
-                <>
-                  {" · "}
-                  {results.submitted}/{results.assigned} 已提交
-                </>
-              ) : null}
-            </span>
-          )}
+    <section className={`review-workspace${showLeft ? "" : " left-hidden"}`}>
+      {!hideTopline ? (
+        <div className="review-topline">
+          <div className="review-title">
+            <strong>
+              {assignment.role === "reviewer"
+                ? isCut
+                  ? "切割裁定"
+                  : "标注裁定"
+                : "标注比对"}
+            </strong>
+            <span className="review-stage">{stageLabel(stage)}</span>
+            {results?.closed ? (
+              <span className="review-closed">提交已结束</span>
+            ) : (
+              <span className="review-open">
+                提交开放中
+                {results?.assigned ? (
+                  <>
+                    {" · "}
+                    {results.submitted}/{results.assigned} 已提交
+                  </>
+                ) : null}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className={columnsClass}>
         {showLeft ? (
@@ -1412,10 +1417,7 @@ export function ReviewWorkspace({
             ) : (
               <div className="draft-list">
                 {draftMarks.map((mark) => (
-                  <div
-                    key={mark.id}
-                    className={`draft-item tone-${mark.tone}`}
-                  >
+                  <div key={mark.id} className={`draft-item tone-${mark.tone}`}>
                     <span className="draft-pill">{mark.name}</span>
                     <div>
                       <strong>{mark.label}</strong>
@@ -1622,7 +1624,13 @@ export function ReviewWorkspace({
                 {picked && (
                   <div className="action-group inset picked-group">
                     <div className="picked-head">
-                      <strong>{markLabelFor(picked.option, picked.annotation.id, isCut)}</strong>
+                      <strong>
+                        {markLabelFor(
+                          picked.option,
+                          picked.annotation.id,
+                          isCut,
+                        )}
+                      </strong>
                       <span className="picked-side">
                         {picked.side === "left" ? "左栏" : "右栏"} ·{" "}
                         {kindLabel(picked.option.kind)}
@@ -1831,9 +1839,7 @@ export function ReviewWorkspace({
                 </div>
 
                 <details className="review-disclosure">
-                  <summary>
-                    批注与争议（{results?.notes.length ?? 0}）
-                  </summary>
+                  <summary>批注与争议（{results?.notes.length ?? 0}）</summary>
                   <div className="stack">
                     {(results?.notes ?? []).map((note) => (
                       <div key={note.id} className="note-item">
@@ -1904,8 +1910,7 @@ export function ReviewWorkspace({
                           <select
                             value={noteOutcome}
                             onChange={(event) => {
-                              const value = event.target
-                                .value as NonNullable<
+                              const value = event.target.value as NonNullable<
                                 ApiBody<"recordReview">["outcome"]
                               >;
                               setNoteOutcome(value);
@@ -2034,10 +2039,7 @@ export function ReviewWorkspace({
             )}
           </aside>
         ) : (
-          <aside
-            className="review-action-rail"
-            aria-label="裁定操作（已收起）"
-          >
+          <aside className="review-action-rail" aria-label="裁定操作（已收起）">
             <button
               type="button"
               className="quiet rail-toggle"

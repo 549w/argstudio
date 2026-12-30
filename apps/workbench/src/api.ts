@@ -52,7 +52,6 @@ export function isDefiniteSubmissionRejection(failure: unknown) {
   );
 }
 
-
 // Adapter types for the incremental contract in A_CONTRACT.md (0.20.0 draft).
 // They are replaced by generated @arg/contracts types once A-line syncs.
 export type TaskCapabilities = {
@@ -235,14 +234,15 @@ export function workbenchApi(token: string) {
         action: "reschedule" | "close" | "reopen";
         deadline?: string | null;
       },
-    ) =>
-      request<TaskSchedule>(`/tasks/${segment(task)}/schedule`, body),
-    collaborators: (query: {
-      q?: string;
-      limit?: number;
-      cursor?: string;
-      task?: string;
-    } = {}) => {
+    ) => request<TaskSchedule>(`/tasks/${segment(task)}/schedule`, body),
+    collaborators: (
+      query: {
+        q?: string;
+        limit?: number;
+        cursor?: string;
+        task?: string;
+      } = {},
+    ) => {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(query)) {
         if (value !== undefined && value !== "") params.set(key, String(value));
@@ -392,6 +392,22 @@ export function workbenchApi(token: string) {
       request<ApiResult<"assignmentWorkflow">>(route(id) + "/workflow"),
     final: (id: string) =>
       request<ApiResult<"readFinal">>(route(id) + "/final"),
+    itemFinal: (item: string) =>
+      request<{
+        itemId: string;
+        taskId: string;
+        stage: string;
+        final: {
+          id: string;
+          method: "manual" | "automatic";
+          reviewer: string;
+          reason: string;
+          created: string;
+        } | null;
+        result: import("@arg/annotation-engine").ArgumentDocument;
+        exported: boolean;
+        exportedFinal: string | null;
+      }>(`/items/${segment(item)}/final`),
     comparison: (id: string) =>
       request<ApiResult<"compareSubmissions">>(route(id) + "/comparison"),
     reviewSource: (id: string, submission: string) =>

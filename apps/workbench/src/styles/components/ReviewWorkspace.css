@@ -123,6 +123,21 @@
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.draft-pane-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.draft-pane-controls {
+  justify-content: space-between;
+}
+
+.draft-pane-title strong {
+  white-space: nowrap;
 }
 
 .draft-pane-title strong {
@@ -131,6 +146,7 @@
 
 .draft-origin-chip {
   align-self: flex-start;
+  white-space: nowrap;
   font-size: 10.5px;
   font-weight: 600;
   color: var(--accent, #5c62b5);
