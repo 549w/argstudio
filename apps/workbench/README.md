@@ -58,10 +58,10 @@ pnpm --filter @arg/workbench dev
 
 ```sh
 pnpm test tests/workbench-phase-two.test.ts
-pnpm test apps/workbench/tests/cloud-writes.test.js
+pnpm test apps/workbench/tests/cloud-writes.test.tsx
 ```
 
-这两组回归测试也随 `pnpm check` 运行。组件用例控制接口响应顺序，覆盖裁定草稿变更、写入成功但刷新失败、结果未知、撤权，以及取消设备登录后回收迟到的会话。以下跨会话操作用隔离 Nest 与种子库复测。
+这两组回归测试也随 `pnpm check` 运行。组件用例已迁移到 React Testing Library（`apps/workbench/tests/*.test.tsx`），控制接口响应顺序，覆盖裁定草稿变更、任务级时间/提交结果未知与核对、写入成功但刷新失败、撤权、参与者检索与批量分配、通知分组与全部已读、取消设备登录后回收迟到的会话，以及共享组件画廊在无后端调用下独立渲染。以下跨会话操作用隔离 Nest 与种子库复测。
 
 | 场景         | 操作                                                                           | 预期结果                                         |
 | ------------ | ------------------------------------------------------------------------------ | ------------------------------------------------ |
