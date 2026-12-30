@@ -1,0 +1,10 @@
+.login-center {
+  justify-items: center;
+  text-align: center;
+}
+.login-center > img {
+  display: block;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: #fff;
+}
