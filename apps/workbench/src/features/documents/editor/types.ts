@@ -16,6 +16,7 @@ export type DocumentEditorProps = {
   allowReadonlyExport?: boolean;
   disableExport?: boolean;
   docKey: string;
+  focusTarget?: { id: string; token: number } | null;
   notations?: NotationChoice[];
   onEdit: (doc: ArgumentDocument, command?: string) => void;
   onNotice: (text: string) => void;

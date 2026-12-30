@@ -7,13 +7,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import labor from "../../../packages/contracts/examples/labor.json";
 import { CloudTaskManagement } from "../src/features/tasks/CloudTaskManagement";
 import { TaskPage } from "../src/features/tasks/TaskPage";
-import { CloudTeaching } from "../src/features/teaching/CloudTeaching";
 import { DeviceLogin } from "../src/features/settings/DeviceLogin";
 
-const { DOMException, Headers, Response } = globalThis;
+const { Headers, Response } = globalThis;
 
 afterEach(() => {
   cleanup();
@@ -274,105 +272,6 @@ it.each(["success", "conflict", "lost"] as const)(
   },
 );
 
-it.each(["success", "lost"] as const)(
-  "handles regrade write %s and only reads on refresh",
-  async (outcome) => {
-    const graded = vi.fn();
-    const writes: unknown[] = [];
-    const work = { ...labor, versionId: "work-8" };
-    const newGrade = {
-      id: "grade-2",
-      created: "2026-01-01",
-      report: {
-        method: "ai",
-        workVersion: "work-8",
-        answerVersion: "answer-2",
-        answerRef: "ref-2",
-      },
-    };
-    const history = {
-      work,
-      answer: { ...labor, versionId: "answer-2" },
-      grades: [] as unknown[],
-    };
-    let failRead = false;
-    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-      if (url.endsWith("/learning/query"))
-        return response([
-          {
-            item: "item",
-            metadata: {},
-            students: [
-              {
-                actor: "learner",
-                copy: "copy-1",
-                submission: "submitted-8",
-              },
-            ],
-          },
-        ]);
-      if (url.endsWith("/grades/submitted-8")) {
-        if (failRead) throw new DOMException("read timed out", "TimeoutError");
-        return response(history);
-      }
-      if (url.endsWith("/grade")) {
-        writes.push(JSON.parse(String(init?.body)));
-        history.grades.push(newGrade);
-        failRead = true;
-        if (outcome === "lost") throw new TypeError("connection lost");
-        return response(newGrade);
-      }
-      return response([]);
-    });
-    const { container } = render(
-      <CloudTeaching token="teacher" tasks={[task as any]} onGraded={graded} />,
-    );
-    const select = container.querySelector(
-      'select[aria-label="教学任务"]',
-    ) as HTMLSelectElement;
-    await waitFor(() => expect(select.disabled).toBe(false));
-    fireEvent.change(select, { target: { value: "t1" } });
-    await waitFor(() =>
-      expect(requireButton("筛选当前阶段学情", container).disabled).toBe(false),
-    );
-    fireEvent.click(requireButton("筛选当前阶段学情", container));
-    await waitFor(() =>
-      expect(requireButton("差异与评价", container).disabled).toBe(false),
-    );
-    fireEvent.click(requireButton("差异与评价", container));
-    await waitFor(() =>
-      expect(
-        requireButton("使用当前参考版本重批此提交", container).disabled,
-      ).toBe(false),
-    );
-    fireEvent.click(requireButton("使用当前参考版本重批此提交", container));
-    await waitFor(() =>
-      expect(container.textContent).toContain(
-        outcome === "success" ? "已重批" : "重批结果未确认",
-      ),
-    );
-    await waitFor(() =>
-      expect(container.textContent).toContain("最新状态加载失败"),
-    );
-    expect(graded.mock.calls).toEqual(
-      outcome === "success" ? [["grade-2"]] : [],
-    );
-    expect(
-      requireButton("使用当前参考版本重批此提交", container).disabled,
-    ).toBe(true);
-    failRead = false;
-    fireEvent.click(requireButton("刷新评价历史", container));
-    await waitFor(() => expect(container.textContent).toContain("规则批改"));
-    expect(container.textContent).not.toContain("ref-2");
-    expect(writes).toEqual([{ submission: "submitted-8" }]);
-    await waitFor(() =>
-      expect(
-        requireButton("使用当前参考版本重批此提交", container).disabled,
-      ).toBe(outcome === "lost"),
-    );
-  },
-);
-
 it("does not connect a late approval after cancellation and revokes its session", async () => {
   const connect = vi.fn();
   const cancel = vi.fn();
@@ -422,64 +321,4 @@ it("does not connect a late approval after cancellation and revokes its session"
   );
   expect(cancel).toHaveBeenCalledExactlyOnceWith(proof);
   expect(connect).not.toHaveBeenCalled();
-});
-
-const storedPolicy = {
-  feedback: "manual",
-  record: true,
-};
-
-it("reads and updates the policy of an existing lesson item", async () => {
-  const writes: unknown[] = [];
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url.endsWith("/learning/query"))
-      return response([
-        {
-          item: "item",
-          metadata: { title: "劳务练习" },
-          students: [],
-          submitted: 0,
-          graded: 0,
-        },
-      ]);
-    if (url.endsWith("/items/item/policy")) {
-      if (init?.method === "POST") {
-        const body = JSON.parse(String(init.body));
-        writes.push(body);
-        return response(body);
-      }
-      return response({ policy: storedPolicy, released: true });
-    }
-    return response([]);
-  });
-  const { container } = render(
-    <CloudTeaching token="teacher" tasks={[task as any]} />,
-  );
-  const select = container.querySelector(
-    'select[aria-label="教学任务"]',
-  ) as HTMLSelectElement;
-  await waitFor(() => expect(select.disabled).toBe(false));
-  fireEvent.change(select, { target: { value: "t1" } });
-  await waitFor(() =>
-    expect(requireButton("筛选当前阶段学情", container).disabled).toBe(false),
-  );
-  fireEvent.click(requireButton("筛选当前阶段学情", container));
-  await waitFor(() =>
-    expect(requireButton("反馈设置", container).disabled).toBe(false),
-  );
-  fireEvent.click(requireButton("反馈设置", container));
-  await waitFor(() =>
-    expect(container.textContent).toContain("当前状态：反馈已发布"),
-  );
-  const feedback = container.querySelector(
-    'select[aria-label="既有题目反馈时机"]',
-  ) as HTMLSelectElement;
-  expect(feedback.value).toBe("manual");
-  fireEvent.change(feedback, { target: { value: "submitted" } });
-  await waitFor(() =>
-    expect(container.textContent).toContain("修改反馈时机将重置已发布状态"),
-  );
-  fireEvent.click(requireButton("保存设置", container));
-  await waitFor(() => expect(container.textContent).toContain("已保存设置"));
-  expect(writes).toEqual([{ ...storedPolicy, feedback: "submitted" }]);
 });

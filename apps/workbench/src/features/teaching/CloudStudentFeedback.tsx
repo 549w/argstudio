@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { GradeDetails } from "./GradeDetails";
+import { DocumentEditor } from "../documents/DocumentEditor";
 import "../../styles/components/CloudStudentFeedback.css";
 
 type CloudStudentFeedbackProps = {
@@ -231,7 +232,31 @@ export function CloudStudentFeedback({
           )}
         </>
       ) : null}
-      {feedback ? <GradeDetails report={feedback.report} work={work} /> : null}
+      {feedback && work ? (
+        <div className="student-feedback-workspace">
+          <div className="student-feedback-editor">
+            <DocumentEditor
+              key={work.versionId}
+              doc={work}
+              title="我的作答"
+              locked
+              readonly
+              readonlyHint="查看反馈时不会修改你的作答"
+              disableExport
+              docKey={work.versionId}
+              onEdit={() => undefined}
+              onNotice={() => undefined}
+              onUndoNotice={() => undefined}
+              onEditing={() => undefined}
+            />
+          </div>
+          <div className="student-feedback-report">
+            <GradeDetails report={feedback.report} work={work} />
+          </div>
+        </div>
+      ) : feedback ? (
+        <GradeDetails report={feedback.report} work={work} />
+      ) : null}
       {message ? <p role="status">{message}</p> : null}
     </section>
   );

@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { UserName } from "@arg/ui";
-import {
-  ApiError,
-  workbenchApi,
-  type ApiBody,
-  type ApiResult,
-} from "../../api";
+import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { useCloudWrite } from "../../hooks/useCloudWrite";
-import { compactMetrics } from "../../feedbackMetrics";
-import { cloudReplay, type Replay } from "../../teachingReplay";
-import { GradeEntry } from "./GradeEntry";
-import { ReplayPanel } from "./ReplayPanel";
+import {
+  buildLearningModel,
+  learningItemTitle,
+  percentText,
+  type LearningStudentRow,
+} from "./learningModel";
+import type { TeachingReviewPeer } from "./TeachingReviewWorkspace";
+import "../../styles/components/LearningPage.css";
+
+const TeachingReviewWorkspace = lazy(() =>
+  import("./TeachingReviewWorkspace").then((module) => ({
+    default: module.TeachingReviewWorkspace,
+  })),
+);
 
 export type NewTaskPreset = {
   learner?: string;
@@ -28,29 +33,16 @@ type CloudTeachingProps = {
   onNewTask?: (preset: NewTaskPreset) => void;
 };
 
-type Evaluation = {
-  item: string;
-  submission: string;
-  history?: ApiResult<"gradeHistory">;
-};
-
 type FeedbackMode = "live" | "submitted" | "manual";
 type PolicyDraft = { feedback: FeedbackMode; record: boolean };
-
-type Material = NonNullable<
-  ApiBody<"publishTask">["materials"]
->[number]["from"];
+type StudentStatusFilter =
+  "all" | "unsubmitted" | "pending" | "graded" | "missing-reference";
 
 function libraryTitle(doc: { metadata?: Record<string, unknown> }) {
   const title = doc.metadata?.title;
   return typeof title === "string" && title.trim()
     ? title.trim()
     : "未命名文书";
-}
-
-function teachingTitle(metadata: Record<string, unknown>) {
-  const title = metadata.title;
-  return typeof title === "string" && title.trim() ? title.trim() : "教学文书";
 }
 
 function feedbackLabel(value: string | undefined) {
@@ -73,6 +65,15 @@ function editablePolicy(
           : "manual",
     record: true,
   };
+}
+
+function statusLabel(row: LearningStudentRow) {
+  if (row.status === "unsubmitted") return "未提交";
+  if (row.status === "pending") return "待批阅";
+  if (row.status === "partial")
+    return `部分批阅 ${row.submittedCount}/${row.totalCount}`;
+  if (row.status === "missing-reference") return "缺少参考版本";
+  return "已批阅";
 }
 
 export function CloudTeaching({
@@ -98,39 +99,35 @@ export function CloudTeaching({
 
   const [task, setTask] = useState(focusTask ?? "");
   const [people, setPeople] = useState<ApiResult<"participants">>([]);
-  const [actor, setActor] = useState("");
-  const [metadataKey, setMetadataKey] = useState("");
-  const [metadataValue, setMetadataValue] = useState("");
   const [learning, setLearning] = useState<ApiResult<"filterLearning">>();
-  const [item, setItem] = useState("");
-  const [answer, setAnswer] = useState<ApiResult<"currentAnswer">>();
-  const [evaluation, setEvaluation] = useState<Evaluation>();
   const [library, setLibrary] = useState<ApiResult<"listDocuments">>([]);
-  const [answerSource, setAnswerSource] = useState("");
-  const [gradeReview, setGradeReview] = useState("");
-  const [releaseItem, setReleaseItem] = useState("");
-  const [playback, setPlayback] = useState<{ copy: string; data: Replay }>();
+  const [scopeItem, setScopeItem] = useState("__all__");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StudentStatusFilter>("all");
   const [learners, setLearners] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
-  const grading = useCloudWrite();
-  const policy = useCloudWrite();
-  const [policyItem, setPolicyItem] = useState("");
+  const [error, setError] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [answer, setAnswer] = useState<ApiResult<"currentAnswer">>();
+  const [answerSource, setAnswerSource] = useState("");
   const [policyState, setPolicyState] = useState<ApiResult<"readItemPolicy">>();
   const [policyDraft, setPolicyDraft] = useState<PolicyDraft>();
+  const [reviewPeer, setReviewPeer] = useState<TeachingReviewPeer | null>(null);
+  const [provenanceOpen, setProvenanceOpen] = useState(false);
+  const policy = useCloudWrite();
 
   const taskRef = useRef(task);
-  const policyItemRef = useRef("");
   const aliveRef = useRef(true);
-  const pendingRef = useRef(false);
   const sequenceRef = useRef(0);
+  const pendingRef = useRef(false);
   const unauthorizedRef = useRef(onUnauthorized);
   const publishedRef = useRef(onPublished);
-  const gradedRef = useRef(onGraded);
   const newTaskRef = useRef(onNewTask);
+  const draftsRef = useRef(new Map<string, string>());
+  const scrollRef = useRef(0);
   unauthorizedRef.current = onUnauthorized;
   publishedRef.current = onPublished;
-  gradedRef.current = onGraded;
   newTaskRef.current = onNewTask;
 
   useEffect(() => {
@@ -142,505 +139,501 @@ export function CloudTeaching({
     };
   }, []);
 
-  async function run(
-    action: (current: () => boolean) => Promise<unknown>,
-    force = false,
-  ) {
-    if (pendingRef.current && !force) return;
-    const id = ++sequenceRef.current;
+  async function loadLearning(target = taskRef.current) {
+    if (!target) return;
+    const seq = ++sequenceRef.current;
     pendingRef.current = true;
-    if (aliveRef.current) {
-      setPending(true);
-      setMessage("");
-    }
-    const current = () => aliveRef.current && sequenceRef.current === id;
+    setPending(true);
+    setError("");
     try {
-      await action(current);
+      const [rows, participants, docs] = await Promise.all([
+        api.learning(target, {}),
+        api.participants(target).catch(() => [] as ApiResult<"participants">),
+        api.documents().catch(() => [] as ApiResult<"listDocuments">),
+      ]);
+      if (!aliveRef.current || seq !== sequenceRef.current) return;
+      setLearning(rows);
+      setPeople(participants);
+      setLibrary(docs);
+      setScopeItem((current) => {
+        if (rows.length === 1) return rows[0]!.item;
+        if (current === "__all__") return "__all__";
+        return rows.some((row) => row.item === current) ? current : "__all__";
+      });
     } catch (failure) {
-      if (!current()) return;
+      if (!aliveRef.current || seq !== sequenceRef.current) return;
       if (failure instanceof ApiError && failure.status === 401) {
         unauthorizedRef.current?.(failure);
       } else if (
         failure instanceof ApiError &&
         [403, 404].includes(failure.status)
       ) {
-        setLearning(undefined);
-        setAnswer(undefined);
-        setEvaluation(undefined);
-        setPlayback(undefined);
-        policyItemRef.current = "";
-        setPolicyItem("");
-        setPolicyState(undefined);
-        setPolicyDraft(undefined);
-        policy.reset();
-        setMessage(failure.message);
+        setLearning([]);
+        setError("当前账号无权查看该教学任务的学情。");
       } else {
-        setMessage(failure instanceof Error ? failure.message : "教学操作失败");
+        setError(
+          failure instanceof Error ? failure.message : "读取学情失败，请重试",
+        );
       }
     } finally {
-      if (current()) {
+      if (seq === sequenceRef.current) {
         pendingRef.current = false;
         setPending(false);
       }
     }
   }
 
-  async function loadPeople(target: string | undefined = taskRef.current) {
-    if (!target) {
-      if (aliveRef.current) setPeople([]);
-      return;
-    }
-    try {
-      const list = await api.participants(target);
-      if (!aliveRef.current || taskRef.current !== target) return;
-      setPeople([
-        ...new Map(
-          list
-            .filter(
-              (person) =>
-                person.annotator ||
-                person.roles?.includes("annotator") ||
-                (!person.roles && person.role === "annotator"),
-            )
-            .map((person) => [person.actor, person]),
-        ).values(),
-      ]);
-    } catch {
-      if (aliveRef.current && taskRef.current === target) setPeople([]);
-    }
-  }
-
-  function resetTask() {
-    setLearners([]);
-    setLearning(undefined);
-    setAnswer(undefined);
-    setItem("");
-    setEvaluation(undefined);
-    grading.reset();
-    policyItemRef.current = "";
-    setPolicyItem("");
-    setPolicyState(undefined);
-    setPolicyDraft(undefined);
-    policy.reset();
-    setGradeReview("");
-    setReleaseItem("");
-    setPlayback(undefined);
-    setActor("");
-  }
-
-  function selectTaskChange(next: string) {
-    taskRef.current = next;
-    setTask(next);
-    resetTask();
-    void loadPeople(next);
-  }
-
-  function openPolicy(target: string) {
-    return run(async () => {
-      if (policyItemRef.current !== target) policy.reset();
-      policyItemRef.current = target;
-      setPolicyItem(target);
-      setPolicyState(undefined);
-      setPolicyDraft(undefined);
-      await policy.read(() => loadPolicy(target));
-    });
-  }
-
-  async function loadPolicy(target: string) {
-    const current = await api.itemPolicy(target);
-    if (!aliveRef.current || policyItemRef.current !== target) return;
-    setPolicyState(current);
-    setPolicyDraft(editablePolicy(current.policy));
-  }
-
-  function savePolicy() {
-    const target = policyItemRef.current;
-    const draft = policyDraft;
-    if (!target || !draft || policy.needsRead || policy.uncertain) return;
-    return run(async () => {
-      await policy.send(
-        () => api.configureLesson(target, { ...draft }),
-        (result) =>
-          `已保存设置 · ${feedbackLabel(result.feedback)} · ${
-            result.record ? "记录编辑过程" : "不记录编辑过程"
-          }`,
-        "设置更新",
-        "设置已由其他人更新，请核对后重新确认",
-      );
-      await policy.read(() => loadPolicy(target));
-    });
-  }
-
-  function openGradeHistory(itemId: string, submission: string) {
-    return run(async () => {
-      if (evaluation?.item !== itemId || evaluation.submission !== submission)
-        grading.reset();
-      setGradeReview("");
-      setEvaluation({ item: itemId, submission });
-      await grading.read(() => loadGradeHistory(itemId, submission));
-    });
-  }
-
-  async function loadGradeHistory(itemId: string, submission: string) {
-    if (aliveRef.current) setEvaluation({ item: itemId, submission });
-    const history = await api.gradeHistory(itemId, submission);
-    if (aliveRef.current) setEvaluation({ item: itemId, submission, history });
-  }
-
-  function regrade(review?: string) {
-    const selected = evaluation;
-    if (!selected?.history || grading.needsRead || grading.uncertain) return;
-    return run(async () => {
-      const accepted = await grading.send(
-        () =>
-          api.grade(selected.item, {
-            submission: selected.submission,
-            ...(review ? { review } : {}),
-          }),
-        () => `${review ? "已记录人工复核" : "已重批"}`,
-        review ? "人工复核" : "重批",
-        "参考版本或阶段已变更，请核对最新记录后再次确认",
-      );
-      if (accepted) {
-        setGradeReview("");
-        gradedRef.current?.(accepted.id);
-      }
-      await grading.read(() =>
-        loadGradeHistory(selected.item, selected.submission),
-      );
-    });
-  }
-
-  function saveGradeReview() {
-    const review = gradeReview.trim();
-    if (review) return regrade(review);
-  }
-
-  function releaseFeedback() {
-    return run(async () => {
-      const target = releaseItem;
-      if (!target) return;
-      const result = await api.releaseLesson(target);
-      if (result.released) {
-        setMessage("已发布该文书的反馈");
-        publishedRef.current?.();
-      }
-      setReleaseItem("");
-    });
-  }
-
-  function openReplay(itemId: string, copy: string) {
-    return run(async () => {
-      setPlayback(undefined);
-      const data = cloudReplay(await api.lessonReplay(itemId, copy));
-      if (aliveRef.current) setPlayback({ copy, data });
-    });
-  }
-
-  function query() {
-    return run(async (current) => {
-      const key = metadataKey.trim();
-      const value = metadataValue.trim();
-      if (Boolean(key) !== Boolean(value))
-        throw new Error("请同时填写元数据字段和值");
-      setLearners([]);
-      setLearning(undefined);
-      setAnswer(undefined);
-      setItem("");
-      setEvaluation(undefined);
-      grading.reset();
-      setPlayback(undefined);
-      const result = await api.learning(taskRef.current, {
-        ...(actor ? { actor } : {}),
-        ...(key && value ? { metadata: { [key]: value } } : {}),
-      });
-      if (current()) setLearning(result);
-    });
-  }
-
-  function material(id: string): Material {
-    const entry = library.find((row) => row.id === id);
-    if (entry) return { library: entry.id, version: entry.head };
-    throw new Error("请重新选择可访问的文书");
-  }
-
-  function changeAnswer() {
-    return run(async () => {
-      if (!answer || !answerSource) return;
-      try {
-        await api.replaceAnswer(item, {
-          expected: answer.answerRef,
-          answer: material(answerSource),
-        });
-        setAnswer(await api.answer(item));
-        setMessage("参考版本已切换；需要重新批改时请手动重批");
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409) {
-          setAnswer(await api.answer(item));
-          setAnswerSource("");
-          setMessage("参考版本已被另一窗口更新。已刷新，请重新确认后再切换。");
-        } else throw error;
-      }
-    });
-  }
-
-  function requestNewTask(selected: string[] = learners) {
-    if (!selected.length) return;
-    newTaskRef.current?.({ learners: [...new Set(selected)] });
-  }
-
-  function actorName(id: string) {
-    return people.find((person) => person.actor === id)?.display || "学生";
-  }
-
-  function studentMetrics(student: {
-    report?: { differences?: Parameters<typeof compactMetrics>[0] } | null;
-  }) {
-    return student.report?.differences
-      ? compactMetrics(student.report.differences)
-      : "";
-  }
-
   useEffect(() => {
     if (!focusTask) return;
     taskRef.current = focusTask;
     setTask(focusTask);
-    resetTask();
-    void loadPeople(focusTask);
-  }, [focusTask]);
+    setReviewPeer(null);
+    setSettingsOpen(false);
+    setLearners([]);
+    setQuery("");
+    setStatusFilter("all");
+    setLearning(undefined);
+    void loadLearning(focusTask);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTask, token]);
 
-  useEffect(() => {
-    taskRef.current = task;
-  }, [task]);
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const person of people)
+      if (person.display) map.set(person.actor, person.display);
+    return map;
+  }, [people]);
 
-  useEffect(() => {
-    void run(async (current) => {
-      const nextLibrary = await api.documents();
-      if (!current()) return;
-      setLibrary(nextLibrary);
-      if (focusTask) {
-        const nextLearning = await api.learning(focusTask, {});
-        if (current()) setLearning(nextLearning);
+  const model = useMemo(
+    () => buildLearningModel(learning ?? [], scopeItem, names),
+    [learning, scopeItem, names],
+  );
+
+  const visibleStudents = useMemo(() => {
+    const keyword = query.trim().toLocaleLowerCase();
+    return model.students.filter((row) => {
+      if (keyword && !row.name.toLocaleLowerCase().includes(keyword))
+        return false;
+      if (statusFilter === "all") return true;
+      if (statusFilter === "pending")
+        return row.status === "pending" || row.status === "partial";
+      return row.status === statusFilter;
+    });
+  }, [model.students, query, statusFilter]);
+
+  const peers = useMemo<TeachingReviewPeer[]>(
+    () =>
+      model.students
+        .filter(
+          (
+            row,
+          ): row is LearningStudentRow & {
+            submission: string;
+            version: string;
+          } => Boolean(row.submission && row.version),
+        )
+        .map((row) => ({
+          itemId: row.itemId,
+          itemTitle: row.itemTitle,
+          actor: row.actor,
+          name: row.name,
+          copy: row.copy,
+          submission: row.submission,
+          version: row.version,
+        })),
+    [model.students],
+  );
+
+  function selectTaskChange(next: string) {
+    taskRef.current = next;
+    setTask(next);
+    setLearning(undefined);
+    setReviewPeer(null);
+    setSettingsOpen(false);
+    setLearners([]);
+    setQuery("");
+    setStatusFilter("all");
+    setScopeItem("__all__");
+    setMessage("");
+    setError("");
+    if (next) void loadLearning(next);
+  }
+
+  const settingsItemId =
+    scopeItem !== "__all__"
+      ? scopeItem
+      : (learning?.find((row) => row.students.length)?.item ??
+        learning?.[0]?.item ??
+        "");
+
+  async function openSettings(itemId: string) {
+    if (!itemId) return;
+    setSettingsOpen(true);
+    setMessage("");
+    setError("");
+    setAnswerSource("");
+    setAnswer(undefined);
+    setPolicyState(undefined);
+    setPolicyDraft(undefined);
+    try {
+      const [nextAnswer, nextPolicy] = await Promise.all([
+        api.answer(itemId),
+        api.itemPolicy(itemId),
+      ]);
+      if (!aliveRef.current) return;
+      setAnswer(nextAnswer);
+      setPolicyState(nextPolicy);
+      setPolicyDraft(editablePolicy(nextPolicy.policy));
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401)
+        unauthorizedRef.current?.(failure);
+      else
+        setError(
+          failure instanceof Error ? failure.message : "读取练习设置失败",
+        );
+    }
+  }
+
+  async function savePolicy() {
+    if (!settingsItemId || !policyDraft || policy.needsRead || policy.uncertain)
+      return;
+    const target = settingsItemId;
+    await policy.send(
+      () => api.configureLesson(target, { ...policyDraft }),
+      (result) =>
+        `已保存设置 · ${feedbackLabel(result.feedback)} · ${
+          result.record ? "记录编辑过程" : "不记录编辑过程"
+        }`,
+      "设置更新",
+      "设置已由其他人更新，请核对后重新确认",
+    );
+    await policy.read(async () => {
+      const current = await api.itemPolicy(target);
+      if (aliveRef.current) {
+        setPolicyState(current);
+        setPolicyDraft(editablePolicy(current.policy));
       }
-    }, true);
-    if (taskRef.current) void loadPeople(taskRef.current);
-    return () => {
-      sequenceRef.current += 1;
-      pendingRef.current = false;
-    };
-  }, [api]);
+    });
+  }
 
-  function renderEvaluation() {
-    if (!evaluation) return null;
-    const { item: itemId, submission } = evaluation;
-    const history = evaluation.history;
+  async function changeAnswer() {
+    if (!settingsItemId || !answerSource) return;
+    if (!answer) return;
+    const source = library.find((doc) => doc.id === answerSource);
+    if (!source) {
+      setError("请选择可用的文书");
+      return;
+    }
+    setPending(true);
+    setError("");
+    try {
+      await api.replaceAnswer(settingsItemId, {
+        expected: answer.answerRef,
+        answer: { library: source.id, version: source.head },
+      });
+      const nextAnswer = await api.answer(settingsItemId);
+      if (aliveRef.current) {
+        setAnswer(nextAnswer);
+        setAnswerSource("");
+        setMessage("参考版本已切换；需要重新批改时请在学生批阅工作区手动重批");
+      }
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401)
+        unauthorizedRef.current?.(failure);
+      else if (failure instanceof ApiError && failure.status === 409) {
+        try {
+          const latest = await api.answer(settingsItemId);
+          if (aliveRef.current) {
+            setAnswer(latest);
+            setAnswerSource("");
+          }
+        } catch {
+          /* Keep the conflict message below. */
+        }
+        setError("参考版本已被另一窗口更新，请核对后重新确认。");
+      } else {
+        setError(
+          failure instanceof Error ? failure.message : "更换参考版本失败",
+        );
+      }
+    } finally {
+      if (aliveRef.current) setPending(false);
+    }
+  }
+
+  async function releaseFeedback(itemId: string) {
+    if (!itemId) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await api.releaseLesson(itemId);
+      if (aliveRef.current) {
+        if (result.released) {
+          setMessage("已发布本练习反馈");
+          const current = await api.itemPolicy(itemId).catch(() => undefined);
+          if (current && aliveRef.current) {
+            setPolicyState(current);
+            setPolicyDraft(editablePolicy(current.policy));
+          }
+        }
+        publishedRef.current?.();
+        await loadLearning();
+      }
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401)
+        unauthorizedRef.current?.(failure);
+      else
+        setError(
+          failure instanceof Error ? failure.message : "发布反馈失败，请重试",
+        );
+    } finally {
+      if (aliveRef.current) setPending(false);
+    }
+  }
+
+  function openReview(peer: TeachingReviewPeer) {
+    scrollRef.current = typeof window === "undefined" ? 0 : window.scrollY;
+    setReviewPeer(peer);
+  }
+
+  function closeReview() {
+    setReviewPeer(null);
+    const scroll = scrollRef.current;
+    window.requestAnimationFrame(() => window.scrollTo(0, scroll));
+    void loadLearning();
+  }
+
+  function openStudent(row: LearningStudentRow) {
+    if (!row.submission || !row.version) return;
+    openReview({
+      itemId: row.itemId,
+      itemTitle: row.itemTitle,
+      actor: row.actor,
+      name: row.name,
+      copy: row.copy,
+      submission: row.submission,
+      version: row.version,
+    });
+  }
+
+  if (reviewPeer) {
     return (
-      <section className="inset stack">
-        <h3>评价历史</h3>
-        {history && !history.grades.length ? <p>暂无评价记录</p> : null}
-        {history && history.grades.length ? (
-          <>
-            {history.grades.map((grade) => (
-              <GradeEntry key={grade.id} grade={grade} work={history.work} />
-            ))}
-          </>
-        ) : null}
-        <button
-          disabled={pending}
-          onClick={() =>
-            void run(() =>
-              grading.read(() => loadGradeHistory(itemId, submission)),
-            )
-          }
-        >
-          刷新评价历史
-        </button>
-        <button
-          disabled={
-            pending || !history || grading.needsRead || grading.uncertain
-          }
-          onClick={() => void regrade()}
-        >
-          使用当前参考版本重批此提交
-        </button>
-        {history?.grades.length ? (
-          <form
-            className="stack"
-            onSubmit={(submitEvent) => {
-              submitEvent.preventDefault();
-              void saveGradeReview();
-            }}
-          >
-            <label>
-              为当前最新评价添加人工复核
-              <textarea
-                value={gradeReview}
-                required
-                maxLength={4000}
-                onChange={(changeEvent) =>
-                  setGradeReview(changeEvent.target.value)
-                }
-              />
-            </label>
-            <button
-              disabled={
-                pending ||
-                grading.needsRead ||
-                grading.uncertain ||
-                !gradeReview.trim()
-              }
-            >
-              保存人工复核
-            </button>
-          </form>
-        ) : null}
-        {grading.uncertain && !grading.needsRead && history ? (
-          <button disabled={pending} onClick={() => grading.reset()}>
-            已核对评价记录，开始新的确认
-          </button>
-        ) : null}
-      </section>
+      <Suspense fallback={<p className="empty-message">正在打开批阅工作区…</p>}>
+        <TeachingReviewWorkspace
+          token={token}
+          peer={reviewPeer}
+          peers={peers}
+          draftsRef={draftsRef}
+          onSelect={setReviewPeer}
+          onClose={closeReview}
+          onNewTask={(preset) => newTaskRef.current?.(preset)}
+          onGraded={(id) => {
+            onGraded?.(id);
+          }}
+          onChanged={() => {
+            publishedRef.current?.();
+          }}
+          onUnauthorized={unauthorizedRef.current}
+        />
+      </Suspense>
     );
   }
 
+  const summary = model.summary;
+  const scopeRows = learning ?? [];
+  const toggleLearner = (actor: string) =>
+    setLearners((current) =>
+      current.includes(actor)
+        ? current.filter((id) => id !== actor)
+        : [...current, actor],
+    );
+
   return (
-    <section className="panel stack">
-      <div>
-        <h2>教学管理</h2>
+    <section className="teaching-learning-page stack">
+      <div className="teaching-head">
+        <div>
+          <h2>学情</h2>
+          <p className="muted small">按练习查看提交、批阅与班级整体表现。</p>
+        </div>
+        {!focusTask ? (
+          <label className="compact-field">
+            教学任务
+            <select
+              value={task}
+              aria-label="教学任务"
+              disabled={pending}
+              onChange={(event) => selectTaskChange(event.target.value)}
+            >
+              <option value="">选择一项任务</option>
+              {manageable.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
-      {!focusTask ? (
-        <label>
-          教学任务
-          <select
-            value={task}
-            aria-label="教学任务"
-            disabled={pending}
-            onChange={(changeEvent) =>
-              selectTaskChange(changeEvent.target.value)
-            }
-          >
-            <option value="">选择一项任务</option>
-            {manageable.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {task ? (
+
+      {!task ? (
+        <p className="empty-message">请选择一项教学任务。</p>
+      ) : (
         <>
-          <form
-            className="inset stack learning-query"
-            onSubmit={(submitEvent) => {
-              submitEvent.preventDefault();
-              void query();
-            }}
-          >
-            <label>
-              学生
+          {error ? (
+            <p className="form-error" role="status">
+              {error}
+            </p>
+          ) : null}
+          {message ? (
+            <p className="muted small" role="status">
+              {message}
+            </p>
+          ) : null}
+
+          <div className="learning-toolbar">
+            <label className="compact-field">
+              统计范围
               <select
-                value={actor}
+                value={scopeItem}
+                aria-label="统计范围"
                 disabled={pending}
-                onChange={(changeEvent) => setActor(changeEvent.target.value)}
+                onChange={(event) => {
+                  setScopeItem(event.target.value);
+                  setLearners([]);
+                }}
               >
-                <option value="">全部学生</option>
-                {people.map((person) => (
-                  <option key={person.actor} value={person.actor}>
-                    {person.display || "学生"}
+                {scopeRows.length > 1 ? (
+                  <option value="__all__">
+                    全部练习（{scopeRows.length} 份）
+                  </option>
+                ) : null}
+                {scopeRows.map((row, index) => (
+                  <option key={row.item} value={row.item}>
+                    {learningItemTitle(row, index)}
                   </option>
                 ))}
               </select>
             </label>
-            <label>
-              元数据字段
-              <input
-                value={metadataKey}
-                onChange={(changeEvent) =>
-                  setMetadataKey(changeEvent.target.value)
-                }
-              />
-            </label>
-            <label>
-              元数据值
-              <input
-                value={metadataValue}
-                onChange={(changeEvent) =>
-                  setMetadataValue(changeEvent.target.value)
-                }
-              />
-            </label>
-            <button disabled={pending}>筛选当前阶段学情</button>
-          </form>
-          {learning && !learning.length ? (
-            <p>当前阶段没有符合条件的记录。</p>
-          ) : null}
-          {learning?.map((row) => (
-            <section key={row.item} className="inset">
-              <h3>{teachingTitle(row.metadata)}</h3>
-              <p>
-                练习 · 已提交 {row.submitted} · 已批改 {row.graded}
-              </p>
-              <div className="compact-actions">
+            <span className="grow" />
+            <button
+              type="button"
+              className="quiet btn-sm"
+              disabled={pending}
+              onClick={() => void loadLearning()}
+            >
+              刷新
+            </button>
+            <button
+              type="button"
+              className="quiet btn-sm"
+              disabled={pending || !settingsItemId}
+              onClick={() => void openSettings(settingsItemId)}
+            >
+              练习设置
+            </button>
+          </div>
+
+          {settingsOpen && settingsItemId ? (
+            <section
+              className="inset stack learning-settings"
+              aria-label="练习设置"
+            >
+              <div className="section-heading">
+                <h3>练习设置 · {summary.scopeLabel}</h3>
                 <button
-                  disabled={pending}
-                  onClick={() =>
-                    void run(async (current) => {
-                      setItem(row.item);
-                      setAnswerSource("");
-                      setAnswer(undefined);
-                      const next = await api.answer(row.item);
-                      if (current()) setAnswer(next);
-                    })
-                  }
+                  type="button"
+                  className="quiet btn-sm"
+                  onClick={() => setSettingsOpen(false)}
                 >
-                  查看参考版本
+                  收起
                 </button>
-                <button
-                  disabled={pending}
-                  onClick={() => void openPolicy(row.item)}
-                >
-                  反馈设置
-                </button>
-                {policyState?.policy.feedback === "manual" &&
-                policyItem === row.item ? (
-                  <button
-                    disabled={pending}
-                    onClick={() => setReleaseItem(row.item)}
-                  >
-                    发布反馈
-                  </button>
-                ) : null}
               </div>
-              {releaseItem === row.item ? (
+              {answer ? (
                 <form
-                  className="inset stack"
-                  onSubmit={(submitEvent) => {
-                    submitEvent.preventDefault();
-                    void releaseFeedback();
+                  className="stack"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void changeAnswer();
                   }}
                 >
-                  <p>发布后已提交的学生将可查看参考答案与完整比对。</p>
-                  <button disabled={pending}>确认发布反馈</button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => setReleaseItem("")}
-                  >
-                    取消
-                  </button>
+                  <p className="muted small">
+                    当前参考版本：{answer.answer.annotations.length} 命题 ·{" "}
+                    {answer.answer.relations.length} 关系 · 规范{" "}
+                    {answer.answer.notation.version}
+                  </p>
+                  <div className="learning-settings-row">
+                    <label className="compact-field grow">
+                      更换参考版本
+                      <select
+                        value={answerSource}
+                        aria-label="更换参考版本"
+                        disabled={pending}
+                        onChange={(event) =>
+                          setAnswerSource(event.target.value)
+                        }
+                      >
+                        <option value="">选择已完成标注的文书</option>
+                        {library.map((doc) => (
+                          <option key={doc.id} value={doc.id}>
+                            {libraryTitle(doc)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="submit"
+                      className="quiet btn-sm"
+                      disabled={pending || !answerSource}
+                    >
+                      确认更换
+                    </button>
+                  </div>
+                  <p className="muted small">
+                    仅可选择与题面原文和规范一致且已完成标注的文书；更换后由教师手动重新批改。
+                  </p>
                 </form>
-              ) : null}
-              {policyItem === row.item && policyDraft ? (
+              ) : (
+                <p className="muted small">正在读取参考版本…</p>
+              )}
+              {policyDraft ? (
                 <form
-                  className="inset stack"
-                  onSubmit={(submitEvent) => {
-                    submitEvent.preventDefault();
+                  className="stack"
+                  onSubmit={(event) => {
+                    event.preventDefault();
                     void savePolicy();
                   }}
                 >
-                  <h4>反馈时机</h4>
-                  <p>
+                  <div className="learning-settings-row">
+                    <label className="compact-field grow">
+                      反馈时机
+                      <select
+                        value={policyDraft.feedback}
+                        aria-label="既有题目反馈时机"
+                        onChange={(event) =>
+                          setPolicyDraft((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  feedback: event.target.value as FeedbackMode,
+                                }
+                              : current,
+                          )
+                        }
+                      >
+                        <option value="submitted">提交后立即反馈</option>
+                        <option value="live">实时反馈</option>
+                        <option value="manual">教师手动发布反馈</option>
+                      </select>
+                    </label>
+                    <button
+                      type="submit"
+                      className="primary btn-sm"
+                      disabled={pending || policy.needsRead || policy.uncertain}
+                    >
+                      保存设置
+                    </button>
+                  </div>
+                  <p className="muted small">
                     当前状态：
                     {policyState?.released ? "反馈已发布" : "反馈未发布"}
                     {policyState &&
@@ -648,160 +641,240 @@ export function CloudTeaching({
                       <span> · 修改反馈时机将重置已发布状态</span>
                     ) : null}
                   </p>
-                  <label>
-                    反馈时机
-                    <select
-                      value={policyDraft.feedback}
-                      aria-label="既有题目反馈时机"
-                      onChange={(changeEvent) =>
-                        setPolicyDraft((current) =>
-                          current
-                            ? {
-                                ...current,
-                                feedback: changeEvent.target
-                                  .value as FeedbackMode,
-                              }
-                            : current,
-                        )
-                      }
-                    >
-                      <option value="submitted">提交后立即反馈</option>
-                      <option value="live">实时反馈</option>
-                      <option value="manual">教师手动发布反馈</option>
-                    </select>
-                  </label>
                   {policyDraft.feedback === "live" ? (
                     <p className="muted small">
                       实时反馈允许学生在提交前查看完整参考答案与差异，可能影响独立判断。
                     </p>
                   ) : null}
-                  <button
-                    className="primary"
-                    disabled={pending || policy.needsRead || policy.uncertain}
-                  >
-                    保存设置
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => {
-                      policyItemRef.current = "";
-                      setPolicyItem("");
-                    }}
-                  >
-                    关闭设置
-                  </button>
+                  {policyDraft.feedback === "manual" ? (
+                    <div className="compact-actions">
+                      <button
+                        type="button"
+                        className="quiet btn-sm"
+                        disabled={pending || policyState?.released}
+                        onClick={() => void releaseFeedback(settingsItemId)}
+                      >
+                        {policyState?.released ? "反馈已发布" : "发布反馈"}
+                      </button>
+                    </div>
+                  ) : null}
                 </form>
               ) : null}
-              <ul>
-                {row.students.map((student) => {
-                  const submission = student.submission;
-                  const metricsText = studentMetrics(student);
-                  return (
-                    <li className="learning-result" key={student.copy}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={learners.includes(student.actor)}
-                          onChange={(changeEvent) => {
-                            const checked = changeEvent.target.checked;
-                            setLearners((current) =>
-                              checked
-                                ? [...new Set([...current, student.actor])]
-                                : current.filter((id) => id !== student.actor),
-                            );
-                          }}
-                        />
-                        <UserName>{actorName(student.actor)}</UserName>
-                      </label>
-                      · {submission ? "已提交" : "待提交"}
-                      {metricsText ? (
-                        <span className="muted small"> · {metricsText}</span>
-                      ) : null}
-                      {submission ? (
-                        <button
-                          disabled={pending}
-                          onClick={() =>
-                            void openGradeHistory(row.item, submission)
-                          }
-                        >
-                          差异与评价
-                        </button>
-                      ) : null}
-                      <button
-                        disabled={pending}
-                        onClick={() => void openReplay(row.item, student.copy)}
-                      >
-                        查看编辑回放
-                      </button>
-                      <button
-                        disabled={pending}
-                        onClick={() => requestNewTask([student.actor])}
-                      >
-                        布置练习
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-          {learners.length ? (
-            <button disabled={pending} onClick={() => requestNewTask()}>
-              为选中的 {learners.length} 人布置练习
-            </button>
-          ) : null}
-          {answer ? (
-            <form
-              className="inset stack"
-              onSubmit={(submitEvent) => {
-                submitEvent.preventDefault();
-                void changeAnswer();
-              }}
-            >
-              <p>
-                当前参考版本：{answer.answer.annotations.length} 命题 ·{" "}
-                {answer.answer.relations.length} 关系 · 规范{" "}
-                {answer.answer.notation.version}
-              </p>
-              <label>
-                更换为
-                <select
-                  value={answerSource}
-                  aria-label="更换参考版本"
-                  required
-                  onChange={(changeEvent) =>
-                    setAnswerSource(changeEvent.target.value)
-                  }
+              {policy.status ? (
+                <p className="muted small" role="status">
+                  {policy.status}
+                </p>
+              ) : null}
+              {policy.uncertain && !policy.needsRead && policyDraft ? (
+                <button
+                  type="button"
+                  className="quiet btn-sm"
+                  disabled={pending}
+                  onClick={() => policy.reset()}
                 >
-                  <option value="">选择文书</option>
-                  {library.map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      {libraryTitle(doc)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="muted small">
-                仅可选择与题面原文和规范一致且已完成标注的文书。
-              </p>
-              <button disabled={pending || !answerSource}>确认更换</button>
-            </form>
+                  已核对设置，开始新的操作
+                </button>
+              ) : null}
+            </section>
           ) : null}
+
+          {learning && !learning.length ? (
+            <p className="empty-message">当前任务还没有可统计的练习。</p>
+          ) : (
+            <>
+              <div className="learning-stats" aria-label="整体统计">
+                <div className="learning-stat">
+                  <small>已提交</small>
+                  <strong>
+                    {summary.submitted}/{summary.due}
+                  </strong>
+                </div>
+                <div className="learning-stat tone-warning">
+                  <small>待批阅</small>
+                  <strong>{summary.pending}</strong>
+                </div>
+                <div className="learning-stat tone-success">
+                  <small>已批阅</small>
+                  <strong>{summary.graded}</strong>
+                </div>
+                <div className="learning-stat learning-averages">
+                  <small>班级平均</small>
+                  <strong>
+                    命题边界 {percentText(summary.boundaries)} · 标签{" "}
+                    {percentText(summary.labels)} · 关系{" "}
+                    {percentText(summary.relations)}
+                  </strong>
+                </div>
+              </div>
+              <div className="learning-scope-line">
+                <span className="muted small">
+                  统计范围：{summary.scopeLabel}
+                </span>
+                <button
+                  type="button"
+                  className="link-action"
+                  aria-expanded={provenanceOpen}
+                  onClick={() => setProvenanceOpen((open) => !open)}
+                >
+                  统计口径
+                </button>
+              </div>
+              {provenanceOpen ? (
+                <details className="inset muted small" open>
+                  <summary>统计口径与样本</summary>
+                  <p>
+                    应交提交记录按被实际分配练习的参与者计算，不含教师、管理者和未分派成员。
+                  </p>
+                  <p>
+                    已提交：存在当前阶段最新提交的记录；已批阅：已有自动或教师评价；待批阅：已提交但尚无评价。
+                    指标按样本量汇总：命题边界样本 {summary.boundaries.sample}
+                    ，标签样本 {summary.labels.sample}，关系样本{" "}
+                    {summary.relations.sample}。
+                  </p>
+                  <p>
+                    参考答案版本：
+                    {summary.answerVersions.length
+                      ? summary.answerVersions.length === 1
+                        ? "当前版本"
+                        : `${summary.answerVersions.length} 个版本存在评价记录`
+                      : "暂无评价记录"}
+                    。
+                  </p>
+                </details>
+              ) : null}
+
+              <div className="learning-filter-bar">
+                <div className="search-box">
+                  <input
+                    type="search"
+                    value={query}
+                    aria-label="搜索学生"
+                    placeholder="搜索学生"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
+                <label className="compact-field">
+                  状态
+                  <select
+                    value={statusFilter}
+                    aria-label="按状态筛选学生"
+                    onChange={(event) =>
+                      setStatusFilter(event.target.value as StudentStatusFilter)
+                    }
+                  >
+                    <option value="all">全部</option>
+                    <option value="unsubmitted">未提交</option>
+                    <option value="pending">待批阅</option>
+                    <option value="graded">已批阅</option>
+                    <option value="missing-reference">缺少参考版本</option>
+                  </select>
+                </label>
+              </div>
+
+              {!model.students.length ? (
+                <p className="empty-message">
+                  {learning?.length
+                    ? "当前范围还没有被分配练习的学生。"
+                    : "正在读取学情…"}
+                </p>
+              ) : !visibleStudents.length ? (
+                <p className="empty-message">没有符合条件的学生。</p>
+              ) : (
+                <div className="learning-table-wrap">
+                  <table className="learning-table" aria-label="学生学情">
+                    <thead>
+                      <tr>
+                        <th scope="col" aria-label="选择学生" />
+                        <th scope="col">学生</th>
+                        <th scope="col">提交状态</th>
+                        <th scope="col">命题边界</th>
+                        <th scope="col">标签</th>
+                        <th scope="col">关系</th>
+                        <th scope="col">批阅状态</th>
+                        <th scope="col" aria-label="进入批阅" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleStudents.map((row) => {
+                        const canOpen = Boolean(row.submission && row.version);
+                        return (
+                          <tr
+                            key={row.key}
+                            className={canOpen ? "openable" : "unsubmitted"}
+                            onClick={() => canOpen && openStudent(row)}
+                            tabIndex={canOpen ? 0 : undefined}
+                            onKeyDown={(event) => {
+                              if (
+                                canOpen &&
+                                (event.key === "Enter" || event.key === " ")
+                              ) {
+                                event.preventDefault();
+                                openStudent(row);
+                              }
+                            }}
+                          >
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={`选择 ${row.name}`}
+                                checked={learners.includes(row.actor)}
+                                onClick={(event) => event.stopPropagation()}
+                                onChange={() => toggleLearner(row.actor)}
+                              />
+                            </td>
+                            <td className="learning-name">
+                              <UserName>{row.name}</UserName>
+                            </td>
+                            <td>
+                              {row.status === "unsubmitted"
+                                ? "未提交"
+                                : row.totalCount > 1
+                                  ? `已提交 ${row.submittedCount}/${row.totalCount}`
+                                  : "已提交"}
+                            </td>
+                            <td className="learning-metric">
+                              {percentText(row.boundaries)}
+                            </td>
+                            <td className="learning-metric">
+                              {percentText(row.labels)}
+                            </td>
+                            <td className="learning-metric">
+                              {percentText(row.relations)}
+                            </td>
+                            <td>
+                              <span
+                                className={`learning-status status-${row.status}`}
+                              >
+                                {statusLabel(row)}
+                              </span>
+                            </td>
+                            <td className="learning-arrow" aria-hidden="true">
+                              {canOpen ? "→" : ""}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {learners.length && onNewTask ? (
+                <div className="learning-followup-bar">
+                  <span>已选 {learners.length} 位学生</span>
+                  <button
+                    type="button"
+                    className="primary btn-sm"
+                    disabled={pending}
+                    onClick={() => newTaskRef.current?.({ learners })}
+                  >
+                    布置练习
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
         </>
-      ) : null}
-      {playback ? (
-        <ReplayPanel key={playback.copy} cloud={playback.data} />
-      ) : null}
-      {renderEvaluation()}
-      {grading.status ? <p role="status">{grading.status}</p> : null}
-      {policy.status ? <p role="status">{policy.status}</p> : null}
-      {policy.uncertain && !policy.needsRead && policyDraft ? (
-        <button disabled={pending} onClick={() => policy.reset()}>
-          已核对设置，开始新的操作
-        </button>
-      ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      )}
     </section>
   );
 }

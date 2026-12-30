@@ -89,6 +89,7 @@ export function DocumentEditor({
   allowReadonlyExport = false,
   disableExport = false,
   docKey,
+  focusTarget,
   onEdit,
   onNotice,
   onUndoNotice,
@@ -926,6 +927,16 @@ export function DocumentEditor({
     if (nextMulti.length !== multiSelected.length) setMultiSelected(nextMulti);
     if (quickEditor && !ids.has(quickEditor.id)) closeQuickEditor();
   }, [doc]);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (
+      annotationIds.has(focusTarget.id) ||
+      relationIds.has(focusTarget.id)
+    )
+      select(focusTarget.id, "diagnostic");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTarget?.token]);
 
   useEffect(() => {
     const previous = previousReadonlyRef.current;
