@@ -166,8 +166,7 @@ export function TaskPage({
 
   useEffect(() => {
     setDisplayTitle(task.title);
-    if (!titleEditing) setTitleDraft(task.title);
-  }, [task.title, titleEditing]);
+  }, [task.title]);
 
   useEffect(() => {
     if (titleEditing) titleInputRef.current?.focus();
