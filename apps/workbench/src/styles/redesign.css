@@ -1,0 +1,212 @@
+/* Global design refinements: light neutral chrome, indigo primary actions,
+   purple user identities, calm borders and spacing. */
+
+:root {
+  --shadow-xs: 0 1px 2px rgba(32, 33, 36, 0.04);
+  --shadow-pop:
+    0 12px 32px rgba(32, 33, 36, 0.1), 0 2px 6px rgba(32, 33, 36, 0.05);
+  --shadow-modal:
+    0 24px 64px rgba(32, 33, 36, 0.14), 0 4px 12px rgba(32, 33, 36, 0.06);
+}
+
+body {
+  color: var(--text);
+  background: var(--bg-app);
+}
+
+.sidebar {
+  background: #ffffff;
+}
+
+.workspace-bar {
+  background: #ffffff;
+}
+
+.side-nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Create entry: quiet outlined button, never a solid black block. */
+.fab {
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  box-shadow: var(--shadow-xs);
+}
+
+.fab:hover:not(:disabled),
+.fab.active {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.side-login {
+  background: #ffffff;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.side-profile {
+  border-radius: 8px;
+}
+
+.side-profile .side-avatar {
+  background: var(--user-soft);
+  color: var(--user);
+  font-weight: 650;
+}
+
+.side-profile-name {
+  color: var(--user);
+  font-weight: 650;
+}
+
+/* Link-like actions */
+.link-action {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  height: auto;
+  color: var(--link);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.link-action:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Role icons in participant rows: colored glyph inside, no black solid fill. */
+.team-line .role-icon[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.team-line .role-icon[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-soft-strong);
+  color: var(--accent);
+}
+
+.team-line .role-icon[aria-pressed="true"].role-manager {
+  background: var(--user-soft);
+  color: var(--user);
+}
+
+/* Shared inline status text */
+.status-quiet {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.status-success {
+  color: var(--success);
+}
+
+.status-warning {
+  color: var(--warning);
+}
+
+.status-danger {
+  color: var(--danger);
+}
+
+.text-danger {
+  color: var(--danger);
+}
+
+/* Brand captions next to the pure-text ARG wordmark */
+.brand-caption {
+  padding-left: 10px;
+  margin-left: 2px;
+  border-left: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.landing-top .landing-brand,
+.trial-bar .trial-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trial-brand .brand-button {
+  height: 30px;
+  padding: 0 4px;
+}
+
+/* More actions dropdown */
+.more-actions-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.toolbar-actions .doc-actions-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 90;
+  min-width: 178px;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--shadow-pop);
+}
+
+.toolbar-actions .doc-actions-menu button {
+  height: 34px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  font-weight: 500;
+}
+
+.toolbar-actions .doc-actions-menu button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+/* Secondary action buttons (daily operations like export/add/cancel) */
+button.secondary {
+  background: #ffffff;
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 550;
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+/* Destructive buttons use red text; avoid solid black/red blocks for quiet flows */
+button.danger {
+  border-color: var(--border-strong);
+  background: #ffffff;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--border-strong);
+  color: var(--danger-hover);
+}
+
+/* Toast with light surface */
+.toast {
+  border-radius: 12px;
+}
