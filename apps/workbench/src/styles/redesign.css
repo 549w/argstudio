@@ -849,3 +849,15 @@ button.wechat-login:disabled {
 .library-page .rename-error {
   color: var(--danger);
 }
+
+/* Clickable task cards keep nested controls independent. */
+.arg-task-card.clickable {
+  cursor: pointer;
+}
+.arg-task-card.clickable:hover {
+  border-color: var(--border-strong);
+}
+.arg-task-card.clickable:focus-visible {
+  outline: 2px solid #888;
+  outline-offset: 1px;
+}

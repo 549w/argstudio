@@ -21,6 +21,7 @@ export type TaskCardModel = {
   onContinueTitle?: string;
   manageLabel?: string;
   onManage?: () => void;
+  onOpen?: () => void;
   hint?: string;
   phases?: PhaseStep[];
   details?: ReactNode;
@@ -37,10 +38,38 @@ export function TaskCard({ task, className }: TaskCardProps) {
     (task.continueLabel && task.onContinue) ||
     (task.manageLabel && task.onManage),
   );
+  const interactive = Boolean(task.onOpen);
   return (
     <article
-      className={className ? `arg-task-card ${className}` : "arg-task-card"}
+      className={[
+        "arg-task-card",
+        interactive ? "clickable" : "",
+        className ?? "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       aria-label={task.title}
+      role={interactive ? "link" : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      onClick={(event) => {
+        if (!task.onOpen) return;
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          target.closest(
+            "button, a, input, select, textarea, [role='menuitem']",
+          )
+        )
+          return;
+        task.onOpen();
+      }}
+      onKeyDown={(event) => {
+        if (!interactive || event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          task.onOpen?.();
+        }
+      }}
     >
       <header className="arg-task-card-head">
         <div className="arg-task-card-title">
@@ -63,10 +92,7 @@ export function TaskCard({ task, className }: TaskCardProps) {
             {task.creator.prefix ? (
               <span>{task.creator.prefix}</span>
             ) : (
-              <>
-                <UserName>{task.creator.display}</UserName>
-                <span>创建</span>
-              </>
+              <UserName>{task.creator.display}</UserName>
             )}
             {task.deadlineText ? (
               <>
@@ -103,7 +129,10 @@ export function TaskCard({ task, className }: TaskCardProps) {
                 type="button"
                 className="link-action arg-task-continue"
                 title={task.onContinueTitle}
-                onClick={task.onContinue}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  task.onContinue?.();
+                }}
               >
                 {task.continueLabel}
                 <Icon name="arrow-right" size={14} />
@@ -113,7 +142,10 @@ export function TaskCard({ task, className }: TaskCardProps) {
               <button
                 type="button"
                 className="link-action"
-                onClick={task.onManage}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  task.onManage?.();
+                }}
               >
                 {task.manageLabel}
                 <Icon name="arrow-right" size={14} />

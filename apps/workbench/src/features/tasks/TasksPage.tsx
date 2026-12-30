@@ -45,7 +45,7 @@ type TasksPageProps = {
 function phaseBrief(phases: PhaseStep[]) {
   return phases
     .filter((phase) => (phase.count ?? 0) > 0 || phase.state === "active")
-    .slice(0, 3)
+    .slice(0, 2)
     .map((phase) => `${phase.label} ${phase.hint ?? ""}`.trim())
     .join(" · ");
 }
@@ -199,6 +199,7 @@ export function TasksPage({
   }, [tasks]);
 
   const entries = uniqueTasks.flatMap((task) => {
+    const teaching = Boolean(task.teaching);
     const mine = assignments.filter((item) => item.taskId === task.id);
     const view = describeParticipatingTask(task, mine, now);
     const load = loads[task.id];
@@ -228,13 +229,28 @@ export function TasksPage({
       task.expired === true ||
       allClosed ||
       apiView?.statusText === "已结束";
-    const completed = taskClosed && !hasTodo;
+    const allDocsFinal = Boolean(
+      apiView &&
+      apiView.documents.length > 0 &&
+      apiView.documents.every((doc) => doc.finalText === "已定稿"),
+    );
+    const completed =
+      !hasTodo &&
+      (task.canManage
+        ? teaching
+          ? taskClosed
+          : allDocsFinal
+        : mine.length > 0 &&
+          (teaching
+            ? taskClosed && allClosed
+            : mine.every((item) => item.finalized)));
     return [
       {
         task,
         view,
         apiView,
         load,
+        mine,
         hasTodo,
         annotatorRemaining,
         reviewerRemaining,
@@ -286,7 +302,7 @@ export function TasksPage({
   }
 
   function renderCard(entry: (typeof entries)[number], compact = false) {
-    const { task, view, apiView, load, hasTodo } = entry;
+    const { task, view, apiView, load, mine, hasTodo } = entry;
     const teaching = Boolean(task.teaching);
     const participantsCount =
       load?.state === "ready" && Array.isArray(load.participants)
@@ -414,6 +430,13 @@ export function TasksPage({
             : undefined,
           manageLabel: task.canManage ? "管理任务" : undefined,
           onManage: task.canManage ? () => onOpenTask(task) : undefined,
+          onOpen: task.canManage
+            ? () => onOpenTask(task)
+            : continueAssignment
+              ? () => onOpenAssignment(continueAssignment)
+              : mine[0]
+                ? () => onOpenAssignment(mine[0]!)
+                : undefined,
           details,
         }}
       />
@@ -554,15 +577,12 @@ export function TasksPage({
             )}
           </section>
           {completed.length ? (
-            <details className="tasks-completed">
-              <summary>
+            <section className="tasks-group" aria-label="已完成">
+              <h2 className="tasks-group-title">
                 已完成 <span>{completed.length}</span>
-                <Icon name="chevron-right" size={14} />
-              </summary>
-              <div className="tasks-completed-list">
-                {completed.map((entry) => renderCard(entry, true))}
-              </div>
-            </details>
+              </h2>
+              {completed.map((entry) => renderCard(entry, true))}
+            </section>
           ) : null}
         </>
       )}
