@@ -497,6 +497,7 @@ async function main() {
     const landing = await cdp.eval<string>("document.body.innerText");
     assert.ok(landing.includes("微信扫码登录"));
     assert.ok(landing.includes("体验内置劳务合同纠纷案例"));
+    await capture("00-landing");
     const beforeTrial = await knownDeviceIds();
     // Trial opens without login and never becomes a formal document.
     await cdp.eval(`document.querySelector(".landing-try").click()`);
@@ -629,6 +630,15 @@ async function main() {
     await waitFor("landing 2", () => bodyIncludes(cdp!, "法律论证工作台"));
     const beforeLogin = await knownDeviceIds();
     await cdp.eval(`document.querySelector(".landing-login").click()`);
+    await waitFor(
+      "login qr ready",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector('img[alt="ARG 登录小程序码"]')) && document.body.innerText.includes("请使用微信扫码并在手机上确认登录")`,
+        ),
+      8000,
+    );
+    await capture("02b-login-qr");
 
     const webDevice = await newDeviceRow(beforeLogin, "web");
     await api(`/sessions/device/${webDevice.id}/decision`, "mp-teacher", {
@@ -641,7 +651,70 @@ async function main() {
         (await bodyIncludes(cdp!, "王老师")),
       12000,
     );
-    await capture("03-workspace");
+    await capture("03-overview");
+    await waitFor("overview", () => bodyIncludes(cdp!, "Argument Studio"));
+    const beforeCollapse = await cdp.eval<{ width: number; glyph: number }>(
+      `(() => {
+        const side = document.querySelector(".sidebar");
+        const glyph = document.querySelector(".brand-glyph");
+        return {
+          width: side ? side.getBoundingClientRect().width : 0,
+          glyph: glyph ? glyph.getBoundingClientRect().width : 0,
+        };
+      })()`,
+    );
+    assert.ok(beforeCollapse.width > 100);
+    await cdp.eval(`document.querySelector(".sidebar-toggle").click()`);
+    await waitFor("sidebar collapsed", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".shell.sidebar-collapsed"))`,
+      ),
+    );
+    await sleep(350);
+    const collapsed = await cdp.eval<{ width: number; glyph: number }>(
+      `(() => {
+        const side = document.querySelector(".sidebar");
+        const glyph = document.querySelector(".brand-glyph");
+        return {
+          width: side ? side.getBoundingClientRect().width : 0,
+          glyph: glyph ? glyph.getBoundingClientRect().width : 0,
+        };
+      })()`,
+    );
+    assert.ok(collapsed.width < beforeCollapse.width);
+    assert.ok(collapsed.glyph >= 14, "collapsed brand glyph too small");
+    await capture("03b-sidebar-collapsed");
+    await cdp.eval(`document.querySelector(".sidebar-toggle").click()`);
+    await waitFor("sidebar expanded", () =>
+      cdp!.eval<boolean>(`!document.querySelector(".shell.sidebar-collapsed")`),
+    );
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const button = [...document.querySelectorAll("button")].find(
+          (item) => item.textContent.includes("接入 MCP"),
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "mcp guide entry",
+    );
+    await waitFor("mcp guide open", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".mcp-guide"))`),
+    );
+    await waitFor("mcp guide clients", () => bodyIncludes(cdp!, "Claude Code"));
+    assert.ok(
+      await cdp.eval<boolean>(
+        `document.querySelectorAll(".mcp-clients button").length >= 6`,
+      ),
+    );
+    await capture("03c-mcp-guide");
+    await cdp.eval(
+      `document.querySelector('.mcp-guide button[aria-label="关闭"]')?.click()`,
+    );
+    await waitFor("mcp guide closed", () =>
+      cdp!.eval<boolean>('!document.querySelector(".mcp-guide")'),
+    );
     await cdp.eval(`document.querySelector(".side-profile").click()`);
     await waitFor("account", () => bodyIncludes(cdp!, "退出登录"));
     await cdp.eval(
@@ -711,22 +784,125 @@ async function main() {
       row.querySelector(".row-menu-btn").click();
     })()`);
     await waitFor("row menu", () => bodyIncludes(cdp!, "复制文书"));
+    await sleep(150);
     await cdp.eval(`(() => {
       const item = [...document.querySelectorAll(".row-menu .menu-item")].find(
-        (el) => el.textContent.includes("复制选项"),
+        (el) => el.querySelector(".menu-text")?.textContent.trim() === "复制文书",
       );
       item.click();
     })()`);
-    await waitFor("copy dialog", () =>
-      bodyIncludes(cdp!, "来源：浏览器验收文书"),
-    );
-    assert.ok(await clickButtonIn(cdp, ".dialog", "复制文书"));
     await waitFor(
       "copied document",
       async () =>
         (await api("/documents", "mp-teacher")).length === beforeDocs + 1,
       8000,
     );
+    assert.ok(
+      (await api("/documents", "mp-teacher")).some(
+        (row: { metadata: { title?: string } }) =>
+          row.metadata?.title === "浏览器验收文书 副本",
+      ),
+      "one-click copy should name the copy with 副本",
+    );
+    console.log("4b. 粘贴原文与行内重命名");
+    await cdp.eval(`document.querySelector(".fab").click()`);
+    await waitFor("create menu document", () => bodyIncludes(cdp!, "新建文书"));
+    await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll(".create-menu-item")].find(
+        (el) => el.textContent.includes("新建文书"),
+      );
+      item.click();
+    })()`);
+    await waitFor("new document chooser", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".source-option")) && document.body.innerText.includes("粘贴原文")`,
+      ),
+    );
+    await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll(".source-option")].find(
+        (el) => el.textContent.includes("粘贴原文"),
+      );
+      item.click();
+    })()`);
+    await waitFor("paste dialog", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".paste-input"))`),
+    );
+    const pasteText =
+      "民事判决书\n（2026）苏0102民初1234号\n原告与被告买卖合同纠纷一案，本院认为，当事人应当按照约定全面履行义务。";
+    await cdp.eval(`(() => {
+      const input = document.querySelector(".paste-input");
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      set.call(input, ${JSON.stringify(pasteText)});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await waitFor("paste preview", () => bodyIncludes(cdp!, "将创建为"));
+    await capture("04b-paste-dialog");
+    assert.ok(await clickButton(cdp, "创建并打开"));
+    await waitFor("pasted document opened", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('button[aria-label="版本历史"]'))`,
+      ),
+    );
+    await waitFor(
+      "pasted document saved",
+      async () =>
+        (await api("/documents", "mp-teacher")).length === beforeDocs + 2,
+      8000,
+    );
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的文书"]').click()`,
+    );
+    await waitFor("library after paste", () =>
+      bodyIncludes(cdp!, "浏览器验收文书"),
+    );
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const row = [...document.querySelectorAll(".resource-row.doc-row")].find(
+          (item) => item.querySelector(".resource-title strong")?.textContent.trim() === "浏览器验收文书 副本",
+        );
+        if (!row) return false;
+        row.querySelector(".row-menu-btn").click();
+        return true;
+      })()`),
+      "copied document row missing",
+    );
+    await waitFor("rename menu", () => bodyIncludes(cdp!, "重命名"));
+    await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll(".row-menu .menu-item")].find(
+        (el) => el.textContent.includes("重命名"),
+      );
+      item.click();
+    })()`);
+    await waitFor("rename input", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('input[aria-label="重命名文书"]'))`,
+      ),
+    );
+    await cdp.eval(`(() => {
+      const input = document.querySelector('input[aria-label="重命名文书"]');
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      set.call(input, "浏览器验收文书 副本改名");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    })()`);
+    await waitFor(
+      "renamed document persisted",
+      async () =>
+        (await api("/documents", "mp-teacher")).some(
+          (row: { metadata: { title?: string } }) =>
+            row.metadata?.title === "浏览器验收文书 副本改名",
+        ),
+      8000,
+    );
+    await waitFor("rename shown", () =>
+      bodyIncludes(cdp!, "浏览器验收文书 副本改名"),
+    );
+    await waitFor("rename row updated", () =>
+      cdp!.eval<boolean>(
+        `[...document.querySelectorAll(".resource-title strong")].some((el) => el.textContent.trim() === "浏览器验收文书 副本改名")`,
+      ),
+    );
+    await capture("04c-library-renamed");
     // Open document and inspect/undo the agent batch in unified version history.
     await cdp.eval(
       `document.querySelector('button[aria-label="我的文书"]').click()`,
@@ -1208,6 +1384,55 @@ async function main() {
       12000,
     );
     await capture("11-teaching-learning");
+    await cdp.eval(`(() => {
+      const table = document.querySelector(".learning-table");
+      const row = [...(table?.querySelectorAll("tbody tr") ?? [])].find(
+        (item) => item.textContent.includes("李同学") && item.textContent.includes("已提交"),
+      );
+      row?.querySelector(".learning-name")?.click();
+    })()`);
+    await waitFor("teaching review workspace", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".teaching-review-workspace"))`,
+      ),
+    );
+    await waitFor(
+      "review tabs",
+      () =>
+        cdp!.eval<boolean>(
+          `["批阅","差异","回放","历史"].every((name) => [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].some((button) => button.textContent.includes(name)))`,
+        ),
+      8000,
+    );
+    await capture("11b-teaching-review");
+    assert.ok(await clickButton(cdp, "发布本练习反馈"));
+    await waitFor("feedback released", () =>
+      bodyIncludes(cdp!, "已发布本练习反馈"),
+    );
+    await cdp.eval(`(() => {
+      const tab = [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].find(
+        (button) => button.textContent.includes("差异"),
+      );
+      tab?.click();
+    })()`);
+    await waitFor("review diff tab", () => bodyIncludes(cdp!, "差异"));
+    await capture("11c-teaching-diff");
+    await cdp.eval(`(() => {
+      const tab = [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].find(
+        (button) => button.textContent.includes("回放"),
+      );
+      tab?.click();
+    })()`);
+    await waitFor("review replay tab", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('[aria-label="教学操作回放"]'))`,
+      ),
+    );
+    await capture("11d-teaching-replay");
+    assert.ok(await clickButton(cdp, "返回学情"));
+    await waitFor("back to learning", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
+    );
     const exerciseEntry = await cdp.eval<boolean>(`(() => {
       const table = document.querySelector(".learning-table");
       const row = [...(table?.querySelectorAll("tbody tr") ?? [])].find(
@@ -1221,6 +1446,14 @@ async function main() {
     assert.ok(exerciseEntry, "learning checkbox missing");
     await waitFor("learning followup bar", () =>
       bodyIncludes(cdp!, "已选 1 位学生"),
+    );
+    await waitFor("exercise button enabled", () =>
+      cdp!.eval<boolean>(`(() => {
+        const button = [...document.querySelectorAll(".learning-followup-bar button")].find(
+          (item) => item.textContent.trim() === "布置练习",
+        );
+        return Boolean(button) && !button.disabled;
+      })()`),
     );
     assert.ok(await clickButton(cdp, "布置练习"));
     const prefilled = await waitFor(
@@ -1327,6 +1560,67 @@ async function main() {
         bodyIncludes(cdp!, "当前内容已是已保存版本") ||
         bodyIncludes(cdp!, "已保存当前版本"),
     );
+
+    console.log("9. 学生查看教学反馈");
+    await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("profile to logout", () => bodyIncludes(cdp!, "退出登录"));
+    assert.ok(await clickButton(cdp, "退出登录"));
+    await waitFor("landing after logout", () =>
+      bodyIncludes(cdp!, "法律论证工作台"),
+    );
+    const beforeStudentLogin = await knownDeviceIds();
+    await cdp.eval(`document.querySelector(".landing-login").click()`);
+    const studentDevice = await newDeviceRow(beforeStudentLogin, "web");
+    await api(`/sessions/device/${studentDevice.id}/decision`, "mp-other", {
+      decision: "approve",
+    });
+    await waitFor(
+      "student logged in",
+      async () =>
+        (await bodyIncludes(cdp!, "李同学")) &&
+        (await bodyIncludes(cdp!, "我的任务")),
+      12000,
+    );
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的任务"]').click()`,
+    );
+    await waitFor("student tasks page", () =>
+      bodyIncludes(cdp!, "浏览器教学任务"),
+    );
+    await waitFor("student task card clickable", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('article.arg-task-card.clickable[aria-label="浏览器教学任务"]'))`,
+      ),
+    );
+    await cdp.eval(
+      `document.querySelector('article.arg-task-card.clickable[aria-label="浏览器教学任务"]').click()`,
+    );
+    await sleep(300);
+    await waitFor(
+      "student assignment workspace",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector('nav[aria-label="文书路径"]')) && [...document.querySelectorAll('button')].some((button) => button.textContent.trim() === "查看反馈")`,
+        ),
+      12000,
+    );
+    assert.ok(await clickButton(cdp, "查看反馈"));
+    await waitFor("student feedback page", () =>
+      bodyIncludes(cdp!, "教学反馈"),
+    );
+    await waitFor("student feedback submission ready", () =>
+      bodyIncludes(cdp!, "查看该次提交的评价"),
+    );
+    assert.ok(await clickButton(cdp, "查看该次提交的评价"));
+    await waitFor(
+      "student feedback workspace",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".student-feedback-workspace"))`,
+        ),
+      12000,
+    );
+    await capture("15-student-feedback");
     console.log("全部通过：真实浏览器验收");
   } finally {
     cdp?.close();

@@ -159,6 +159,19 @@ function cloudServer(initial: ArgumentDocument[] = []) {
         preservedBranch: false,
       });
     }
+    const renameMatch = /^\/api\/documents\/([^/]+)\/rename$/.exec(url);
+    if (renameMatch && method === "POST") {
+      const id = decodeURIComponent(renameMatch[1]!);
+      const record = docs.get(id);
+      if (!record) return error(403, "FORBIDDEN");
+      const body = JSON.parse(String(init?.body)) as { title: string };
+      record.document = {
+        ...record.document,
+        metadata: { ...record.document.metadata, title: body.title },
+      };
+      record.revisions.set(record.document.versionId, record.document);
+      return Response.json({ ok: true, title: body.title });
+    }
     const copyMatch = /^\/api\/documents\/([^/]+)\/copy$/.exec(url);
     if (copyMatch && method === "POST") {
       const id = decodeURIComponent(copyMatch[1]!);
@@ -534,4 +547,22 @@ it("ignores old local-library data without scanning, migrating or writing it", a
   expect(workbench.library.value).toEqual([]);
   expect(reads).not.toContain("local");
   expect(writes).toEqual([]);
+});
+
+it("renames the current library entry even when the caller holds a stale reference", async () => {
+  environment();
+  const server = cloudServer([labor as unknown as ArgumentDocument]);
+  vi.stubGlobal("fetch", server.fetchMock);
+  const workbench = createWorkbenchStore();
+  await workbench.signInDevice({ id: "student", token: "student" });
+  const stale = workbench.library.value[0]!;
+  await workbench.refresh();
+  const current = workbench.library.value[0]!;
+  expect(current).not.toBe(stale);
+  await workbench.rename(stale, "重命名后的文书");
+  expect(workbench.library.value[0]?.title).toBe("重命名后的文书");
+  expect(workbench.library.value[0]?.document.metadata.title).toBe(
+    "重命名后的文书",
+  );
+  expect(workbench.notice.value).toContain("重命名后的文书");
 });

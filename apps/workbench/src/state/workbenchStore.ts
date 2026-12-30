@@ -82,6 +82,8 @@ export function createWorkbenchStore() {
   const pendingInvites = ref<ApiResult<"pendingInvitations">>([]);
   const recentOpened = ref<string[]>([]);
   const histories = reactive(new Map<string, History>());
+  const localRenames = new Map<string, { title: string; version: number }>();
+  let libraryMutationVersion = 0;
   const notice = ref("");
   const recordingFailures = reactive(new Map<string, string>());
   const requestBusy = ref(false);
@@ -1571,6 +1573,7 @@ export function createWorkbenchStore() {
     if (!token.value) return Promise.resolve();
     return run(async () => {
       const credential = token.value;
+      const startVersion = libraryMutationVersion;
       const remote = await readCloudTasks(credential);
       if (token.value !== credential) return;
       const preserve = library.value.filter(
@@ -1584,11 +1587,37 @@ export function createWorkbenchStore() {
       );
       const cloudEntries = await loadCloudEntries(credential, preserve);
       if (token.value !== credential) return;
+      const renamedEntries = cloudEntries.map((entry) => {
+        const rename = localRenames.get(entry.cloud?.id ?? entry.id);
+        if (!rename || rename.version <= startVersion) return entry;
+        return {
+          ...entry,
+          title: rename.title,
+          document: {
+            ...entry.document,
+            metadata: { ...entry.document.metadata, title: rename.title },
+          },
+          ...(entry.cloud
+            ? {
+                cloud: {
+                  ...entry.cloud,
+                  metadata: { ...entry.cloud.metadata, title: rename.title },
+                },
+              }
+            : {}),
+        };
+      });
+      for (const [id, rename] of localRenames)
+        if (rename.version <= startVersion) localRenames.delete(id);
       const assignmentEntries = library.value.filter(
         (entry) => entry.assignment,
       );
       const trialEntries = library.value.filter((entry) => entry.sample);
-      library.value = [...cloudEntries, ...assignmentEntries, ...trialEntries];
+      library.value = [
+        ...renamedEntries,
+        ...assignmentEntries,
+        ...trialEntries,
+      ];
       for (const id of [...tabs.value]) {
         if (!library.value.some((entry) => entry.id === id)) close(id);
       }
@@ -1770,26 +1799,49 @@ export function createWorkbenchStore() {
         entry.cloud.id,
         { title: nextTitle },
       );
-      entry.title = result.title;
-      entry.document = {
-        ...entry.document,
-        metadata: { ...entry.document.metadata, title: result.title },
+      const current =
+        library.value.find(
+          (item) => item.id === entry.id && item.cloud?.id === entry.cloud!.id,
+        ) ?? entry;
+      const updated: LocalEntry = {
+        ...current,
+        title: result.title,
+        document: {
+          ...current.document,
+          metadata: { ...current.document.metadata, title: result.title },
+        },
+        cloud: {
+          ...current.cloud!,
+          metadata: { ...current.cloud!.metadata, title: result.title },
+        },
+        ...(current.pendingSave
+          ? {
+              pendingSave: {
+                ...current.pendingSave,
+                document: {
+                  ...current.pendingSave.document,
+                  metadata: {
+                    ...current.pendingSave.document.metadata,
+                    title: result.title,
+                  },
+                },
+              },
+            }
+          : {}),
       };
-      entry.cloud = {
-        ...entry.cloud,
-        metadata: { ...entry.cloud.metadata, title: result.title },
-      };
-      if (entry.pendingSave)
-        entry.pendingSave = {
-          ...entry.pendingSave,
-          document: {
-            ...entry.pendingSave.document,
-            metadata: {
-              ...entry.pendingSave.document.metadata,
-              title: result.title,
-            },
-          },
-        };
+      const nextLibrary = library.value.map((item) =>
+        item.id === entry.id && item.cloud?.id === entry.cloud!.id
+          ? updated
+          : item,
+      );
+      if (!nextLibrary.some((item) => item === updated))
+        nextLibrary.push(updated);
+      libraryMutationVersion += 1;
+      localRenames.set(entry.cloud.id, {
+        title: result.title,
+        version: libraryMutationVersion,
+      });
+      library.value = nextLibrary;
       notice.value = `已重命名为《${result.title}》`;
       return result.title;
     } catch (failure) {
