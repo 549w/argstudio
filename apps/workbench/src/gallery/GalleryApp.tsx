@@ -54,7 +54,7 @@ export function GalleryApp() {
   const document = builtinSamples[0]!.document;
   const [continued, setContinued] = useState("");
 
-  const [workDocument, setWorkDocument] = useState(() => {
+  const [workDocument] = useState(() => {
     const copy = structuredClone(document);
     copy.annotations = copy.annotations.slice(0, 4).map((annotation, index) =>
       index === 0 ? { ...annotation, label: "SF" } : annotation,

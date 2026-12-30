@@ -118,7 +118,6 @@ export function useDocumentCommands({
   focusRow,
   openLabelEditor,
   openRelationEditor,
-  selectForEdit,
   closeMenu,
   closeQuickEditor,
   closeCanvasRelationMenu,

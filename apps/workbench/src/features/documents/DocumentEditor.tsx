@@ -15,7 +15,6 @@ import {
   reachableAnnotations,
   textAt,
   validateRelationChange,
-  type ArgumentDocument,
   type Span,
 } from "@arg/annotation-engine";
 import {

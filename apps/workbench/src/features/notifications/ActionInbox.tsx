@@ -66,7 +66,7 @@ export const ActionInbox = forwardRef<ActionInboxHandle, ActionInboxProps>(
   function ActionInbox({ token, onUnauthorized }, ref): ReactNode {
     const [confirmations, confirmationsRef, setConfirmations] =
       useSyncedState<Confirmation[]>([]);
-    const [loading, loadingRef, setLoading] = useSyncedState(false);
+    const [, loadingRef, setLoading] = useSyncedState(false);
     const [message, messageRef, setMessage] = useSyncedState("");
     const [deciding, decidingRef, setDeciding] = useSyncedState("");
     const aliveRef = useRef(true);
