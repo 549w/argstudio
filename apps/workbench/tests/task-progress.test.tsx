@@ -231,7 +231,7 @@ it("shows task phases, filters documents, manages members and runs balanced assi
     waitFor(() => expect(container.textContent).toContain(text));
   await textShown("劳动合同纠纷判决书");
   await textShown("买卖合同纠纷判决书");
-  // Phase bar: prepare 1, annotate 1; nodes are informational only.
+  // Phase bar: prepare 1, review 1 (all annotators submitted); nodes are informational only.
   const phaseBar = container.querySelector(".arg-task-progress")!;
   expect(phaseBar.getAttribute("aria-label")).toBe("科研任务阶段进度");
   const phases = [...phaseBar.querySelectorAll(".arg-phase-step")];
@@ -243,8 +243,8 @@ it("shows task phases, filters documents, manages members and runs balanced assi
     })),
   ).toEqual([
     { label: "任务准备", count: "1", hint: "未分配 1 份" },
-    { label: "独立标注", count: "1", hint: "1 份" },
-    { label: "审核裁定", count: "0", hint: "待开始" },
+    { label: "独立标注", count: "0", hint: "待开始" },
+    { label: "审核裁定", count: "1", hint: "1 份待定稿" },
     { label: "成果输出", count: "0", hint: "待开始" },
   ]);
   expect(phaseBar.querySelector("button")).toBeNull();
