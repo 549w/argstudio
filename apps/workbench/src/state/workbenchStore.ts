@@ -297,10 +297,7 @@ export function createWorkbenchStore() {
     ].slice(0, 12);
     recentOpened.value = next;
     try {
-      localStorage.setItem(
-        recentStorageKey(account),
-        JSON.stringify(next),
-      );
+      localStorage.setItem(recentStorageKey(account), JSON.stringify(next));
     } catch {
       /* Recent history is a convenience; ignore storage failures. */
     }

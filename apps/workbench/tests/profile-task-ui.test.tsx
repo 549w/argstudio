@@ -687,15 +687,10 @@ it("navigates to a page with one task deadline and separates member controls", a
   expect(
     container.querySelectorAll(".progress-entry button.face-stack"),
   ).toHaveLength(2);
-  fireEvent.click(screen.getByLabelText("任务更多操作"));
   await waitFor(() =>
-    expect(screen.getByRole("menuitem", { name: "结束任务提交" })).toBeTruthy(),
+    expect(screen.getByRole("button", { name: "提前截止" })).toBeTruthy(),
   );
-  expect(container.textContent?.match(/结束任务提交/g)).toHaveLength(1);
-  fireEvent.click(screen.getByLabelText("任务更多操作"));
-  await waitFor(() =>
-    expect(screen.queryByRole("menuitem", { name: "结束任务提交" })).toBeNull(),
-  );
+  expect(container.textContent?.match(/提前截止/g)).toHaveLength(1);
   const peopleTab = [
     ...container.querySelectorAll('nav[aria-label="任务管理"] button'),
   ].find((button) => button.textContent?.startsWith("参与者"))!;

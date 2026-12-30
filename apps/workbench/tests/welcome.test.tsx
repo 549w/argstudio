@@ -133,7 +133,9 @@ it("offers copyable real client configurations and reports MCP service status", 
       return Response.json({ resource: "http://localhost/mcp" });
     }),
   );
-  const writeText = vi.fn(async (_text: string) => undefined);
+  const writeText = vi.fn(async (text: string) => {
+    void text;
+  });
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
     configurable: true,

@@ -220,34 +220,26 @@ it.each(["success", "conflict", "lost"] as const)(
     const view = render(<TaskPage {...props} />);
     const { container } = view;
     await waitFor(() => expect(progressReads).toBeGreaterThanOrEqual(1));
-    await waitFor(() =>
-      expect(
-        screen.getByLabelText("任务更多操作") as HTMLButtonElement,
-      ).toBeTruthy(),
+    const closeAction = await waitFor(() =>
+      screen.getByRole("button", { name: "提前截止" }),
     );
-    fireEvent.click(screen.getByLabelText("任务更多操作"));
+    fireEvent.click(closeAction);
     await waitFor(() =>
-      expect(
-        screen.getByRole("menuitem", { name: "结束任务提交" }),
-      ).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "确认提前截止" })).toBeTruthy(),
     );
-    fireEvent.click(screen.getByRole("menuitem", { name: "结束任务提交" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "确认结束" })).toBeTruthy(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "确认结束" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认提前截止" }));
     await waitFor(() =>
       expect(container.textContent).toContain("最新状态加载失败"),
     );
     const expected = {
-      success: "已结束任务提交",
+      success: "已提前截止提交",
       conflict: "任务安排已由其他人更新",
-      lost: "结束提交结果未确认",
+      lost: "提前截止结果未确认",
     }[outcome];
     expect(container.textContent).toContain(expected);
     expect(changed).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
-    expect(findButton("确认结束")).toBeUndefined();
-    expect(screen.queryByRole("dialog", { name: "结束任务提交" })).toBeNull();
+    expect(findButton("确认提前截止")).toBeUndefined();
+    expect(screen.queryByRole("dialog", { name: "提前截止提交" })).toBeNull();
     expect(writes).toEqual([{ expectedEpoch: 7, action: "close" }]);
     reads.fail = false;
     fireEvent.click(requireButton("重试", container));
@@ -257,12 +249,11 @@ it.each(["success", "conflict", "lost"] as const)(
     if (outcome === "lost") {
       // The unconfirmed result remains visible until a later write or read
       // settles, so a retry is required before trusting the action result.
-      expect(container.textContent).toContain("结束提交结果未确认");
+      expect(container.textContent).toContain("提前截止结果未确认");
     }
-    fireEvent.click(screen.getByLabelText("任务更多操作"));
-    const nextLabel = outcome === "conflict" ? "结束任务提交" : "重开任务提交";
+    const nextLabel = outcome === "conflict" ? "提前截止" : "重新开放提交";
     const nextAction = await waitFor(() =>
-      screen.getByRole("menuitem", { name: nextLabel }),
+      screen.getByRole("button", { name: nextLabel }),
     );
     if (outcome !== "lost")
       expect((nextAction as HTMLButtonElement).disabled).toBe(false);
@@ -276,14 +267,10 @@ it.each(["success", "conflict", "lost"] as const)(
     expect(deniedView.container.textContent).not.toContain(
       "private-invitation",
     );
-    expect(findButton("结束任务提交", deniedView.container)).toBeUndefined();
-    expect(findButton("重开任务提交", deniedView.container)).toBeUndefined();
-    fireEvent.click(screen.getByLabelText("任务更多操作"));
-    const blocked = await waitFor(() =>
-      screen.getByRole("menuitem", { name: "重开任务提交" }),
+    const deniedAction = await waitFor(() =>
+      findButton("重新开放提交", deniedView.container),
     );
-    expect((blocked as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole("menuitem", { name: "结束任务提交" })).toBeNull();
+    expect(deniedAction?.disabled).toBe(true);
   },
 );
 

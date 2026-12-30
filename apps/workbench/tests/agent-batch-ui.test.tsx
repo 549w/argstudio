@@ -298,7 +298,7 @@ it("creates targeted teaching exercises with invitations at creation", async () 
     },
   };
   const created: any[] = [];
-  const { container } = render(
+  render(
     <TaskCreateDialog
       token="session"
       documents={[annotated as any]}

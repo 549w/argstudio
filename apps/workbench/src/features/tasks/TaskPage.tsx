@@ -58,7 +58,6 @@ export function TaskPage({
   const [loadingRows, setLoadingRows] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const [scheduleBusy, setScheduleBusy] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"close" | "reopen" | null>(
     null,
   );
@@ -71,7 +70,6 @@ export function TaskPage({
   changedRef.current = onChanged;
   const tokenRef = useRef(token);
   tokenRef.current = token;
-  const moreRef = useRef<HTMLDivElement>(null);
 
   const loadData = useCallback(async () => {
     const requestId = ++requestRef.current;
@@ -151,27 +149,6 @@ export function TaskPage({
     !scheduleLocked;
   const taskExtras = task as TaskWithExtras;
 
-  useEffect(() => {
-    if (!moreOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      if (!moreRef.current?.contains(event.target as Node | null)) {
-        setMoreOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      setMoreOpen(false);
-    }
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [moreOpen]);
-
   const tabs = useMemo(
     () => [
       { key: "docs" as const, label: "文书", count: rows.length },
@@ -225,7 +202,6 @@ export function TaskPage({
     scheduleBusyRef.current = true;
     setScheduleBusy(true);
     setScheduleError("");
-    setMoreOpen(false);
     const currentSchedule = schedule;
     const fallback = action === "reschedule" ? openRow : fallbackTarget;
     const api = workbenchApi(token);
@@ -250,14 +226,14 @@ export function TaskPage({
       action === "reschedule"
         ? "截止时间已更新"
         : action === "close"
-          ? "已结束任务提交"
-          : "已重开任务提交";
+          ? "已提前截止提交"
+          : "已重新开放提交";
     const actionLabel =
       action === "reschedule"
         ? "修改截止时间"
         : action === "close"
-          ? "结束提交"
-          : "重开提交";
+          ? "提前截止"
+          : "重新开放提交";
     try {
       const accepted = await write.send(
         perform,
@@ -300,7 +276,6 @@ export function TaskPage({
 
   function askScheduleAction() {
     if (!hasScheduleTarget || scheduleBusy || scheduleLocked) return;
-    setMoreOpen(false);
     setConfirmAction(scheduleAction);
   }
 
@@ -328,46 +303,6 @@ export function TaskPage({
                 <Icon name="user-plus" size={14} />
                 邀请成员
               </button>
-              <div className="task-more" ref={moreRef}>
-                <button
-                  type="button"
-                  className="icon-btn task-more-trigger"
-                  aria-label="任务更多操作"
-                  title="更多操作"
-                  aria-haspopup="menu"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((current) => !current)}
-                >
-                  <Icon name="more-horizontal" size={16} />
-                </button>
-                {moreOpen ? (
-                  <div
-                    className="task-more-menu"
-                    role="menu"
-                    aria-label="任务操作"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={
-                        !hasScheduleTarget || scheduleBusy || scheduleLocked
-                      }
-                      title={
-                        !hasScheduleTarget
-                          ? "当前任务暂无可操作的提交"
-                          : scheduleLocked
-                            ? "请先重试核对任务状态，或确认已核对结果"
-                            : undefined
-                      }
-                      onClick={askScheduleAction}
-                    >
-                      {scheduleAction === "close"
-                        ? "结束任务提交"
-                        : "重开任务提交"}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
             </div>
           ) : null}
         </div>
@@ -388,10 +323,29 @@ export function TaskPage({
               onChange={changeDeadline}
               disabled={!canEditDeadline}
             />
-            {deadlineState.relative ? (
+            {deadline &&
+            deadlineState.relative &&
+            (deadlineState.overdue || deadlineState.ended) ? (
               <span className={`deadline-relative tone-${deadlineState.tone}`}>
                 {deadlineState.relative}
               </span>
+            ) : null}
+            {task.canManage ? (
+              <button
+                type="button"
+                className="quiet btn-sm task-schedule-action"
+                disabled={!hasScheduleTarget || scheduleBusy || scheduleLocked}
+                title={
+                  !hasScheduleTarget
+                    ? "当前任务暂无可操作的提交"
+                    : scheduleLocked
+                      ? "请先重试核对任务状态，或确认已核对结果"
+                      : undefined
+                }
+                onClick={askScheduleAction}
+              >
+                {scheduleAction === "close" ? "提前截止" : "重新开放提交"}
+              </button>
             ) : null}
           </div>
         </div>
@@ -497,18 +451,18 @@ export function TaskPage({
       {confirmAction ? (
         <Modal
           className="stack task-confirm-dialog"
-          label={confirmAction === "close" ? "结束任务提交" : "重开任务提交"}
+          label={confirmAction === "close" ? "提前截止提交" : "重新开放提交"}
           onClose={() => {
             if (!scheduleBusy) setConfirmAction(null);
           }}
         >
           <h2>
-            {confirmAction === "close" ? "结束任务提交？" : "重开任务提交？"}
+            {confirmAction === "close" ? "提前截止提交？" : "重新开放提交？"}
           </h2>
           <p>
             {confirmAction === "close"
-              ? "结束所有文书当前阶段的提交，一致的标注可能自动定稿。结束后参与者将不能再提交。"
-              : "重开所有未定稿文书的提交，参与者可以继续编辑和提交。"}
+              ? "提前截止后，参与者将不能再提交当前阶段，一致的标注可能自动定稿。"
+              : "重新开放所有未定稿文书的提交，参与者可以继续编辑和提交。"}
           </p>
           <div className="dialog-actions">
             <button
@@ -527,8 +481,8 @@ export function TaskPage({
               {scheduleBusy
                 ? "正在处理…"
                 : confirmAction === "close"
-                  ? "确认结束"
-                  : "确认重开"}
+                  ? "确认提前截止"
+                  : "确认重新开放"}
             </button>
           </div>
         </Modal>
