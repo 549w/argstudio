@@ -3215,7 +3215,9 @@ test("share page shows share settings, forwards invitation cards, stops and rege
         return json(200, {
           taskId: "t9",
           title: "邀请分享练习",
+          teaching: false,
           creator: "王老师",
+          inviter: "王老师",
           deadline: "2099-01-01T00:00:00Z",
           closed: false,
           targeted: false,
@@ -3259,7 +3261,7 @@ test("share page shows share settings, forwards invitation cards, stops and rege
   expect(requests).toEqual(["GET share", "POST open"]);
   const card = shareFor(page, "");
   expect(card).toMatchObject({
-    title: "ARG 任务邀请",
+    title: "邀请加入「邀请分享练习」",
     path: "/pages/invitation/index?id=open-1",
   });
   expect(JSON.stringify(card)).not.toContain("taskId");

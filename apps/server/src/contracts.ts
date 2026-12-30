@@ -602,6 +602,7 @@ const responses: Record<string, unknown> = {
   resolveShare: shape({
     task: str,
     title: str,
+    teaching: bool,
     creator: str,
     inviter: str,
     deadline: nullable,
@@ -706,7 +707,9 @@ const responses: Record<string, unknown> = {
   readTaskShare: shape({
     taskId: str,
     title: str,
+    teaching: bool,
     creator: str,
+    inviter: str,
     deadline: nullable,
     closed: bool,
     targeted: bool,

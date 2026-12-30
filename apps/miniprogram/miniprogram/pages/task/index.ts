@@ -21,6 +21,10 @@ import { clearToken } from "../../services/session";
 import { navigateToPage, switchToTab, showToast } from "../../services/ui";
 import { requestReminder } from "../../services/wechat";
 import {
+  buildShareCover,
+  SHARE_COVER_FALLBACK,
+} from "../../services/shareCover";
+import {
   describeCreatorTask,
   describeLibraryError,
   describeLoginError,
@@ -54,6 +58,7 @@ interface ParticipantView {
 }
 
 let requestSeq = 0;
+let coverSeq = 0;
 
 const uniqueJoin = (values: string[]) =>
   [...new Set(values.filter(Boolean))].join(" · ");
@@ -74,6 +79,7 @@ Page({
     taskIdInternal: "",
     taskTitle: "",
     taskCreator: "",
+    shareCover: SHARE_COVER_FALLBACK,
     creatorView: null as CreatorTaskView | null,
     participantView: null as ParticipantView | null,
     myItems: [] as MyAssignmentItemView[],
@@ -356,9 +362,24 @@ Page({
       taskIdInternal: task.id,
       taskTitle: task.title,
       taskCreator: task.creator,
+      shareCover: SHARE_COVER_FALLBACK,
       creatorView,
       participantView: null,
       myItems: [],
+    });
+    const coverRequest = ++coverSeq;
+    void buildShareCover({
+      title: task.title,
+      teaching: Boolean(task.teaching),
+      creator: task.creator,
+      deadlineText:
+        task.deadline && creatorView.deadlineText !== "未设截止时间"
+          ? creatorView.deadlineText
+          : "",
+    }).then((imageUrl) => {
+      if (coverRequest !== coverSeq || this.data.taskIdInternal !== task.id)
+        return;
+      this.setData({ shareCover: imageUrl });
     });
     if (myAssignments.length > 0) {
       const built = await this.buildMyItems(seq, token, myAssignments);
@@ -678,8 +699,9 @@ Page({
     const fallback = {
       title: "ARG",
       path: "/pages/index/index",
-      imageUrl: "/assets/share-cover.png",
+      imageUrl: SHARE_COVER_FALLBACK,
     };
+    const cover = this.data.shareCover || SHARE_COVER_FALLBACK;
     const task = this.data.taskIdInternal,
       token = client.getToken();
     const active = () =>
@@ -709,8 +731,9 @@ Page({
           return fallback;
         return {
           ...fallback,
-          title: "ARG 任务邀请",
+          title: `邀请加入「${this.data.taskTitle || "任务"}」`,
           path: "/pages/invitation/index?id=" + encodeURIComponent(i.id),
+          imageUrl: cover,
         };
       })
       .catch(() => {

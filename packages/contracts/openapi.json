@@ -1705,7 +1705,13 @@
                     "title": {
                       "type": "string"
                     },
+                    "teaching": {
+                      "type": "boolean"
+                    },
                     "creator": {
+                      "type": "string"
+                    },
+                    "inviter": {
                       "type": "string"
                     },
                     "deadline": {
@@ -1743,7 +1749,9 @@
                   "required": [
                     "taskId",
                     "title",
+                    "teaching",
                     "creator",
+                    "inviter",
                     "deadline",
                     "closed",
                     "targeted",
@@ -1840,6 +1848,9 @@
                     "title": {
                       "type": "string"
                     },
+                    "teaching": {
+                      "type": "boolean"
+                    },
                     "creator": {
                       "type": "string"
                     },
@@ -1865,6 +1876,7 @@
                   "required": [
                     "task",
                     "title",
+                    "teaching",
                     "creator",
                     "inviter",
                     "deadline",

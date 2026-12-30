@@ -3136,7 +3136,9 @@ export interface operations {
                     "application/json": {
                         taskId: string;
                         title: string;
+                        teaching: boolean;
                         creator: string;
+                        inviter: string;
                         deadline: string | null;
                         closed: boolean;
                         targeted: boolean;
@@ -3213,6 +3215,7 @@ export interface operations {
                     "application/json": {
                         task: string;
                         title: string;
+                        teaching: boolean;
                         creator: string;
                         inviter: string;
                         deadline: string | null;

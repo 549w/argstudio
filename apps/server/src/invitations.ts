@@ -1213,10 +1213,18 @@ export const invitations = [
         [task.owner_id],
       )
     ).rows[0];
+    const inviter = (
+      await db.query<{ display: string }>(
+        "select display from people where id=$1",
+        [user],
+      )
+    ).rows[0];
     return {
       taskId: task.id,
       title: task.title as string,
+      teaching: Boolean(task.teaching),
       creator: creator?.display ?? "成员",
+      inviter: inviter?.display ?? "成员",
       deadline: task.deadline ? new Date(task.deadline).toISOString() : null,
       closed: await taskClosed(db, task.id),
       targeted: Boolean(task.targeted),
@@ -1273,6 +1281,7 @@ export const invitations = [
     return {
       task: row.task,
       title: task.title as string,
+      teaching: Boolean(task.teaching),
       creator: creator?.display ?? "成员",
       inviter: inviter?.display ?? "成员",
       deadline: task.deadline ? new Date(task.deadline).toISOString() : null,

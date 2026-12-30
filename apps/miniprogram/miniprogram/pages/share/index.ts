@@ -11,6 +11,10 @@ import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
 import { showToast, switchToTab } from "../../services/ui";
 import {
+  buildShareCover,
+  SHARE_COVER_FALLBACK,
+} from "../../services/shareCover";
+import {
   deadlineView,
   describeError,
   describeLoginError,
@@ -22,11 +26,12 @@ import {
 type ShareState = "loading" | "ready" | "login" | "failed";
 
 let requestSeq = 0;
+let coverSeq = 0;
 
 const neutralShare = () => ({
   title: "ARG",
   path: "/pages/index/index",
-  imageUrl: "/assets/share-cover.png",
+  imageUrl: SHARE_COVER_FALLBACK,
 });
 
 function backOrTasks() {
@@ -44,6 +49,8 @@ Page({
     scene: "",
     taskTitle: "",
     taskCreator: "",
+    taskTeaching: false,
+    shareCover: SHARE_COVER_FALLBACK,
     deadlineText: "",
     deadlineRelative: "",
     deadlineTone: "muted" as Tone,
@@ -110,6 +117,8 @@ Page({
       task,
       taskTitle: share.title || this.data.taskTitle || "任务",
       taskCreator: share.creator || "成员",
+      taskTeaching: Boolean(share.teaching),
+      shareCover: SHARE_COVER_FALLBACK,
       deadlineText: deadline.text,
       deadlineRelative: deadline.relative,
       deadlineTone: deadline.tone,
@@ -125,6 +134,19 @@ Page({
       shareError: "",
       errorText: "",
       canRetry: true,
+    });
+    const seq = ++coverSeq;
+    const title = share.title || this.data.taskTitle;
+    void buildShareCover({
+      title,
+      teaching: Boolean(share.teaching),
+      creator: share.creator,
+      inviter: share.inviter,
+      deadlineText: share.deadline ? formatDateTime(share.deadline, now) : "",
+    }).then((imageUrl) => {
+      if (seq !== coverSeq || this.data.state !== "ready") return;
+      if (title !== this.data.taskTitle) return;
+      this.setData({ shareCover: imageUrl });
     });
   },
   async load() {
@@ -337,11 +359,11 @@ Page({
     )
       return neutralShare();
     return {
-      title: "ARG 任务邀请",
+      title: `邀请加入「${this.data.taskTitle || "任务"}」`,
       path:
         "/pages/invitation/index?id=" +
         encodeURIComponent(this.data.invitationId),
-      imageUrl: "/assets/share-cover.png",
+      imageUrl: this.data.shareCover || SHARE_COVER_FALLBACK,
     };
   },
   openTasks() {
