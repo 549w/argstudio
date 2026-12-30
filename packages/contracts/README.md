@@ -1,5 +1,12 @@
 # 手机接受邀请，电脑继续标注
 
+**契约 0.23.0**　迁移至 034。关闭公开开放邀请生成链路，保留私密卡片、定向邀请与管理者分享链接：
+
+- **分享**：移除 `POST /tasks/{task}/open-invitation` 与 `POST /tasks/{task}/share-code` 的 `open` 参数；`POST /tasks/{task}/share-code` 仅生成管理者分享入口（`{task, scene, qrImage, link, expiresAt}`，`link` 为打开小程序分享页的 URL Link，二维码或链接任一可用即可，二者皆失败返回 503 并清理 scene）。`GET /tasks/{task}/share` 移除 `openInvitation` 字段，仅保留 `privateInvitation` 与 `shareActive`；`GET /shares/{scene}` 移除 `invitation` 字段。针对性教学任务调用分享码/私密分享返回 403。
+- **邀请资格**：`POST /tasks/{task}/invitations`/`POST /tasks` 目标的 `actor` 对普通（非受限）邀请必填；仅任务级 `restricted: true` 的标注者私密卡片入口可省略 `actor`（由 `POST /tasks/{task}/private-share` 创建）。旧版非受限匿名邀请在预览/接受时返回 410。
+- **迁移 034**：撤销既有非受限匿名开放邀请（不改动已接受成员、分派、提交与历史），删除指向旧邀请的分享场景并移除 `share_codes.invitation`/`open_invitation` 列与待激活开放邀请索引。
+- **远程 MCP（非 OpenAPI 路由）**：工具总数 54，补齐 `get_assignment_workflow`、`get_assignment_final`、`get_case_final`、`get_review_source`、`list_exports`、`export_case_result`、`allocate_documents`、`remove_participant`、`get_lesson_answer`、`replace_lesson_answer`、`decide_case`；`decide_case` 以 `confirmation_required` 交由有权裁定者在 ARG 确认后执行并支持幂等查询。协议同时支持 `2026-07-28`（无状态 `server/discover`、必需请求头与 `resultType`/`cacheScope`）与 `2025-11-25` 及更早握手版本，OAuth 授权响应新增 RFC 9207 `iss`。
+
 **契约 0.22.0**　迁移至 033。在 0.21.0 基础上补充分享默认私密卡片、任务重命名与 MCP 工具扩展：
 
 - **私密分享**：新增 `POST /tasks/{task}/private-share`（`rotate?`，管理者为任务创建/复用任务级受限邀请，针对性任务 403、关闭任务 409）；`GET /tasks/{task}/share` 新增 `privateInvitation: {id, expiresAt} | null`，`shareActive` 表示存在有效开放或私密邀请；`POST /tasks/{task}/share/stop` 同时撤销未接受的任务级分享邀请。私密活动仍由 `POST /invitations/{id}/private-activity` 签发，接收侧必须从原私密卡片进入并通过服务端核验。
