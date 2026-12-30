@@ -46,7 +46,6 @@ export function TaskInviteDialog({
   const [shareError, setShareError] = useState("");
   const [inviteError, setInviteError] = useState("");
   const [message, setMessage] = useState("");
-  const [copyFailed, setCopyFailed] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [inviting, setInviting] = useState(false);
   const requestRef = useRef(0);
@@ -58,42 +57,31 @@ export function TaskInviteDialog({
   readInvitationsRef.current = onReadInvitations;
   const tokenRef = useRef(token);
   tokenRef.current = token;
-  const shareRef = useRef(share);
-  shareRef.current = share;
   const invitingRef = useRef(false);
   invitingRef.current = inviting;
 
-  const loadShare = useCallback(
-    async (open = false) => {
-      const requestId = ++requestRef.current;
-      setLoading(true);
-      setShareError("");
-      try {
-        const result = await workbenchApi(tokenRef.current).taskShareCode(
-          task.id,
-          { open },
-        );
-        if (requestId !== requestRef.current) return null;
-        const next = { ...result };
-        if (!next.qrImage && shareRef.current?.qrImage) {
-          next.qrImage = shareRef.current.qrImage;
-        }
-        setShare(next);
-        return next;
-      } catch (failure) {
-        if (requestId !== requestRef.current) return null;
-        if (failure instanceof ApiError && failure.status === 401) {
-          unauthorizedRef.current(failure);
-          return null;
-        }
-        setShareError(shareErrorMessage(failure));
-        return null;
-      } finally {
-        if (requestId === requestRef.current) setLoading(false);
+  const loadShare = useCallback(async () => {
+    const requestId = ++requestRef.current;
+    setLoading(true);
+    setShareError("");
+    try {
+      const result = await workbenchApi(tokenRef.current).taskShareCode(
+        task.id,
+        {},
+      );
+      if (requestId !== requestRef.current) return;
+      setShare(result);
+    } catch (failure) {
+      if (requestId !== requestRef.current) return;
+      if (failure instanceof ApiError && failure.status === 401) {
+        unauthorizedRef.current(failure);
+        return;
       }
-    },
-    [task.id],
-  );
+      setShareError(shareErrorMessage(failure));
+    } finally {
+      if (requestId === requestRef.current) setLoading(false);
+    }
+  }, [task.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,26 +119,6 @@ export function TaskInviteDialog({
     () => roster.map((person) => person.actor),
     [roster],
   );
-
-  async function copyLink() {
-    let link = share?.link ?? null;
-    if (!link && !loading) {
-      const result = await loadShare(true);
-      link = result?.link ?? null;
-      if (result && !result.link) {
-        setShareError("暂时无法生成邀请链接，请稍后重试");
-      }
-    }
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopyFailed(false);
-      setMessage("已复制邀请链接");
-    } catch {
-      setCopyFailed(true);
-      setMessage("无法自动复制，请手动复制链接");
-    }
-  }
 
   async function sendInvites() {
     if (invitingRef.current || !picked.length) return;
@@ -233,16 +201,7 @@ export function TaskInviteDialog({
               width={168}
               height={168}
             />
-            <p className="invite-hint">微信扫码，转发给好友或群聊</p>
-          </div>
-        ) : share?.link ? (
-          <div className="invite-qr invite-link-only">
-            <span className="invite-link-icon" aria-hidden="true">
-              <Icon name="link" size={22} />
-            </span>
-            <p className="invite-hint">
-              小程序分享码暂不可用，可复制邀请链接发送给好友。
-            </p>
+            <p className="invite-hint">微信扫码，在手机上发送任务卡片</p>
           </div>
         ) : shareError ? (
           <div className="invite-qr invite-link-only">
@@ -259,40 +218,21 @@ export function TaskInviteDialog({
             <p className="invite-hint">当前任务暂未生成可分享的二维码。</p>
           </div>
         )}
-        <div className="invite-share-actions">
-          <button
-            type="button"
-            className="invite-copy"
-            disabled={loading || inviting}
-            onClick={() => void copyLink()}
-          >
-            <Icon name="copy" size={14} />
-            复制邀请链接
-          </button>
-          {shareError || (!loading && !share) ? (
+        {!loading && !share?.qrImage ? (
+          <div className="invite-share-actions">
             <button
               type="button"
               className="quiet btn-sm"
               disabled={loading}
-              onClick={() => void loadShare(false)}
+              onClick={() => void loadShare()}
             >
               重试
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         {shareError ? (
           <p className="form-error invite-error" role="status">
             {shareError}
-          </p>
-        ) : null}
-        {copyFailed && share?.link ? (
-          <p className="share-link-text" role="status">
-            <input
-              readOnly
-              value={share.link}
-              aria-label="邀请链接"
-              onFocus={(event) => event.currentTarget.select()}
-            />
           </p>
         ) : null}
       </section>

@@ -558,6 +558,14 @@ async function invitationForShare(db: Db, invitationId: string) {
 
 // Only explicit open-sharing actions call this. Loading the creator QR or
 // listing shareable invitations never creates an open invitation.
+async function activePrivateInvitation(db: Db, task: string, duty: Role) {
+  return (
+    await db.query<{ id: string; expires: Date }>(
+      "select id,expires from invitations where task=$1 and item is null and actor is null and duty=$2 and restricted and not revoked and expires>clock_timestamp() order by expires desc limit 1",
+      [task, duty],
+    )
+  ).rows[0];
+}
 async function resetOpenShare(db: Db, task: string, duty: Role) {
   await db.query(
     `update invitations set revoked=true,expires=least(expires,clock_timestamp())
@@ -1204,9 +1212,57 @@ export const invitations = [
       };
     },
   ),
+  post(
+    "/tasks/:task/private-share",
+    "taskPrivateShare",
+    z.strictObject({ rotate: z.boolean().default(false) }),
+    async ({ db, user, params }, b) => {
+      const task = await taskOwner(db, params.task!, user);
+      if (task.targeted) requireThat(false, 403, "FORBIDDEN", ["targeted"]);
+      requireThat(!(await taskClosed(db, task.id)), 409, "CLOSED");
+      const duty: Role = "annotator";
+      if (b.rotate)
+        await db.query(
+          "update invitations set revoked=true where task=$1 and item is null and actor is null and restricted and not revoked and expires>clock_timestamp()",
+          [task.id],
+        );
+      let invitation = b.rotate
+        ? undefined
+        : await activePrivateInvitation(db, task.id, duty);
+      if (!invitation) {
+        const [created] = await distribute(
+          db,
+          task.id,
+          user,
+          [],
+          [{ duty, restricted: true }],
+        );
+        invitation = (
+          await db.query<{ id: string; expires: Date }>(
+            "select id,expires from invitations where id=$1",
+            [created!.id],
+          )
+        ).rows[0]!;
+      }
+      return {
+        id: invitation.id,
+        task: task.id,
+        item: null,
+        actor: null,
+        role: duty,
+        restricted: true,
+        expiresAt: invitation.expires.toISOString(),
+      };
+    },
+  ),
   get("/tasks/:task/share", "readTaskShare", async ({ db, user, params }) => {
     const task = await taskOwner(db, params.task!, user);
     const active = await activeOpenInvitation(db, task.id, "annotator");
+    const privateInvitation = await activePrivateInvitation(
+      db,
+      task.id,
+      "annotator",
+    );
     const creator = (
       await db.query<{ display: string }>(
         "select display from people where id=$1",
@@ -1231,7 +1287,13 @@ export const invitations = [
       openInvitation: active
         ? { id: active.id, expiresAt: active.expires.toISOString() }
         : null,
-      shareActive: Boolean(active),
+      privateInvitation: privateInvitation
+        ? {
+            id: privateInvitation.id,
+            expiresAt: privateInvitation.expires.toISOString(),
+          }
+        : null,
+      shareActive: Boolean(active || privateInvitation),
     };
   }),
   post(

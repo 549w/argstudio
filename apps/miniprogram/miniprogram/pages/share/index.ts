@@ -1,24 +1,24 @@
 import {
-  createOpenInvitation,
+  createPrivateActivity,
+  createPrivateShare,
   readTaskShare,
   resolveShare,
-  stopTaskShare,
   type TaskShare,
 } from "../../services/api";
 import { loginWithWechat, requiresWechatLogin } from "../../services/auth";
 import { ApiError } from "../../services/client";
 import { client } from "../../services/env";
 import { clearToken } from "../../services/session";
-import { showToast, switchToTab } from "../../services/ui";
+import { switchToTab } from "../../services/ui";
 import {
   buildShareCover,
   SHARE_COVER_FALLBACK,
 } from "../../services/shareCover";
+import { preparePrivateShare } from "../../services/wechat";
 import {
   deadlineView,
   describeError,
   describeLoginError,
-  describeOpenShareError,
   formatDateTime,
   type Tone,
 } from "../../services/view";
@@ -43,6 +43,19 @@ function backOrTasks() {
   }
 }
 
+function shareFailure(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 503 || error.code === "PROVIDER_UNAVAILABLE")
+      return "微信私密卡片暂不可用，请稍后重试。";
+    if (error.code === "CLOSED")
+      return "任务已结束提交，当前不能再继续分享新的邀请。";
+    if (error.code === "FORBIDDEN") return "当前账号无权管理这个任务的分享。";
+    if (error.code === "UNAVAILABLE" || error.code === "NOT_FOUND")
+      return "这个任务已不可用或分享入口已失效。";
+  }
+  return describeError(error);
+}
+
 Page({
   data: {
     task: "",
@@ -57,16 +70,16 @@ Page({
     state: "loading" as ShareState,
     closed: false,
     targeted: false,
-    shareActive: false,
+    shareReady: false,
+    shareBusy: false,
     invitationId: "",
     invitationExpiresText: "",
-    openBusy: false,
-    stopBusy: false,
     shareError: "",
     failedTitle: "无法读取分享设置",
     errorText: "",
     canRetry: true,
   },
+  activityId: "",
   loginBusy: false,
   onLoad(query: Record<string, string | undefined>) {
     const task = typeof query.task === "string" ? query.task : "";
@@ -96,9 +109,22 @@ Page({
     if (this.data.state === "login" && !client.getToken()) return;
     if (this.data.state !== "ready" && this.data.state !== "failed")
       void this.load();
+    else if (
+      this.data.state === "ready" &&
+      this.data.shareReady &&
+      this.activityId
+    )
+      void preparePrivateShare(this.activityId).catch(() => {
+        if (this.data.state !== "ready") return;
+        this.setData({
+          shareReady: false,
+          shareError: "微信私密卡片暂不可用，请稍后重试。",
+        });
+      });
   },
   onUnload() {
     requestSeq += 1;
+    this.activityId = "";
   },
   onPullDownRefresh() {
     if (this.loginBusy) {
@@ -112,6 +138,7 @@ Page({
   applyShare(task: string, share: TaskShare) {
     const now = Date.now();
     const deadline = deadlineView(share.deadline, now, share.closed);
+    this.activityId = "";
     this.setData({
       state: "ready",
       task,
@@ -124,13 +151,10 @@ Page({
       deadlineTone: deadline.tone,
       closed: Boolean(share.closed),
       targeted: Boolean(share.targeted),
-      shareActive: Boolean(share.shareActive && share.openInvitation),
-      invitationId: share.openInvitation?.id ?? "",
-      invitationExpiresText: share.openInvitation
-        ? formatDateTime(share.openInvitation.expiresAt, now)
-        : "",
-      openBusy: false,
-      stopBusy: false,
+      shareReady: false,
+      shareBusy: !share.closed && !share.targeted,
+      invitationId: "",
+      invitationExpiresText: "",
       shareError: "",
       errorText: "",
       canRetry: true,
@@ -149,6 +173,59 @@ Page({
       this.setData({ shareCover: imageUrl });
     });
   },
+  async prepareShare(seq: number, token: string, share: TaskShare) {
+    const task = this.data.task;
+    if (!task || share.closed || share.targeted) return;
+    this.setData({ shareBusy: true, shareError: "" });
+    try {
+      let invitation = share.privateInvitation;
+      if (!invitation) {
+        const created = await createPrivateShare(client, task);
+        if (seq !== requestSeq || client.getToken() !== token) return;
+        invitation = { id: created.id, expiresAt: created.expiresAt };
+      }
+      const activity = await createPrivateActivity(client, invitation.id);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      await preparePrivateShare(activity.activityId);
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      this.activityId = activity.activityId;
+      this.setData({
+        shareBusy: false,
+        shareReady: true,
+        invitationId: invitation.id,
+        invitationExpiresText: formatDateTime(activity.expiresAt),
+        shareError: "",
+      });
+    } catch (error) {
+      if (seq !== requestSeq || client.getToken() !== token) return;
+      if (requiresWechatLogin(error)) {
+        clearToken();
+        this.setData({ state: "login", shareBusy: false, errorText: "" });
+        return;
+      }
+      const code = error instanceof ApiError ? error.code : "UNKNOWN";
+      if (
+        code === "FORBIDDEN" ||
+        code === "UNAVAILABLE" ||
+        code === "NOT_FOUND"
+      ) {
+        this.setData({
+          state: "failed",
+          shareBusy: false,
+          failedTitle:
+            code === "FORBIDDEN" ? "无法管理这个任务的分享" : "分享入口已失效",
+          errorText: shareFailure(error),
+          canRetry: false,
+        });
+        return;
+      }
+      this.setData({
+        shareBusy: false,
+        shareReady: false,
+        shareError: shareFailure(error),
+      });
+    }
+  },
   async load() {
     const initialTask = this.data.task;
     const scene = this.data.scene;
@@ -162,8 +239,8 @@ Page({
     }
     this.setData({
       state: "loading",
-      openBusy: false,
-      stopBusy: false,
+      shareReady: false,
+      shareBusy: false,
       shareError: "",
       failedTitle: "无法读取分享设置",
       errorText: "",
@@ -179,29 +256,10 @@ Page({
         resolvedTitle = resolved.title || resolvedTitle;
         this.setData({ task, taskTitle: resolvedTitle });
       }
-      let share = await readTaskShare(client, task);
-      if (!share.closed && !share.targeted && !share.openInvitation) {
-        try {
-          const invitation = await createOpenInvitation(client, task);
-          if (seq !== requestSeq || client.getToken() !== token) return;
-          share = {
-            ...share,
-            openInvitation: {
-              id: invitation.id,
-              expiresAt: invitation.expiresAt,
-            },
-            shareActive: true,
-          };
-        } catch (error) {
-          if (error instanceof ApiError && error.code === "CLOSED") {
-            share = { ...share, closed: true };
-          } else {
-            throw error;
-          }
-        }
-      }
+      const share = await readTaskShare(client, task);
       if (seq !== requestSeq || client.getToken() !== token) return;
       this.applyShare(task, share);
+      await this.prepareShare(seq, token, share);
     } catch (error) {
       if (seq !== requestSeq || client.getToken() !== token) return;
       if (requiresWechatLogin(error)) {
@@ -219,14 +277,10 @@ Page({
           : gone
             ? "分享入口已失效"
             : "无法读取分享设置",
-        errorText: forbidden
-          ? "当前账号无权管理这个任务的分享。"
-          : gone
-            ? "这个任务已不可用或分享入口已失效。"
-            : describeError(error),
+        errorText: shareFailure(error),
         canRetry: !forbidden && !gone,
-        openBusy: false,
-        stopBusy: false,
+        shareBusy: false,
+        shareReady: false,
       });
     }
   },
@@ -252,107 +306,10 @@ Page({
     }
     await this.load();
   },
-  async handleShareError(error: unknown, seq: number, token: string | null) {
-    if (seq !== requestSeq || client.getToken() !== token) return;
-    if (requiresWechatLogin(error)) {
-      clearToken();
-      this.setData({
-        state: "login",
-        openBusy: false,
-        stopBusy: false,
-        shareError: "",
-        errorText: "",
-      });
-      return;
-    }
-    if (
-      error instanceof ApiError &&
-      (error.code === "FORBIDDEN" ||
-        error.code === "UNAVAILABLE" ||
-        error.code === "NOT_FOUND")
-    ) {
-      this.setData({
-        state: "failed",
-        openBusy: false,
-        stopBusy: false,
-        failedTitle:
-          error.code === "FORBIDDEN"
-            ? "无法管理这个任务的分享"
-            : "分享入口已失效",
-        errorText:
-          error.code === "FORBIDDEN"
-            ? "当前账号无权管理这个任务的分享。"
-            : "这个任务已不可用或分享入口已失效。",
-        canRetry: false,
-      });
-      return;
-    }
-    this.setData({
-      openBusy: false,
-      stopBusy: false,
-      shareError: describeOpenShareError(error),
-    });
-  },
-  async regenerateShare() {
-    const task = this.data.task;
-    if (
-      this.data.state !== "ready" ||
-      this.data.openBusy ||
-      this.data.stopBusy ||
-      !task ||
-      this.data.closed ||
-      this.data.targeted
-    )
-      return;
-    const seq = requestSeq;
-    const token = client.getToken();
-    this.setData({ openBusy: true, shareError: "" });
-    try {
-      const invitation = await createOpenInvitation(client, task, true);
-      if (seq !== requestSeq || client.getToken() !== token) return;
-      this.setData({
-        openBusy: false,
-        shareActive: true,
-        invitationId: invitation.id,
-        invitationExpiresText: formatDateTime(invitation.expiresAt),
-        shareError: "",
-      });
-    } catch (error) {
-      await this.handleShareError(error, seq, token);
-    }
-  },
-  async stopShare() {
-    const task = this.data.task;
-    if (
-      this.data.state !== "ready" ||
-      this.data.stopBusy ||
-      this.data.openBusy ||
-      !task ||
-      !this.data.shareActive
-    )
-      return;
-    const seq = requestSeq;
-    const token = client.getToken();
-    this.setData({ stopBusy: true, shareError: "" });
-    try {
-      await stopTaskShare(client, task);
-      if (seq !== requestSeq || client.getToken() !== token) return;
-      this.setData({
-        stopBusy: false,
-        shareActive: false,
-        invitationId: "",
-        invitationExpiresText: "",
-        shareError: "",
-      });
-      showToast("已停止当前分享");
-    } catch (error) {
-      await this.handleShareError(error, seq, token);
-    }
-  },
   onShareAppMessage() {
     if (
       this.data.state !== "ready" ||
-      !this.data.shareActive ||
+      !this.data.shareReady ||
       !this.data.invitationId ||
       this.data.closed ||
       this.data.targeted
@@ -370,9 +327,6 @@ Page({
     backOrTasks();
   },
   retry() {
-    void this.load();
-  },
-  loadAgain() {
     void this.load();
   },
 });

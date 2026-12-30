@@ -9176,3 +9176,76 @@ pg(
     );
   },
 );
+
+pg(
+  "private share prepares a restricted task-wide invitation, reuses and rotates it",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const task = await call("/tasks", "teacher", {
+      title: "私密分享测试",
+      materials: [{ from: { document: sample } }],
+    });
+    await call("/tasks/" + task.id + "/private-share", "other", {}, 403);
+    const first = await call(
+      "/tasks/" + task.id + "/private-share",
+      "teacher",
+      {},
+    );
+    expect(first).toMatchObject({
+      task: task.id,
+      item: null,
+      actor: null,
+      role: "annotator",
+      restricted: true,
+    });
+    const reused = await call(
+      "/tasks/" + task.id + "/private-share",
+      "teacher",
+      {},
+    );
+    expect(reused.id).toBe(first.id);
+    const share = await call("/tasks/" + task.id + "/share", "teacher");
+    expect(share).toMatchObject({
+      shareActive: true,
+      privateInvitation: { id: first.id },
+    });
+    const rotated = await call(
+      "/tasks/" + task.id + "/private-share",
+      "teacher",
+      {
+        rotate: true,
+      },
+    );
+    expect(rotated.id).not.toBe(first.id);
+    const active = (
+      await call("/tasks/" + task.id + "/invitations", "teacher")
+    ).filter(
+      (row: {
+        restricted: boolean;
+        actor: string | null;
+        item: string | null;
+      }) => row.restricted && row.actor === null && row.item === null,
+    );
+    expect(active.map((row: { id: string }) => row.id)).toEqual([rotated.id]);
+    await call("/tasks/" + task.id + "/share/stop", "teacher", {});
+    expect(await call("/tasks/" + task.id + "/share", "teacher")).toMatchObject(
+      {
+        shareActive: false,
+        privateInvitation: null,
+      },
+    );
+    const targeted = await call("/tasks", "teacher", {
+      title: "定向私密分享",
+      teaching: { feedback: "manual", record: true },
+      targeted: true,
+      materials: [{ from: { document: sample } }],
+    });
+    await call("/tasks/" + targeted.id + "/private-share", "teacher", {}, 403);
+    await call("/tasks/" + task.id + "/schedule", "teacher", {
+      expectedEpoch: 0,
+      action: "close",
+    });
+    await call("/tasks/" + task.id + "/private-share", "teacher", {}, 409);
+  },
+);

@@ -452,6 +452,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task}/private-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["taskPrivateShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task}/share": {
         parameters: {
             query?: never;
@@ -3164,6 +3180,53 @@ export interface operations {
             };
         };
     };
+    taskPrivateShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    rotate?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        task: string;
+                        item: string | null;
+                        actor: string | null;
+                        /** @enum {string} */
+                        role: "reviewer" | "annotator";
+                        restricted: boolean;
+                        expiresAt: string;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     readTaskShare: {
         parameters: {
             query?: never;
@@ -3191,6 +3254,10 @@ export interface operations {
                         closed: boolean;
                         targeted: boolean;
                         openInvitation: {
+                            id: string;
+                            expiresAt: string;
+                        } | null;
+                        privateInvitation: {
                             id: string;
                             expiresAt: string;
                         } | null;

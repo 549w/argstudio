@@ -644,6 +644,15 @@ const responses: Record<string, unknown> = {
     restricted: bool,
     expiresAt: str,
   }),
+  taskPrivateShare: shape({
+    id: str,
+    task: str,
+    item: nullable,
+    actor: nullable,
+    role,
+    restricted: bool,
+    expiresAt: str,
+  }),
   myTasks: arr({
     type: "object",
     properties: {
@@ -719,6 +728,9 @@ const responses: Record<string, unknown> = {
     closed: bool,
     targeted: bool,
     openInvitation: {
+      anyOf: [shape({ id: str, expiresAt: str }), { type: "null" }],
+    },
+    privateInvitation: {
       anyOf: [shape({ id: str, expiresAt: str }), { type: "null" }],
     },
     shareActive: bool,

@@ -174,6 +174,19 @@ export function createOpenInvitation(
   );
 }
 
+export function createPrivateShare(
+  client: Client,
+  task: string,
+  rotate = false,
+) {
+  return callApi<ShareableInvitation>(
+    client,
+    "POST",
+    resource("/tasks", task) + "/private-share",
+    rotate ? { rotate: true } : {},
+  );
+}
+
 export function createPrivateActivity(client: Client, id: string) {
   return callApi<PrivateActivity>(
     client,

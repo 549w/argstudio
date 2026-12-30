@@ -1678,6 +1678,93 @@
         }
       }
     },
+    "/tasks/{task}/private-share": {
+      "post": {
+        "operationId": "taskPrivateShare",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rotate": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "task": {
+                      "type": "string"
+                    },
+                    "item": {
+                      "type": ["string", "null"]
+                    },
+                    "actor": {
+                      "type": ["string", "null"]
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["reviewer", "annotator"]
+                    },
+                    "restricted": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "task",
+                    "item",
+                    "actor",
+                    "role",
+                    "restricted",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/{task}/share": {
       "get": {
         "operationId": "readTaskShare",
@@ -1742,6 +1829,25 @@
                         }
                       ]
                     },
+                    "privateInvitation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "expiresAt"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "shareActive": {
                       "type": "boolean"
                     }
@@ -1756,6 +1862,7 @@
                     "closed",
                     "targeted",
                     "openInvitation",
+                    "privateInvitation",
                     "shareActive"
                   ]
                 }

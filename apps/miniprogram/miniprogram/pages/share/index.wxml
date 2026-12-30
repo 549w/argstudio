@@ -3,21 +3,16 @@
   <view class="share-head">
     <view class="t-meta share-eyebrow">分享任务</view>
     <view class="t-heading share-title">{{taskTitle || '任务分享'}}</view>
-    <view class="t-sub share-intro">
-      把任务卡片转发到微信好友或群聊；对方打开后预览任务并确认加入。扫码只打开这个分享页，不会自动加入任务。
-    </view>
   </view>
 
   <view class="loading-box" wx:if="{{state === 'loading'}}">
-    <t-loading theme="circular" size="40rpx" text="正在读取分享设置…" />
+    <t-loading theme="circular" size="40rpx" text="正在准备分享…" />
   </view>
 
   <view class="state-panel" wx:if="{{state === 'login'}}">
     <image class="state-icon" src="/assets/icons/lock.svg" />
     <view class="state-title">请先微信登录</view>
-    <view class="state-copy">
-      登录后会按当前账号权限读取任务分享设置；登录不会自动加入任务。
-    </view>
+    <view class="state-copy">登录后会按当前账号权限读取任务分享设置。</view>
     <view class="state-error" wx:if="{{errorText}}">{{errorText}}</view>
     <view class="actions">
       <t-button class="action-btn"
@@ -57,29 +52,22 @@
       <view class="card-pad">
         <view class="row-top">
           <view class="t-title grow">{{taskTitle}}</view>
-          <view class="chip {{closed || targeted || !shareActive ? 'chip-warning' : 'chip-success'}}">
-            {{closed ? '已结束' : targeted ? '仅指定成员' : shareActive ? '分享中' : '已停止'}}
+          <view class="chip {{closed || targeted || !shareReady ? 'chip-warning' : 'chip-success'}}">
+            {{closed ? '已结束' : targeted ? '仅指定成员' : shareReady ? '可分享' : '准备中'}}
           </view>
         </view>
         <view class="t-sub invite-desc">创建者 {{taskCreator}}</view>
         <view class="t-sub invite-desc">截止时间 {{deadlineText}} · {{deadlineRelative}}</view>
-        <view class="t-sub invite-desc" wx:if="{{shareActive && invitationExpiresText}}">
-          当前分享有效期至 {{invitationExpiresText}}
-        </view>
       </view>
     </view>
 
     <view class="banner banner-warn" wx:if="{{targeted}}">
       <image class="icon icon-sm" src="/assets/icons/info.svg" />
-      <view class="grow">针对性练习仅向指定成员发出邀请，不支持开放分享。</view>
+      <view class="grow">针对性练习仅向指定成员发出邀请。</view>
     </view>
     <view class="banner banner-warn" wx:if="{{closed && !targeted}}">
       <image class="icon icon-sm" src="/assets/icons/info.svg" />
-      <view class="grow">任务已结束提交，当前不能再继续分享新的邀请。</view>
-    </view>
-    <view class="banner banner-warn" wx:if="{{!closed && !targeted && !shareActive}}">
-      <image class="icon icon-sm" src="/assets/icons/info.svg" />
-      <view class="grow">当前分享已停止，之前转发出去且尚未接受的卡片已失效；已经加入的成员不受影响。</view>
+      <view class="grow">任务已结束提交，不能再继续分享新的邀请。</view>
     </view>
     <view class="banner banner-error" wx:if="{{shareError}}">
       <image class="icon icon-sm" src="/assets/icons/alert-circle.svg" />
@@ -88,38 +76,27 @@
 
     <block wx:if="{{!closed && !targeted}}">
       <button
-        wx:if="{{shareActive && invitationId}}"
+        wx:if="{{shareReady && invitationId}}"
         class="share-button"
         open-type="share"
-        disabled="{{openBusy || stopBusy}}"
+        disabled="{{shareBusy}}"
       >
         <image class="icon icon-sm" src="/assets/icons/share.svg" />
-        分享给微信好友或群聊
+        发送微信任务卡片
       </button>
-      <view class="share-hint" wx:if="{{shareActive && invitationId}}">
-        对方打开卡片并登录后，可以查看任务并主动确认是否加入。
+      <view class="share-hint" wx:if="{{shareReady && invitationId}}">
+        对方打开卡片后可预览任务并确认加入。
       </view>
-      <view class="actions">
+      <view class="actions" wx:if="{{shareError}}">
         <t-button
-          wx:if="{{shareActive && invitationId}}"
           class="action-btn"
           variant="outline"
           block="{{true}}"
-          loading="{{stopBusy}}"
-          disabled="{{openBusy || stopBusy}}"
-          bind:tap="stopShare"
+          loading="{{shareBusy}}"
+          disabled="{{shareBusy}}"
+          bind:tap="retry"
         >
-          停止当前分享
-        </t-button>
-        <t-button
-          class="action-btn"
-          variant="{{shareActive && invitationId ? 'outline' : 'primary'}}"
-          block="{{true}}"
-          loading="{{openBusy}}"
-          disabled="{{openBusy || stopBusy}}"
-          bind:tap="regenerateShare"
-        >
-          重新生成分享入口
+          重试
         </t-button>
       </view>
     </block>

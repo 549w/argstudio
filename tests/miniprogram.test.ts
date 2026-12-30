@@ -3201,12 +3201,12 @@ test("missing task links fail with an exit instead of looping on retry", async (
 
 // ---------- Share page ----------
 
-test("share page shows share settings, forwards invitation cards, stops and regenerates without joining", async ({
+test("share page prepares a private share card invitation without joining", async ({
   onTestFinished,
 }) => {
   const wx = stubWx(onTestFinished);
   const requests: string[] = [];
-  let openSeq = 0;
+  let mode: "create" | "reuse" = "create";
   usePageClient(
     onTestFinished,
     pageHandler({
@@ -3222,26 +3222,38 @@ test("share page shows share settings, forwards invitation cards, stops and rege
           closed: false,
           targeted: false,
           openInvitation: null,
-          shareActive: false,
+          privateInvitation:
+            mode === "reuse"
+              ? { id: "priv-existing", expiresAt: "2099-01-02T00:00:00Z" }
+              : null,
+          shareActive: mode === "reuse",
         });
       },
-      "POST /tasks/t9/open-invitation": (req) => {
-        const body = req.body as { rotate?: boolean } | undefined;
-        requests.push(body?.rotate ? "POST open rotate" : "POST open");
-        openSeq += 1;
+      "POST /tasks/t9/private-share": () => {
+        requests.push("POST private-share");
         return json(200, {
-          id: "open-" + openSeq,
+          id: "priv-1",
           task: "t9",
           item: null,
           actor: null,
           role: "annotator",
-          restricted: false,
+          restricted: true,
           expiresAt: "2099-01-02T00:00:00Z",
         });
       },
-      "POST /tasks/t9/share/stop": () => {
-        requests.push("POST stop");
-        return json(200, { ok: true, revoked: 1 });
+      "POST /invitations/priv-1/private-activity": () => {
+        requests.push("POST private-activity");
+        return json(200, {
+          activityId: "activity-1",
+          expiresAt: "2099-01-01T01:00:00Z",
+        });
+      },
+      "POST /invitations/priv-existing/private-activity": () => {
+        requests.push("POST reuse activity");
+        return json(200, {
+          activityId: "activity-2",
+          expiresAt: "2099-01-01T01:00:00Z",
+        });
       },
     }),
   );
@@ -3249,52 +3261,62 @@ test("share page shows share settings, forwards invitation cards, stops and rege
   const page = await getPage("share");
   await callPage(page, "onLoad", { task: "t9", title: "邀请分享练习" });
   await callPage(page, "onShow");
-  await waitUntil("分享设置加载", () => page.data.state === "ready");
+  await waitUntil(
+    "私密分享准备完成",
+    () => page.data.state === "ready" && page.data.shareReady === true,
+  );
   expect(page.data).toMatchObject({
     taskTitle: "邀请分享练习",
     taskCreator: "王老师",
     closed: false,
     targeted: false,
-    shareActive: true,
-    invitationId: "open-1",
+    shareReady: true,
+    invitationId: "priv-1",
+    shareError: "",
   });
-  expect(requests).toEqual(["GET share", "POST open"]);
+  expect(requests).toEqual([
+    "GET share",
+    "POST private-share",
+    "POST private-activity",
+  ]);
+  expect(wx.state.sharedMenuCalls.at(-1)).toMatchObject({
+    withShareTicket: true,
+    isPrivateMessage: true,
+    activityId: "activity-1",
+  });
   const card = shareFor(page, "");
   expect(card).toMatchObject({
     title: "邀请加入「邀请分享练习」",
-    path: "/pages/invitation/index?id=open-1",
+    path: "/pages/invitation/index?id=priv-1",
   });
   expect(JSON.stringify(card)).not.toContain("taskId");
   expect(wx.state.authPrivateCalls).toEqual([]);
-  await callPage(page, "stopShare");
+
+  // A previously prepared active private invitation is reused, not duplicated.
+  mode = "reuse";
+  const reused = await getPage("share");
+  await callPage(reused, "onLoad", { task: "t9" });
+  await callPage(reused, "onShow");
   await waitUntil(
-    "停止分享",
-    () => page.data.shareActive === false && page.data.stopBusy === false,
+    "复用私密分享",
+    () => reused.data.state === "ready" && reused.data.shareReady === true,
   );
-  expect(page.data.invitationId).toBe("");
-  expect(wx.toasts).toContain("已停止当前分享");
-  expect(shareFor(page, "").path).toBe("/pages/index/index");
-  await callPage(page, "regenerateShare");
-  await waitUntil(
-    "重新生成分享入口",
-    () => page.data.invitationId === "open-2" && page.data.openBusy === false,
-  );
-  expect(page.data.shareActive).toBe(true);
-  expect(shareFor(page, "").path).toBe("/pages/invitation/index?id=open-2");
-  expect(requests).toEqual([
-    "GET share",
-    "POST open",
-    "POST stop",
-    "POST open rotate",
-  ]);
+  expect(reused.data.invitationId).toBe("priv-existing");
+  expect(wx.state.sharedMenuCalls.at(-1)).toMatchObject({
+    isPrivateMessage: true,
+    activityId: "activity-2",
+  });
+  expect(
+    requests.filter((entry) => entry === "POST private-share"),
+  ).toHaveLength(1);
 });
 
-test("share page handles login, forbidden management and retryable failures", async ({
+test("share page handles login, forbidden management, provider failure and retry", async ({
   onTestFinished,
 }) => {
   const wx = stubWx(onTestFinished);
   let loginFails = true;
-  let mode: "forbidden" | "error" | "ok" | "forbidOpen" = "forbidden";
+  let mode: "forbidden" | "error" | "provider" | "ok" = "forbidden";
   usePageClient(onTestFinished, (req) => {
     const path = new URL(req.url).pathname;
     if (req.method === "POST" && path === "/sessions/wechat") {
@@ -3313,22 +3335,29 @@ test("share page handles login, forbidden management and retryable failures", as
         deadline: null,
         closed: false,
         targeted: false,
-        openInvitation: {
-          id: "open-1",
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-        shareActive: true,
+        openInvitation: null,
+        privateInvitation: null,
+        shareActive: false,
       });
     }
-    if (path === "/tasks/t9/open-invitation") {
-      if (mode === "forbidOpen") return forbidden();
+    if (path === "/tasks/t9/private-share") {
+      if (mode === "provider")
+        return json(503, { code: "PROVIDER_UNAVAILABLE" });
       return json(200, {
-        id: "open-2",
+        id: "priv-1",
         task: "t9",
         item: null,
         actor: null,
         role: "annotator",
-        restricted: false,
+        restricted: true,
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    }
+    if (path === "/invitations/priv-1/private-activity") {
+      if (mode === "provider")
+        return json(503, { code: "PROVIDER_UNAVAILABLE" });
+      return json(200, {
+        activityId: "activity-1",
         expiresAt: "2099-01-01T00:00:00Z",
       });
     }
@@ -3356,20 +3385,36 @@ test("share page handles login, forbidden management and retryable failures", as
   expect(retryPage.data.canRetry).toBe(true);
   mode = "ok";
   await callPage(retryPage, "retry");
-  await waitUntil("重试成功", () => retryPage.data.state === "ready");
-  expect(retryPage.data.shareActive).toBe(true);
-  mode = "forbidOpen";
-  await callPage(retryPage, "regenerateShare");
-  await waitUntil("重新生成无权", () => retryPage.data.state === "failed");
-  expect(retryPage.data.failedTitle).toBe("无法管理这个任务的分享");
-  await callPage(retryPage, "openTasks");
+  await waitUntil(
+    "重试成功",
+    () =>
+      retryPage.data.state === "ready" && retryPage.data.shareReady === true,
+  );
+  expect(retryPage.data.invitationId).toBe("priv-1");
+
+  // If WeChat private activity cannot be issued, the page explains the
+  // failure and never falls back to an unrestricted link.
+  mode = "provider";
+  const providerPage = await getPage("share");
+  await callPage(providerPage, "onLoad", { task: "t9" });
+  await callPage(providerPage, "onShow");
+  await waitUntil(
+    "私密分享暂不可用",
+    () =>
+      providerPage.data.state === "ready" &&
+      providerPage.data.shareReady === false &&
+      Boolean(providerPage.data.shareError),
+  );
+  expect(providerPage.data.shareError).toContain("私密卡片暂不可用");
+  expect(shareFor(providerPage, "").path).toBe("/pages/index/index");
+  await callPage(providerPage, "openTasks");
   expect(wx.switchTabs).toContain("/pages/index/index");
 });
 
-test("share page respects targeted and closed tasks and resolves scanned scenes without joining", async ({
+test("share page respects targeted and closed tasks and prepares scanned scenes without joining", async ({
   onTestFinished,
 }) => {
-  stubWx(onTestFinished);
+  const wx = stubWx(onTestFinished);
   const requests: string[] = [];
   usePageClient(onTestFinished, (req) => {
     const path = new URL(req.url).pathname;
@@ -3394,11 +3439,17 @@ test("share page respects targeted and closed tasks and resolves scanned scenes 
         deadline: "2099-01-01T00:00:00Z",
         closed: false,
         targeted: false,
-        openInvitation: {
-          id: "inv-1",
-          expiresAt: "2099-01-01T00:00:00Z",
+        openInvitation: null,
+        privateInvitation: {
+          id: "priv-scan",
+          expiresAt: "2099-01-02T00:00:00Z",
         },
         shareActive: true,
+      });
+    if (path === "/invitations/priv-scan/private-activity")
+      return json(200, {
+        activityId: "activity-scan",
+        expiresAt: "2099-01-01T01:00:00Z",
       });
     if (path === "/tasks/task-closed/share")
       return json(200, {
@@ -3409,6 +3460,7 @@ test("share page respects targeted and closed tasks and resolves scanned scenes 
         closed: true,
         targeted: false,
         openInvitation: null,
+        privateInvitation: null,
         shareActive: false,
       });
     if (path === "/tasks/task-targeted/share")
@@ -3420,6 +3472,7 @@ test("share page respects targeted and closed tasks and resolves scanned scenes 
         closed: false,
         targeted: true,
         openInvitation: null,
+        privateInvitation: null,
         shareActive: false,
       });
     return json(404, { code: "NOT_FOUND" });
@@ -3428,16 +3481,28 @@ test("share page respects targeted and closed tasks and resolves scanned scenes 
   const scanned = await getPage("share");
   await callPage(scanned, "onLoad", { scene: "scene-1" });
   await callPage(scanned, "onShow");
-  await waitUntil("扫码分享页", () => scanned.data.state === "ready");
+  await waitUntil(
+    "扫码分享页",
+    () => scanned.data.state === "ready" && scanned.data.shareReady === true,
+  );
   expect(scanned.data).toMatchObject({
     task: "task-1",
     taskTitle: "扫码分享任务",
     taskCreator: "林老师",
-    shareActive: true,
-    invitationId: "inv-1",
+    invitationId: "priv-scan",
   });
-  expect(requests).toEqual(["GET /shares/scene-1", "GET /tasks/task-1/share"]);
-  expect(shareFor(scanned, "").path).toBe("/pages/invitation/index?id=inv-1");
+  expect(wx.state.sharedMenuCalls.at(-1)).toMatchObject({
+    isPrivateMessage: true,
+    activityId: "activity-scan",
+  });
+  expect(requests).toEqual([
+    "GET /shares/scene-1",
+    "GET /tasks/task-1/share",
+    "POST /invitations/priv-scan/private-activity",
+  ]);
+  expect(shareFor(scanned, "").path).toBe(
+    "/pages/invitation/index?id=priv-scan",
+  );
 
   const closed = await getPage("share");
   await callPage(closed, "onLoad", { task: "task-closed" });
@@ -3445,7 +3510,7 @@ test("share page respects targeted and closed tasks and resolves scanned scenes 
   await waitUntil("关闭任务分享页", () => closed.data.state === "ready");
   expect(closed.data).toMatchObject({
     closed: true,
-    shareActive: false,
+    shareReady: false,
   });
   expect(shareFor(closed, "").path).toBe("/pages/index/index");
 
@@ -3455,12 +3520,17 @@ test("share page respects targeted and closed tasks and resolves scanned scenes 
   await waitUntil("针对性分享页", () => targeted.data.state === "ready");
   expect(targeted.data).toMatchObject({
     targeted: true,
-    shareActive: false,
+    shareReady: false,
   });
   expect(shareFor(targeted, "").path).toBe("/pages/index/index");
-  expect(requests.filter((entry) => entry.includes("open-invitation"))).toEqual(
-    [],
-  );
+  expect(
+    requests.filter(
+      (entry) =>
+        entry.includes("private-share") ||
+        entry.includes("open-invitation") ||
+        entry.includes("private-activity"),
+    ),
+  ).toEqual(["POST /invitations/priv-scan/private-activity"]);
 });
 
 test("share page without a task shows a dead-end-free error", async ({

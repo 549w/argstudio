@@ -1201,11 +1201,6 @@ export function createMock(
         },
       ]);
     }
-    if (route === "GET /rosters") return reply(200, []);
-    if (route === "POST /rosters") {
-      const body = (await readBody()) as Record<string, unknown> | undefined;
-      return reply(200, { id: "roster-1", ...(body ?? {}) });
-    }
     if (route === "POST /sessions/logout") {
       active = false;
       return reply(200, { ok: true });

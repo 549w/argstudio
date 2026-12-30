@@ -1009,22 +1009,34 @@ async function main() {
       bodyIncludes(cdp!, "demo-student"),
     );
     await capture("10-task-share");
-    assert.ok(await clickButton(cdp, "复制邀请链接"));
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const dialog = document.querySelector(".task-invite-dialog");
+        const label = [...(dialog?.querySelectorAll("label") ?? [])].find(
+          (item) => item.textContent.includes("demo-student"),
+        );
+        const input = label?.querySelector('input[type="checkbox"]');
+        if (!input) return false;
+        input.click();
+        return true;
+      })()`),
+      "member selection missing",
+    );
+    await waitFor("invite send ready", () =>
+      bodyIncludes(cdp!, "发送邀请（1）"),
+    );
+    assert.ok(await clickButton(cdp, "发送邀请（1）"));
     await waitFor(
-      "explicit open invitation created",
+      "targeted invitation sent",
       async () =>
         (await api(`/tasks/${createdTask.id}/invitations`, "mp-teacher"))
           .length === 1,
       8000,
     );
-    await waitFor(
-      "link action finished",
-      async () =>
-        (await bodyIncludes(cdp!, "已复制邀请链接")) ||
-        (await bodyIncludes(cdp!, "无法自动复制")),
-      8000,
+    await waitFor("invite sent message", () =>
+      bodyIncludes(cdp!, "已向 1 位成员发送邀请。"),
     );
-    await capture("10b-task-open-link");
+    await capture("10b-task-invite-sent");
     await cdp.eval(
       `document.querySelector('.task-invite-dialog button[aria-label="关闭"]')?.click()`,
     );

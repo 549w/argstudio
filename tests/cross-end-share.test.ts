@@ -84,6 +84,11 @@ function stubWechat(loginCode: () => string) {
   const storage = new Map<string, unknown>();
   const navigations: string[] = [];
   const toasts: string[] = [];
+  const sharedMenuCalls: Record<string, unknown>[] = [];
+  const entryState: {
+    entry: Record<string, unknown> | null;
+    evidence: { encryptedData: string; iv: string } | null;
+  } = { entry: null, evidence: null };
   const globals = globalThis as unknown as { wx?: unknown };
   const previous = globals.wx;
   globals.wx = {
@@ -109,18 +114,39 @@ function stubWechat(loginCode: () => string) {
     hideShareMenu: () => undefined,
     stopPullDownRefresh: () => undefined,
     setNavigationBarTitle: () => undefined,
+    getEnterOptionsSync: () => entryState.entry ?? {},
+    authPrivateMessage: (options: {
+      success: (res: {
+        valid: boolean;
+        encryptedData?: string;
+        iv?: string;
+      }) => void;
+      fail?: () => void;
+    }) => {
+      if (!entryState.evidence) {
+        options.fail?.();
+        return;
+      }
+      options.success({ valid: true, ...entryState.evidence });
+    },
+    updateShareMenu: (options: Record<string, unknown>) => {
+      sharedMenuCalls.push(options);
+      (options.success as (() => void) | undefined)?.();
+    },
   };
   return {
     storage,
     navigations,
     toasts,
+    sharedMenuCalls,
+    entryState,
     restore: () => {
       globals.wx = previous;
     },
   };
 }
 
-async function setup() {
+async function setup(sessionKey?: string) {
   const schema = "arg_share_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ options: "-c search_path=" + schema });
   if (
@@ -132,9 +158,9 @@ async function setup() {
   const app = await createApp(pool, {
     wechat: async (code: string) => {
       if (code === "teacher-code")
-        return { app: "mini", openid: "teacher-open" };
+        return { app: "mini", openid: "teacher-open", sessionKey };
       if (code === "student-code")
-        return { app: "mini", openid: "student-open" };
+        return { app: "mini", openid: "student-open", sessionKey };
       throw Object.assign(new Error("invalid code"), { code: "INVALID" });
     },
   });
@@ -176,9 +202,9 @@ async function setup() {
 pg(
   "two accounts complete invite link, share card, decline, re-invite, library, web edit, submit, feedback and targeted exercise",
   async () => {
-    const server = await setup();
-    onTestFinished(server.close);
     const platform = wechatFixture(onTestFinished);
+    const server = await setup(platform.key.toString("base64"));
+    onTestFinished(server.close);
     const wx = stubWechat(() => currentLoginCode);
     const currentLoginCode = "student-code";
     const previousBase = env.baseUrl;
@@ -292,21 +318,42 @@ pg(
       ).code,
     ).toBe("FORBIDDEN");
 
-    // The creator scans the computer QR, naturally enters the share page and
-    // the page prepares a current open WeChat share entry for forwarding.
+    // The creator scans the computer QR, enters the share page and the page
+    // prepares a restricted private-card invitation and WeChat activity.
     const code = platform.codes.at(-1)!;
     expect(code.page).toBe("pages/share/index");
     session.setToken(teacher);
     const sharePage = await getPage("share");
     await callPage(sharePage, "onLoad", { scene: code.scene });
     await callPage(sharePage, "onShow");
-    await waitUntil("share page ready", () => sharePage.data.state === "ready");
+    await waitUntil(
+      "share page ready",
+      () =>
+        sharePage.data.state === "ready" && sharePage.data.shareReady === true,
+    );
     expect(sharePage.data.taskTitle).toBe("跨端分享练习");
-    expect(sharePage.data.shareActive).toBe(true);
-    const openInvites = await activeOpenInvites();
-    expect(openInvites).toHaveLength(1);
-    const openInviteId = openInvites[0]!.id;
-    expect(sharePage.data.invitationId).toBe(openInviteId);
+    // The share page never creates an unrestricted open invitation.
+    expect(await activeOpenInvites()).toEqual([]);
+    const privateInvites = (
+      await server.pool.query(
+        `select id, restricted from invitations
+         where task=$1 and item is null and actor is null and restricted
+           and not revoked and expires>clock_timestamp()
+         order by id`,
+        [task.id],
+      )
+    ).rows as { id: string; restricted: boolean }[];
+    expect(privateInvites).toHaveLength(1);
+    expect(privateInvites[0]!.restricted).toBe(true);
+    const shareInviteId = privateInvites[0]!.id;
+    expect(sharePage.data.invitationId).toBe(shareInviteId);
+    const activityId = wx.sharedMenuCalls.at(-1)?.activityId as string;
+    expect(activityId).toBeTruthy();
+    expect(wx.sharedMenuCalls.at(-1)).toMatchObject({
+      withShareTicket: true,
+      isPrivateMessage: true,
+      activityId,
+    });
     const card = await callPage<{ path: string; title: string }>(
       sharePage,
       "onShareAppMessage",
@@ -315,89 +362,78 @@ pg(
     expect(card.title).toBe("邀请加入「跨端分享练习」");
     const cardUrl = new URL(card.path, "https://arg.local");
     expect(cardUrl.pathname).toBe("/pages/invitation/index");
-    expect(cardUrl.searchParams.get("id")).toBe(openInviteId);
+    expect(cardUrl.searchParams.get("id")).toBe(shareInviteId);
 
-    // Another task: only an explicit copy-link action creates the open
-    // invitation and returns a valid receiver link.
-    const copiedTask = await server.call("/tasks", teacher, {
-      title: "复制链接任务",
-      materials: [
-        {
-          from: { library: reference.documentId, version: reference.versionId },
-        },
-      ],
-    });
-    const creatorOnly = await server.call(
-      `/tasks/${copiedTask.id}/share-code`,
-      teacher,
-      {},
+    // A normal link cannot accept the restricted invitation without the
+    // original private card entitlement.
+    session.clearToken();
+    const blockedPage = await getPage("invitation");
+    await callPage(blockedPage, "onLoad", { id: shareInviteId });
+    await callPage(blockedPage, "onShow");
+    await waitUntil(
+      "blocked invitation login",
+      () => blockedPage.data.state === "login",
     );
-    expect(creatorOnly.invitation).toBeNull();
-    expect(creatorOnly.link).toBeNull();
-    expect(
-      (
-        await server.pool.query(
-          `select count(*)::int n from invitations
-           where task=$1 and actor is null and item is null and not revoked`,
-          [copiedTask.id],
-        )
-      ).rows[0].n,
-    ).toBe(0);
-    const openShare = await server.call(
-      `/tasks/${copiedTask.id}/share-code`,
-      teacher,
-      { open: true },
+    await callPage(blockedPage, "loginAndReload");
+    await waitUntil(
+      "blocked invitation preview",
+      () => blockedPage.data.state === "ready",
     );
-    expect(openShare.invitation).toBeTruthy();
-    expect(openShare.link).toMatch(/^https:\/\/wxaurl\.cn\//);
-    expect(
-      (
-        await server.pool.query(
-          `select count(*)::int n from invitations
-           where task=$1 and actor is null and item is null and not revoked`,
-          [copiedTask.id],
-        )
-      ).rows[0].n,
-    ).toBe(1);
+    expect((blockedPage.data.view as { restricted: boolean }).restricted).toBe(
+      true,
+    );
+    expect(blockedPage.data.restrictedBlocked).toBe(true);
+    expect(blockedPage.data.showPrimary).toBe(false);
+    await callPage(blockedPage, "accept");
+    expect(blockedPage.data.state).toBe("ready");
 
-    // Path B: a copied URL Link points at the invitation receiver page and is
-    // opened by a logged-out participant, who signs in with WeChat.
-    const copyLink = await server.call(
-      `/tasks/${task.id}/share-code`,
-      teacher,
-      { open: true },
-    );
-    expect(copyLink.invitation).toBe(openInviteId);
-    expect(await activeOpenInvites()).toHaveLength(1);
-    const linkUrl = new URL(copyLink.link as string);
-    const linkPath = linkUrl.searchParams.get("path")!;
-    const linkQuery = Object.fromEntries(
-      new URLSearchParams(linkUrl.searchParams.get("query")!),
-    );
-    expect(linkPath).toBe("pages/invitation/index");
-    expect(linkQuery.id).toBe(openInviteId);
+    // Opening the private card supplied to the recipient provides the
+    // encrypted activity proof needed to accept the invitation.
+    wx.entryState.entry = {
+      path: "pages/invitation/index",
+      query: { id: shareInviteId },
+      shareTicket: "fixture-ticket",
+    };
+    wx.entryState.evidence = platform.proof(activityId).privateMessage;
     session.clearToken();
     const invitationPage = await getPage("invitation");
-    await callPage(invitationPage, "onLoad", linkQuery);
+    await callPage(invitationPage, "onLoad", { id: shareInviteId });
     await callPage(invitationPage, "onShow");
     await waitUntil(
-      "logged-out invitation",
+      "private card invitation login",
       () => invitationPage.data.state === "login",
     );
     await callPage(invitationPage, "loginAndReload");
     await waitUntil(
-      "invitation preview",
+      "private card invitation preview",
       () => invitationPage.data.state === "ready",
     );
-    expect((invitationPage.data.view as { title: string }).title).toBe(
-      "跨端分享练习",
-    );
+    expect(
+      (invitationPage.data.view as { title: string; canAccept: boolean }).title,
+    ).toBe("跨端分享练习");
     expect((invitationPage.data.view as { canAccept: boolean }).canAccept).toBe(
       true,
     );
-    // The participant declines the invitation on the receiving page.
-    await callPage(invitationPage, "decline");
-    await waitUntil("declined", () => invitationPage.data.state === "declined");
+    expect(invitationPage.data.restrictedBlocked).toBe(false);
+    await callPage(invitationPage, "accept");
+    await waitUntil("accepted", () => invitationPage.data.state === "accepted");
+    const acceptedItem = (
+      invitationPage.data.acceptedItems as {
+        assignmentId: string;
+        versionId: string;
+        label: string;
+      }[]
+    )[0]!;
+    expect(acceptedItem.label).toContain("原始判决书");
+    await callPage(invitationPage, "putLibrary", {
+      currentTarget: { dataset: { id: acceptedItem.assignmentId } },
+    });
+    await waitUntil(
+      "library copy",
+      () =>
+        (invitationPage.data.acceptedItems as { libraryState: string }[])[0]
+          ?.libraryState === "added",
+    );
 
     // Creator sends a normal targeted invitation from the computer; its
     // selection creates only that named invitation.
@@ -411,12 +447,12 @@ pg(
       },
     );
     const targetedId = targeted[0].id as string;
-    expect(targetedId).not.toBe(openInviteId);
+    expect(targetedId).not.toBe(shareInviteId);
     expect(targeted[0]).toMatchObject({
       actor: studentLogin.id,
       restricted: false,
     });
-    expect(await activeOpenInvites()).toHaveLength(1);
+    expect(await activeOpenInvites()).toEqual([]);
     const namedCount = (
       await server.pool.query(
         `select count(*)::int n from invitations
@@ -434,8 +470,13 @@ pg(
       "share settings with targeted invite",
       () => shareManagement.data.state === "ready",
     );
-    expect(shareManagement.data.shareActive).toBe(true);
-    expect(shareManagement.data.invitationId).toBe(openInviteId);
+    await waitUntil(
+      "share management ready",
+      () =>
+        shareManagement.data.state === "ready" &&
+        shareManagement.data.shareReady === true,
+    );
+    expect(shareManagement.data.invitationId).toBe(shareInviteId);
     expect("items" in shareManagement.data).toBe(false);
     const cardManagement = await callPage<{ path: string; title: string }>(
       shareManagement,
@@ -443,41 +484,11 @@ pg(
       { target: { dataset: {} } },
     );
     const cardManagementUrl = new URL(cardManagement.path, "https://arg.local");
-    expect(cardManagementUrl.searchParams.get("id")).toBe(openInviteId);
-    // Existing group link remains usable and does not degrade into an open
-    // invitation for a task that now has named recipients.
-    expect(openInviteId).not.toBe(targetedId);
-
-    // Participant opens the named invitation card, accepts, and adds a copy.
-    session.clearToken();
-    const cardPage = await getPage("invitation");
-    await callPage(cardPage, "onLoad", { id: targetedId });
-    await callPage(cardPage, "onShow");
-    await waitUntil("card login", () => cardPage.data.state === "login");
-    await callPage(cardPage, "loginAndReload");
-    await waitUntil("card ready", () => cardPage.data.state === "ready");
-    expect((cardPage.data.view as { title: string }).title).toBe(
-      "跨端分享练习",
-    );
-    await callPage(cardPage, "accept");
-    await waitUntil("accepted", () => cardPage.data.state === "accepted");
-    const acceptedItem = (
-      cardPage.data.acceptedItems as {
-        assignmentId: string;
-        versionId: string;
-        label: string;
-      }[]
-    )[0]!;
-    expect(acceptedItem.label).toContain("原始判决书");
-    await callPage(cardPage, "putLibrary", {
-      currentTarget: { dataset: { id: acceptedItem.assignmentId } },
-    });
-    await waitUntil(
-      "library copy",
-      () =>
-        (cardPage.data.acceptedItems as { libraryState: string }[])[0]
-          ?.libraryState === "added",
-    );
+    expect(cardManagementUrl.searchParams.get("id")).toBe(shareInviteId);
+    // Named targeted invitations remain separate from the private share entry.
+    expect(shareInviteId).not.toBe(targetedId);
+    // No open invitation was created anywhere in the flow.
+    expect(await activeOpenInvites()).toEqual([]);
 
     // Web opens the personal library copy, edits it independently, then
     // completes the task copy from the workbench.
