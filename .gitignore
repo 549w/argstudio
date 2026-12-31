@@ -111,3 +111,8 @@ test-results/
 
 ARG-SDD-v0.54.docx
 ARG-Web与桌面端开发任务书.md
+
+# Deployment and maintainer-only audit settings
+site-config.json
+release-config.json
+privacy-local-rules.json

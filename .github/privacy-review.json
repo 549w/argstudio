@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "items": {
+    "b9a585f73c9c8af06e435a50dad9270331bf4e62b65acbfaec88f961d0beab7a": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有分享封面；PNG 仅含 IHDR/IDAT/IEND，无文本或 EXIF 块；画面为纯色图标与产品名，无个人信息"
+    },
+    "91851064b92e91d280a64d1b42a8b908121dd8a77601a09c774c8d69cf2778c8": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有小程序标签栏图标；PNG 无附加元数据，画面不含文字或个人信息"
+    },
+    "97c1b4faa97f9cf5574e41b97cc99e845bb714bab74dace0c0863684f2b4747a": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有小程序标签栏图标；PNG 无附加元数据，画面不含文字或个人信息"
+    },
+    "984cb290599199a318e3f28f232bc340f2e5d4e948ad4779d808b94ea4428a13": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有小程序标签栏图标；PNG 无附加元数据，画面不含文字或个人信息"
+    },
+    "7c99c37b23cb7c4a280dd9f603f7dd783bce75d5549a6b3344dbbce7aab08367": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有小程序标签栏图标；PNG 无附加元数据，画面不含文字或个人信息"
+    },
+    "db22cf29e4de032b110406936f64df25cf40a1ac8daeae7cdeb6a50e12dcacd2": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有小程序标签栏图标；PNG 无附加元数据，画面不含文字或个人信息"
+    },
+    "afe7645b0505c1f8aed325169f656b25f8f4d194745ec2954772c96ebc5eb4ef": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有小程序标签栏图标；PNG 无附加元数据，画面不含文字或个人信息"
+    },
+    "e918756d9e9a69238cb252a0da1e4006fa2119210d1e79fa4e5dd10fbbc2a379": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有 ARG 品牌图标；PNG 无附加元数据，画面仅品牌字标"
+    },
+    "b168f37d58d3e49aa8f1bb0a75896f33e0dd722d9d15ad0e9d22101157de6759": {
+      "kind": "pdf",
+      "status": "reviewed",
+      "reason": "课程阶段设计说明书；已核对元数据仅通用浏览器生成信息，正文无个人作者、本机路径或真实文书信息；公开授权另见 docs/licensing.md"
+    },
+    "01d4237e6c0f3cbe2863d4cfe78bc0ace3c733a8a154ac2a05e86993a7eb2b03": {
+      "kind": "pdf",
+      "status": "reviewed",
+      "reason": "项目自绘论证图示评审文档；已核对元数据与正文无个人作者、本机路径或真实文书信息；公开授权另见 docs/licensing.md"
+    },
+    "3736f7b2208a9212e53bb88895b0588a851d49c9fa04f059f0ca1d0cc609cc52": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "项目自有支持关系设计示意图；PNG 无附加元数据，画面仅模型符号与合成劳务案示例"
+    }
+  }
+}
