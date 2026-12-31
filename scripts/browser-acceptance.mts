@@ -209,6 +209,7 @@ async function main() {
   let online = true;
   let holdNextSave: { promise: Promise<void>; entered: () => void } | null =
     null;
+  const layoutRecords: Record<string, unknown>[] = [];
 
   try {
     await pool.query("create schema " + schema);
@@ -752,6 +753,82 @@ async function main() {
           overflow.scroll <= overflow.inner + 1,
           `${name} horizontal overflow at ${width}x${height}: ${JSON.stringify(overflow)}`,
         );
+        const layout = await cdp!.eval<Record<string, any> | null>(`(() => {
+          if (!document.querySelector(".teaching-review-workspace")) return null;
+          const box = (selector) => {
+            const el = document.querySelector(selector);
+            if (!el) return null;
+            const rect = el.getBoundingClientRect();
+            return {
+              x: Math.round(rect.x),
+              y: Math.round(rect.y),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              right: Math.round(rect.right),
+              bottom: Math.round(rect.bottom),
+            };
+          };
+          const controls = [...document.querySelectorAll(
+            ".teaching-review-head button, .teaching-review-nav button, .teaching-panel-tabs button, .teaching-panel-toggle",
+          )];
+          const main = document.querySelector(".main");
+          const source = box(".source-pane");
+          return {
+            screenshot: ${JSON.stringify(name + "-")} + ${width} + "x" + ${height},
+            viewport: { width: innerWidth, height: innerHeight },
+            horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+            outerMainScrolls:
+              main ? main.scrollHeight > main.clientHeight + 1 : false,
+            workspace: box(".teaching-review-workspace"),
+            main: box(".teaching-review-main"),
+            editor: box(".teaching-review-document .editor-grid"),
+            elementPane: box(".element-pane"),
+            sourcePane: source,
+            diagramPane: box(".diagram-pane"),
+            toolbar: box(".teaching-review-toolbar"),
+            panel: box(".teaching-review-panel"),
+            sourceReadableWidth: source ? source.width : 0,
+            hasProgressStrip: Boolean(document.querySelector(".task-progress-strip")),
+            hasNestedTaskPage: Boolean(document.querySelector(".task-page")),
+            controlsInViewport: controls.every((el) => {
+              const rect = el.getBoundingClientRect();
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                rect.left >= -1 &&
+                rect.top >= -1 &&
+                rect.right <= innerWidth + 1 &&
+                rect.bottom <= innerHeight + 1
+              );
+            }),
+          };
+        })()`);
+        if (layout) {
+          layoutRecords.push(layout);
+          assert.equal(
+            layout.hasProgressStrip,
+            false,
+            `${name} ${width}x${height}: task progress strip must not remain in workspace`,
+          );
+          assert.equal(
+            layout.hasNestedTaskPage,
+            false,
+            `${name} ${width}x${height}: workspace must be a standalone route`,
+          );
+          assert.ok(
+            layout.sourceReadableWidth >= 240,
+            `${name} ${width}x${height}: source pane too narrow: ${JSON.stringify(layout.sourcePane)}`,
+          );
+          assert.ok(
+            layout.workspace && layout.workspace.height >= 420,
+            `${name} ${width}x${height}: workspace too short: ${JSON.stringify(layout.workspace)}`,
+          );
+          assert.equal(
+            layout.controlsInViewport,
+            true,
+            `${name} ${width}x${height}: key controls outside viewport`,
+          );
+        }
         await capture(`${name}-${width}x${height}`);
       }
       await cdp!.send("Emulation.clearDeviceMetricsOverride");
@@ -801,6 +878,104 @@ async function main() {
           await pool.query<{ id: string }>("select id from device_logins")
         ).rows.map((row) => row.id),
       );
+
+    const authorizeMcpToken = async (
+      phoneToken: string,
+      clientId: string,
+      state: string,
+    ) => {
+      const verifier = "browser-verifier-" + "b".repeat(43);
+      const challenge = createHash("sha256")
+        .update(verifier)
+        .digest("base64url");
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: appUrl + "/callback",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        scope: "arg:read arg:write",
+        resource: nestUrl + "/mcp",
+        state,
+      });
+      const described = await originalFetch(
+        nestUrl + "/oauth/authorize?" + params.toString(),
+        { headers: { Accept: "application/json" } },
+      );
+      assert.equal(described.status, 200);
+      const startRes = await originalFetch(nestUrl + "/oauth/device/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(startRes.status, 200);
+      const start = (await startRes.json()) as {
+        requestId: string;
+        pollToken: string;
+      };
+      const approved = await originalFetch(
+        `${nestUrl}/sessions/device/${start.requestId}/decision`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + phoneToken,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ decision: "approve" }),
+        },
+      );
+      assert.equal(approved.status, 200);
+      const pollRes = await originalFetch(nestUrl + "/oauth/device/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestId: start.requestId,
+          pollToken: start.pollToken,
+        }),
+      });
+      assert.equal(pollRes.status, 200);
+      const sessionToken = (
+        (await pollRes.json()) as {
+          session: { token: string };
+        }
+      ).session.token;
+      const consentRes = await originalFetch(nestUrl + "/oauth/consent", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + sessionToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          response_type: "code",
+          client_id: clientId,
+          redirect_uri: appUrl + "/callback",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          scope: "arg:read arg:write",
+          resource: nestUrl + "/mcp",
+          state,
+          decision: "approve",
+        }),
+      });
+      assert.equal(consentRes.status, 200);
+      const consent = (await consentRes.json()) as { redirectUrl: string };
+      const code = new URL(consent.redirectUrl).searchParams.get("code")!;
+      assert.ok(code);
+      const tokenRes = await originalFetch(nestUrl + "/oauth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          client_id: clientId,
+          redirect_uri: appUrl + "/callback",
+          code_verifier: verifier,
+          resource: nestUrl + "/mcp",
+        }),
+      });
+      assert.equal(tokenRes.status, 200);
+      return ((await tokenRes.json()) as { access_token: string }).access_token;
+    };
 
     console.log("1. 未登录首页与内置体验");
     await navigate(appUrl + "/");
@@ -894,6 +1069,13 @@ async function main() {
         resource: nestUrl + "/mcp",
       }),
     });
+    if (tokenRes.status !== 200)
+      console.error(
+        "DEBUG token exchange failed",
+        tokenRes.status,
+        await tokenRes.clone().text(),
+        { callbackUrl: callbackUrl.toString(), state },
+      );
     assert.equal(tokenRes.status, 200);
     const mcpTokens = (await tokenRes.json()) as { access_token: string };
     const preview = await mcpTool(
@@ -1495,10 +1677,40 @@ async function main() {
       await api(`/tasks/${createdTask.id}/invitations`, "mp-teacher"),
       [],
     );
+    await waitFor(
+      "manager share link ready",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+        const dialog = document.querySelector(".task-invite-dialog");
+        if (!dialog) return false;
+        const copy = [...dialog.querySelectorAll("button")].find(
+          (button) => button.textContent.trim() === "复制分享入口链接",
+        );
+        const anchor = dialog.querySelector("a.invite-copy");
+        return (
+          Boolean(copy) &&
+          Boolean(anchor) &&
+          (anchor.getAttribute("href") ?? "").includes("wxaurl.cn")
+        );
+      })()`),
+      8000,
+    );
+    const shareDialogText = await cdp.eval<string>(
+      `document.querySelector(".task-invite-dialog")?.innerText ?? ""`,
+    );
+    assert.ok(
+      shareDialogText.includes("管理者本人"),
+      "share link semantics missing",
+    );
+    assert.ok(
+      !shareDialogText.includes("复制邀请链接"),
+      "share link must not be mislabeled as invite link",
+    );
     await waitFor("history member picker", () =>
       bodyIncludes(cdp!, "demo-student"),
     );
     await capture("10-task-share");
+    await captureSizes("10-task-share");
     assert.ok(
       await cdp.eval<boolean>(`(() => {
         const dialog = document.querySelector(".task-invite-dialog");
@@ -1679,6 +1891,8 @@ async function main() {
       "manage teaching task",
     );
     await waitFor("task detail teaching", () => bodyIncludes(cdp!, "练习反馈"));
+    await capture("11a-teaching-task");
+    await captureSizes("11a-teaching-task");
     assert.ok(await clickButton(cdp, "练习反馈"));
     await waitFor("learning table", () =>
       cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
@@ -1706,6 +1920,7 @@ async function main() {
       30000,
     );
     await capture("11i-teaching-learning-all");
+    await captureSizes("11i-teaching-learning-all");
     assert.ok(
       await cdp!.eval<boolean>(`(() => {
         const trigger = document.querySelector(
@@ -1752,6 +1967,7 @@ async function main() {
       })()`),
     );
     await capture("11-teaching-learning");
+    await captureSizes("11-teaching-learning");
     await cdp.eval(`(() => {
       const table = document.querySelector(".learning-table");
       const row = [...(table?.querySelectorAll("tbody tr") ?? [])].find(
@@ -1764,23 +1980,167 @@ async function main() {
         `Boolean(document.querySelector(".teaching-review-workspace"))`,
       ),
     );
+    const reviewRoute = await cdp.eval<string>(`location.hash`);
+    assert.match(
+      reviewRoute,
+      /^#\/tasks\/created\/[^/]+\/review\/[^/]+\/[^/]+$/,
+      "teacher review must use its own route",
+    );
+    assert.equal(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector(".task-page")) || Boolean(document.querySelector(".task-progress-strip"))`,
+      ),
+      false,
+      "teacher review must not stay nested inside task management",
+    );
     await waitFor(
       "review tabs",
       () =>
         cdp!.eval<boolean>(
-          `["批阅","差异","回放","历史"].every((name) => [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].some((button) => button.textContent.includes(name)))`,
+          `["批阅","差异","回放","历史"].every((name) => [...document.querySelectorAll(".teaching-panel-tabs button")].some((button) => button.textContent.includes(name)))`,
         ),
       8000,
     );
-    await waitFor("teacher review and readonly hint", () =>
-      bodyIncludes(cdp!, "当前评语：二次批阅"),
+    await waitFor(
+      "review document loaded",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".teaching-review-document .editor-grid")) && (document.querySelector(".teaching-review-title")?.textContent ?? "").includes("李同学")`,
+        ),
+      30000,
     );
     assert.ok(
       await bodyIncludes(cdp!, "学生提交版本只读"),
       "readonly student work hint missing",
     );
+    assert.ok(await bodyIncludes(cdp!, "返回学情"));
+    assert.ok(await bodyIncludes(cdp!, "浏览器教学任务"));
+    // Default at 1440px: all three panes are visible and the review panel is
+    // collapsed; the review tools stay one click away in the toolbar.
+    assert.equal(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector(".teaching-review-panel"))`,
+      ),
+      false,
+      "teacher panel should start collapsed below 1500px",
+    );
     await capture("11b-teaching-review");
     await captureSizes("11b-teaching-review");
+    // Open the review panel via the always-visible tab strip.
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll(".teaching-panel-tabs button")].find(
+          (button) => button.textContent.includes("批阅"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("side panel opened", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".teaching-review-panel"))`,
+      ),
+    );
+    await waitFor("teacher review and readonly hint", () =>
+      bodyIncludes(cdp!, "当前评语：二次批阅"),
+    );
+    await capture("11b-teaching-review-panel");
+    await captureSizes("11b-teaching-review-panel");
+    // Collapsing the side panel restores the full three-pane reading workspace.
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const button = document.querySelector(".teaching-panel-toggle");
+        if (!button || !button.textContent.includes("收起面板")) return false;
+        button.click();
+        return true;
+      })()`),
+      "collapse panel button missing",
+    );
+    await waitFor("side panel collapsed", () =>
+      cdp!.eval<boolean>(`!document.querySelector(".teaching-review-panel")`),
+    );
+    // Reopen the panel again for the remaining review checks.
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll(".teaching-panel-tabs button")].find(
+          (button) => button.textContent.includes("批阅"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("side panel reopened", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".teaching-review-panel"))`,
+      ),
+    );
+    // Refresh keeps the current student and workspace context.
+    const reloadRoute = await cdp.eval<string>(`location.hash`);
+    await cdp.send("Page.reload", { ignoreCache: true });
+    await waitFor(
+      "review workspace after reload",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".teaching-review-workspace")) && location.hash === ${JSON.stringify(reloadRoute)} && (document.querySelector(".teaching-review-title")?.textContent ?? "").includes("李同学")`,
+        ),
+      30000,
+    );
+    await waitFor("review state after reload", () =>
+      bodyIncludes(cdp!, "当前评语：二次批阅"),
+    );
+    // Back returns to the teaching learning table with the saved scope.
+    await cdp.eval(`history.back()`);
+    await waitFor(
+      "learning table after history back",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".learning-table")) && Boolean(document.querySelector(".page-content"))`,
+        ),
+      30000,
+    );
+    assert.ok(!(await cdp.eval<string>(`location.hash`)).includes("/review/"));
+    await cdp.eval(`history.forward()`);
+    await waitFor(
+      "review workspace after history forward",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".teaching-review-workspace")) && (document.querySelector(".teaching-review-title")?.textContent ?? "").includes("李同学")`,
+        ),
+      30000,
+    );
+    await waitFor("review state after history forward", () =>
+      bodyIncludes(cdp!, "当前评语：二次批阅"),
+    );
+    // Teacher comment input state (draft only, never saved).
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const textarea = document.querySelector(".teaching-review-panel textarea");
+        if (!textarea) return false;
+        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+        set.call(textarea, "批阅草稿：请核对支持关系方向。");
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`),
+    );
+    await waitFor("teacher comment draft", () =>
+      cdp!.eval<boolean>(
+        `(document.querySelector(".teaching-review-panel textarea")?.value ?? "").includes("批阅草稿：请核对支持关系方向。")`,
+      ),
+    );
+    await capture("11j-teaching-comment");
+    await captureSizes("11j-teaching-comment");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const textarea = document.querySelector(".teaching-review-panel textarea");
+        if (!textarea) return false;
+        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+        set.call(textarea, "");
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`),
+    );
 
     // Switch to another submitted student and back; replay/review state must
     // not leak across students.
@@ -1810,6 +2170,7 @@ async function main() {
       "previous student review leaked after switch",
     );
     await capture("11f-teaching-student-switch");
+    await captureSizes("11f-teaching-student-switch");
     assert.ok(
       await cdp.eval<boolean>(`(() => {
         const button = [...document.querySelectorAll(".teaching-review-nav button")].find(
@@ -1833,7 +2194,7 @@ async function main() {
     );
 
     await cdp.eval(`(() => {
-      const tab = [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].find(
+      const tab = [...document.querySelectorAll(".teaching-panel-tabs button")].find(
         (button) => button.textContent.includes("回放"),
       );
       tab?.click();
@@ -1892,12 +2253,12 @@ async function main() {
       })()`),
     );
     await waitFor("reference view", () =>
-      cdp!.eval<boolean>(`(() => {
-        const main = document.querySelector(".teaching-review-main");
-        return Boolean(main) && main.textContent.includes("参考答案");
-      })()`),
+      cdp!.eval<boolean>(
+        `(document.querySelector(".source-pane h3")?.textContent ?? "").includes("参考答案")`,
+      ),
     );
     await capture("11g-teaching-reference");
+    await captureSizes("11g-teaching-reference");
     assert.ok(
       await cdp!.eval<boolean>(`(() => {
         const tab = [...document.querySelectorAll('[aria-label="批阅文档切换"] button')].find(
@@ -1910,8 +2271,8 @@ async function main() {
     );
     await waitFor("work view restored", () =>
       cdp!.eval<boolean>(`(() => {
-        const main = document.querySelector(".teaching-review-main");
-        return Boolean(main) && main.textContent.includes("学生作答");
+        const title = document.querySelector(".source-pane h3")?.textContent ?? "";
+        return title.includes("李同学") && !title.includes("参考答案");
       })()`),
     );
     assert.ok(await clickButton(cdp, "发布本练习反馈"));
@@ -1919,7 +2280,7 @@ async function main() {
       bodyIncludes(cdp!, "已发布本练习反馈"),
     );
     await cdp.eval(`(() => {
-      const tab = [...document.querySelectorAll(".teaching-review-panel .editor-tabs button")].find(
+      const tab = [...document.querySelectorAll(".teaching-panel-tabs button")].find(
         (button) => button.textContent.includes("差异"),
       );
       tab?.click();
@@ -1928,6 +2289,7 @@ async function main() {
       cdp!.eval<boolean>(`Boolean(document.querySelector(".diff-summary"))`),
     );
     await capture("11c-teaching-diff");
+    await captureSizes("11c-teaching-diff");
     assert.ok(
       await cdp!.eval<boolean>(`(() => {
         const item = document.querySelector(".diff-item");
@@ -1941,6 +2303,13 @@ async function main() {
     assert.ok(await clickButton(cdp, "返回学情"));
     await waitFor("back to learning", () =>
       cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
+    );
+    assert.ok(
+      (await cdp.eval<string>(`location.hash`)).startsWith("#/tasks/created/"),
+      "closing review should return to the task learning page",
+    );
+    await waitFor("restored scope after review", () =>
+      bodyIncludes(cdp!, "统计范围：浏览器验收文书"),
     );
     const exerciseEntry = await cdp.eval<boolean>(`(() => {
       const table = document.querySelector(".learning-table");
@@ -2151,35 +2520,241 @@ async function main() {
       30000,
     );
     assert.ok(await clickButton(cdp, "查看反馈"));
-    await waitFor("student feedback page", () =>
-      bodyIncludes(cdp!, "教学反馈"),
-    );
-    await waitFor("student feedback submission ready", () =>
-      bodyIncludes(cdp!, "查看该次提交的评价"),
-    );
-    assert.ok(await clickButton(cdp, "查看该次提交的评价"));
     await waitFor(
       "student feedback workspace",
       () =>
         cdp!.eval<boolean>(
-          `Boolean(document.querySelector(".student-feedback-workspace"))`,
+          `Boolean(document.querySelector(".student-feedback-workspace")) && location.hash.startsWith("#/feedback/")`,
         ),
       30000,
     );
-    await waitFor("student feedback teacher review", () =>
-      bodyIncludes(cdp!, "批阅："),
-    );
-    await waitFor("student feedback reference snapshot", () =>
-      bodyIncludes(cdp!, "当次参考答案"),
-    );
-    assert.ok(
-      await cdp!.eval<boolean>(
-        `Boolean(document.querySelector(".student-feedback-editor")) && Boolean(document.querySelector(".student-feedback-report"))`,
+    assert.equal(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector(".task-page")) || Boolean(document.querySelector(".student-steps")) || Boolean(document.querySelector(".page-content"))`,
       ),
-      "student feedback did not render workspace editor and report",
+      false,
+      "student feedback must be a standalone full-size workspace",
     );
+    await waitFor(
+      "student feedback teacher review",
+      () => bodyIncludes(cdp!, "教师评语"),
+      30000,
+    );
+    await waitFor(
+      "student feedback comment",
+      async () =>
+        (await bodyIncludes(cdp!, "二次批阅")) ||
+        (await bodyIncludes(cdp!, "练习二批阅")),
+      30000,
+    );
+    await waitFor(
+      "student feedback reference tab",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean([...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes("参考答案")))`,
+        ),
+      30000,
+    );
+    const studentFeedbackText = await cdp.eval<string>(
+      `document.body.innerText`,
+    );
+    assert.ok(studentFeedbackText.includes("适用于本次提交整体"));
+    assert.ok(!studentFeedbackText.includes("已开启过程记录"));
+    assert.ok(!studentFeedbackText.includes("查看该次提交的评价"));
+    assert.ok(await bodyIncludes(cdp!, "分项匹配率"));
+    assert.ok(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector(".teaching-review-document .editor-grid"))`,
+      ),
+    );
+    const studentFeedbackRoute = await cdp.eval<string>(`location.hash`);
     await capture("15-student-feedback");
     await captureSizes("15-student-feedback");
+    // Differences locate their objects; reference opens on demand.
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll(".teaching-panel-tabs button")].find(
+          (button) => button.textContent.includes("差异"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("student diff items", () =>
+      cdp!.eval<boolean>(`document.querySelectorAll(".diff-item").length >= 1`),
+    );
+    await capture("15b-student-diff");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const item = document.querySelector(".diff-item");
+        if (!item) return false;
+        item.click();
+        return true;
+      })()`),
+    );
+    await waitFor("student diff located", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".teaching-review-main .editor-grid"))`,
+      ),
+    );
+    await capture("15c-student-diff-located");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('[aria-label="反馈文档切换"] button')].find(
+          (button) => button.textContent.includes("参考答案"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("student reference view", () =>
+      cdp!.eval<boolean>(
+        `(document.querySelector(".source-pane h3")?.textContent ?? "").includes("参考答案")`,
+      ),
+    );
+    await capture("15d-student-reference");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('[aria-label="反馈文档切换"] button')].find(
+          (button) => button.textContent.includes("我的作答"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+    );
+    await waitFor("student work view restored", () =>
+      cdp!.eval<boolean>(
+        `(document.querySelector(".source-pane h3")?.textContent ?? "").includes("我的作答")`,
+      ),
+    );
+    // Refresh keeps the feedback workspace; closing returns to their work.
+    await cdp.send("Page.reload", { ignoreCache: true });
+    await waitFor(
+      "student feedback after reload",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".student-feedback-workspace")) && location.hash === ${JSON.stringify(studentFeedbackRoute)}`,
+        ),
+      30000,
+    );
+    await waitFor(
+      "student feedback reloaded",
+      () => bodyIncludes(cdp!, "教师评语"),
+      30000,
+    );
+    assert.ok(await bodyIncludes(cdp!, "继续作答"));
+    assert.ok(await clickButton(cdp, "返回我的作答"));
+    await waitFor(
+      "back to student assignment document",
+      () =>
+        cdp!.eval<boolean>(
+          `location.hash.startsWith("#/documents/") && Boolean(document.querySelector(".editor-grid")) && !document.querySelector(".student-feedback-workspace")`,
+        ),
+      30000,
+    );
+
+    // Prepare a real MCP decide_case confirmation for the reviewer account so
+    // the human confirmation inbox is visually verified with a decision preview.
+    const reviewConfirmDoc = await api("/documents", "mp-teacher", {
+      document: {
+        ...labor,
+        metadata: { ...labor.metadata, title: "浏览器裁定确认文书" },
+      },
+    });
+    const reviewConfirmTask = await api("/tasks", "mp-teacher", {
+      title: "浏览器裁定确认任务",
+      materials: [
+        {
+          from: {
+            library: reviewConfirmDoc.documentId,
+            version: reviewConfirmDoc.versionId,
+          },
+        },
+      ],
+      targets: [
+        { actor: "other", duty: "annotator" },
+        { actor: "reviewer", duty: "reviewer" },
+      ],
+    });
+    const reviewConfirmAssignments: Record<string, string> = {};
+    for (const invitation of reviewConfirmTask.invitations as Array<{
+      id: string;
+      actor: string;
+    }>) {
+      const accepted = await api(
+        `/invitations/${invitation.id}/accept`,
+        invitation.actor === "other" ? "mp-other" : "mp-reviewer",
+        {},
+      );
+      reviewConfirmAssignments[invitation.actor] = accepted.assignments[0].id;
+    }
+    const reviewConfirmOtherWorkspace = await api(
+      `/assignments/${reviewConfirmAssignments.other}`,
+      "mp-other",
+    );
+    const reviewConfirmOtherSaved = await api(
+      `/assignments/${reviewConfirmAssignments.other}/versions`,
+      "mp-other",
+      {
+        operationId: "seed-confirm-edit",
+        document: {
+          ...reviewConfirmOtherWorkspace.document,
+          annotations: [{ id: "confirm-a1", span: [704, 719], label: "GM-L" }],
+          relations: [],
+          layout: {},
+        },
+      },
+    );
+    await api(
+      `/assignments/${reviewConfirmAssignments.other}/submissions`,
+      "mp-other",
+      {
+        operationId: "seed-confirm-submit",
+        versionId: reviewConfirmOtherSaved.document.versionId,
+      },
+    );
+    const reviewConfirmComparison = await api(
+      `/assignments/${reviewConfirmAssignments.reviewer}/comparison`,
+      "mp-reviewer",
+    );
+    const reviewConfirmReviewerWorkspace = await api(
+      `/assignments/${reviewConfirmAssignments.reviewer}`,
+      "mp-reviewer",
+    );
+    const reviewerMcpToken = await authorizeMcpToken(
+      "mp-reviewer",
+      client.client_id,
+      "browser-reviewer-mcp",
+    );
+    const reviewConfirmDecision = await mcpTool(
+      reviewerMcpToken,
+      "decide_case",
+      {
+        operationId: "browser-mcp-decision-preview",
+        assignment: reviewConfirmAssignments.reviewer,
+        epoch: reviewConfirmComparison.epoch,
+        targets: (reviewConfirmComparison.rows as Array<{ id: string }>).map(
+          (row) => row.id,
+        ),
+        expectedFinal: reviewConfirmComparison.current,
+        version: reviewConfirmReviewerWorkspace.document.versionId,
+        reason: "MCP 评审确认：核对提交与文书后正式定稿",
+      },
+    );
+    assert.equal(reviewConfirmDecision.status, "confirmation_required");
+    assert.ok(
+      String(
+        (reviewConfirmDecision.summary as { heading?: string })?.heading ?? "",
+      ).includes("正式定稿"),
+    );
+    const confirmSummary = (
+      (reviewConfirmDecision.summary as { lines?: string[] })?.lines ?? []
+    ).join("\n");
+    assert.ok(confirmSummary.includes("浏览器裁定确认任务"));
+    assert.ok(confirmSummary.includes("MCP 评审确认"));
 
     console.log("10. 科研切割比对与裁定视觉验收");
     await cdp.eval(`document.querySelector(".side-profile").click()`);
@@ -2203,6 +2778,20 @@ async function main() {
         (await bodyIncludes(cdp!, "我的任务")),
       30000,
     );
+    await cdp.eval(
+      `document.querySelector('button[aria-label="通知"]').click()`,
+    );
+    await waitFor(
+      "reviewer decision confirmation inbox",
+      async () =>
+        (await bodyIncludes(cdp!, "待确认的操作")) &&
+        (await bodyIncludes(cdp!, "正式定稿")) &&
+        (await bodyIncludes(cdp!, "浏览器裁定确认任务")) &&
+        (await bodyIncludes(cdp!, "MCP 评审确认")),
+      15000,
+    );
+    await capture("16d-mcp-decision-confirm");
+    await captureSizes("16d-mcp-decision-confirm");
     await cdp.eval(
       `document.querySelector('button[aria-label="我的任务"]').click()`,
     );
@@ -2272,7 +2861,17 @@ async function main() {
     );
     assert.ok(research, "research task missing after unified cut");
     await capture("16c-research-decided");
-    console.log("全部通过：真实浏览器验收");
+    assert.ok(
+      layoutRecords.length >= 12,
+      `workspace layout measurements missing: ${layoutRecords.length}`,
+    );
+    await writeFile(
+      resolve(screenshots, "layout-measurements.json"),
+      JSON.stringify(layoutRecords, null, 2),
+    );
+    console.log("全部通过：真实浏览器验收", {
+      layoutRecords: layoutRecords.length,
+    });
   } finally {
     cdp?.close();
     if (chrome && chrome.exitCode === null) {
