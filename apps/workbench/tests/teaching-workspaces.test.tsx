@@ -19,6 +19,7 @@ vi.mock("../src/features/documents/DocumentEditor", () => ({
     focusTarget?: { id: string; token: number } | null;
     readonly?: boolean;
     locked?: boolean;
+    disableExport?: boolean;
   }) => (
     <div
       className="editor-stub"
@@ -26,6 +27,7 @@ vi.mock("../src/features/documents/DocumentEditor", () => ({
       data-doc={props.doc.source.text}
       data-readonly={String(props.readonly ?? false)}
       data-locked={String(props.locked ?? false)}
+      data-export-disabled={String(props.disableExport ?? false)}
     >
       <span className="stub-title">{props.title}</span>
       <span className="stub-text">{props.doc.source.text}</span>
@@ -190,6 +192,7 @@ function learningRows() {
 
 type TeacherServerConfig = {
   rows?: ReturnType<typeof learningRows>;
+  people?: { actor: string; display: string }[];
   submissions?: Record<string, unknown>;
   grades?: Record<string, unknown[]>;
   policies?: Record<string, unknown>;
@@ -248,7 +251,8 @@ function teacherServer(config: TeacherServerConfig = {}) {
     if (delay) await delay;
     if (url === "/api/tasks/t1/learning/query")
       return response(config.rows ?? learningRows());
-    if (url === "/api/tasks/t1/participants") return response(people);
+    if (url === "/api/tasks/t1/participants")
+      return response(config.people ?? people);
     const submissionMatch = url.match(
       /^\/api\/items\/([^/]+)\/submissions\/([^/]+)$/,
     );
@@ -425,6 +429,12 @@ describe("teacher review workspace races", () => {
     expect(
       (container.querySelector(".editor-stub") as HTMLElement).dataset.doc,
     ).toBe("戊己庚辛");
+    const readOnlyEditor = container.querySelector(
+      ".editor-stub",
+    ) as HTMLElement;
+    expect(readOnlyEditor.dataset.readonly).toBe("true");
+    expect(readOnlyEditor.dataset.locked).toBe("true");
+    expect(readOnlyEditor.dataset.exportDisabled).toBe("true");
     slowLoadA.resolve();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(container.querySelector(".stub-title")?.textContent).toContain(
@@ -702,5 +712,135 @@ describe("teaching diff descriptions", () => {
     expect(teachingElementText(work, "r1")).toContain("S(P1");
     expect(items.some((item) => item.side === "reference")).toBe(true);
     expect(items.some((item) => item.side === "work")).toBe(true);
+  });
+});
+describe("teacher continuous review for a large class", () => {
+  it("walks a 30-student class with previous and next from the first to the last student", async () => {
+    const pad = (index: number) => String(index).padStart(2, "0");
+    const students = Array.from({ length: 30 }, (_, index) => {
+      const id = pad(index + 1);
+      return {
+        actor: "u" + id,
+        copy: "copy-" + id,
+        submission: "sub-" + id,
+        version: "work-" + id,
+        report: null,
+      };
+    });
+    const submissions: Record<string, unknown> = {};
+    const grades: Record<string, unknown[]> = {};
+    for (let index = 1; index <= 30; index += 1) {
+      const id = pad(index);
+      submissions[`item-1:sub-${id}`] = {
+        id: `sub-${id}`,
+        stage: "annotation",
+        version: `work-${id}`,
+        actor: `u${id}`,
+        copy: `copy-${id}`,
+        body: workDocA,
+        created: "2026-01-01T10:00:00Z",
+      };
+      grades[`item-1:sub-${id}`] = [];
+    }
+    const { fetchMock } = teacherServer({
+      rows: [
+        {
+          item: "item-1",
+          stage: "annotation",
+          metadata: { title: "大班练习" },
+          students,
+        },
+      ] as never,
+      people: Array.from({ length: 30 }, (_, index) => ({
+        actor: "u" + pad(index + 1),
+        display: "学生" + pad(index + 1),
+      })),
+      submissions,
+      grades,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = render(
+      <TeacherHarness initial={{ itemId: "item-1", submission: "sub-01" }} />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector(".stub-title")?.textContent).toContain(
+        "学生01",
+      ),
+    );
+    expect(screen.getByRole("button", { name: /上一位/ })).toBeDisabled();
+    for (let index = 2; index <= 30; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: /下一位/ }));
+      const name = "学生" + pad(index);
+      await waitFor(() =>
+        expect(container.querySelector(".stub-title")?.textContent).toContain(
+          name,
+        ),
+      );
+    }
+    expect(screen.getByRole("button", { name: /下一位/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /上一位/ })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /上一位/ }));
+    await waitFor(() =>
+      expect(container.querySelector(".stub-title")?.textContent).toContain(
+        "学生29",
+      ),
+    );
+    expect(container.querySelector(".stub-title")?.textContent).toContain(
+      "大班练习",
+    );
+  });
+});
+describe("teacher replay stays read-only", () => {
+  it("drives historical documents without issuing any write requests", async () => {
+    const { state, fetchMock } = teacherServer({
+      replays: {
+        "item-1:copy-1": {
+          events: [
+            {
+              seq: 1,
+              atMs: 1767225600000,
+              action: { kind: "checkpoint", version: "work-1", changes: {} },
+            },
+          ],
+          gaps: [],
+          paused: [],
+          versions: [workDocA],
+        },
+      },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = render(<TeacherHarness />);
+    await waitFor(() =>
+      expect(container.querySelector(".stub-title")?.textContent).toContain(
+        "小陈",
+      ),
+    );
+    fireEvent.click(
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "回放",
+      )!,
+    );
+    await waitFor(() =>
+      expect(container.querySelector(".replay-badge")).not.toBeNull(),
+    );
+    const replayEditor = container.querySelector(".editor-stub") as HTMLElement;
+    expect(replayEditor.dataset.readonly).toBe("true");
+    expect(replayEditor.dataset.locked).toBe("true");
+    expect(replayEditor.dataset.exportDisabled).toBe("true");
+    expect(replayEditor.dataset.doc).toBe("甲乙丙丁");
+    expect(container.querySelector(".stub-title")?.textContent).toContain(
+      "版本回放",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    await waitFor(() =>
+      expect(container.querySelector(".stub-title")?.textContent).toContain(
+        "版本回放",
+      ),
+    );
+    const writes = state.requests.filter(
+      (request) =>
+        request.method !== "GET" && !request.url.endsWith("/learning/query"),
+    );
+    expect(writes).toEqual([]);
   });
 });
