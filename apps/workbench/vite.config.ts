@@ -4,12 +4,26 @@ import standaloneCode from "ajv/dist/standalone";
 import { resolve } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import schema from "../../packages/contracts/document.schema.json";
+import { normalizeSiteFiling } from "./src/siteConfig";
 
 const validatorModule = "virtual:arg-document-validator";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
+  let siteFiling = "";
+  if (process.env.ARG_RELEASE === "1") {
+    const validated = normalizeSiteFiling(process.env.VITE_ARG_SITE_ICP);
+    if (!validated) {
+      throw new Error(
+        "ARG_RELEASE=1 requires a valid VITE_ARG_SITE_ICP injected from external site configuration",
+      );
+    }
+    siteFiling = validated;
+  }
   return {
+    define: {
+      __ARG_SITE_FILING__: JSON.stringify(siteFiling),
+    },
     plugins: [
       react(),
       {

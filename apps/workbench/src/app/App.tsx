@@ -12,7 +12,7 @@ import {
   type NewActionKey,
   type SidebarPage,
 } from "@arg/workbench-ui";
-import { ApiError, workbenchApi, type ApiResult } from "../api";
+import { ApiError, workbenchApi, type ApiResult, demoEnabled } from "../api";
 import { cloneDocument, originSummary } from "../cloudDocuments";
 import {
   download,
@@ -143,7 +143,9 @@ export function App() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [exportDocId, setExportDocId] = useState<string | null>(null);
-  const [demoIdentity, setDemoIdentity] = useState("demo-student");
+  const [demoIdentity, setDemoIdentity] = useState(() =>
+    demoEnabled ? "demo-student" : "",
+  );
   const [cloudExportsOpen, setCloudExportsOpen] = useState(false);
   const [exportItemIds, setExportItemIds] = useState<string[]>([]);
   const [cloudReviewOpen, setCloudReviewOpen] = useState(false);
@@ -1810,7 +1812,6 @@ export function App() {
   useEffect(() => {
     if (dialog === "copy" && !copyTitleTouched)
       setCopyTitle(copySuggestedTitle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog, copySuggestedTitle, copyTitleTouched]);
 
   useEffect(() => {

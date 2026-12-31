@@ -12,6 +12,7 @@ const {
   shell,
 } = require("electron");
 const { createHash, randomUUID } = require("node:crypto");
+const { readFileSync } = require("node:fs");
 const { mkdir, readFile, rename, rm, writeFile } = require("node:fs/promises");
 const {
   extname,
@@ -324,10 +325,20 @@ function sessionPath(event) {
   return join(app.getPath("userData"), "session.bin");
 }
 
+function packagedApiBase() {
+  try {
+    const file = resolve(process.resourcesPath || "", "api-base.txt");
+    const value = readFileSync(file, "utf8").trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
 function desktopApiBase() {
   return (
     process.env.ARG_DESKTOP_API_BASE ||
-    (app.isPackaged ? "https://arg.imjhy.com/api" : null)
+    (app.isPackaged ? packagedApiBase() || "https://arg.example.com/api" : null)
   );
 }
 

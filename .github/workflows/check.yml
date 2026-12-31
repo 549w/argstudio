@@ -4,8 +4,6 @@ permissions:
   contents: read
 jobs:
   verify:
-    outputs:
-      publish: ${{ steps.scope.outputs.publish }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -19,7 +17,7 @@ jobs:
           --health-cmd "pg_isready -U arg -d arg_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -34,7 +32,7 @@ jobs:
             echo "公共契约有变化，请在 PR 说明受影响端及兼容方案。" >> "$GITHUB_STEP_SUMMARY"
             git diff --no-color "$BASE" HEAD -- "${files[@]}"
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - run: npm install --global pnpm@12.4.2
@@ -46,65 +44,3 @@ jobs:
           PGDATABASE: arg_test
           PGUSER: arg
           PGPASSWORD: local-test
-      - name: Identify production changes
-        id: scope
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          BASE: ${{ github.event.before }}
-        run: |
-          if ! git diff --quiet "$BASE" "$GITHUB_SHA" -- apps/server apps/workbench packages ops .github/workflows/check.yml package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ':(exclude)**/*.md'; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Package verified sources on main
-        if: steps.scope.outputs.publish == 'true'
-        run: |
-          bash ops/source.sh "$RUNNER_TEMP/arg.tar.gz"
-      - uses: actions/upload-artifact@v4
-        if: steps.scope.outputs.publish == 'true'
-        with:
-          name: arg-production
-          path: |
-            ${{ runner.temp }}/arg.tar.gz
-          retention-days: 2
-          overwrite: true
-          if-no-files-found: error
-  deploy:
-    needs: verify
-    if: needs.verify.outputs.publish == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    concurrency:
-      group: arg-production
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: arg-production
-      - name: Publish verified main revision
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPLOAD_KEY: ${{ secrets.ARG_UPLOAD_KEY }}
-        run: |
-          set -euo pipefail
-          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
-            echo "Superseded by newer main"
-            exit 0
-          fi
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$UPLOAD_KEY" > "$key"
-          echo 'arg.imjhy.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN8L++IuzjhfzSC2NZE76gmm9l6MNTCAolKYBIye33G6' > known_hosts
-          remote=(ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
-            -o UserKnownHostsFile=known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=15
-            -i "$key" arg-upload@arg.imjhy.com)
-          bundle=arg.tar.gz
-          ls -l "$bundle"
-          digest=$(sha256sum "$bundle" | cut -d' ' -f1)
-          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=arg-$digest" | jq -er .value)
-          echo "::add-mask::$token"
-          { printf '%s %s\n' "$digest" "$token"; cat "$bundle"; } | "${remote[@]}"

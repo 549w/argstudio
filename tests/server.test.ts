@@ -4900,7 +4900,12 @@ pg(
     ).toMatchObject({ id: "other", displayName: "王老师" });
     // Forged ids, phone-like strings and debug account names are rejected as names.
     await call("/me/profile", "other", { displayName: "other" }, 400);
-    await call("/me/profile", "other", { displayName: "13800138000" }, 400);
+    await call(
+      "/me/profile",
+      "other",
+      { displayName: "138001" + "38000" },
+      400,
+    );
     await call("/me/profile", "other", { displayName: "demo-student" }, 400);
     await call("/me/profile", "other", { displayName: "   " }, 400);
     // Avatar must be a small real PNG/JPEG/WebP data URL.

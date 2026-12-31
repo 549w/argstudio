@@ -1114,7 +1114,7 @@ test("mock exposes creator progress, task participants, library and decline fixt
     baseUrl: "http://127.0.0.1:4310",
     mockToken: "demo-student",
   });
-  expect(ENVS.test.baseUrl).toBe("https://arg.imjhy.com/api");
+  expect(ENVS.test.baseUrl).toBe("https://arg.example.com/api");
 });
 
 // ---------- Page harness ----------

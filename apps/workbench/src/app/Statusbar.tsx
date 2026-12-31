@@ -1,3 +1,5 @@
+import { configuredSiteFiling, SITE_FILING_URL } from "../siteConfig";
+
 export function Statusbar({
   saveStatus,
   submitted,
@@ -34,14 +36,16 @@ export function Statusbar({
           ) : null}
         </span>
       ) : null}
-      <a
-        className="statusbar-beian"
-        href="https://beian.miit.gov.cn/"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        苏ICP备2026015844号
-      </a>
+      {configuredSiteFiling() ? (
+        <a
+          className="statusbar-beian"
+          href={SITE_FILING_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {configuredSiteFiling()}
+        </a>
+      ) : null}
     </footer>
   );
 }

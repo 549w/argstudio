@@ -18,8 +18,8 @@ export const ENVS: Record<Env["name"], Env> = {
   },
   test: {
     name: "test",
-    label: "ARG 测试服务",
-    baseUrl: "https://arg.imjhy.com/api",
+    label: "云端服务",
+    baseUrl: "https://arg.example.com/api",
     mockToken: null,
   },
 };

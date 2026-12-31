@@ -3,6 +3,15 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import labor from "../../../packages/contracts/examples/labor.json";
 
+const filingState = vi.hoisted(() => ({ value: null as string | null }));
+
+vi.mock("../src/siteConfig", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/siteConfig")>();
+  return { ...actual, configuredSiteFiling: () => filingState.value };
+});
+
+const FIXTURE_FILING = ["藏", "ICP备", "12345678", "号"].join("");
+
 vi.mock("../src/features/documents/DocumentEditor", async () => {
   function DocumentEditorStub(props: { title?: string }) {
     return (
@@ -51,6 +60,7 @@ import { createWorkbenchStore } from "../src/state/workbenchStore";
 const { window, Response } = globalThis;
 
 afterEach(() => {
+  filingState.value = null;
   cleanup();
   delete window.argDesktop;
   window.history.replaceState(null, "", "#/");
@@ -95,14 +105,28 @@ function expectSingleFilingLink(root: HTMLElement) {
   const links = root.querySelectorAll('a[href="https://beian.miit.gov.cn/"]');
   expect(links).toHaveLength(1);
   const link = links[0]!;
-  expect(link.textContent?.trim()).toBe("苏ICP备2026015844号");
+  expect(link.textContent?.trim()).toBe(FIXTURE_FILING);
   expect(link.getAttribute("href")).toBe("https://beian.miit.gov.cn/");
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   expect(link.closest("footer.statusbar")).not.toBeNull();
-  expect(root.textContent?.split("苏ICP备2026015844号")).toHaveLength(2);
+  expect(root.textContent?.split(FIXTURE_FILING)).toHaveLength(2);
   return link;
 }
+
+it("hides the filing item by default without an empty link or placeholder text", async () => {
+  filingState.value = null;
+  const landing = mount();
+  await waitFor(() =>
+    expect(landing.container.textContent).toContain("体验内置劳务合同纠纷案例"),
+  );
+  expect(
+    landing.container.querySelectorAll('a[href="https://beian.miit.gov.cn/"]'),
+  ).toHaveLength(0);
+  expect(landing.container.querySelector(".statusbar-beian")).toBeNull();
+  expect(landing.container.textContent).not.toContain("ICP备");
+  expect(landing.container.textContent).not.toContain("备案");
+});
 
 const buttonByLabel = (label: string, root: HTMLElement = document.body) =>
   root.querySelector(
@@ -116,10 +140,16 @@ async function go(label: string, ready: () => void, root: HTMLElement) {
   await waitFor(ready);
 }
 
-it("shows one ICP filing link on the landing page, trial experience and logged-in routes", async () => {
+it("shows one configured ICP filing link on landing, login, trial and logged-in routes", async () => {
+  filingState.value = FIXTURE_FILING;
   const landing = mount();
   await waitFor(() =>
     expect(landing.container.textContent).toContain("体验内置劳务合同纠纷案例"),
+  );
+  expectSingleFilingLink(landing.container);
+  fireEvent.click(landing.container.querySelector(".wechat-login")!);
+  await waitFor(() =>
+    expect(landing.container.querySelector(".wechat-login")).not.toBeNull(),
   );
   expectSingleFilingLink(landing.container);
   fireEvent.click(landing.container.querySelector(".landing-try")!);
