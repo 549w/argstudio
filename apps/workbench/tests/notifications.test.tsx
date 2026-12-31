@@ -544,3 +544,53 @@ it("reports stale assignment targets instead of silently opening the task list",
   expect(page.openedAssignments).toHaveLength(0);
   expect(page.messages[0]).toContain("不可访问");
 });
+
+it("opens the standalone feedback workspace for teaching release and review notices", async () => {
+  for (const kind of ["released", "review"]) {
+    const notice = {
+      id: "n-" + kind,
+      kind,
+      taskId: "teach-1",
+      taskTitle: "教学练习任务",
+      assignmentId: "copy-student",
+      read: false,
+      count: 1,
+      initiator: { id: "u1", displayName: "王老师", avatar: null },
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      target: { type: "assignment", id: "copy-student" },
+    };
+    const feedbackOpened: string[] = [];
+    const page = navigationPage({
+      onOpenTeachingFeedback: (id) => feedbackOpened.push(id),
+    });
+    const { container, unmount } = page.render(
+      noticeFetch({
+        notice,
+        assignments: [
+          {
+            id: "copy-student",
+            taskId: "teach-1",
+            role: "annotator",
+            closed: true,
+            finalized: false,
+            submittedVersionId: "v1",
+          },
+        ],
+        tasks: [
+          {
+            id: "teach-1",
+            title: "教学练习任务",
+            teaching: true,
+            canManage: false,
+          },
+        ],
+      }),
+    );
+    const button = await waitForNotice(container);
+    fireEvent.click(button);
+    await waitFor(() => expect(feedbackOpened).toEqual(["copy-student"]));
+    expect(page.openedAssignments).toHaveLength(0);
+    unmount();
+  }
+});
