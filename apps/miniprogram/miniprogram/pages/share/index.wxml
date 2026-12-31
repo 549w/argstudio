@@ -48,6 +48,15 @@
   </view>
 
   <block wx:if="{{state === 'ready'}}">
+    <view class="share-cover-preview">
+      <image
+        class="share-cover-image"
+        src="{{shareCover}}"
+        mode="aspectFill"
+        aria-label="分享卡片预览"
+      />
+      <view class="share-cover-caption">分享卡片预览 · 实际发送的图片与预览一致</view>
+    </view>
     <view class="card invite-card">
       <view class="card-pad">
         <view class="row-top">

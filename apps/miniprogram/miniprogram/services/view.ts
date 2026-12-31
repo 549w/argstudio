@@ -30,11 +30,11 @@ export function describeError(error: unknown): string {
     case "CLOSED":
       return "任务已结束，当前无法继续操作。";
     case "VERSION_CONFLICT":
-      return "内容已发生变化，请刷新后再试。";
+      return "内容已发生变化，请重试。";
     case "OPERATION_CONFLICT":
-      return "操作状态有变化，请刷新后再试。";
+      return "操作状态有变化，请重试。";
     case "INVALID_REQUEST":
-      return "操作未完成，请刷新后再试。";
+      return "操作未完成，请重试。";
     case "LIMIT_EXCEEDED":
       return "操作过于频繁，请稍后再试。";
     case "PROVIDER_UNAVAILABLE":
@@ -86,7 +86,7 @@ export function describeInvitationError(
   }
   if (action === "decline") {
     if (code === "VERSION_CONFLICT") {
-      return "邀请状态已变化，请刷新后重试。";
+      return "邀请状态已变化，请重试。";
     }
     if (code === "UNAVAILABLE" || code === "NOT_FOUND") {
       return "这份邀请已失效，无需再拒绝。";
@@ -117,7 +117,7 @@ export function roleText(role: string | undefined): string {
 }
 
 const STAGE_TEXT: Record<string, string> = {
-  cut: "切割",
+  cut: "命题划分",
   annotation: "标注",
   review: "复核",
   graph: "论证图",
@@ -664,7 +664,7 @@ export function describeMyAssignment(
     documentFields: info?.fields ?? [],
     notation: info?.notation ?? "",
     contentSummary: info?.contentSummary ?? "",
-    documentError: info ? "" : "文书信息暂时无法读取，稍后刷新可重试。",
+    documentError: info ? "" : "文书信息暂时无法读取，可稍后重试。",
     role: roleText(assignment.role),
     stage: stageText(assignment.stage),
     statusText: status.label,
@@ -1171,7 +1171,7 @@ export const NOTICE_KIND_TEXT: Record<string, string> = {
   "review-ready": "待裁定",
   due: "临近截止",
   closed: "提交已关闭",
-  aligned: "统一切割已确认",
+  aligned: "命题划分已确认",
   finalized: "已定稿",
   released: "反馈已发布",
   close: "提交已关闭",
@@ -1211,8 +1211,8 @@ function noticeDetail(notice: Notification, now: number): string {
       return "有 " + count + " 份文书等待你裁定";
     case "aligned":
       return actor
-        ? actor + "已确认统一切割，可以继续标注"
-        : "统一切割已确认，可以继续标注";
+        ? actor + "已确认命题划分，可以继续标注"
+        : "命题划分已确认，可以继续标注";
     case "finalized":
       if (count > 1) return count + " 份文书已定稿";
       return actor ? actor + "已确认定稿" : "文书已定稿";
@@ -1440,7 +1440,7 @@ export function describePrivateShareError(error: unknown): string {
       return "当前账号无权准备这份私密邀请的分享，邀请已保留，请核对微信账号。";
     }
     if (error.code === "INVALID_REQUEST") {
-      return "这份邀请不需要私密分享，请刷新后重试。";
+      return "这份邀请不需要私密分享，请重试。";
     }
     if (error.code === "UNAVAILABLE" || error.code === "NOT_FOUND") {
       return "这份邀请已失效或已撤回，无法继续分享。";
@@ -1455,7 +1455,7 @@ export function describePrivateShareError(error: unknown): string {
 export function describeLibraryError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "FORBIDDEN" || error.code === "NOT_FOUND") {
-      return "当前账号已无法访问这份任务文书，请刷新任务后重试。";
+      return "当前账号已无法访问这份任务文书，请重试。";
     }
     if (error.code === "UNAVAILABLE") {
       return "这份任务文书已不可用，无法放入我的文书库。";

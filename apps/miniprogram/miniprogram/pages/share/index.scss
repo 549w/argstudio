@@ -47,3 +47,23 @@
   font-size: 26rpx;
   line-height: 1.6;
 }
+
+.share-cover-preview {
+  margin-bottom: 20rpx;
+}
+
+.share-cover-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 4;
+  border-radius: var(--arg-radius-card);
+  background: var(--arg-subtle);
+  box-shadow: 0 8rpx 24rpx rgba(23, 23, 23, 0.12);
+}
+
+.share-cover-caption {
+  margin-top: 10rpx;
+  color: var(--arg-faint);
+  font-size: 22rpx;
+  text-align: center;
+}

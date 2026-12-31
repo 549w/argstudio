@@ -207,7 +207,7 @@
         </view>
 
         <view class="section-title">
-          <text>关联文书</text>
+          <text>任务文书</text>
           <text>{{creatorView.documentCountLabel}}</text>
         </view>
         <view
@@ -318,7 +318,7 @@
             创建者分派任务文书后，文书信息、截止时间与提交状态会显示在这里。
           </view>
           <view class="actions">
-            <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">刷新状态</t-button>
+            <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="retry">重新读取</t-button>
           </view>
         </view>
       </view>

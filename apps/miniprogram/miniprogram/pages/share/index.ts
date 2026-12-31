@@ -165,7 +165,9 @@ Page({
       title,
       teaching: Boolean(share.teaching),
       creator: share.creator,
+      creatorAvatar: share.creatorAvatar,
       inviter: share.inviter,
+      inviterAvatar: share.inviterAvatar,
       deadlineText: share.deadline ? formatDateTime(share.deadline, now) : "",
     }).then((imageUrl) => {
       if (seq !== coverSeq || this.data.state !== "ready") return;

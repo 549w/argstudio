@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildShareCover,
   drawShareCover,
@@ -52,8 +52,8 @@ describe("miniprogram dynamic share cover", () => {
     expect(wrapShareTitle("短标题", measure, 60)).toEqual(["短标题"]);
   });
 
-  it("draws a plain 500x400 cover with real task details and no gradients", () => {
-    const drawn: { text: string; x: number; y: number }[] = [];
+  it("draws a colored 500x400 cover with brand, large task title and inviter details", () => {
+    const drawn: { text: string; x: number; y: number; font: string }[] = [];
     const fills: string[] = [];
     const ctx = {
       font: "",
@@ -66,10 +66,12 @@ describe("miniprogram dynamic share cover", () => {
         return { width: Array.from(text).length * size };
       },
       fillText(text: string, x: number, y: number) {
-        drawn.push({ text, x, y });
+        drawn.push({ text, x, y, font: this.font });
         fills.push(String(this.fillStyle));
       },
-      fillRect() {},
+      fillRect() {
+        fills.push(String(this.fillStyle));
+      },
       beginPath() {},
       moveTo() {},
       lineTo() {},
@@ -87,13 +89,104 @@ describe("miniprogram dynamic share cover", () => {
     expect(texts).toContain("Argument Studio");
     expect(texts).toContain("科研任务");
     expect(texts).toContain("民事裁判中的证据推理研究");
-    expect(texts).toContain("邀请人 林老师");
+    expect(texts).toContain("林老师");
+    expect(texts).toContain("邀请你加入");
     expect(texts).toContain("截止 2026/01/15 23:59");
     expect(fills).not.toContain("undefined");
-    const gradientCalls = Object.keys(ctx).filter((key) =>
-      key.toLowerCase().includes("gradient"),
+    expect(fills).toContain("#2d4a77");
+    const titleEntry = drawn.find(
+      (item) => item.text === "民事裁判中的证据推理研究",
+    )!;
+    expect(Number(/(\d+)px/.exec(titleEntry.font)?.[1])).toBeGreaterThanOrEqual(
+      30,
     );
-    expect(gradientCalls).toEqual([]);
+    // Without canvas image support an initial avatar is drawn instead.
+    expect(texts).toContain("林");
+  });
+
+  it("uses a teaching palette, gradient and avatar image when supported", () => {
+    const drawn: string[] = [];
+    const stops: string[] = [];
+    const drawImage = vi.fn();
+    const ctx = {
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      textAlign: "left",
+      measureText(text: string) {
+        const size = Number(/(\d+)px/.exec(this.font)?.[1] ?? 14);
+        return { width: Array.from(text).length * size };
+      },
+      fillText(text: string) {
+        drawn.push(text);
+      },
+      fillRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+      arc() {},
+      closePath() {},
+      fill() {},
+      save() {},
+      restore() {},
+      clip() {},
+      roundRect() {},
+      drawImage,
+      createLinearGradient() {
+        return {
+          addColorStop(offset: number, color: string) {
+            stops.push(`${offset}:${color}`);
+          },
+        };
+      },
+    };
+    drawShareCover(
+      ctx,
+      {
+        title: "民法课堂练习",
+        teaching: true,
+        creator: "张老师",
+        inviter: "李同学",
+        inviterAvatar: "data:image/png;base64,AAAA",
+        deadlineText: "",
+      },
+      { avatar: { width: 64, height: 64 } },
+    );
+    expect(drawn).toContain("教学任务");
+    expect(drawn).toContain("李同学");
+    expect(drawn).toContain("不限期");
+    expect(stops).toContain("0:#145043");
+    expect(stops).toContain("1:#2b6e5c");
+    expect(drawImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the creator when no inviter name exists", () => {
+    const texts: string[] = [];
+    const ctx = {
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      textAlign: "left",
+      measureText(text: string) {
+        const size = Number(/(\d+)px/.exec(this.font)?.[1] ?? 14);
+        return { width: Array.from(text).length * size };
+      },
+      fillText(text: string) {
+        texts.push(text);
+      },
+      fillRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+    };
+    drawShareCover(ctx, { title: "超长标题".repeat(20), creator: "王老师" });
+    expect(texts).toContain("王老师");
+    expect(texts).toContain("创建者");
+    expect(texts.some((text) => text.endsWith("…"))).toBe(true);
   });
 
   it("falls back to the static cover when canvas is unavailable", async () => {

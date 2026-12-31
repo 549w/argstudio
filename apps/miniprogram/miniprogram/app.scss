@@ -1,11 +1,11 @@
 /**app.wxss**/
 page {
-  --td-brand-color: #181818;
-  --td-brand-color-hover: #333333;
-  --td-brand-color-active: #000000;
-  --td-brand-color-focus: #ededed;
-  --td-brand-color-light: #ededed;
-  --td-brand-color-light-active: #dedede;
+  --td-brand-color: #2d4a77;
+  --td-brand-color-hover: #243d63;
+  --td-brand-color-active: #1c3050;
+  --td-brand-color-focus: #dbe4f0;
+  --td-brand-color-light: #edf2f8;
+  --td-brand-color-light-active: #d7e2f0;
   --td-success-color: #26835b;
   --td-success-color-active: #1f6e4b;
   --td-success-color-focus: #e8f4ee;
@@ -30,7 +30,7 @@ page {
   --td-button-medium-height: 88rpx;
   --td-button-large-height: 92rpx;
   --td-button-default-outline-border-color: #d2d2d2;
-  --td-button-default-outline-color: var(--arg-ink);
+  --td-button-default-outline-color: var(--arg-accent);
   --td-button-default-color: #171717;
   --td-button-default-bg-color: #ffffff;
   --td-button-default-border-color: #d2d2d2;
@@ -39,17 +39,17 @@ page {
   --td-button-default-disabled-color: #a4a4a4;
   --td-button-default-disabled-bg: #f5f5f5;
   --td-button-default-disabled-border-color: #e2e2e2;
-  --td-button-primary-color: #171717;
-  --td-button-primary-bg-color: #ffffff;
-  --td-button-primary-border-color: #c9c9c9;
-  --td-button-primary-active-bg-color: #efefef;
-  --td-button-primary-active-border-color: #bdbdbd;
-  --td-button-primary-disabled-color: #a4a4a4;
-  --td-button-primary-disabled-bg: #f5f5f5;
-  --td-button-primary-disabled-border-color: #e2e2e2;
-  --td-button-primary-outline-color: #171717;
-  --td-button-primary-text-color: #171717;
-  --td-button-primary-text-active-bg-color: #f1f1f1;
+  --td-button-primary-color: #ffffff;
+  --td-button-primary-bg-color: #2d4a77;
+  --td-button-primary-border-color: #2d4a77;
+  --td-button-primary-active-bg-color: #243d63;
+  --td-button-primary-active-border-color: #243d63;
+  --td-button-primary-disabled-color: #ffffff;
+  --td-button-primary-disabled-bg: #a8b4c6;
+  --td-button-primary-disabled-border-color: #a8b4c6;
+  --td-button-primary-outline-color: #2d4a77;
+  --td-button-primary-text-color: #ffffff;
+  --td-button-primary-text-active-bg-color: #243d63;
 
   --arg-bg: #f5f5f5;
   --arg-surface: #ffffff;
@@ -61,9 +61,9 @@ page {
   --arg-faint: #717171;
   --arg-line: #e2e2e2;
   --arg-line-soft: #eeeeee;
-  --arg-accent: #181818;
-  --arg-accent-soft: #ededed;
-  --arg-accent-border: #929292;
+  --arg-accent: #2d4a77;
+  --arg-accent-soft: #edf2f8;
+  --arg-accent-border: #c7d5e8;
   --arg-success: #26835b;
   --arg-success-soft: #e8f4ee;
   --arg-success-line: #cfe6da;
@@ -459,13 +459,12 @@ button.t-button.t-button--outline.t-button--danger {
   margin: 0;
   padding: 0 32rpx;
   box-sizing: border-box;
-  background: var(--arg-surface);
-  color: var(--arg-ink);
+  background: var(--arg-accent);
+  color: #ffffff;
   font-size: 30rpx;
   font-weight: 600;
-  border: 1rpx solid #c9c9c9;
+  border: 1rpx solid var(--arg-accent);
   border-radius: var(--arg-radius-control);
-  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.08);
 }
 
 .share-button::after {
@@ -473,14 +472,14 @@ button.t-button.t-button--outline.t-button--danger {
 }
 
 .share-button.button-hover {
-  background: #f2f2f2;
-  border-color: #bdbdbd;
+  background: #243d63;
+  border-color: #243d63;
 }
 
 .share-button-outline {
   background: var(--arg-surface);
-  color: var(--arg-ink);
-  border: 1rpx solid #c9c9c9;
+  color: var(--arg-accent);
+  border: 1rpx solid var(--arg-accent-border);
 }
 
 .share-button[disabled] {

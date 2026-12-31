@@ -226,7 +226,7 @@
         <t-button class="action-btn" variant="outline" block="{{true}}" bind:tap="openTasks">前往我的任务</t-button>
       </view>
       <view class="invite-note" wx:if="{{(state === 'ready' || state === 'accepting' || state === 'rechecking' || state === 'declining') && view.canAccept && !restrictedBlocked}}">
-        接受后，你可以在任务中查看关联文书与进度；标注、提交与裁定请在电脑端完成。
+        接受后，你可以在任务中查看任务文书与进度；标注、提交与裁定请在电脑端完成。
       </view>
     </block>
   </block>

@@ -4052,3 +4052,38 @@ test("task page delegates sharing to the private share page instead of native op
   );
   expect(shareWxml).toContain('open-type="share"');
 });
+
+test("mini program uses unified workbench terminology and purposeful theme colors", () => {
+  const miniRoot = new URL("../apps/miniprogram/miniprogram/", import.meta.url);
+  expect(stageText("cut")).toBe("命题划分");
+  expect(stageStageText("cut")).toBe("命题划分阶段");
+  expect(noticeKindText("aligned")).toBe("命题划分已确认");
+  expect(describeError(new ApiError("VERSION_CONFLICT"))).toBe(
+    "内容已发生变化，请重试。",
+  );
+  const appScss = readFileSync(new URL("app.scss", miniRoot), "utf8");
+  expect(appScss).toContain("--arg-accent: #2d4a77;");
+  expect(appScss).toContain("--td-button-primary-bg-color: #2d4a77;");
+  expect(appScss).toContain("--td-button-primary-color: #ffffff;");
+  const accentIcon = readFileSync(
+    new URL("assets/icons/calendar-accent.svg", miniRoot),
+    "utf8",
+  );
+  expect(accentIcon).toContain('stroke="#2d4a77"');
+  for (const page of ["tasks", "task", "invitation"]) {
+    const wxml = readFileSync(
+      new URL(
+        page === "tasks"
+          ? "pages/index/index.wxml"
+          : `pages/${page}/index.wxml`,
+        miniRoot,
+      ),
+      "utf8",
+    );
+    expect(wxml).not.toContain("关联文书");
+    expect(wxml).not.toContain("切割");
+    expect(wxml).not.toContain("刷新状态");
+    if (page === "tasks") continue;
+    expect(wxml).toContain("任务文书");
+  }
+});

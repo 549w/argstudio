@@ -10,7 +10,7 @@ apps/miniprogram
 │   ├── app.ts / app.json / app.scss   入口、底部三 Tab 与集中主题变量
 │   ├── assets/tab/                    底部 Tab 图标
 │   ├── assets/icons/                  SVG 功能图标
-│   ├── assets/share-cover.png         转发卡片的中性封面
+│   ├── assets/share-cover.png         转发卡片的静态封面（动态绘制失败时回退）
 │   ├── pages/index                    任务 Tab：待接受邀请、我参与的、我创建的、订阅消息落地
 │   ├── pages/notifications            通知 Tab：倒序、未读/已读、全部已读与目标跳转
 │   ├── pages/me                       我的 Tab：微信头像与昵称首次确认及只读展示、电脑登录说明、关于入口、账号信息内确认退出
@@ -67,7 +67,7 @@ pnpm check
 - **我的**：账号显示名与头像占位（不展示内部 ID）、登录状态、电脑端登录步骤说明、关于 ARG、隐私政策、用户协议、需确认的退出登录。真实微信头像/昵称与正式法律文本待 T-40。
 - **任务详情**：创建者看参与者、提交状态、关联文书阶段/截止/已分派/已提交/裁定者/定稿与分享邀请；“分享邀请”直接进入任务分享页（不再从任务页发起普通开放卡片）；参与者看任务与每份任务文书的基本信息、自身状态、“放入我的文书库”、按副本“截止前提醒我”与到电脑继续指引。小程序不提供文书编辑、提交或裁定入口。
 - **邀请**：可接受或拒绝（拒绝经确认后调用 `POST /invitations/{id}/decline`，已接受/失效有明确处理）；预览展示任务名称、邀请方、职责、邀请范围（整个任务/指定文书）、阶段与截止时间；受限邀请缺少原聊天卡片上下文时不显示接受按钮并说明需从原卡片打开；登录与扫码预览均不自动接受；接受结果提供“放入我的文书库”。邀请页不再提供转发按钮，分享由创建者的分享页承担。
-- **分享页**：管理者扫码进入分享页（`GET /shares/{scene}` 仅管理者可解析），页面展示任务名称、创建者、截止时间与动态分享封面；自动通过 `POST /tasks/{task}/private-share` 获取/复用任务级受限邀请、`POST /invitations/{id}/private-activity` 签发活动，并在 `wx.updateShareMenu({withShareTicket:true,isPrivateMessage:true,activityId})` 成功后显示微信任务卡片转发按钮（`pages/invitation/index?id=...`）。私密活动不可用时显示“微信私密卡片暂不可用”并允许重试，不降级为公开链接；停止/轮换能力保留在服务端（`/tasks/{task}/share/stop`、`private-share {rotate:true}`），主界面不展示低频技术操作。扫码只打开分享页、不自动加入任务；针对性教学任务与已结束任务不提供分享。
+- **分享页**：管理者扫码进入分享页（`GET /shares/{scene}` 仅管理者可解析），页面展示任务名称、创建者、截止时间与动态分享封面（品牌、头像与回退、科研/教学配色区分、长标题截断，页面预览与实际发送图片一致）；自动通过 `POST /tasks/{task}/private-share` 获取/复用任务级受限邀请、`POST /invitations/{id}/private-activity` 签发活动，并在 `wx.updateShareMenu({withShareTicket:true,isPrivateMessage:true,activityId})` 成功后显示微信任务卡片转发按钮（`pages/invitation/index?id=...`）。私密活动不可用时显示“微信私密卡片暂不可用”并允许重试，不降级为公开链接；停止/轮换能力保留在服务端（`/tasks/{task}/share/stop`、`private-share {rotate:true}`），主界面不展示低频技术操作。扫码只打开分享页、不自动加入任务；针对性教学任务与已结束任务不提供分享。
 - **用户可见标识**：任何页面、通知、分享、设备确认、错误与空态均不展示 UUID、分派/任务/文书/版本 ID、requestId、pollToken、session ID 或内部枚举（DD-068）。内部 ID 仅用于路由参数、接口调用、WXML `data-*` 属性与测试夹具。
 
 ## 测试数据与复现路径
