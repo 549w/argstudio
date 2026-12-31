@@ -156,9 +156,12 @@ it("shows share generation errors only in the share area and keeps member invite
     expect(container.querySelectorAll(".invite-error")).toHaveLength(1),
   );
   const shareSection = container.querySelector(".invite-share")!;
-  expect(shareSection.textContent).toContain("小程序分享码暂不可用");
+  expect(shareSection.textContent).toContain("分享入口暂不可用");
+  expect(container.querySelectorAll(".invite-share .invite-error")).toHaveLength(
+    1,
+  );
   expect(container.querySelector(".invite-recent")?.textContent).not.toContain(
-    "小程序分享码暂不可用",
+    "分享入口暂不可用",
   );
   await waitFor(() => expect(container.textContent).toContain("张同学"));
   fireEvent.click(screen.getByLabelText("张同学"));
@@ -177,7 +180,7 @@ it("shows share generation errors only in the share area and keeps member invite
   ).toBeGreaterThanOrEqual(2);
 });
 
-it("offers a real manager link when the code is unavailable and explains targeted tasks", async () => {
+it("offers the manager share-entry link whenever the code is unavailable and explains targeted tasks", async () => {
   const linkFetch = inviteFetch({
     share: {
       task: "task-1",
@@ -197,10 +200,14 @@ it("offers a real manager link when the code is unavailable and explains targete
   expect(anchor.getAttribute("href")).toBe(
     "https://wxaurl.cn/fixture?path=pages/share/index",
   );
-  expect(anchor.textContent).toContain("在微信中打开分享设置");
+  expect(anchor.textContent).toContain("在微信中打开分享页");
   expect(
     linkView.container.querySelector('img[alt="ARG 小程序分享码"]'),
   ).toBeNull();
+  expect(linkView.container.querySelector("p.invite-partial-note")).toBeNull();
+  expect(linkView.container.querySelector("p.invite-scope-note")?.textContent)
+    .toContain("管理者本人");
+  expect(linkView.container.textContent).not.toContain("邀请链接");
   cleanup();
 
   const targetedFetch = vi.fn(async () =>
@@ -212,4 +219,42 @@ it("offers a real manager link when the code is unavailable and explains targete
       "针对性任务仅支持定向邀请成员",
     ),
   );
+});
+
+it("shows both the QR code and a copyable manager share-entry link with accurate wording", async () => {
+  const writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  const { fetchMock } = inviteFetch({
+    share: {
+      task: "task-1",
+      scene: "scene-1",
+      qrImage: "data:image/png;base64,AAAA",
+      link: "https://wxaurl.cn/both-fixture",
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+  });
+  const { container } = renderDialog(fetchMock);
+  await waitFor(() =>
+    expect(container.querySelector('img[alt="ARG 小程序分享码"]')).not.toBeNull(),
+  );
+  const copy = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "复制分享入口链接",
+  ) as HTMLButtonElement;
+  expect(copy).toBeTruthy();
+  expect(container.querySelector("p.invite-partial-note")).toBeNull();
+  expect(container.querySelector("a.invite-copy")?.getAttribute("href")).toBe(
+    "https://wxaurl.cn/both-fixture",
+  );
+  expect(container.querySelector("p.invite-scope-note")?.textContent).toContain(
+    "被邀请人需在你发送私密卡片后加入",
+  );
+  expect(container.textContent).not.toContain("复制邀请链接");
+  fireEvent.click(copy);
+  await waitFor(() =>
+    expect(container.textContent).toContain("已复制分享入口链接"),
+  );
+  expect(writeText).toHaveBeenCalledWith("https://wxaurl.cn/both-fixture");
 });

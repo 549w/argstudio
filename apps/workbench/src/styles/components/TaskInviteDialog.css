@@ -265,3 +265,11 @@
 .task-invite-dialog .invite-loading {
   margin: 12px 0;
 }
+
+.task-invite-dialog .invite-scope-note,
+.task-invite-dialog .invite-partial-note {
+  margin: 0;
+  max-width: 300px;
+  text-align: center;
+  line-height: 1.5;
+}
