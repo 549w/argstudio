@@ -16,6 +16,7 @@ export type WorkbenchRoute =
       itemId: string;
       submission: string;
     }
+  | { name: "task-document"; taskId: string; itemId: string }
   | { name: "feedback"; id: string };
 
 const taskViews: TaskView[] = ["assigned", "created"];
@@ -50,6 +51,12 @@ export function parseRoute(hash: string): WorkbenchRoute {
         itemId: decodeSegment(fifth),
         submission: decodeSegment(sixth),
       };
+    if (view === "created" && third && fourth === "docs" && fifth)
+      return {
+        name: "task-document",
+        taskId: decodeSegment(third),
+        itemId: decodeSegment(fifth),
+      };
     return view === "created" && third
       ? { name: "tasks", view, id: decodeSegment(third) }
       : { name: "tasks", view };
@@ -79,6 +86,8 @@ export function hashForRoute(route: WorkbenchRoute): string {
       return `#/documents/${encodeURIComponent(route.id)}`;
     case "teaching-review":
       return `#/tasks/created/${encodeURIComponent(route.taskId)}/review/${encodeURIComponent(route.itemId)}/${encodeURIComponent(route.submission)}`;
+    case "task-document":
+      return `#/tasks/created/${encodeURIComponent(route.taskId)}/docs/${encodeURIComponent(route.itemId)}`;
     case "feedback":
       return `#/feedback/${encodeURIComponent(route.id)}`;
   }

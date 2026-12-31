@@ -121,7 +121,7 @@ export function researchDocumentProgress(
   const effective = safeCount(input.effectiveSubmitted, submitted);
   const workflow = Boolean(input.workflow);
   const labels = workflow
-    ? ["文本切割", "统一切割", "结构化标注", "审核定稿", "成果输出"]
+    ? ["命题划分", "确认命题划分", "结构化标注", "审核定稿", "成果输出"]
     : ["结构化标注", "审核定稿", "成果输出"];
   const keys = workflow
     ? ["cut", "unified-cut", "annotate", "review", "output"]
@@ -204,10 +204,10 @@ export function researchDocumentProgress(
       return build(
         "annotate",
         "cutting",
-        "文本切割",
+        "命题划分",
         input.closed
-          ? `文本切割 ${submitted}/${assigned} · 提交已结束，有效提交不足`
-          : `文本切割 ${submitted}/${assigned}`,
+          ? `命题划分 ${submitted}/${assigned} · 提交已结束，有效提交不足`
+          : `命题划分 ${submitted}/${assigned}`,
         states,
         0,
       );
@@ -218,8 +218,8 @@ export function researchDocumentProgress(
     return build(
       "annotate",
       "unifying",
-      "统一切割",
-      `统一切割待确认 · ${effective} 份有效提交`,
+      "确认命题划分",
+      `待确认命题划分 · ${effective} 份有效提交`,
       states,
       1,
     );
@@ -302,33 +302,27 @@ export function summarizeResearchProgress(
           ? "done"
           : "active"
       : "pending";
-  const finalizedHint =
-    counts.finalized > 0 ? ` · 待导出 ${counts.finalized}` : "";
   const phases: ResearchPhaseState[] = [
     {
       key: "prepare",
       label: PHASE_LABELS.prepare,
       count: counts.prepare,
       state: prepareState,
-      hint: empty
-        ? "尚未添加文书"
-        : counts.prepare > 0
-          ? `未分配 ${counts.prepare} 份`
-          : "已完成",
+      hint: empty ? "尚未添加文书" : counts.prepare > 0 ? "待分配" : "已完成",
     },
     {
       key: "annotate",
       label: PHASE_LABELS.annotate,
       count: counts.annotate,
       state: annotateState,
-      hint: counts.annotate > 0 ? `${counts.annotate} 份` : "待开始",
+      hint: counts.annotate > 0 ? "进行中" : "待开始",
     },
     {
       key: "review",
       label: PHASE_LABELS.review,
       count: counts.review,
       state: reviewState,
-      hint: counts.review > 0 ? `${counts.review} 份待定稿` : "待开始",
+      hint: counts.review > 0 ? "待定稿" : "待开始",
     },
     {
       key: "output",
@@ -337,7 +331,12 @@ export function summarizeResearchProgress(
       state: outputState,
       hint:
         counts.output > 0
-          ? `${counts.output} 份${finalizedHint}${counts.exported > 0 ? ` · 已导出 ${counts.exported}` : ""}`
+          ? [
+              counts.finalized > 0 ? `待导出 ${counts.finalized}` : "",
+              counts.exported > 0 ? `已导出 ${counts.exported}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") || "已完成"
           : "待开始",
     },
   ];
@@ -404,37 +403,46 @@ export function teachingTeacherProgress(
       label: "发布练习",
       count: exercises,
       state: exercises > 0 ? "done" : "active",
-      hint: exercises > 0 ? `已发布 ${exercises} 份` : "尚未添加练习",
+      hint: exercises > 0 ? "已发布" : "尚未添加练习",
     },
     {
       key: "answer",
       label: "学生作答",
       count: submitted,
       state: exercises === 0 ? "pending" : answerDone ? "done" : "active",
-      hint: exercises === 0 ? "待开始" : `已交 ${submitted}/${assigned}`,
+      hint:
+        exercises === 0
+          ? "待开始"
+          : assigned === 0
+            ? "待分配"
+            : answerDone
+              ? "已交齐"
+              : `共 ${assigned} 份`,
     },
     {
       key: "feedback",
       label: "批阅反馈",
-      count: submitted,
+      count: graded,
       state: submitted === 0 ? "pending" : feedbackDone ? "done" : "active",
       hint:
         submitted === 0
           ? "待开始"
           : !feedbackOpen
-            ? `已批阅 ${graded}/${submitted} · 待发布`
-            : `已批阅 ${graded}/${submitted}`,
+            ? "待发布反馈"
+            : feedbackDone
+              ? "已完成"
+              : "待批阅",
     },
     {
       key: "analytics",
       label: "学情分析",
-      count: exercises,
+      count: 0,
       state: submitted === 0 ? "pending" : "active",
       hint:
         submitted === 0
           ? "待开始"
           : feedbackOpen
-            ? "可查看统计与回放"
+            ? "可查看统计"
             : "反馈开放后查看",
     },
   ];

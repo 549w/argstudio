@@ -94,8 +94,8 @@ export function GalleryApp() {
     },
   ];
   const docSteps: DocumentStep[] = [
-    { key: "cut", label: "文本切割", state: "done" },
-    { key: "unified-cut", label: "统一切割", state: "done" },
+    { key: "cut", label: "命题划分", state: "done" },
+    { key: "unified-cut", label: "确认命题划分", state: "done" },
     { key: "annotate", label: "结构化标注", state: "active" },
     { key: "review", label: "审核定稿", state: "pending" },
     { key: "output", label: "成果输出", state: "pending" },

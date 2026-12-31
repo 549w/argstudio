@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import type { Assignment } from "../../taskParticipation";
 import { Icon, UserName } from "@arg/ui";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { ActionInbox, type ActionInboxHandle } from "./ActionInbox";
 import "../../styles/components/NotificationsPage.css";
 
@@ -191,9 +192,9 @@ function NoticeSentence({
       return "截止时间已调整";
     case "aligned":
       return actorNode ? (
-        <>{actorNode}已确认统一切割，你可以继续标注</>
+        <>{actorNode}已确认命题划分，你可以继续标注</>
       ) : (
-        <>统一切割已确认，你可以继续标注</>
+        <>命题划分已确认，你可以继续标注</>
       );
     case "finalized":
       return teaching ? "练习已批阅完成" : "文书已定稿";
@@ -220,6 +221,9 @@ export function NotificationsPage({
 }: NotificationsPageProps) {
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [opening, setOpening] = useState("");
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllError, setMarkAllError] = useState("");
@@ -229,10 +233,21 @@ export function NotificationsPage({
   tasksRef.current = tasks;
   const assignmentsRef = useRef(assignments);
   assignmentsRef.current = assignments;
+  const tokenRef = useRef(token);
+  const errorRef = useRef(onAuthorizedError);
+  errorRef.current = onAuthorizedError;
+  const showLoading = useDelayedFlag(loading && !notifications.length, 280);
 
   useEffect(() => {
     let cancelled = false;
-    setLoaded(false);
+    const accountChanged = tokenRef.current !== token;
+    tokenRef.current = token;
+    if (accountChanged) {
+      setNotifications([]);
+      setLoaded(false);
+    }
+    setLoading(true);
+    setLoadError("");
     const api = workbenchApi(token);
     void api
       .notifications()
@@ -240,17 +255,25 @@ export function NotificationsPage({
         if (cancelled) return;
         setNotifications(rows as NotificationView[]);
         setLoaded(true);
+        setLoading(false);
       })
       .catch((failure: unknown) => {
         if (cancelled) return;
-        setLoaded(true);
-        onAuthorizedError(failure);
+        setLoading(false);
+        if (failure instanceof ApiError && failure.status === 401) {
+          errorRef.current(failure);
+          return;
+        }
+        setLoadError(
+          failure instanceof Error
+            ? failure.message
+            : "通知暂时无法读取，请重试",
+        );
       });
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, reloadKey]);
 
   async function markAllRead() {
     const unread = notifications.filter((item) => !item.read);
@@ -449,8 +472,23 @@ export function NotificationsPage({
           {markAllError}
         </p>
       ) : null}
-      {!loaded ? (
-        <p className="empty-message">正在加载通知…</p>
+      {loadError && !notifications.length ? (
+        <div className="empty-message notice-load-error">
+          <p className="form-error" role="status">
+            {loadError}
+          </p>
+          <button
+            type="button"
+            className="quiet btn-sm"
+            onClick={() => setReloadKey((value) => value + 1)}
+          >
+            重试
+          </button>
+        </div>
+      ) : loading && !loaded && !notifications.length ? (
+        showLoading ? (
+          <p className="empty-message">正在加载通知…</p>
+        ) : null
       ) : !notifications.length ? (
         <p className="empty-message">暂无消息</p>
       ) : (

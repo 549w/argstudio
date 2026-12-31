@@ -25,12 +25,16 @@ function dateKey(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function localKey(date: Date) {
+export function localKey(date: Date) {
   return `${dateKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function isValidLocal(local: string) {
+export function isValidLocal(local: string) {
   return isoFromLocalInput(local) !== null;
+}
+
+export function deadlineDisplay(local: string) {
+  return local && isValidLocal(local) ? local.replace("T", " ") : local;
 }
 
 function validationMessage(local: string, now: number) {
@@ -40,129 +44,46 @@ function validationMessage(local: string, now: number) {
   return "";
 }
 
+function defaultDraft(initial: string) {
+  if (initial && isValidLocal(initial)) return initial;
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return localKey(tomorrow).slice(0, 10) + "T23:59";
+}
+
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
-export function DeadlinePicker({
-  value,
-  onChange,
-  disabled = false,
-}: DeadlinePickerProps) {
-  const [open, setOpen] = useState(false);
-  const [viewMonth, setViewMonth] = useState(
-    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+export function DeadlineCalendar({
+  initial,
+  onCancel,
+  onCommit,
+  onClear,
+  clearLabel = "不限期",
+}: {
+  initial: string;
+  onCancel: () => void;
+  onCommit: (next: string) => void;
+  onClear?: () => void;
+  clearLabel?: string;
+}) {
+  const [draft, setDraft] = useState(() => defaultDraft(initial));
+  const [viewMonth, setViewMonth] = useState(() => {
+    const parsed = new Date(defaultDraft(initial));
+    return new Date(parsed.getFullYear(), parsed.getMonth(), 1);
+  });
+  const [focusDate, setFocusDate] = useState<string | null>(() =>
+    defaultDraft(initial).slice(0, 10),
   );
-  const [draft, setDraft] = useState("");
-  const [position, setPosition] = useState<{
-    left: number;
-    top: number;
-  } | null>(null);
-  const [focusDate, setFocusDate] = useState<string | null>(null);
-  const rootRef = useRef<HTMLFieldSetElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const popoverId = useId();
-  const changeRef = useRef(onChange);
-  changeRef.current = onChange;
-  const openRef = useRef(open);
-  openRef.current = open;
-
-  const close = useCallback((restoreFocus = true) => {
-    setOpen(false);
-    setPosition(null);
-    setFocusDate(null);
-    if (restoreFocus) {
-      requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-  }, []);
-
-  function openCalendar() {
-    if (disabled) return;
-    const now = new Date();
-    const initial = value || localKey(new Date(now.getTime()));
-    setDraft(initial);
-    if (value && isValidLocal(value)) {
-      const parsed = new Date(value);
-      setViewMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
-      setFocusDate(value.slice(0, 10));
-    } else {
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      setViewMonth(new Date(today.getFullYear(), today.getMonth(), 1));
-      setFocusDate(dateKey(today));
-    }
-    setOpen(true);
-  }
 
   useEffect(() => {
-    if (disabled && open) close(false);
-  }, [disabled, open, close]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (rootRef.current?.contains(target)) return;
-      if (popoverRef.current?.contains(target)) return;
-      close(false);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-    }
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [open, close]);
-
-  const place = useCallback(() => {
-    const trigger = triggerRef.current;
-    const popover = popoverRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const width = popover?.offsetWidth || 336;
-    const height = popover?.offsetHeight || 400;
-    const margin = 12;
-    const left = Math.min(
-      Math.max(margin, rect.left),
-      Math.max(margin, window.innerWidth - width - margin),
-    );
-    const below = rect.bottom + 8;
-    const above = rect.top - height - 8;
-    const top =
-      below + height <= window.innerHeight - margin || above < margin
-        ? Math.min(
-            below,
-            Math.max(margin, window.innerHeight - height - margin),
-          )
-        : above;
-    setPosition({ left, top });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open, place]);
-
-  useEffect(() => {
-    if (!open) return;
     const target = focusDate
       ? popoverRef.current?.querySelector<HTMLButtonElement>(
           `button[data-date="${focusDate}"]:not(:disabled)`,
         )
       : null;
     target?.focus({ preventScroll: true });
-  }, [open, focusDate]);
+  }, [focusDate]);
 
   const now = Date.now();
   const today = new Date();
@@ -243,19 +164,219 @@ export function DeadlinePicker({
     setFocusDate(key);
   }
 
-  function confirm() {
-    if (!canSubmit) return;
-    if (draft !== value) changeRef.current(draft);
-    close(true);
-  }
+  return (
+    <div ref={popoverRef} className="deadline-calendar">
+      <div className="calendar-head">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="上个月"
+          onClick={() => moveMonth(-1)}
+        >
+          <Icon name="chevron-left" size={16} />
+        </button>
+        <strong>
+          {year} 年 {month + 1} 月
+        </strong>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="下个月"
+          onClick={() => moveMonth(1)}
+        >
+          <Icon name="chevron-right" size={16} />
+        </button>
+      </div>
+      <div className="calendar-quick">
+        <button type="button" onClick={() => chooseQuick(0)}>
+          今天
+        </button>
+        <button type="button" onClick={() => chooseQuick(1)}>
+          明天
+        </button>
+        <button type="button" onClick={() => chooseQuick(7)}>
+          下周
+        </button>
+      </div>
+      <div
+        className="grid"
+        role="grid"
+        aria-label={`${year} 年 ${month + 1} 月`}
+      >
+        {WEEKDAYS.map((name) => (
+          <small key={name} aria-hidden="true">
+            {name}
+          </small>
+        ))}
+        {cells.map((day, index) => {
+          if (!day) return <span key={`blank-${index}`}></span>;
+          const key = dateKey(day);
+          const selected = key === selectedDateKey;
+          const isToday = key === todayKey;
+          const past = key < todayKey;
+          return (
+            <button
+              key={key}
+              type="button"
+              data-date={key}
+              className={`${selected ? "active" : ""}${isToday ? " today" : ""}`}
+              aria-pressed={selected}
+              aria-label={key}
+              aria-current={isToday ? "date" : undefined}
+              disabled={past}
+              onClick={() => chooseDay(day)}
+              onKeyDown={(event) => onDayKeyDown(event, day)}
+            >
+              {day.getDate()}
+            </button>
+          );
+        })}
+      </div>
+      <div className="calendar-time">
+        <span className="calendar-time-label">
+          <Icon name="clock" size={14} />
+          时间
+        </span>
+        <Select
+          aria-label="截止小时"
+          value={isValidLocal(draft) ? draft.slice(11, 13) : "23"}
+          onChange={(event) => setTime("hour", event.target.value)}
+        >
+          {Array.from({ length: 24 }, (_, hour) => (
+            <option key={hour} value={pad(hour)}>
+              {pad(hour)}
+            </option>
+          ))}
+        </Select>
+        <span>:</span>
+        <Select
+          aria-label="截止分钟"
+          value={isValidLocal(draft) ? draft.slice(14) : "59"}
+          onChange={(event) => setTime("minute", event.target.value)}
+        >
+          {Array.from({ length: 60 }, (_, minute) => (
+            <option key={minute} value={pad(minute)}>
+              {pad(minute)}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="calendar-actions">
+        {onClear ? (
+          <button type="button" className="quiet" onClick={onClear}>
+            {clearLabel}
+          </button>
+        ) : null}
+        <span className="calendar-spacer"></span>
+        <button type="button" onClick={onCancel}>
+          取消
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!canSubmit}
+          onClick={() => onCommit(draft)}
+        >
+          完成
+        </button>
+      </div>
+    </div>
+  );
+}
 
-  function clear() {
-    if (value !== "") changeRef.current("");
-    close(true);
-  }
+export function DeadlinePicker({
+  value,
+  onChange,
+  disabled = false,
+}: DeadlinePickerProps) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+  const rootRef = useRef<HTMLFieldSetElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const popoverId = useId();
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
 
-  const display =
-    value && isValidLocal(value) ? value.replace("T", " ") : value;
+  const close = useCallback((restoreFocus = true) => {
+    setOpen(false);
+    setPosition(null);
+    if (restoreFocus) {
+      requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (disabled && open) close(false);
+  }, [disabled, open, close]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (rootRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      close(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    }
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open, close]);
+
+  const place = useCallback(() => {
+    const trigger = triggerRef.current;
+    const popover = popoverRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = popover?.offsetWidth || 336;
+    const height = popover?.offsetHeight || 400;
+    const margin = 12;
+    const left = Math.min(
+      Math.max(margin, rect.left),
+      Math.max(margin, window.innerWidth - width - margin),
+    );
+    const below = rect.bottom + 8;
+    const above = rect.top - height - 8;
+    const top =
+      below + height <= window.innerHeight - margin || above < margin
+        ? Math.min(
+            below,
+            Math.max(margin, window.innerHeight - height - margin),
+          )
+        : above;
+    setPosition({ left, top });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, place]);
+
+  const display = deadlineDisplay(value);
 
   return (
     <fieldset
@@ -273,7 +394,7 @@ export function DeadlinePicker({
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? popoverId : undefined}
-          onClick={() => (open ? close(true) : openCalendar())}
+          onClick={() => (open ? close(true) : setOpen(true))}
         >
           <Icon name="calendar" size={14} />
           <span className="deadline-value">{display || "不限期"}</span>
@@ -304,123 +425,18 @@ export function DeadlinePicker({
                   : { visibility: "hidden" }
               }
             >
-              <div className="calendar-head">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="上个月"
-                  onClick={() => moveMonth(-1)}
-                >
-                  <Icon name="chevron-left" size={16} />
-                </button>
-                <strong>
-                  {year} 年 {month + 1} 月
-                </strong>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="下个月"
-                  onClick={() => moveMonth(1)}
-                >
-                  <Icon name="chevron-right" size={16} />
-                </button>
-              </div>
-              <div className="calendar-quick">
-                <button type="button" onClick={() => chooseQuick(0)}>
-                  今天
-                </button>
-                <button type="button" onClick={() => chooseQuick(1)}>
-                  明天
-                </button>
-                <button type="button" onClick={() => chooseQuick(7)}>
-                  下周
-                </button>
-              </div>
-              <div
-                className="grid"
-                role="grid"
-                aria-label={`${year} 年 ${month + 1} 月`}
-              >
-                {WEEKDAYS.map((name) => (
-                  <small key={name} aria-hidden="true">
-                    {name}
-                  </small>
-                ))}
-                {cells.map((day, index) => {
-                  if (!day) return <span key={`blank-${index}`}></span>;
-                  const key = dateKey(day);
-                  const selected = key === selectedDateKey;
-                  const isToday = key === todayKey;
-                  const past = key < todayKey;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      data-date={key}
-                      className={`${selected ? "active" : ""}${isToday ? " today" : ""}`}
-                      aria-pressed={selected}
-                      aria-label={key}
-                      aria-current={isToday ? "date" : undefined}
-                      disabled={past}
-                      onClick={() => chooseDay(day)}
-                      onKeyDown={(event) => onDayKeyDown(event, day)}
-                    >
-                      {day.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="calendar-time">
-                <span className="calendar-time-label">
-                  <Icon name="clock" size={14} />
-                  时间
-                </span>
-                <Select
-                  aria-label="截止小时"
-                  value={isValidLocal(draft) ? draft.slice(11, 13) : "23"}
-                  onChange={(event) => setTime("hour", event.target.value)}
-                >
-                  {Array.from({ length: 24 }, (_, hour) => (
-                    <option key={hour} value={pad(hour)}>
-                      {pad(hour)}
-                    </option>
-                  ))}
-                </Select>
-                <span>:</span>
-                <Select
-                  aria-label="截止分钟"
-                  value={isValidLocal(draft) ? draft.slice(14) : "59"}
-                  onChange={(event) => setTime("minute", event.target.value)}
-                >
-                  {Array.from({ length: 60 }, (_, minute) => (
-                    <option key={minute} value={pad(minute)}>
-                      {pad(minute)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              {error ? (
-                <p className="form-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-              <div className="calendar-actions">
-                <button type="button" className="quiet" onClick={clear}>
-                  不限期
-                </button>
-                <span className="calendar-spacer"></span>
-                <button type="button" onClick={() => close(true)}>
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!canSubmit}
-                  onClick={confirm}
-                >
-                  完成
-                </button>
-              </div>
+              <DeadlineCalendar
+                initial={value}
+                onCancel={() => close(true)}
+                onCommit={(next) => {
+                  if (next !== value) changeRef.current(next);
+                  close(true);
+                }}
+                onClear={() => {
+                  if (value !== "") changeRef.current("");
+                  close(true);
+                }}
+              />
             </div>,
             document.body,
           )

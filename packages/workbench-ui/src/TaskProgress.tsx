@@ -16,13 +16,31 @@ export type TaskProgressProps = {
   className?: string;
 };
 
-// Read-only macro task progress. Nodes are informational only; filtering lives
-// in the document list so users never mistake progress nodes for buttons.
+const phaseIcons: Record<string, string> = {
+  prepare: "file-text",
+  annotate: "pen-line",
+  review: "check-circle",
+  output: "download",
+  publish: "file-text",
+  answer: "pen-line",
+  feedback: "check-circle",
+  analytics: "list-checks",
+};
+
+const stateLabels: Record<PhaseState, string> = {
+  done: "已完成",
+  active: "进行中",
+  pending: "未开始",
+};
+
+// Read-only macro task progress. Nodes are informational only; multiple
+// phases can be active at once when documents or students progress in parallel.
 export function TaskProgress({
   phases,
   label = "任务阶段进度",
   className,
 }: TaskProgressProps) {
+  const activeCount = phases.filter((phase) => phase.state === "active").length;
   return (
     <nav
       className={
@@ -35,18 +53,33 @@ export function TaskProgress({
           <li
             key={phase.key}
             className={`arg-phase-step state-${phase.state}`}
-            aria-current={phase.state === "active" ? "step" : undefined}
+            data-phase={phase.key}
+            aria-current={
+              phase.state === "active" && activeCount === 1 ? "step" : undefined
+            }
           >
             <span className="arg-phase-node" aria-hidden="true">
-              {phase.state === "done" ? <Icon name="check" size={12} /> : <i />}
+              <Icon
+                name={
+                  phase.state === "done"
+                    ? "check"
+                    : (phaseIcons[phase.key] ?? "circle-dot")
+                }
+                size={14}
+              />
             </span>
-            <span className="arg-phase-label">{phase.label}</span>
-            {phase.count !== undefined ? (
-              <span className="arg-phase-count">{phase.count}</span>
-            ) : null}
-            {phase.hint ? (
-              <span className="arg-phase-hint">{phase.hint}</span>
-            ) : null}
+            <span className="arg-phase-copy">
+              <span className="arg-phase-label-row">
+                <span className="arg-phase-label">{phase.label}</span>
+                {phase.count !== undefined && phase.count > 0 ? (
+                  <span className="arg-phase-count">{phase.count}</span>
+                ) : null}
+              </span>
+              <span className="arg-phase-hint">
+                {phase.hint || stateLabels[phase.state]}
+              </span>
+              <span className="arg-sr-only">{stateLabels[phase.state]}</span>
+            </span>
           </li>
         ))}
       </ol>

@@ -397,13 +397,10 @@ describe("student feedback workspace permissions", () => {
       (button) => button.textContent?.includes("标签"),
     );
     expect(labelItem?.textContent).toContain("≠");
-    // Refresh picks up a teacher regrade.
+    // A focus refresh picks up a teacher regrade without a manual refresh button.
+    expect(container.textContent).not.toContain("刷新反馈");
     report.review = "重新批改后的评语";
-    fireEvent.click(
-      [...container.querySelectorAll("button")].find((button) =>
-        button.textContent?.includes("刷新反馈"),
-      )!,
-    );
+    fireEvent(window, new Event("focus"));
     fireEvent.click(
       [...container.querySelectorAll("button")].find(
         (button) => button.textContent?.trim() === "反馈",
@@ -472,13 +469,9 @@ describe("student feedback workspace permissions", () => {
           r.url.includes("/answer"),
       ),
     ).toBe(false);
-    // Teacher releases the feedback; refresh reveals it.
+    // Teacher releases the feedback; returning focus reveals it automatically.
     state.released = true;
-    fireEvent.click(
-      [...container.querySelectorAll("button")].find((button) =>
-        button.textContent?.includes("刷新反馈"),
-      )!,
-    );
+    fireEvent(window, new Event("focus"));
     await waitFor(() =>
       expect(container.querySelector(".stub-title")?.textContent).toBe(
         "我的作答",

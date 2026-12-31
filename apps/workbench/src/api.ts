@@ -323,6 +323,8 @@ export function workbenchApi(token: string) {
       ),
     progress: (task: string) =>
       request<ApiResult<"taskProgress">>(`/tasks/${segment(task)}/progress`),
+    itemDocument: (item: string) =>
+      request<ApiResult<"itemDocument">>(`/items/${segment(item)}/document`),
     schedule: (item: string, body: ApiBody<"changeSchedule">) =>
       request<ApiResult<"changeSchedule">>(
         `/items/${segment(item)}/schedule`,

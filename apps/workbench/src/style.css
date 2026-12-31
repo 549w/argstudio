@@ -6570,3 +6570,159 @@
 .profile-name-error {
   flex: 1 0 100%;
 }
+
+/* Submission state, success feedback and compact recording status */
+.submission-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.submission-state small {
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 400;
+}
+.submission-state.tone-success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.submission-state.tone-success small {
+  color: var(--success);
+  opacity: 0.82;
+}
+.submission-state.tone-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.submission-state.tone-warning small {
+  color: var(--warning);
+  opacity: 0.85;
+}
+button.primary.submitted-ok,
+button.primary.submitted-ok:disabled {
+  background: var(--success-soft);
+  border-color: var(--success);
+  color: var(--success);
+  opacity: 1;
+  cursor: default;
+}
+.submit-success {
+  position: fixed;
+  z-index: 95;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(580px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--success);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: var(--shadow-modal);
+  font-size: 12.5px;
+}
+.submit-success-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--success-soft);
+  color: var(--success);
+}
+.submit-success-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.submit-success-copy strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+.submit-success-copy small {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.submit-success-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.submit-success-close {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.recording-status-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.recording-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 550;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.recording-chip::-webkit-details-marker {
+  display: none;
+}
+.recording-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.recording-chip:hover {
+  background: var(--accent-soft-strong);
+}
+.recording-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 80;
+  width: min(300px, calc(100vw - 24px));
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow-pop);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.recording-popover p {
+  margin: 0;
+}
+@media (max-width: 620px) {
+  .submit-success {
+    flex-wrap: wrap;
+  }
+  .submit-success-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

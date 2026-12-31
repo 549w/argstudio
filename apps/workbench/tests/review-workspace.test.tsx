@@ -89,7 +89,7 @@ const rowB = {
 };
 
 function scenario(overrides: Record<string, unknown> = {}) {
-  const comparison = {
+  const comparison: any = {
     stage: "cut",
     epoch: 4,
     current: null,
@@ -130,6 +130,28 @@ function scenario(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/comparison")) return response(comparison);
     if (url.endsWith("/decisions"))
       return response({ id: "d1", result: rowA.body, epoch: 5 });
+    if (method === "POST" && url.endsWith("/reviews")) {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      comparison.notes = [
+        ...comparison.notes,
+        {
+          id: "note-new",
+          item: "item",
+          actor: "reviewer",
+          category: body.category,
+          reason: body.reason,
+          targets: body.targets,
+          stage: comparison.stage,
+          anchors: body.anchors ?? [],
+          outcome: body.outcome ?? "comment",
+          resolves: body.resolves ?? null,
+          feedback: body.feedback ?? null,
+          created: "2026-01-01T00:00:00Z",
+          current: true,
+        },
+      ];
+      return response({ id: "note-new" });
+    }
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   const initial: any = {
@@ -185,8 +207,9 @@ it("renders full source text side by side, switches versions and adopts whole su
   chooseByLabel(container, "右侧版本", "裁定稿");
   expect(comboboxByLabel(container, "右侧版本").dataset.value).toBe("draft");
   await textShown(container, "当前裁定稿");
-  // Adopt the whole left submission as a cut draft.
-  fireEvent.click(requireButton("采用左侧", container));
+  // Adopt the whole left submission as a cut draft (auxiliary action).
+  fireEvent.click(container.querySelector(".whole-adopt summary")!);
+  fireEvent.click(requireButton("整份采用左侧", container));
   expect(onEditDraft).toHaveBeenCalledTimes(1);
   const [adopted] = onEditDraft.mock.calls[0]!;
   expect(adopted.annotations).toHaveLength(2);
@@ -233,20 +256,20 @@ it("confirms with every current submission recorded as the explicit basis", asyn
   const view = scenario();
   view.update({ draft: draftDoc(labor.annotations.slice(0, 2)) });
   const { container, requests, onConfirmed } = view;
-  await textShown(container, "确认统一切割");
+  await textShown(container, "确认命题划分");
   await waitFor(() =>
     expect(
-      (requireButton("确认统一切割", container) as HTMLButtonElement).disabled,
+      (requireButton("确认命题划分", container) as HTMLButtonElement).disabled,
     ).toBe(false),
   );
-  fireEvent.click(requireButton("确认统一切割", container));
+  fireEvent.click(requireButton("确认命题划分", container));
   await textShown(container, "将记录以下你正在确认的当前提交版本");
   expect(container.querySelectorAll(".basis-list li")).toHaveLength(2);
   const box = container.querySelector(
     ".confirm-box textarea",
   ) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: "核对一致" } });
-  fireEvent.click(requireButton("提交统一切割", container));
+  fireEvent.click(requireButton("确认命题划分并进入标注", container));
   await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith("a1"));
   const decision = requests.find((r) => r.url.endsWith("/decisions"))!.body;
   expect(decision).toEqual({
@@ -264,13 +287,15 @@ it("disables confirmation with specific nearby reasons", async () => {
   dirty.update({ dirty: true });
   await waitFor(() =>
     expect(
-      (requireButton("确认统一切割", dirty.container) as HTMLButtonElement)
+      (requireButton("确认命题划分", dirty.container) as HTMLButtonElement)
         .disabled,
     ).toBe(true),
   );
   expect(dirty.container.textContent).toContain("裁定稿有未保存修改");
+  fireEvent.click(dirty.container.querySelector(".whole-adopt summary")!);
   expect(
-    (requireButton("采用左侧", dirty.container) as HTMLButtonElement).disabled,
+    (requireButton("整份采用左侧", dirty.container) as HTMLButtonElement)
+      .disabled,
   ).toBe(true);
   await waitFor(() =>
     expect(dirty.onReadiness).toHaveBeenCalledWith(
@@ -289,7 +314,7 @@ it("disables confirmation with specific nearby reasons", async () => {
   await textShown(partial.container, "小陈的版本");
   await textShown(partial.container, "尚有人员未提交");
   expect(
-    (requireButton("确认统一切割", partial.container) as HTMLButtonElement)
+    (requireButton("确认命题划分", partial.container) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
   partial.unmount();
@@ -298,7 +323,7 @@ it("disables confirmation with specific nearby reasons", async () => {
   await textShown(emptyCut.container, "小陈的版本");
   await textShown(emptyCut.container, "裁定稿还没有命题");
   expect(
-    (requireButton("确认统一切割", emptyCut.container) as HTMLButtonElement)
+    (requireButton("确认命题划分", emptyCut.container) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
   emptyCut.unmount();
@@ -308,9 +333,9 @@ it("disables confirmation with specific nearby reasons", async () => {
     rows: [rowA],
   });
   await textShown(single.container, "小陈的版本");
-  await textShown(single.container, "当前需要至少两份独立切割提交");
+  await textShown(single.container, "当前需要至少两份独立的命题划分提交");
   expect(
-    (requireButton("确认统一切割", single.container) as HTMLButtonElement)
+    (requireButton("确认命题划分", single.container) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
   single.unmount();
@@ -333,8 +358,213 @@ it("disables confirmation with specific nearby reasons", async () => {
   await textShown(unpublished.container, "小陈的版本");
   await textShown(unpublished.container, "此版本已发布");
   expect(
-    (requireButton("确认统一切割", unpublished.container) as HTMLButtonElement)
+    (requireButton("确认命题划分", unpublished.container) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
   expect(unpublished.comparison.current).toBe("written");
+});
+
+it("walks differences one by one, adopts a side, undoes and previews the draft", async () => {
+  const marks = labor.annotations.slice(0, 2).map((mark) => ({ ...mark }));
+  const firstMark = marks[0]!;
+  const secondMark = marks[1]!;
+  const secondSpan: [number, number] = [
+    secondMark.span?.[0] ?? 0,
+    secondMark.span?.[1] ?? 0,
+  ];
+  const leftRow = {
+    ...rowA,
+    body: {
+      ...rowA.body,
+      annotations: [firstMark, secondMark],
+    },
+  };
+  const rightRow = {
+    ...rowB,
+    body: {
+      ...rowB.body,
+      annotations: [
+        { ...firstMark, label: "SM" },
+        {
+          ...secondMark,
+          span: [secondSpan[0], secondSpan[1] - 1],
+        },
+      ],
+    },
+  };
+  const view = scenario({
+    stage: "annotation",
+    rows: [leftRow, rightRow],
+    agreement: [],
+  });
+  const { container, onEditDraft } = view;
+  await textShown(container, "逐处差异");
+  await textShown(container, "差异 1 / 2");
+  expect(container.querySelector(".diff-progress")?.textContent).toContain(
+    "待处理 2",
+  );
+  fireEvent.click(requireButton("采用左侧", container));
+  expect(onEditDraft).toHaveBeenCalledTimes(1);
+  const [adopted] = onEditDraft.mock.calls[0]!;
+  expect(adopted.annotations).toHaveLength(1);
+  expect(adopted.annotations[0].label).toBe(firstMark.label);
+  view.update({
+    draft: { ...draftDoc(adopted.annotations), relations: adopted.relations },
+  });
+  await waitFor(() =>
+    expect(container.querySelector(".diff-progress")?.textContent).toContain(
+      "待处理 1",
+    ),
+  );
+  expect(container.textContent).toContain("已采用左侧");
+  fireEvent.click(requireButton("撤销上一步", container));
+  expect(onEditDraft).toHaveBeenCalledTimes(2);
+  expect(onEditDraft.mock.calls[1]![0].annotations).toHaveLength(0);
+  view.update({ draft: draftDoc([]) });
+  await waitFor(() =>
+    expect(container.querySelector(".diff-progress")?.textContent).toContain(
+      "待处理 2",
+    ),
+  );
+  fireEvent.click(requireButton("下一处", container));
+  await textShown(container, "差异 2 / 2");
+  fireEvent.click(requireButton("采用右侧", container));
+  const [, second] = onEditDraft.mock.calls.at(-1)!;
+  void second;
+  const adoptedRight = onEditDraft.mock.calls.at(-1)![0];
+  expect(adoptedRight.annotations[0].span[1]).toBe(secondSpan[1] - 1);
+  fireEvent.click(requireButton("预览裁定稿", container));
+  await waitFor(() =>
+    expect(container.textContent ?? document.body.textContent).toContain(
+      "处理后的裁定稿",
+    ),
+  );
+});
+
+it("adds a note from a clicked proposition, a text selection and an overall note", async () => {
+  const view = scenario({ stage: "annotation", agreement: [] });
+  const { container, requests } = view;
+  await textShown(container, "小陈的版本");
+  await waitFor(() =>
+    expect(container.querySelectorAll(".review-source").length).toBe(2),
+  );
+  // Note on a clicked proposition anchors the element on that submission only.
+  const rightPane = container.querySelector(
+    '.review-source-pane[aria-label="右侧完整原文与标注"]',
+  )!;
+  fireEvent.click(rightPane.querySelector("span.marked")!);
+  await waitFor(() =>
+    expect(requireButton("添加批注", container)).toBeTruthy(),
+  );
+  fireEvent.click(requireButton("添加批注", container));
+  const composer = document.querySelector(
+    'form.note-composer[aria-label="添加批注"]',
+  ) as HTMLFormElement;
+  expect(composer).not.toBeNull();
+  const reason = composer.querySelector(
+    'textarea[aria-label="批注内容"]',
+  ) as HTMLTextAreaElement;
+  fireEvent.change(reason, { target: { value: "这一命题边界需要复核" } });
+  const feedbackToggle = [
+    ...composer.querySelectorAll('input[type="checkbox"]'),
+  ].find((input) =>
+    input.closest("label")?.textContent?.includes("同时发送给"),
+  ) as HTMLInputElement;
+  expect(feedbackToggle).toBeDefined();
+  fireEvent.click(feedbackToggle);
+  const feedback = composer.querySelector(
+    'textarea[aria-label="发给提交者的反馈"]',
+  ) as HTMLTextAreaElement;
+  fireEvent.change(feedback, { target: { value: "请补充边界说明" } });
+  fireEvent.submit(composer);
+  await waitFor(() =>
+    expect(
+      requests.filter((request) => request.url.endsWith("/reviews")).length,
+    ).toBe(1),
+  );
+  const firstPost = requests.find((request) =>
+    request.url.endsWith("/reviews"),
+  )!.body;
+  expect(firstPost.targets).toEqual(["s2"]);
+  expect(firstPost.anchors).toHaveLength(1);
+  expect(firstPost.anchors[0].submission).toBe("s2");
+  expect(firstPost.anchors[0].element).toBeTypeOf("string");
+  expect(firstPost.category).toBe("label");
+  expect(firstPost.reason).toBe("这一命题边界需要复核");
+  expect(firstPost.feedback).toBe("请补充边界说明");
+  await textShown(container, "这一命题边界需要复核");
+  await textShown(container, "已发送给提交者：请补充边界说明");
+
+  // Note from a source text selection anchors the text range.
+  const source = rightPane.querySelector(".review-source") as HTMLElement;
+  const run = [...source.querySelectorAll("span[data-from]")].find(
+    (element) =>
+      [...(element.textContent ?? "")].length >= 2 &&
+      !element.querySelector(".source-note-marker"),
+  ) as HTMLElement;
+  const textNode = [...run.childNodes].find(
+    (node) =>
+      node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").length >= 2,
+  ) as Text;
+  const range = document.createRange();
+  range.setStart(textNode, 0);
+  range.setEnd(textNode, 2);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  fireEvent.mouseUp(rightPane);
+  await waitFor(() =>
+    expect(document.querySelector(".review-selection-action")).not.toBeNull(),
+  );
+  fireEvent.click(
+    document
+      .querySelector(".review-selection-action")!
+      .querySelector("button")!,
+  );
+  const floating = document.querySelector(
+    "form.note-composer.note-composer-floating",
+  ) as HTMLFormElement;
+  expect(floating).not.toBeNull();
+  fireEvent.change(floating.querySelector('textarea[aria-label="批注内容"]')!, {
+    target: { value: "选区批注" },
+  });
+  fireEvent.submit(floating);
+  await waitFor(() =>
+    expect(
+      requests.filter((request) => request.url.endsWith("/reviews")).length,
+    ).toBe(2),
+  );
+  const rangePost = requests.filter((request) =>
+    request.url.endsWith("/reviews"),
+  )[1]!.body;
+  expect(rangePost.anchors[0]).toMatchObject({
+    submission: "s2",
+    quote: textNode.data.slice(0, 2),
+  });
+  expect(rangePost.anchors[0].start).toBeTypeOf("number");
+  expect(rangePost.anchors[0].end - rangePost.anchors[0].start).toBe(
+    Array.from(textNode.data.slice(0, 2)).length,
+  );
+  expect(rangePost.feedback).toBeUndefined();
+
+  // Overall note without a source position keeps a reasonable entry.
+  fireEvent.click(requireButton("整体批注", container));
+  const overall = document.querySelector(
+    'form.note-composer[aria-label="整体批注"]',
+  ) as HTMLFormElement;
+  expect(overall).not.toBeNull();
+  fireEvent.change(overall.querySelector('textarea[aria-label="批注内容"]')!, {
+    target: { value: "整体评价保持克制" },
+  });
+  fireEvent.submit(overall);
+  await waitFor(() =>
+    expect(
+      requests.filter((request) => request.url.endsWith("/reviews")).length,
+    ).toBe(3),
+  );
+  const overallPost = requests.filter((request) =>
+    request.url.endsWith("/reviews"),
+  )[2]!.body;
+  expect(overallPost.anchors).toEqual([]);
+  expect(overallPost.category).toBe("expert");
 });

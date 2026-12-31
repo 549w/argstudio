@@ -467,7 +467,7 @@ export const TaskCreateDialog = forwardRef<
                       disabled={busy}
                       onChange={(event) => setWorkflow(event.target.checked)}
                     />
-                    使用切割、标注与裁定阶段
+                    使用命题划分、标注与裁定阶段
                   </label>
                 ) : (
                   <>

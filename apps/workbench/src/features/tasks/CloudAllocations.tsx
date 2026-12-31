@@ -16,6 +16,7 @@ import { TeamAvatar } from "./TeamAvatar";
 import { TaskAssignDialog, type RosterPerson } from "./TaskAssignDialog";
 import { TaskInviteDialog } from "./TaskInviteDialog";
 import { documentStatusBrief } from "./taskUi";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import "../../styles/components/CloudAllocations.css";
 
 type AcceptedRow = ApiResult<"participants">[number];
@@ -49,8 +50,11 @@ type CloudAllocationsProps = {
   onChanged: () => void;
   onReadInvitations?: () => void;
   onDismiss?: () => void;
-  onRosterCount?: (count: number) => void;
+  onRosterCount?: (count: number | null) => void;
   onExport: (ids: string[]) => void;
+  onAddDocuments?: () => void;
+  onOpenDocument?: (item: TaskProgressItem) => void;
+  rowsLoading?: boolean;
 };
 
 type Filters = {
@@ -71,8 +75,8 @@ const EMPTY_FILTERS: Filters = {
 
 const STATUS_OPTIONS = [
   { value: "unassigned", label: "尚未分配" },
-  { value: "cutting", label: "文本切割" },
-  { value: "unifying", label: "待统一切割" },
+  { value: "cutting", label: "命题划分" },
+  { value: "unifying", label: "待确认命题划分" },
   { value: "annotating", label: "结构化标注" },
   { value: "reviewing", label: "待定稿" },
   { value: "finalized", label: "已定稿" },
@@ -100,11 +104,15 @@ export function CloudAllocations({
   onDismiss,
   onRosterCount,
   onExport,
+  onAddDocuments,
+  onOpenDocument,
+  rowsLoading = false,
 }: CloudAllocationsProps) {
   const [people, setPeople] = useState<AcceptedRow[]>([]);
   const [managers, setManagers] = useState<ManagerRow[]>([]);
   const [schedule, setSchedule] = useState<TaskSchedule | null>(null);
   const [loading, setLoading] = useState(true);
+  const [rosterReady, setRosterReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState("");
@@ -145,8 +153,10 @@ export function CloudAllocations({
           failure instanceof Error ? failure.message : "无法读取参与者",
         );
       }
+      setRosterReady(false);
     } else {
       setPeople(acceptedResult.value ?? []);
+      setRosterReady(true);
     }
     if (managersResult.status === "fulfilled") {
       setManagers(managersResult.value ?? []);
@@ -171,7 +181,7 @@ export function CloudAllocations({
       }
     }
     setLoading(false);
-  }, [task.id]);
+  }, [task.id, token]);
 
   useEffect(() => {
     void loadRoster();
@@ -291,8 +301,8 @@ export function CloudAllocations({
 
   const rosterCount = statusList.length;
   useEffect(() => {
-    rosterCountRef.current?.(rosterCount);
-  }, [rosterCount]);
+    rosterCountRef.current?.(rosterReady ? rosterCount : null);
+  }, [rosterReady, rosterCount]);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     if (busyRef.current) return;
@@ -453,7 +463,6 @@ export function CloudAllocations({
   }
 
   const [docId, setDocId] = useState("");
-  const [docAdding, setDocAdding] = useState(false);
   const [docQuery, setDocQuery] = useState("");
   const [docPicked, setDocPicked] = useState<string[]>([]);
   const docItem = items.find((item) => item.id === docId);
@@ -467,7 +476,6 @@ export function CloudAllocations({
 
   function openDocPanel(itemId: string) {
     setDocId(itemId);
-    setDocAdding(false);
     setDocQuery("");
     setDocPicked([]);
   }
@@ -481,7 +489,6 @@ export function CloudAllocations({
         items: [item.id],
       });
       setStatus(`已添加 ${docPicked.length} 位标注人员`);
-      setDocAdding(false);
       setDocPicked([]);
       await refreshAfterChange();
     });
@@ -700,6 +707,9 @@ export function CloudAllocations({
   }
 
   const activeFilterCount = activeFilters.length;
+  const showPeopleLoading = useDelayedFlag(loading && !rosterReady, 260);
+  const showDocsLoading = useDelayedFlag(rowsLoading && !items.length, 260);
+  const assigned = docItem ? assignedAnnotators(docItem) : [];
 
   const memberName = memberPerson?.display || "成员";
   const docTitle = docItem ? docLabel(docItem) : "文书";
@@ -817,9 +827,19 @@ export function CloudAllocations({
     <>
       {peopleTab ? (
         <section className="member-list" aria-label="参与者列表">
-          {loading && !statusList.length ? (
-            <p className="muted small">正在读取参与者…</p>
-          ) : !statusList.length && !busy ? (
+          <div className="doc-list-toolbar member-toolbar">
+            <span className="member-toolbar-count">
+              {statusList.length
+                ? `共 ${statusList.length} 位参与者`
+                : "参与者"}
+            </span>
+          </div>
+          {showPeopleLoading ? (
+            <p role="status" className="muted small member-loading">
+              正在读取参与者…
+            </p>
+          ) : null}
+          {!loading && rosterReady && !statusList.length && !busy ? (
             <p className="empty-message">
               还没有参与者，点击「邀请成员」添加。
             </p>
@@ -916,183 +936,39 @@ export function CloudAllocations({
             );
           })}
         </section>
+      ) : showDocsLoading ? (
+        <div
+          className="doc-list-skeleton"
+          role="status"
+          aria-label="正在读取文书"
+        >
+          <span className="skeleton-line" />
+          <span className="skeleton-line" />
+          <span className="skeleton-line short" />
+        </div>
       ) : (
         <>
-          {!items.length ? (
-            <p className="empty-message doc-empty">
-              尚未添加文书，点击「添加文书」从我的文书选择。
-            </p>
-          ) : (
-            <>
-              <div className="doc-list-toolbar">
-                <label className="doc-select-all">
-                  <input
-                    ref={selectAllRef}
-                    type="checkbox"
-                    checked={allFilteredSelected}
-                    disabled={!filteredItems.length}
-                    aria-label="全选筛选结果"
-                    onChange={toggleAllFiltered}
-                  />
-                  <span>
-                    {filteredItems.length !== items.length
-                      ? `筛选结果 ${filteredItems.length} / ${items.length} 份`
-                      : `全部 ${items.length} 份`}
-                  </span>
-                </label>
-                <div className="doc-toolbar-actions">
-                  <button
-                    type="button"
-                    className={`quiet btn-sm docs-filter-toggle${
-                      activeFilterCount ? " active" : ""
-                    }`}
-                    aria-expanded={filterOpen}
-                    aria-controls="task-doc-filters"
-                    onClick={() => setFilterOpen((current) => !current)}
-                  >
-                    <Icon name="filter" size={14} />
-                    筛选
-                    {activeFilterCount ? `（${activeFilterCount}）` : ""}
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet btn-sm docs-export-btn"
-                    disabled={busy}
-                    onClick={() => onExport([...selectedDocs])}
-                  >
-                    {selectedDocs.length
-                      ? `导出所选（${selectedDocs.length}）`
-                      : "导出成果"}
-                  </button>
-                </div>
-              </div>
-              {filterOpen ? (
-                <div
-                  id="task-doc-filters"
-                  className="doc-filter-panel"
-                  role="group"
-                  aria-label="筛选文书"
-                >
-                  <label className="compact-field">
-                    <span>文书类型</span>
-                    <Select
-                      value={filters.kind}
-                      aria-label="按文书类型筛选"
-                      onChange={(event) =>
-                        setFilter("kind", event.target.value)
-                      }
-                    >
-                      <option value="">全部类型</option>
-                      {filterOptions.kinds.map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="compact-field">
-                    <span>案件性质</span>
-                    <Select
-                      value={filters.category}
-                      aria-label="按案件性质筛选"
-                      onChange={(event) =>
-                        setFilter("category", event.target.value)
-                      }
-                    >
-                      <option value="">全部</option>
-                      {filterOptions.categories.map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="compact-field">
-                    <span>案由</span>
-                    <Select
-                      value={filters.cause}
-                      aria-label="按案由筛选"
-                      onChange={(event) =>
-                        setFilter("cause", event.target.value)
-                      }
-                    >
-                      <option value="">全部</option>
-                      {filterOptions.causes.map((value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="compact-field">
-                    <span>当前状态</span>
-                    <Select
-                      value={filters.status}
-                      aria-label="按当前状态筛选"
-                      onChange={(event) =>
-                        setFilter("status", event.target.value)
-                      }
-                    >
-                      <option value="">全部</option>
-                      {STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="compact-field">
-                    <span>标注人员</span>
-                    <Select
-                      value={filters.annotator}
-                      aria-label="按标注人员筛选"
-                      onChange={(event) =>
-                        setFilter("annotator", event.target.value)
-                      }
-                    >
-                      <option value="">全部</option>
-                      <option value="__none__">未分配标注人员</option>
-                      {annotatorOptions.map((option) => (
-                        <option key={option.actor} value={option.actor}>
-                          {option.display}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                </div>
-              ) : null}
-              {activeFilters.length ? (
-                <div className="filter-chips" aria-label="当前筛选条件">
-                  {activeFilters.map((chip) => (
-                    <button
-                      key={chip.key}
-                      type="button"
-                      className="filter-chip"
-                      aria-label={`移除筛选条件 ${chip.label} ${chip.value}`}
-                      onClick={() => setFilter(chip.key, "")}
-                    >
-                      <span>
-                        {chip.label}：{chip.value}
-                      </span>
-                      <Icon name="x" size={12} />
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="quiet btn-sm filter-clear-all"
-                    onClick={clearFilters}
-                  >
-                    清除全部
-                  </button>
-                </div>
-              ) : null}
+          <div className="doc-list-toolbar">
+            <div className="doc-toolbar-main">
+              <label className="doc-select-all">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  disabled={!filteredItems.length}
+                  aria-label="全选筛选结果"
+                  onChange={toggleAllFiltered}
+                />
+                <span>
+                  {filteredItems.length !== items.length
+                    ? `筛选结果 ${filteredItems.length} / ${items.length} 份`
+                    : `全部 ${items.length} 份`}
+                </span>
+              </label>
               {selectedDocs.length ? (
-                <div className="batch-bar" role="toolbar" aria-label="批量操作">
+                <>
                   <span className="batch-count">
                     已选 {selectedDocs.length} 份
-                    {selectedAssignable.length !== selectedDocs.length
-                      ? ` · 可分配 ${selectedAssignable.length} 份`
-                      : ""}
                   </span>
                   <button
                     type="button"
@@ -1105,86 +981,250 @@ export function CloudAllocations({
                   <button
                     type="button"
                     className="quiet btn-sm"
-                    disabled={busy}
-                    onClick={() => onExport([...selectedDocs])}
-                  >
-                    批量导出
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet btn-sm"
                     onClick={() => setSelectedDocs([])}
                   >
                     取消选择
                   </button>
-                </div>
+                </>
               ) : null}
-              {!filteredItems.length && !busy ? (
-                <p className="empty-message">没有符合筛选条件的文书</p>
-              ) : (
-                <div className="doc-rows">
-                  {filteredItems.map((item) => {
-                    const annotators = assignedAnnotators(item);
-                    const brief = documentStatusBrief(
-                      item,
-                      Boolean(task.workflow),
-                      Boolean(task.teaching),
-                    );
-                    const selected = selectedDocs.includes(item.id);
-                    const label = docLabel(item);
-                    const meta = docMetaLine(item);
-                    return (
-                      <div
-                        key={item.id}
-                        className={`doc-row-item progress-entry${selected ? " selected" : ""}`}
-                      >
-                        <label className="doc-check">
-                          <input
-                            type="checkbox"
-                            checked={selected}
-                            aria-label={`选择 ${label}`}
-                            onChange={() => toggleDoc(item.id)}
-                          />
-                        </label>
-                        <div className="doc-main">
-                          <strong className="doc-name">{label}</strong>
-                          {meta.length ? (
-                            <small className="doc-sub">
-                              {meta.join(" · ")}
-                            </small>
-                          ) : null}
-                        </div>
-                        <span
-                          className={`doc-status-text tone-${brief.tone}`}
-                          title={brief.detail}
-                        >
-                          {brief.text}
-                        </span>
+            </div>
+            <div className="doc-toolbar-actions">
+              {onAddDocuments ? (
+                <button
+                  type="button"
+                  className="quiet btn-sm add-doc-btn"
+                  disabled={busy}
+                  onClick={onAddDocuments}
+                >
+                  <Icon name="plus" size={14} />
+                  添加文书
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={`quiet btn-sm docs-filter-toggle${
+                  activeFilterCount ? " active" : ""
+                }`}
+                aria-expanded={filterOpen}
+                aria-controls="task-doc-filters"
+                disabled={!items.length}
+                onClick={() => setFilterOpen((current) => !current)}
+              >
+                <Icon name="filter" size={14} />
+                筛选
+                {activeFilterCount ? `（${activeFilterCount}）` : ""}
+              </button>
+              <button
+                type="button"
+                className="quiet btn-sm docs-export-btn"
+                disabled={busy || !items.length}
+                onClick={() => onExport([...selectedDocs])}
+              >
+                {selectedDocs.length
+                  ? `导出所选（${selectedDocs.length}）`
+                  : "导出成果"}
+              </button>
+            </div>
+          </div>
+          {filterOpen && items.length ? (
+            <div
+              id="task-doc-filters"
+              className="doc-filter-panel"
+              role="group"
+              aria-label="筛选文书"
+            >
+              <label className="compact-field">
+                <span>文书类型</span>
+                <Select
+                  value={filters.kind}
+                  aria-label="按文书类型筛选"
+                  onChange={(event) => setFilter("kind", event.target.value)}
+                >
+                  <option value="">全部类型</option>
+                  {filterOptions.kinds.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="compact-field">
+                <span>案件性质</span>
+                <Select
+                  value={filters.category}
+                  aria-label="按案件性质筛选"
+                  onChange={(event) =>
+                    setFilter("category", event.target.value)
+                  }
+                >
+                  <option value="">全部</option>
+                  {filterOptions.categories.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="compact-field">
+                <span>案由</span>
+                <Select
+                  value={filters.cause}
+                  aria-label="按案由筛选"
+                  onChange={(event) => setFilter("cause", event.target.value)}
+                >
+                  <option value="">全部</option>
+                  {filterOptions.causes.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="compact-field">
+                <span>当前状态</span>
+                <Select
+                  value={filters.status}
+                  aria-label="按当前状态筛选"
+                  onChange={(event) => setFilter("status", event.target.value)}
+                >
+                  <option value="">全部</option>
+                  {STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="compact-field">
+                <span>标注人员</span>
+                <Select
+                  value={filters.annotator}
+                  aria-label="按标注人员筛选"
+                  onChange={(event) =>
+                    setFilter("annotator", event.target.value)
+                  }
+                >
+                  <option value="">全部</option>
+                  <option value="__none__">未分配标注人员</option>
+                  {annotatorOptions.map((option) => (
+                    <option key={option.actor} value={option.actor}>
+                      {option.display}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
+          ) : null}
+          {activeFilters.length ? (
+            <div className="filter-chips" aria-label="当前筛选条件">
+              {activeFilters.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className="filter-chip"
+                  aria-label={`移除筛选条件 ${chip.label} ${chip.value}`}
+                  onClick={() => setFilter(chip.key, "")}
+                >
+                  <span>
+                    {chip.label}：{chip.value}
+                  </span>
+                  <Icon name="x" size={12} />
+                </button>
+              ))}
+              <button
+                type="button"
+                className="quiet btn-sm filter-clear-all"
+                onClick={clearFilters}
+              >
+                清除全部
+              </button>
+            </div>
+          ) : null}
+          {!items.length ? (
+            <div className="doc-empty-state">
+              <p className="empty-message">还没有文书</p>
+            </div>
+          ) : !filteredItems.length && !busy ? (
+            <div className="doc-empty-state">
+              <p className="empty-message">没有符合筛选条件的文书</p>
+            </div>
+          ) : (
+            <div className="doc-rows">
+              {filteredItems.map((item) => {
+                const annotators = assignedAnnotators(item);
+                const brief = documentStatusBrief(
+                  item,
+                  Boolean(task.workflow),
+                  Boolean(task.teaching),
+                );
+                const selected = selectedDocs.includes(item.id);
+                const label = docLabel(item);
+                const meta = docMetaLine(item);
+                return (
+                  <div
+                    key={item.id}
+                    className={`doc-row-item progress-entry${selected ? " selected" : ""}`}
+                  >
+                    <label className="doc-check">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        aria-label={`选择 ${label}`}
+                        onChange={() => toggleDoc(item.id)}
+                      />
+                    </label>
+                    <div className="doc-main">
+                      {onOpenDocument ? (
                         <button
                           type="button"
-                          className="quiet face-stack doc-faces"
-                          title="标注人员"
-                          aria-label={`${label}标注人员`}
-                          onClick={() => openDocPanel(item.id)}
+                          className="doc-open"
+                          title="打开工作区"
+                          aria-label={`打开 ${label}`}
+                          onClick={() => onOpenDocument(item)}
                         >
-                          {annotators.slice(0, 3).map((person) => (
-                            <TeamAvatar key={person.actor} person={person} />
-                          ))}
-                          {annotators.length > 3 ? (
-                            <span className="team-avatar more">
-                              +{annotators.length - 3}
-                            </span>
-                          ) : null}
-                          {!annotators.length ? (
-                            <span className="doc-unassigned-face">＋</span>
-                          ) : null}
+                          <strong className="doc-name">{label}</strong>
+                          <Icon
+                            name="chevron-right"
+                            size={13}
+                            className="doc-open-icon"
+                          />
                         </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
+                      ) : (
+                        <strong className="doc-name">{label}</strong>
+                      )}
+                      {meta.length ? (
+                        <small className="doc-sub">{meta.join(" · ")}</small>
+                      ) : null}
+                    </div>
+                    <span
+                      className={`doc-status-text tone-${brief.tone}`}
+                      title={brief.detail}
+                    >
+                      {brief.text}
+                    </span>
+                    <button
+                      type="button"
+                      className="quiet face-stack doc-faces"
+                      title="标注人员"
+                      aria-label={`${label}标注人员`}
+                      onClick={() => openDocPanel(item.id)}
+                    >
+                      {annotators.slice(0, 3).map((person) => (
+                        <TeamAvatar key={person.actor} person={person} />
+                      ))}
+                      {annotators.length > 3 ? (
+                        <span className="team-avatar more">
+                          +{annotators.length - 3}
+                        </span>
+                      ) : null}
+                      {!annotators.length ? (
+                        <span className="doc-unassigned-face">＋</span>
+                      ) : null}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </>
       )}
@@ -1274,10 +1314,7 @@ export function CloudAllocations({
           className="team-dialog doc-annotators-dialog"
           label={`${docTitle} · 标注人员`}
           onClose={() => {
-            if (!busy) {
-              setDocId("");
-              setDocAdding(false);
-            }
+            if (!busy) setDocId("");
           }}
         >
           <header>
@@ -1287,108 +1324,141 @@ export function CloudAllocations({
               className="quiet"
               aria-label="关闭"
               disabled={busy}
-              onClick={() => {
-                setDocId("");
-                setDocAdding(false);
-              }}
+              onClick={() => setDocId("")}
             >
               <Icon name="x" size={15} />
             </button>
           </header>
-          {!assignedAnnotators(docItem).length ? (
-            <p className="muted small">尚未分配标注人员</p>
-          ) : null}
-          {assignedAnnotators(docItem).map((person) => (
-            <div key={person.actor} className="team-line">
-              <TeamAvatar person={person} />
-              <UserName>{person.display}</UserName>
-              <button
-                type="button"
-                className="quiet btn-sm"
-                disabled={busy || !canAllocate}
-                onClick={() => askRemoveAnnotator(person.actor, docItem.id)}
-              >
-                移除
-              </button>
-            </div>
-          ))}
-          {docItem.closed ? (
-            <p className="muted small">提交已关闭，历史提交保留。</p>
-          ) : null}
-          {!docItem.closed && !docAdding && canAllocate ? (
-            <button
-              type="button"
-              className="quiet btn-sm"
-              disabled={busy}
-              onClick={() => setDocAdding(true)}
-            >
-              ＋ 添加标注人员
-            </button>
-          ) : null}
-          {docAdding ? (
-            <>
-              <input
-                type="search"
-                value={docQuery}
-                aria-label="搜索成员"
-                placeholder="搜索任务参与者"
-                onChange={(event) => setDocQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Escape" &&
-                    docQuery &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setDocQuery("");
-                  }
-                }}
-              />
-              {!docCandidates.length ? (
-                <p className="muted small">没有可添加的参与者</p>
-              ) : null}
-              {docCandidates.map((person) => (
-                <label key={person.actor} className="check team-line">
-                  <input
-                    type="checkbox"
-                    checked={docPicked.includes(person.actor)}
-                    onChange={() =>
-                      setDocPicked((current) =>
-                        current.includes(person.actor)
-                          ? current.filter((entry) => entry !== person.actor)
-                          : [...current, person.actor],
-                      )
-                    }
-                  />
-                  <TeamAvatar person={person} />
-                  <UserName>{person.display || "参与者"}</UserName>
-                </label>
-              ))}
-              <div className="compact-actions">
-                <button
-                  type="button"
-                  className="quiet"
-                  disabled={busy}
-                  onClick={() => {
-                    setDocAdding(false);
-                    setDocPicked([]);
-                    setDocQuery("");
-                  }}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="primary btn-sm"
-                  disabled={!docPicked.length || busy}
-                  onClick={() => void addDocAnnotators()}
-                >
-                  添加（{docPicked.length}）
-                </button>
+          <div className="annotator-dialog">
+            <section className="annotator-assigned" aria-label="已分派标注人员">
+              <div className="annotator-section-head">
+                <span>已分派</span>
+                <small className="muted">{assigned.length} 人</small>
               </div>
-            </>
-          ) : null}
+              {assigned.length ? (
+                <div className="annotator-list">
+                  {assigned.map((person) => (
+                    <div key={person.actor} className="annotator-row team-line">
+                      <TeamAvatar person={person} />
+                      <div className="annotator-name">
+                        <UserName>{person.display || "参与者"}</UserName>
+                        <small className="muted">标注者</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="quiet btn-sm annotator-remove"
+                        aria-label={`移除 ${person.display || "参与者"}`}
+                        disabled={busy || !canAllocate}
+                        onClick={() =>
+                          askRemoveAnnotator(person.actor, docItem.id)
+                        }
+                      >
+                        移除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted small annotator-empty">未分配</p>
+              )}
+            </section>
+            {docItem.closed ? (
+              <p className="muted small">提交已关闭，历史提交保留。</p>
+            ) : null}
+            {!docItem.closed && canAllocate ? (
+              <section className="annotator-pick" aria-label="添加标注人员">
+                <div className="annotator-section-head">
+                  <span>添加标注人员</span>
+                </div>
+                <input
+                  type="search"
+                  className="annotator-search"
+                  value={docQuery}
+                  aria-label="搜索成员"
+                  placeholder="搜索任务参与者"
+                  onChange={(event) => setDocQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Escape" &&
+                      docQuery &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setDocQuery("");
+                    }
+                  }}
+                />
+                {!docCandidates.length ? (
+                  <p className="muted small annotator-empty">
+                    {roster.length
+                      ? "没有其他可添加的参与者"
+                      : "还没有可添加的参与者"}
+                  </p>
+                ) : (
+                  <div
+                    className="annotator-candidates"
+                    role="group"
+                    aria-label="可添加的参与者"
+                  >
+                    {docCandidates.map((person) => (
+                      <label
+                        key={person.actor}
+                        className="annotator-row check annotator-candidate"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={docPicked.includes(person.actor)}
+                          aria-label={person.display || "参与者"}
+                          onChange={() =>
+                            setDocPicked((current) =>
+                              current.includes(person.actor)
+                                ? current.filter(
+                                    (entry) => entry !== person.actor,
+                                  )
+                                : [...current, person.actor],
+                            )
+                          }
+                        />
+                        <TeamAvatar person={person} />
+                        <span className="annotator-name">
+                          <UserName>{person.display || "参与者"}</UserName>
+                        </span>
+                        {docPicked.includes(person.actor) ? (
+                          <span className="annotator-selected-tag">已选</span>
+                        ) : null}
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <div className="annotator-footer">
+                  <span className="muted small">
+                    已选 {docPicked.length} 位
+                  </span>
+                  <div className="compact-actions">
+                    {docPicked.length ? (
+                      <button
+                        type="button"
+                        className="quiet btn-sm"
+                        disabled={busy}
+                        onClick={() => setDocPicked([])}
+                      >
+                        清空
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="primary btn-sm"
+                      disabled={!docPicked.length || busy}
+                      onClick={() => void addDocAnnotators()}
+                    >
+                      添加（{docPicked.length}）
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
         </Modal>
       ) : null}
 

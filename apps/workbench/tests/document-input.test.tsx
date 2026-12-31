@@ -64,17 +64,26 @@ it("keeps the paste dialog focused on the source text area", () => {
   expect(onSubmit).toHaveBeenCalledTimes(1);
 });
 
-it("prevents creating an empty pasted document", () => {
+it("explains an empty pasted document instead of silently disabling create", () => {
+  let submitted = false;
   const { container } = render(
     <PasteDialog
       paste="   "
       onPasteChange={() => undefined}
-      onSubmit={() => undefined}
+      onSubmit={() => {
+        submitted = true;
+      }}
       onClose={() => undefined}
     />,
   );
   const submit = [...container.querySelectorAll("button")].find(
     (button) => button.textContent?.trim() === "创建并打开",
   ) as HTMLButtonElement;
-  expect(submit.disabled).toBe(true);
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  expect(submitted).toBe(false);
+  expect(container.textContent).toContain("请粘贴裁判文书原文");
+  const input = container.querySelector("textarea") as HTMLTextAreaElement;
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(input);
 });

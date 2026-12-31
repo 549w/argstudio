@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { Icon, Select } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { describeDifferences } from "../../feedbackMetrics";
 import type { Assignment } from "../../taskParticipation";
 import { DocumentEditor } from "../documents/DocumentEditor";
@@ -72,6 +73,8 @@ export function StudentFeedbackWorkspace({
   } | null>(null);
 
   const aliveRef = useRef(true);
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const metaSeqRef = useRef(0);
   const feedbackSeqRef = useRef(0);
   const focusTokenRef = useRef(0);
@@ -178,6 +181,20 @@ export function StudentFeedbackWorkspace({
   }, [loadMeta]);
 
   useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (loadingRef.current) return;
+      void loadMeta(true);
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadMeta]);
+
+  useEffect(() => {
     if (!ready) return;
     const seq = ++feedbackSeqRef.current;
     setFocusTarget(null);
@@ -276,6 +293,9 @@ export function StudentFeedbackWorkspace({
     [report, workDoc, referenceDoc],
   );
 
+  const showMetaLoading = useDelayedFlag(loading && !assignmentData, 280);
+  const showFeedbackLoading = useDelayedFlag(feedbackLoading && !feedback, 280);
+
   const togglePanel = useCallback(() => {
     setPanelOpen((open) => {
       const next = !open;
@@ -333,18 +353,21 @@ export function StudentFeedbackWorkspace({
     !assignmentData.assignment.closed &&
     assignmentData.assignment.actions?.submit,
   );
-  const currentVersionLabel =
-    selectedVersion === liveVersion
-      ? "当前保存的作答"
-      : (versionOptions.find((entry) => entry.value === selectedVersion)
-          ?.label ?? "");
-  const statusLine = [
-    assignmentData && assignmentData.assignment.title !== documentTitle
-      ? assignmentData.assignment.title
-      : "",
-    "学生反馈",
+  const selectedSubmission =
+    selectedVersion && selectedVersion !== liveVersion
+      ? submissions.find((entry) => entry.id === selectedVersion)
+      : undefined;
+  const selectedSubmissionNumber = selectedSubmission
+    ? submissions.indexOf(selectedSubmission) + 1
+    : 0;
+  const headerMeta = [
     policy ? feedbackStateLabel(policy.policy.feedback, policy.released) : "",
-    currentVersionLabel,
+    selectedSubmission
+      ? `第 ${selectedSubmissionNumber} 次提交`
+      : selectedVersion === liveVersion
+        ? "当前保存的作答"
+        : "",
+    selectedSubmission ? shortTime(selectedSubmission.created) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -361,7 +384,7 @@ export function StudentFeedbackWorkspace({
         </button>
         <div className="teaching-review-title">
           <strong>{documentTitle ?? "教学反馈"}</strong>
-          <small className="muted">{statusLine}</small>
+          {headerMeta ? <small className="muted">{headerMeta}</small> : null}
         </div>
         {versionOptions.length > 1 ? (
           <label className="compact-field student-version-select">
@@ -389,15 +412,6 @@ export function StudentFeedbackWorkspace({
             </Select>
           </label>
         ) : null}
-        <button
-          type="button"
-          className="quiet btn-sm"
-          disabled={loading}
-          onClick={() => void loadMeta(true)}
-        >
-          <Icon name="refresh" size={14} />
-          刷新反馈
-        </button>
       </header>
 
       <div className="teaching-review-toolbar">
@@ -423,39 +437,6 @@ export function StudentFeedbackWorkspace({
             </button>
           ) : null}
         </div>
-        <span className="muted small teaching-review-hint">
-          {viewMode === "reference"
-            ? "当次参考答案只读，不会影响你的作答"
-            : "查看反馈时不会修改你的作答"}
-        </span>
-        <div className="teaching-panel-controls">
-          <div
-            className="teaching-panel-tabs"
-            role="tablist"
-            aria-label="反馈功能"
-          >
-            {(Object.keys(panelLabels) as PanelTab[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={panelOpen && tab === key}
-                className={panelOpen && tab === key ? "chosen" : undefined}
-                onClick={() => selectTab(key)}
-              >
-                {panelLabels[key]}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="quiet btn-sm teaching-panel-toggle"
-            aria-expanded={panelOpen}
-            onClick={togglePanel}
-          >
-            {panelOpen ? "收起面板" : "展开面板"}
-          </button>
-        </div>
       </div>
       <div
         className={
@@ -465,7 +446,9 @@ export function StudentFeedbackWorkspace({
         <div className="teaching-review-main">
           <div className="teaching-review-document">
             {loading && !assignmentData ? (
-              <p className="empty-message">正在读取练习反馈…</p>
+              showMetaLoading ? (
+                <p className="empty-message">正在读取练习反馈…</p>
+              ) : null
             ) : error && !assignmentData ? (
               <div className="empty-message">
                 <p className="form-error" role="status">
@@ -480,7 +463,9 @@ export function StudentFeedbackWorkspace({
                 </button>
               </div>
             ) : feedbackLoading ? (
-              <p className="empty-message">正在读取反馈…</p>
+              showFeedbackLoading ? (
+                <p className="empty-message">正在读取反馈…</p>
+              ) : null
             ) : viewMode === "reference" && referenceDoc ? (
               <DocumentEditor
                 key={`${assignmentId}:reference:${referenceDoc.versionId}`}
@@ -539,12 +524,33 @@ export function StudentFeedbackWorkspace({
         {panelOpen ? (
           <aside className="teaching-review-panel" aria-label="反馈面板">
             <div className="teaching-panel-head">
-              <strong>{panelLabels[tab]}</strong>
+              <div
+                className="teaching-panel-tabs"
+                role="tablist"
+                aria-label="反馈功能"
+              >
+                {(Object.keys(panelLabels) as PanelTab[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === key}
+                    className={tab === key ? "chosen" : undefined}
+                    onClick={() => selectTab(key)}
+                  >
+                    {panelLabels[key]}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
-                className="quiet btn-sm"
+                className="quiet btn-sm teaching-panel-collapse"
+                aria-expanded="true"
+                aria-label="收起反馈面板"
+                title="收起反馈面板"
                 onClick={togglePanel}
               >
+                <Icon name="chevron-right" size={14} />
                 收起
               </button>
             </div>
@@ -609,7 +615,7 @@ export function StudentFeedbackWorkspace({
                       <p className="muted small">暂无可比项</p>
                     )}
                     <p className="muted small">
-                      在“差异”中点击任一项，可定位到对应原文、命题或关系。
+                      点击差异可定位到对应原文、命题或关系。
                     </p>
                     {described?.assumptions.length ? (
                       <details className="muted small">
@@ -622,7 +628,11 @@ export function StudentFeedbackWorkspace({
                   </>
                 ) : (
                   <p className="muted small">
-                    {feedbackLoading ? "正在读取反馈…" : statusReason}
+                    {feedbackLoading
+                      ? showFeedbackLoading
+                        ? "正在读取反馈…"
+                        : ""
+                      : statusReason}
                   </p>
                 )}
                 <div className="student-feedback-actions">
@@ -645,9 +655,6 @@ export function StudentFeedbackWorkspace({
                     我的任务
                   </button>
                 </div>
-                <p className="muted small">
-                  针对性练习由教师布置后会出现在“我的任务”中。
-                </p>
               </div>
             ) : (
               <div className="stack teaching-panel-section">
@@ -686,7 +693,18 @@ export function StudentFeedbackWorkspace({
               </div>
             )}
           </aside>
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            className="teaching-panel-rail"
+            aria-expanded="false"
+            aria-label={`展开${panelLabels[tab]}面板`}
+            onClick={togglePanel}
+          >
+            <Icon name="chevron-left" size={14} />
+            展开{panelLabels[tab]}
+          </button>
+        )}
       </div>
     </section>
   );

@@ -20,7 +20,9 @@ type CloudTaskManagementProps = {
   onDismiss?: () => void;
   onRowsChange?: (rows: TaskProgressItem[]) => void;
   onExport: (ids: string[]) => void;
-  onRosterCount?: (count: number) => void;
+  onRosterCount?: (count: number | null) => void;
+  rowsLoading?: boolean;
+  onOpenDocument?: (item: TaskProgressItem) => void;
 };
 
 export function CloudTaskManagement({
@@ -38,6 +40,8 @@ export function CloudTaskManagement({
   onRowsChange,
   onExport,
   onRosterCount,
+  rowsLoading = false,
+  onOpenDocument,
 }: CloudTaskManagementProps) {
   const manageable = useMemo(
     () => tasks.filter((item) => item.canManage),
@@ -263,38 +267,26 @@ export function CloudTaskManagement({
                 </button>
               ) : null}
               {!peopleTab ? (
-                <>
-                  <div className="task-tools">
-                    {documents ? (
-                      <button
-                        type="button"
-                        className="quiet btn-sm add-doc-btn"
-                        disabled={picking}
-                        onClick={openPicker}
-                      >
-                        <Icon name="plus" size={14} />
-                        添加文书
-                      </button>
-                    ) : null}
-                  </div>
-                  {selectedTask ? (
-                    <CloudAllocations
-                      key={selectedTask.id}
-                      token={token}
-                      task={selectedTask}
-                      items={currentRows}
-                      stageFilter={stageFilter}
-                      onUnauthorized={onUnauthorized}
-                      onChanged={afterAllocationChange}
-                      onReadInvitations={handleReadInvitations}
-                      onExport={onExport}
-                      onRosterCount={onRosterCount}
-                    />
-                  ) : null}
-                </>
+                selectedTask ? (
+                  <CloudAllocations
+                    key={selectedTask.id}
+                    token={token}
+                    task={selectedTask}
+                    items={currentRows}
+                    stageFilter={stageFilter}
+                    onUnauthorized={onUnauthorized}
+                    onChanged={afterAllocationChange}
+                    onReadInvitations={handleReadInvitations}
+                    onExport={onExport}
+                    onRosterCount={onRosterCount}
+                    onAddDocuments={documents ? openPicker : undefined}
+                    rowsLoading={rowsLoading}
+                    onOpenDocument={onOpenDocument}
+                  />
+                ) : null
               ) : selectedTask ? (
                 <CloudAllocations
-                  key={`${selectedTask.id}:people`}
+                  key={selectedTask.id}
                   peopleTab
                   token={token}
                   task={selectedTask}
@@ -307,6 +299,8 @@ export function CloudTaskManagement({
                   onDismiss={onDismiss}
                   onRosterCount={onRosterCount}
                   onExport={onExport}
+                  rowsLoading={rowsLoading}
+                  onOpenDocument={onOpenDocument}
                 />
               ) : null}
             </>
@@ -322,11 +316,11 @@ export function CloudTaskManagement({
       {pickerOpen ? (
         <Modal
           className="team-dialog doc-picker-dialog"
-          label="从我的文书添加"
+          label="添加文书"
           onClose={closePicker}
         >
           <header>
-            <strong>从我的文书添加</strong>
+            <strong>添加文书</strong>
             <button
               type="button"
               className="quiet"
@@ -340,13 +334,13 @@ export function CloudTaskManagement({
           <input
             type="search"
             value={pickerQuery}
-            aria-label="搜索文书"
-            placeholder="搜索我的文书"
+            aria-label="搜索个人文书"
+            placeholder="搜索个人文书"
             disabled={picking}
             onChange={(event) => setPickerQuery(event.target.value)}
           />
           {!pickerDocs.length ? (
-            <p className="muted small">没有可用文书</p>
+            <p className="muted small">没有可添加的文书</p>
           ) : (
             <div className="pick-doc-list">
               {pickerDocs.map((entry) => (

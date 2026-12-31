@@ -7,10 +7,10 @@ function conciseStatus(assignment: Assignment) {
   const submitted = assignment.submittedCount ?? 0;
   const effective = assignment.effectiveSubmittedCount ?? submitted;
   if (assignment.finalized) return assignment.exported ? "已导出" : "已定稿";
-  if (!assigned) return "尚未分配标注人员";
+  if (!assigned) return "未分配";
   if (assignment.reviewReady) return "等待裁定";
   if (assignment.stage === "cut") {
-    if (assignment.closed) return "等待统一切割";
+    if (assignment.closed) return "等待确认命题划分";
   } else if (assignment.closed) {
     return effective > 0 ? "等待裁定" : "提交已结束";
   }

@@ -26,7 +26,7 @@ describe("a document belongs to one primary macro phase", () => {
     expect(researchDocumentProgress(base)).toMatchObject({
       phase: "annotate",
       detail: "cutting",
-      statusText: "文本切割 0/2",
+      statusText: "命题划分 0/2",
     });
     expect(
       researchDocumentProgress({
@@ -163,7 +163,7 @@ describe("a document belongs to one primary macro phase", () => {
     ).toMatchObject({
       phase: "annotate",
       detail: "unifying",
-      statusText: "统一切割待确认 · 2 份有效提交",
+      statusText: "待确认命题划分 · 2 份有效提交",
     });
     // Closed with only one effective cut submission is not ready to unify.
     expect(
@@ -176,7 +176,7 @@ describe("a document belongs to one primary macro phase", () => {
     ).toMatchObject({
       phase: "annotate",
       detail: "cutting",
-      statusText: "文本切割 1/2 · 提交已结束，有效提交不足",
+      statusText: "命题划分 1/2 · 提交已结束，有效提交不足",
     });
     expect(
       researchDocumentProgress({

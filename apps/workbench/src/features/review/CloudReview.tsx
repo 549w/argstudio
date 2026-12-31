@@ -327,7 +327,7 @@ export function CloudReview({
                 {warning === "EARLY_ANNOTATIONS"
                   ? teaching
                     ? "已提前完成部分标注"
-                    : "切分阶段已提前标注"
+                    : "命题划分阶段已提前标注"
                   : warning === "BOUNDARIES_CHANGED"
                     ? teaching
                       ? "作答边界与统一要求不同"

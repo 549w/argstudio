@@ -65,7 +65,7 @@ const progressRow = (overrides: Record<string, unknown> = {}) =>
 
 describe("task center display helpers", () => {
   it("maps stages and roles to readable business labels", () => {
-    expect(stageLabel("cut")).toBe("切割");
+    expect(stageLabel("cut")).toBe("命题划分");
     expect(stageLabel("annotation")).toBe("标注");
     expect(stageLabel("review")).toBe("复核");
     expect(stageLabel("graph")).toBe("论证图");

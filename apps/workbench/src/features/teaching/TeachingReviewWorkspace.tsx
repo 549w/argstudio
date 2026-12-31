@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { Icon, Select, UserName } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { compactMetrics, describeDifferences } from "../../feedbackMetrics";
 import {
   cloudReplay,
@@ -321,6 +322,8 @@ function TeachingReviewSession({
   changedRef.current = onChanged;
   const rowKey = rowKeyOf(itemId, submission);
   const replaying = tab === "replay" && replayModeKey === rowKey;
+  const showLoading = useDelayedFlag(loading && !submissionData, 280);
+  const showReplayLoading = useDelayedFlag(replayLoading && !replay, 280);
 
   const handleFailure = useCallback(
     (failure: unknown, current: () => boolean) => {
@@ -732,7 +735,9 @@ function TeachingReviewSession({
           <div className="teaching-review-document">
             {replaying ? (
               replayLoading ? (
-                <p className="empty-message">正在读取版本回放…</p>
+                showReplayLoading ? (
+                  <p className="empty-message">正在读取版本回放…</p>
+                ) : null
               ) : error && !replay ? (
                 <p className="form-error" role="status">
                   {error}
@@ -763,7 +768,9 @@ function TeachingReviewSession({
                 </p>
               )
             ) : loading ? (
-              <p className="empty-message">正在读取学生提交与参考答案…</p>
+              showLoading ? (
+                <p className="empty-message">正在读取学生提交与参考答案…</p>
+              ) : null
             ) : error && !submissionData ? (
               <div className="empty-message">
                 <p className="form-error" role="status">
@@ -845,7 +852,9 @@ function TeachingReviewSession({
                 ) : (
                   <p className="muted small">
                     {loading
-                      ? "正在读取…"
+                      ? showLoading
+                        ? "正在读取…"
+                        : ""
                       : "尚未生成评价。可先使用当前参考版本批改。"}
                   </p>
                 )}
@@ -962,7 +971,9 @@ function TeachingReviewSession({
             ) : tab === "replay" ? (
               <div className="stack teaching-panel-section">
                 {replayLoading ? (
-                  <p className="muted small">正在读取编辑过程…</p>
+                  showReplayLoading ? (
+                    <p className="muted small">正在读取编辑过程…</p>
+                  ) : null
                 ) : replay ? (
                   <ReplayPanel
                     key={copy}

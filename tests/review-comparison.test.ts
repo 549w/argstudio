@@ -16,7 +16,7 @@ it("compares the first missing cut by position even when subsequent marks have d
   expect(diff).toHaveLength(1);
   expect(diff[0]).toMatchObject({
     text: "依法成立的合同，自成立时生效。",
-    values: ["已切割", "未切割"],
+    values: ["已划分", "未划分"],
   });
 });
 it("distinguishes label and nested relation changes from cuts", () => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Select, UserName } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import { useCloudWrite } from "../../hooks/useCloudWrite";
 import {
   buildLearningModel,
@@ -203,6 +204,23 @@ export function CloudTeaching({
       }
     }
   }
+
+  const loadRef = useRef(loadLearning);
+  loadRef.current = loadLearning;
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (pendingRef.current) return;
+      const target = taskRef.current;
+      if (target) void loadRef.current(target);
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (!focusTask) return;
@@ -418,12 +436,13 @@ export function CloudTeaching({
         : [...current, actor],
     );
 
+  const showLearningLoading = useDelayedFlag(!learning && pending, 280);
+
   return (
     <section className="teaching-learning-page stack">
       <div className="teaching-head">
         <div>
           <h2>学情</h2>
-          <p className="muted small">按练习查看提交、批阅与班级整体表现。</p>
         </div>
         {!focusTask ? (
           <label className="compact-field">
@@ -487,15 +506,40 @@ export function CloudTeaching({
                 ))}
               </Select>
             </label>
+            <div className="search-box">
+              <input
+                type="search"
+                value={query}
+                aria-label="搜索学生"
+                placeholder="搜索学生"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  saveLearningView(taskRef.current, {
+                    query: event.target.value,
+                  });
+                }}
+              />
+            </div>
+            <label className="compact-field">
+              状态
+              <Select
+                value={statusFilter}
+                aria-label="按状态筛选学生"
+                onChange={(event) => {
+                  setStatusFilter(event.target.value as StudentStatusFilter);
+                  saveLearningView(taskRef.current, {
+                    statusFilter: event.target.value as StudentStatusFilter,
+                  });
+                }}
+              >
+                <option value="all">全部</option>
+                <option value="unsubmitted">未提交</option>
+                <option value="pending">待批阅</option>
+                <option value="graded">已批阅</option>
+                <option value="missing-reference">缺少参考版本</option>
+              </Select>
+            </label>
             <span className="grow" />
-            <button
-              type="button"
-              className="quiet btn-sm"
-              disabled={pending}
-              onClick={() => void loadLearning()}
-            >
-              刷新
-            </button>
             <button
               type="button"
               className="quiet btn-sm"
@@ -651,12 +695,23 @@ export function CloudTeaching({
             </section>
           ) : null}
 
-          {learning && !learning.length ? (
+          {!learning ? (
+            showLearningLoading ? (
+              <div
+                className="doc-list-skeleton"
+                role="status"
+                aria-label="正在读取学情"
+              >
+                <span className="skeleton-line" />
+                <span className="skeleton-line short" />
+              </div>
+            ) : null
+          ) : !learning.length ? (
             <p className="empty-message">当前任务还没有可统计的练习。</p>
           ) : (
             <>
               <div className="learning-stats" aria-label="整体统计">
-                <div className="learning-stat">
+                <div className="learning-stat tone-info">
                   <small>已提交</small>
                   <strong>
                     {summary.submitted}/{summary.due}
@@ -690,7 +745,7 @@ export function CloudTeaching({
               ) : null}
               <div className="learning-scope-line">
                 <span className="muted small">
-                  统计范围：{summary.scopeLabel}
+                  当前范围：{scopeRows.length} 份练习 · 应交 {summary.due} 人次
                 </span>
                 <button
                   type="button"
@@ -738,49 +793,9 @@ export function CloudTeaching({
                 </details>
               ) : null}
 
-              <div className="learning-filter-bar">
-                <div className="search-box">
-                  <input
-                    type="search"
-                    value={query}
-                    aria-label="搜索学生"
-                    placeholder="搜索学生"
-                    onChange={(event) => {
-                      setQuery(event.target.value);
-                      saveLearningView(taskRef.current, {
-                        query: event.target.value,
-                      });
-                    }}
-                  />
-                </div>
-                <label className="compact-field">
-                  状态
-                  <Select
-                    value={statusFilter}
-                    aria-label="按状态筛选学生"
-                    onChange={(event) => {
-                      setStatusFilter(
-                        event.target.value as StudentStatusFilter,
-                      );
-                      saveLearningView(taskRef.current, {
-                        statusFilter: event.target.value as StudentStatusFilter,
-                      });
-                    }}
-                  >
-                    <option value="all">全部</option>
-                    <option value="unsubmitted">未提交</option>
-                    <option value="pending">待批阅</option>
-                    <option value="graded">已批阅</option>
-                    <option value="missing-reference">缺少参考版本</option>
-                  </Select>
-                </label>
-              </div>
-
               {!model.students.length ? (
                 <p className="empty-message">
-                  {learning?.length
-                    ? "当前范围还没有被分配练习的学生。"
-                    : "正在读取学情…"}
+                  当前范围还没有被分配练习的学生。
                 </p>
               ) : !visibleStudents.length ? (
                 <p className="empty-message">没有符合条件的学生。</p>

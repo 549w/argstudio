@@ -8,14 +8,17 @@ import {
   useState,
   type Ref,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   displayNames,
   expression,
   orderedAnnotations,
   textAt,
+  type Annotation,
   type ArgumentDocument,
+  type Relation,
 } from "@arg/annotation-engine";
-import { Select, Icon, UserName } from "@arg/ui";
+import { Select, Icon, Modal, UserName } from "@arg/ui";
 import {
   ApiError,
   workbenchApi,
@@ -23,7 +26,8 @@ import {
   type ApiResult,
 } from "../../api";
 import { useCloudWrite } from "../../hooks/useCloudWrite";
-import { agreementText, pendingDisputes } from "../../cloudRules";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
+import { agreementText } from "../../cloudRules";
 import {
   buildSourceRuns,
   markTones,
@@ -32,8 +36,19 @@ import {
 } from "../../annotationView";
 import { stageLabel } from "../../taskDisplay";
 import type { Assignment } from "../../taskParticipation";
+import {
+  applyDiffChoice,
+  buildDiffItems,
+  diffChoice,
+  diffFocusTarget,
+  diffSummary,
+  relationSpan,
+  type DiffChoice,
+  type DiffItem,
+} from "../../reviewDiff";
 import { ArgumentCanvas } from "../documents/ArgumentCanvas";
 import { DocumentSnapshot } from "../documents/DocumentSnapshot";
+import { ReviewNoteComposer } from "./ReviewNoteComposer";
 import "../../styles/components/ReviewWorkspace.css";
 
 type Comparison = ApiResult<"compareSubmissions">;
@@ -47,7 +62,40 @@ type VersionOption = {
   kind: VersionKind;
   detail: string;
   actor?: string;
+  rowId?: string;
 };
+
+type ReviewNote = Comparison["notes"][number];
+
+type ComposerState = {
+  mode:
+    "selection" | "element" | "relation" | "overall" | "dispute" | "resolve";
+  rowId: string;
+  targets: string[];
+  category: ApiBody<"recordReview">["category"];
+  outcome: NonNullable<ApiBody<"recordReview">["outcome"]>;
+  resolves?: string;
+  element?: string;
+  start?: number;
+  end?: number;
+  quote?: string;
+  context?: string;
+  floating?: boolean;
+  position?: { left: number; top: number };
+};
+
+type SelectionAction = {
+  side: Side;
+  rowId: string;
+  start: number;
+  end: number;
+  quote: string;
+  left: number;
+  top: number;
+  bottom: number;
+};
+
+type ActiveNote = { noteId: string; rowId: string };
 type VersionMark = {
   id: string;
   number: string;
@@ -81,7 +129,7 @@ export type ReviewWorkspaceProps = {
   onConfirmed?: (assignmentId: string) => void;
   onEditDraft?: (document: ArgumentDocument, command?: string) => void;
   onSaveDraft?: () => void;
-  onEditMode?: () => void;
+  onEditMode?: (target?: { id: string }) => void;
   onReloadDraft?: () => void;
   onSync?: () => void;
   onReadiness?: (ready: boolean, reason: string) => void;
@@ -119,7 +167,7 @@ function labelOf(
   return annotation.label
     ? (option.body.notation.labels[annotation.label] ?? annotation.label)
     : isCut
-      ? "已切割"
+      ? "已划分"
       : "待分类";
 }
 
@@ -214,6 +262,7 @@ function buildOptions(
     body: row.body,
     kind: "row",
     actor: row.actor,
+    rowId: row.id,
     detail: `${row.body.annotations.length} 命题 · ${row.body.relations.length} 关系`,
   }));
   list.push({
@@ -338,14 +387,19 @@ export function ReviewWorkspace({
   const [showRight, setShowRight] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pickedSpan, setPickedSpan] = useState<PickedSpan>();
-  const [noteTarget, setNoteTarget] = useState("");
-  const [noteCategory, setNoteCategory] =
-    useState<ApiBody<"recordReview">["category"]>("label");
-  const [noteOutcome, setNoteOutcome] =
-    useState<NonNullable<ApiBody<"recordReview">["outcome"]>>("comment");
-  const [noteResolves, setNoteResolves] = useState("");
-  const [noteReason, setNoteReason] = useState("");
-  const [noteFeedback, setNoteFeedback] = useState("");
+  const [pickedRelation, setPickedRelation] = useState<{
+    side: Side;
+    id: string;
+  } | null>(null);
+  const [composer, setComposer] = useState<ComposerState | null>(null);
+  const [composerError, setComposerError] = useState("");
+  const [composerBusy, setComposerBusy] = useState(false);
+  const [selectionAction, setSelectionAction] =
+    useState<SelectionAction | null>(null);
+  const [activeNote, setActiveNote] = useState<ActiveNote | null>(null);
+  const [draftPreviewOpen, setDraftPreviewOpen] = useState(false);
+  const [diffIndex, setDiffIndex] = useState(0);
+  const [historyCount, setHistoryCount] = useState(0);
 
   const write = useCloudWrite();
   const writeRef = useRef(write);
@@ -400,6 +454,14 @@ export function ReviewWorkspace({
   const canConfirmRef = useRef(false);
   const optionsRef = useRef<VersionOption[]>([]);
   const confirmReasonRef = useRef<HTMLTextAreaElement>(null);
+  const pendingNoteFocusRef = useRef<{ side: Side; start: number } | null>(
+    null,
+  );
+  const diffHistoryRef = useRef<ArgumentDocument[]>([]);
+  const composerRef = useRef(composer);
+  composerRef.current = composer;
+  const activeNoteRef = useRef(activeNote);
+  activeNoteRef.current = activeNote;
 
   const rows = useMemo<Row[]>(() => results?.rows ?? [], [results]);
   const stage = results?.stage ?? assignment.stage;
@@ -484,7 +546,7 @@ export function ReviewWorkspace({
   const readinessReason = (() => {
     if (!results) return "正在读取提交…";
     if (!rows.length) return "还没有有效提交";
-    if (isCut && rows.length < 2) return "当前需要至少两份独立切割提交";
+    if (isCut && rows.length < 2) return "当前需要至少两份独立的命题划分提交";
     if (publishedVersion) return "此版本已发布，保存新的裁定稿后可以再次确认";
     if (!displayedVersion || displayedVersion !== draft.versionId)
       return "裁定稿版本已发生变化，请载入或保存裁定稿";
@@ -495,14 +557,14 @@ export function ReviewWorkspace({
         ? "尚有人员未提交，提交尚未结束"
         : "尚未结束当前阶段提交";
     if (isCut && !draft.annotations.length)
-      return "裁定稿还没有命题，请采用提交版本或编辑裁定稿";
+      return "裁定稿还没有命题划分，请采用提交版本或编辑裁定稿";
     return "";
   })();
   const canConfirm = !readinessReason && !busy;
   canConfirmRef.current = canConfirm;
 
-  const confirmTitle = isCut ? "确认统一切割" : "确认定稿";
-  const submitVerb = isCut ? "提交统一切割" : "提交定稿";
+  const confirmTitle = isCut ? "确认命题划分" : "确认定稿";
+  const submitVerb = isCut ? "确认命题划分并进入标注" : "确认定稿";
 
   const picked = useMemo(() => {
     if (!pickedSpan) return undefined;
@@ -598,6 +660,24 @@ export function ReviewWorkspace({
     };
   }, [picked, leftOption, rightOption, options, isCut]);
 
+  const pickedRelationInfo = useMemo(() => {
+    if (!pickedRelation) return undefined;
+    const option = pickedRelation.side === "left" ? leftOption : rightOption;
+    const relation = option?.body.relations.find(
+      (entry) => entry.id === pickedRelation.id,
+    );
+    if (!option || !relation) return undefined;
+    const span = relationSpan(option.body, relation.id);
+    return {
+      side: pickedRelation.side,
+      option,
+      relation,
+      text: expression(option.body, relation.id, displayNames(option.body)),
+      category: option.body.notation.relations[relation.kind] ?? relation.kind,
+      ...(span ? { span } : {}),
+    };
+  }, [pickedRelation, leftOption, rightOption]);
+
   const draftMarks = useMemo(() => {
     const ordered = [...draft.annotations].sort(
       (a, b) => a.span[0] - b.span[0],
@@ -610,7 +690,7 @@ export function ReviewWorkspace({
       label: annotation.label
         ? (draft.notation.labels[annotation.label] ?? annotation.label)
         : isCut
-          ? "已切割"
+          ? "已划分"
           : "待分类",
       text: textAt(draft.source.text, annotation.span),
       tone: toneFor(tones, annotation.id),
@@ -625,6 +705,135 @@ export function ReviewWorkspace({
       })),
     [draft],
   );
+
+  const diffItems = useMemo<DiffItem[]>(() => {
+    if (!leftOption || !rightOption) return [];
+    if (leftOption.kind !== "row" || rightOption.kind !== "row") return [];
+    if (
+      !leftOption.rowId ||
+      !rightOption.rowId ||
+      leftOption.rowId === rightOption.rowId
+    )
+      return [];
+    return buildDiffItems(leftOption.body, rightOption.body, isCut);
+  }, [leftOption, rightOption, isCut]);
+
+  useEffect(() => {
+    setDiffIndex(0);
+  }, [leftKey, rightKey, results?.stage, results?.epoch]);
+
+  useEffect(() => {
+    setDiffIndex((value) => Math.min(value, Math.max(0, diffItems.length - 1)));
+  }, [diffItems.length]);
+
+  const currentDiff = diffItems[diffIndex];
+  const diffChoices = useMemo<DiffChoice[]>(
+    () => diffItems.map((item) => diffChoice(item, draft, isCut)),
+    [diffItems, draft, isCut],
+  );
+  const diffStats = useMemo(
+    () => diffSummary(diffItems, draft, isCut),
+    [diffItems, draft, isCut],
+  );
+  const showLoading = useDelayedFlag(busy && !results && !message, 280);
+
+  const notesByRow = useMemo(() => {
+    const map = new Map<
+      string,
+      { note: ReviewNote; span?: [number, number]; element?: string }[]
+    >();
+    for (const note of results?.notes ?? []) {
+      if (!note.current) continue;
+      for (const rowId of note.targets ?? []) {
+        const anchor = note.anchors.find((entry) => entry.submission === rowId);
+        let span: [number, number] | undefined;
+        let element: string | undefined;
+        if (anchor?.element) {
+          element = anchor.element;
+          const row = rows.find((entry) => entry.id === rowId);
+          if (row) {
+            const annotation = row.body.annotations.find(
+              (entry) => entry.id === anchor.element,
+            );
+            span = annotation
+              ? [annotation.span[0], annotation.span[1]]
+              : relationSpan(row.body, anchor.element);
+          }
+        } else if (
+          anchor &&
+          anchor.start !== undefined &&
+          anchor.end !== undefined
+        ) {
+          span = [anchor.start, anchor.end];
+        }
+        const list = map.get(rowId) ?? [];
+        list.push({
+          note,
+          ...(span ? { span } : {}),
+          ...(element ? { element } : {}),
+        });
+        map.set(rowId, list);
+      }
+    }
+    return map;
+  }, [results?.notes, rows]);
+
+  const rowName = useCallback(
+    (rowId: string) =>
+      rows.find((row) => row.id === rowId)?.display || "提交者",
+    [rows],
+  );
+
+  function noteQuote(note: ReviewNote) {
+    for (const anchor of note.anchors) {
+      if (anchor.quote) return anchor.quote;
+      const row = rows.find((entry) => entry.id === anchor.submission);
+      if (!row) continue;
+      if (anchor.element) {
+        const annotation = row.body.annotations.find(
+          (entry) => entry.id === anchor.element,
+        );
+        if (annotation) return textAt(row.body.source.text, annotation.span);
+        if (row.body.relations.some((entry) => entry.id === anchor.element))
+          return expression(row.body, anchor.element, displayNames(row.body));
+      } else if (anchor.start !== undefined && anchor.end !== undefined) {
+        return textAt(row.body.source.text, [anchor.start, anchor.end]);
+      }
+    }
+    return "";
+  }
+
+  function entrySpan(note: ReviewNote, rowId?: string) {
+    for (const targetId of rowId ? [rowId] : (note.targets ?? [])) {
+      const anchor = note.anchors.find(
+        (entry) => entry.submission === targetId,
+      );
+      if (!anchor) continue;
+      const row = rows.find((entry) => entry.id === targetId);
+      if (!row) continue;
+      if (anchor.element) {
+        const annotation = row.body.annotations.find(
+          (entry) => entry.id === anchor.element,
+        );
+        if (annotation)
+          return {
+            rowId: targetId,
+            side: null,
+            span: [annotation.span[0], annotation.span[1]] as [number, number],
+          };
+        const span = relationSpan(row.body, anchor.element);
+        if (span) return { rowId: targetId, side: null, span };
+      } else if (anchor.start !== undefined && anchor.end !== undefined) {
+        return {
+          rowId: targetId,
+          side: null,
+          span: [anchor.start, anchor.end] as [number, number],
+        };
+      }
+    }
+    const fallback = rowId ?? note.targets?.[0];
+    return fallback ? { rowId: fallback, side: null, span: null } : null;
+  }
 
   const handleError = useCallback((error: unknown) => {
     const callbacks = propsRef.current;
@@ -686,11 +895,6 @@ export function ReviewWorkspace({
       rightKeyRef.current = nextRight;
       setRightKey(nextRight);
     }
-    setNoteTarget((previous) =>
-      comparison.rows.some((row) => row.id === previous)
-        ? previous
-        : (comparison.rows[0]?.id ?? ""),
-    );
     setPickedSpan((previous) => {
       if (!previous) return previous;
       const option = nextOptions.find(
@@ -721,10 +925,16 @@ export function ReviewWorkspace({
     setMessage("");
     setConfirmOpen(false);
     setPickedSpan(undefined);
-    setNoteTarget("");
-    setNoteReason("");
-    setNoteFeedback("");
-    setNoteResolves("");
+    setPickedRelation(null);
+    setComposer(null);
+    setComposerError("");
+    setComposerBusy(false);
+    setSelectionAction(null);
+    setActiveNote(null);
+    setDraftPreviewOpen(false);
+    setDiffIndex(0);
+    diffHistoryRef.current = [];
+    setHistoryCount(0);
     leftKeyRef.current = "";
     rightKeyRef.current = "";
     setLeftKey("");
@@ -783,12 +993,6 @@ export function ReviewWorkspace({
     previousConfirmKeyRef.current = confirmKey;
     setConfirmOpen(false);
   }, [confirmKey]);
-
-  useEffect(() => {
-    if (noteOutcome !== "resolved" || noteResolves) return;
-    const first = pendingDisputes(results?.notes ?? [])[0];
-    if (first) setNoteResolves(first.id);
-  }, [noteOutcome, noteResolves, results]);
 
   useEffect(() => {
     const maybeRefresh = () => {
@@ -887,6 +1091,7 @@ export function ReviewWorkspace({
   };
 
   const selectMark = (side: Side, ids: string[]) => {
+    if (window.getSelection()?.toString().trim()) return;
     if (!ids.length) return;
     const option = side === "left" ? leftOption : rightOption;
     if (!option) return;
@@ -894,11 +1099,19 @@ export function ReviewWorkspace({
       (item) => item.id === ids[0],
     );
     if (!annotation) return;
+    setPickedRelation(null);
     setPickedSpan({
       side,
       start: annotation.span[0],
       end: annotation.span[1],
     });
+  };
+
+  const selectRelation = (side: Side, relationId: string) => {
+    const option = side === "left" ? leftOption : rightOption;
+    if (!option?.body.relations.some((item) => item.id === relationId)) return;
+    setPickedSpan(undefined);
+    setPickedRelation({ side, id: relationId });
   };
 
   const isRunPicked = (side: Side, ids: string[]) => {
@@ -941,7 +1154,7 @@ export function ReviewWorkspace({
     }
     propsRef.current.onEditDraft?.(
       next,
-      isCut ? "采用局部切割" : "采用局部标注",
+      isCut ? "采用局部命题划分" : "采用局部标注",
     );
     setPickedSpan(undefined);
   };
@@ -975,7 +1188,7 @@ export function ReviewWorkspace({
     }
     propsRef.current.onEditDraft?.(
       next,
-      isCut ? "采用完整切割版本" : "采用完整标注版本",
+      isCut ? "采用完整命题划分版本" : "采用完整标注版本",
     );
     setMessage(`已采用${option.label}作为裁定稿基础，可继续调整后保存。`);
   };
@@ -1081,52 +1294,372 @@ export function ReviewWorkspace({
     }
   };
 
-  const recordNote = () =>
-    run(async () => {
-      if (
-        writeRef.current.needsRead ||
-        writeRef.current.uncertain ||
-        !noteReason.trim()
-      )
-        return;
-      const resolution = resultsRef.current?.notes.find(
-        (note) => note.id === noteResolves,
+  function scrollPaneTo(side: Side, offset: number) {
+    const pane = side === "left" ? leftPaneRef.current : rightPaneRef.current;
+    if (!pane) return;
+    programmaticRef.current = side;
+    applyAnchor(pane, offset);
+    cancelAnimationFrame(resetFrameRef.current);
+    resetFrameRef.current = requestAnimationFrame(() => {
+      if (programmaticRef.current === side) programmaticRef.current = null;
+    });
+  }
+
+  function scrollToDiff(item: DiffItem) {
+    if (!item.region) return;
+    for (const side of ["left", "right"] as const) {
+      const pane = side === "left" ? leftPaneRef.current : rightPaneRef.current;
+      if (!pane) continue;
+      programmaticRef.current = side;
+      applyAnchor(pane, item.region[0]);
+      cancelAnimationFrame(resetFrameRef.current);
+      resetFrameRef.current = requestAnimationFrame(() => {
+        if (programmaticRef.current === side) programmaticRef.current = null;
+      });
+    }
+  }
+
+  useEffect(() => {
+    const pending = pendingNoteFocusRef.current;
+    if (!pending) return;
+    pendingNoteFocusRef.current = null;
+    scrollPaneTo(pending.side, pending.start);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftKey, rightKey, activeNote?.noteId]);
+
+  useEffect(() => {
+    if (!currentDiff) return;
+    if (currentDiff.region) scrollToDiff(currentDiff);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentDiff?.id, leftKey, rightKey, results?.stage, results?.epoch]);
+
+  useEffect(() => {
+    if (!selectionAction) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".review-selection-action")) return;
+      if (target?.closest(".review-source-pane")) return;
+      setSelectionAction(null);
+    }
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [selectionAction]);
+
+  function sourceOffset(root: HTMLElement, node: Node, offset: number) {
+    const element =
+      node.nodeType === Node.TEXT_NODE
+        ? node.parentElement
+        : (node as HTMLElement | null);
+    const run = element?.closest<HTMLElement>("[data-from]");
+    if (!run || !root.contains(run)) return null;
+    const from = Number(run.dataset.from);
+    const pre = document.createRange();
+    pre.selectNodeContents(run);
+    try {
+      pre.setEnd(node, offset);
+    } catch {
+      return null;
+    }
+    return from + Array.from(pre.toString()).length;
+  }
+
+  function handlePaneSelection(side: Side) {
+    const option = side === "left" ? leftOption : rightOption;
+    if (!option || option.kind !== "row" || !option.rowId) return;
+    const pane = side === "left" ? leftPaneRef.current : rightPaneRef.current;
+    const root = pane?.querySelector<HTMLElement>(".review-source");
+    const selection = window.getSelection();
+    if (
+      !root ||
+      !selection ||
+      selection.rangeCount === 0 ||
+      selection.isCollapsed
+    ) {
+      setSelectionAction((current) =>
+        current?.side === side ? null : current,
       );
-      const targets =
-        noteOutcome === "resolved" ? resolution?.targets : [noteTarget];
-      if (!targets) return;
-      const [firstTarget, ...restTargets] = targets;
-      if (!firstTarget) return;
-      const body: ApiBody<"recordReview"> = {
-        category: noteCategory,
-        reason: noteReason.trim(),
-        targets: [firstTarget, ...restTargets],
-        outcome: noteOutcome,
-      };
-      if (noteOutcome === "resolved" && resolution)
-        body.resolves = resolution.id;
-      if (body.targets.length === 1 && noteFeedback.trim())
-        body.feedback = noteFeedback.trim();
-      await writeRef.current.send(
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (
+      !root.contains(range.startContainer) ||
+      !root.contains(range.endContainer)
+    )
+      return;
+    const start = sourceOffset(root, range.startContainer, range.startOffset);
+    const end = sourceOffset(root, range.endContainer, range.endOffset);
+    if (start === null || end === null || end <= start) return;
+    const total = Array.from(option.body.source.text).length;
+    if (end > total) return;
+    const quote = textAt(option.body.source.text, [start, end]);
+    if (!quote.trim()) return;
+    const rect = range.getBoundingClientRect();
+    setSelectionAction({
+      side,
+      rowId: option.rowId,
+      start,
+      end,
+      quote,
+      left: rect.left,
+      top: rect.top,
+      bottom: rect.bottom,
+    });
+  }
+
+  function openSelectionComposer() {
+    const action = selectionAction;
+    if (!action) return;
+    const option = action.side === "left" ? leftOption : rightOption;
+    if (!option) return;
+    const overlapping = option.body.annotations.some(
+      (annotation) =>
+        annotation.span[0] < action.end && annotation.span[1] > action.start,
+    );
+    const category: ApiBody<"recordReview">["category"] = isCut
+      ? "cut"
+      : overlapping
+        ? "label"
+        : "expert";
+    window.getSelection()?.removeAllRanges();
+    setSelectionAction(null);
+    setComposerError("");
+    setComposer({
+      mode: "selection",
+      rowId: action.rowId,
+      targets: [action.rowId],
+      category,
+      outcome: "comment",
+      start: action.start,
+      end: action.end,
+      quote: action.quote,
+      context: `原文选区 · ${rowName(action.rowId)} 的版本`,
+      floating: true,
+      position: {
+        left: Math.min(
+          Math.max(8, action.left),
+          Math.max(8, window.innerWidth - 332),
+        ),
+        top: Math.max(8, Math.min(action.bottom + 8, window.innerHeight - 220)),
+      },
+    });
+  }
+
+  function openElementComposer(option: VersionOption, annotation: Annotation) {
+    if (!option.rowId) return;
+    setComposerError("");
+    setPickedRelation(null);
+    setComposer({
+      mode: "element",
+      rowId: option.rowId,
+      targets: [option.rowId],
+      category: isCut ? "cut" : "label",
+      outcome: "comment",
+      element: annotation.id,
+      quote: textAt(option.body.source.text, annotation.span),
+      context: `${isCut ? "命题划分" : "命题"} · ${rowName(option.rowId)} 的版本`,
+    });
+  }
+
+  function openRelationComposer(option: VersionOption, relation: Relation) {
+    if (!option.rowId) return;
+    setComposerError("");
+    setPickedSpan(undefined);
+    setComposer({
+      mode: "relation",
+      rowId: option.rowId,
+      targets: [option.rowId],
+      category: "relation",
+      outcome: "comment",
+      element: relation.id,
+      quote: expression(option.body, relation.id, displayNames(option.body)),
+      context: `关系 · ${rowName(option.rowId)} 的版本`,
+    });
+  }
+
+  function openOverallComposer() {
+    const first = rows[0];
+    if (!first) return;
+    setComposerError("");
+    setComposer({
+      mode: "overall",
+      rowId: first.id,
+      targets: [first.id],
+      category: "expert",
+      outcome: "comment",
+      context: "不关联具体位置的整体意见",
+    });
+  }
+
+  function openDisputeComposer(note: ReviewNote) {
+    setComposerError("");
+    setComposer({
+      mode: "dispute",
+      rowId: note.targets[0] ?? "",
+      targets: [...note.targets],
+      category: note.category as ApiBody<"recordReview">["category"],
+      outcome: "disputed",
+      quote: note.reason,
+      context: "针对已有批注提出争议",
+    });
+  }
+
+  function openResolveComposer(note: ReviewNote) {
+    setComposerError("");
+    setComposer({
+      mode: "resolve",
+      rowId: note.targets[0] ?? "",
+      targets: [...note.targets],
+      category: note.category as ApiBody<"recordReview">["category"],
+      outcome: "resolved",
+      resolves: note.id,
+      quote: note.reason,
+      context: "解决已有争议",
+    });
+  }
+
+  const submitComposer = async (reason: string, feedback: string) => {
+    const current = composerRef.current;
+    if (!current || composerBusy || !current.targets.length) return;
+    if (writeRef.current.needsRead || writeRef.current.uncertain) {
+      setComposerError("请先核对任务状态后再添加批注");
+      return;
+    }
+    const body: ApiBody<"recordReview"> = {
+      category: current.category,
+      reason,
+      targets: current.targets as [string, ...string[]],
+      anchors: current.element
+        ? [{ submission: current.rowId, element: current.element }]
+        : current.start !== undefined && current.end !== undefined
+          ? [
+              {
+                submission: current.rowId,
+                start: current.start,
+                end: current.end,
+                ...(current.quote !== undefined
+                  ? { quote: current.quote }
+                  : {}),
+              },
+            ]
+          : [],
+      outcome: current.outcome,
+    };
+    if (current.resolves) body.resolves = current.resolves;
+    if (feedback && current.targets.length === 1) body.feedback = feedback;
+    setComposerBusy(true);
+    setComposerError("");
+    try {
+      const accepted = await writeRef.current.send(
         () => api.review(id, body),
         () => "已添加批注",
         "批注",
         "其他窗口已更新裁定，请核对刷新后的提交内容再提交",
       );
-      setNoteReason("");
-      setNoteFeedback("");
+      if (!accepted) {
+        setComposerError("批注未提交成功，请核对裁定状态后重试");
+        return;
+      }
+      setComposer(null);
       await writeRef.current.read(load);
-    });
-
-  const viewNoteTarget = (target: string) => {
-    const option = optionsRef.current.find(
-      (entry) => entry.key === "row:" + target,
-    );
-    if (!option) return;
-    rightKeyRef.current = option.key;
-    setRightKey(option.key);
-    setPickedSpan(undefined);
+    } catch (error) {
+      setComposerError(
+        error instanceof Error ? error.message : "添加批注失败，请重试",
+      );
+    } finally {
+      setComposerBusy(false);
+    }
   };
+
+  function locateNote(note: ReviewNote, rowId?: string) {
+    const info = entrySpan(note, rowId);
+    if (!info) return;
+    const rowKey = "row:" + info.rowId;
+    const side: Side = leftOption?.key === rowKey ? "left" : "right";
+    if (side === "left" && leftKey !== rowKey) {
+      leftKeyRef.current = rowKey;
+      setLeftKey(rowKey);
+    }
+    if (side === "right" && rightKey !== rowKey) {
+      rightKeyRef.current = rowKey;
+      setRightKey(rowKey);
+    }
+    setRightView("review");
+    setPickedSpan(undefined);
+    setPickedRelation(null);
+    setActiveNote({ noteId: note.id, rowId: info.rowId });
+    if (info.span) {
+      const pane = side === "left" ? leftPaneRef.current : rightPaneRef.current;
+      const visible =
+        side === "left" ? leftKey === rowKey : rightKey === rowKey;
+      if (pane && visible) {
+        programmaticRef.current = side;
+        applyAnchor(pane, info.span[0]);
+        pendingNoteFocusRef.current = null;
+      } else {
+        pendingNoteFocusRef.current = { side, start: info.span[0] };
+      }
+    }
+  }
+
+  function applyCurrentDiff(side: "left" | "right") {
+    if (!currentDiff || !leftOption || !rightOption) return;
+    if (
+      propsRef.current.editorBusy ||
+      writeRef.current.needsRead ||
+      writeRef.current.uncertain
+    ) {
+      setMessage("请先保存或核对当前裁定状态后再逐处采用");
+      return;
+    }
+    const chosenDoc = side === "left" ? leftOption.body : rightOption.body;
+    const result = applyDiffChoice(
+      propsRef.current.draft,
+      currentDiff,
+      side,
+      isCut,
+      chosenDoc,
+    );
+    if (!result.ok) {
+      setMessage(result.error);
+      return;
+    }
+    diffHistoryRef.current.push(
+      JSON.parse(JSON.stringify(propsRef.current.draft)) as ArgumentDocument,
+    );
+    setHistoryCount(diffHistoryRef.current.length);
+    propsRef.current.onEditDraft?.(
+      result.doc,
+      side === "left" ? "采用左侧差异" : "采用右侧差异",
+    );
+    setMessage(
+      `已采用${side === "left" ? "左侧" : "右侧"}：${currentDiff.summary}，保存裁定稿后生效`,
+    );
+  }
+
+  function undoDiff() {
+    const previous = diffHistoryRef.current.pop();
+    if (!previous) return;
+    setHistoryCount(diffHistoryRef.current.length);
+    propsRef.current.onEditDraft?.(previous, "撤销差异采用");
+    setMessage("已撤销上一步差异采用");
+  }
+
+  function editCurrentDiff() {
+    if (!currentDiff) {
+      propsRef.current.onEditMode?.();
+      return;
+    }
+    const targetId = diffFocusTarget(currentDiff, propsRef.current.draft);
+    propsRef.current.onEditMode?.(targetId ? { id: targetId } : undefined);
+  }
+
+  function choiceLabel(choice: DiffChoice) {
+    if (choice === "left") return "已采用左侧";
+    if (choice === "right") return "已采用右侧";
+    if (choice === "custom") return "已调整";
+    return "待处理";
+  }
 
   const renderPane = (side: Side) => {
     const option = side === "left" ? leftOption : rightOption;
@@ -1137,6 +1670,33 @@ export function ReviewWorkspace({
     const runs = side === "left" ? sourceRuns.left : sourceRuns.right;
     const key = side === "left" ? leftKey : rightKey;
     const paneLabel = side === "left" ? "左侧" : "右侧";
+    const rowNotes =
+      option?.kind === "row" && option.rowId
+        ? (notesByRow.get(option.rowId) ?? []).filter(
+            (
+              entry,
+            ): entry is {
+              note: ReviewNote;
+              span: [number, number];
+              element?: string;
+            } => Boolean(entry.span),
+          )
+        : [];
+    const markerByRun = new Map<number, typeof rowNotes>();
+    for (const entry of rowNotes) {
+      const targetRun = runs.find(
+        (run) => entry.span[0] >= run.from && entry.span[0] < run.to,
+      );
+      if (!targetRun) continue;
+      const list = markerByRun.get(targetRun.from) ?? [];
+      list.push(entry);
+      markerByRun.set(targetRun.from, list);
+    }
+    const activeRange =
+      activeNote && option?.rowId === activeNote.rowId
+        ? rowNotes.find((entry) => entry.note.id === activeNote.noteId)?.span
+        : undefined;
+    const diffRegion = currentDiff?.region;
     return (
       <div className="compare-pane" key={side}>
         <header className="compare-head">
@@ -1208,21 +1768,30 @@ export function ReviewWorkspace({
         {detail.relations.length > 0 && (
           <div className="version-relations" aria-label={`${paneLabel}关系`}>
             {detail.relations.map((relation) => (
-              <code
+              <button
                 key={relation.id}
-                className={
-                  diff.relationDiffs.has(relation.id)
-                    ? "relation-chip is-diff"
-                    : "relation-chip"
+                type="button"
+                className={`relation-chip${
+                  diff.relationDiffs.has(relation.id) ? " is-diff" : ""
+                }${
+                  pickedRelation?.side === side &&
+                  pickedRelation.id === relation.id
+                    ? " picked"
+                    : ""
+                }`}
+                aria-pressed={
+                  pickedRelation?.side === side &&
+                  pickedRelation.id === relation.id
                 }
                 title={
                   diff.relationDiffs.has(relation.id)
                     ? `${relation.text}（另一侧没有相同关系）`
                     : relation.text
                 }
+                onClick={() => selectRelation(side, relation.id)}
               >
                 {relation.text}
-              </code>
+              </button>
             ))}
           </div>
         )}
@@ -1249,16 +1818,16 @@ export function ReviewWorkspace({
                 );
               })}
               {detail.relations.map((relation) => (
-                <code
+                <button
                   key={relation.id}
-                  className={
-                    diff.relationDiffs.has(relation.id)
-                      ? "relation-chip is-diff"
-                      : "relation-chip"
-                  }
+                  type="button"
+                  className={`relation-chip${
+                    diff.relationDiffs.has(relation.id) ? " is-diff" : ""
+                  }`}
+                  onClick={() => selectRelation(side, relation.id)}
                 >
                   {relation.text}
-                </code>
+                </button>
               ))}
             </div>
           </details>
@@ -1271,6 +1840,7 @@ export function ReviewWorkspace({
               side === "left" ? "左侧完整原文与标注" : "右侧完整原文与标注"
             }
             onScroll={() => onPaneScroll(side)}
+            onMouseUp={() => handlePaneSelection(side)}
           >
             <div className="review-source-inner">
               <div className="review-case-meta">
@@ -1294,12 +1864,28 @@ export function ReviewWorkspace({
               <div className="source-text reasoning-block review-source">
                 {runs.map((run) => {
                   const ids = run.ids;
+                  const markers = markerByRun.get(run.from) ?? [];
+                  const noteCovered = rowNotes.some(
+                    (entry) =>
+                      entry.span[0] < run.to && entry.span[1] > run.from,
+                  );
+                  const noteActive =
+                    activeRange !== undefined &&
+                    activeRange[0] < run.to &&
+                    activeRange[1] > run.from;
+                  const diffFocused =
+                    diffRegion !== undefined &&
+                    diffRegion[0] < run.to &&
+                    diffRegion[1] > run.from;
                   const classes = [
                     ids.length ? `tone-${toneFor(tones, ids[0])}` : "",
                     ids.length ? "marked" : "",
                     ids.length > 1 ? "overlap" : "",
                     isRunPicked(side, ids) ? "picked" : "",
                     isRunRelated(side, run) ? "corresponding" : "",
+                    noteCovered ? "has-note" : "",
+                    noteActive ? "note-active" : "",
+                    diffFocused ? "diff-focus" : "",
                   ]
                     .filter(Boolean)
                     .join(" ");
@@ -1330,6 +1916,32 @@ export function ReviewWorkspace({
                       onClick={() => selectMark(side, ids)}
                     >
                       {run.text}
+                      {markers.map((entry) => {
+                        const index =
+                          rowNotes.findIndex(
+                            (candidate) => candidate.note.id === entry.note.id,
+                          ) + 1;
+                        return (
+                          <button
+                            key={entry.note.id}
+                            type="button"
+                            className={`source-note-marker outcome-${entry.note.outcome}${
+                              activeNote?.noteId === entry.note.id
+                                ? " active"
+                                : ""
+                            }`}
+                            data-count={index <= 9 ? String(index) : "+"}
+                            aria-label={`批注 ${index}：${entry.note.reason}`}
+                            title={entry.note.reason}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (option.rowId)
+                                locateNote(entry.note, option.rowId);
+                            }}
+                          />
+                        );
+                      })}
                     </span>
                   );
                 })}
@@ -1358,7 +1970,7 @@ export function ReviewWorkspace({
             <strong>
               {assignment.role === "reviewer"
                 ? isCut
-                  ? "切割裁定"
+                  ? "命题划分裁定"
                   : "标注裁定"
                 : "标注比对"}
             </strong>
@@ -1560,68 +2172,274 @@ export function ReviewWorkspace({
                   </div>
                 )}
                 <p className="action-hint">
-                  采用版本、采用此处或编辑裁定稿会修改当前裁定稿，保存后才写入云端；原始提交与定稿只读。
+                  裁定操作只修改当前裁定稿，保存后才写入云端；原始提交与定稿只读。
                 </p>
-                <div className="action-group">
-                  <strong>采用整份版本</strong>
-                  <p className="muted small">
-                    将所选版本的命题、标签与关系整体复制到当前裁定稿作为基础。
-                  </p>
-                  <div className="adopt-grid">
-                    <button
-                      type="button"
-                      disabled={
-                        !leftOption ||
-                        busy ||
-                        editorBusy ||
-                        dirty ||
-                        leftOption.kind === "draft"
-                      }
-                      title={
-                        dirty
-                          ? "请先保存当前裁定稿修改"
-                          : "以左侧版本作为裁定稿基础"
-                      }
-                      onClick={() => adoptWhole("left")}
-                    >
-                      采用左侧
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        !rightOption ||
-                        busy ||
-                        editorBusy ||
-                        dirty ||
-                        rightOption.kind === "draft"
-                      }
-                      title={
-                        dirty
-                          ? "请先保存当前裁定稿修改"
-                          : "以右侧版本作为裁定稿基础"
-                      }
-                      onClick={() => adoptWhole("right")}
-                    >
-                      采用右侧
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="quiet btn-sm"
-                    onClick={() => {
-                      rightKeyRef.current = "draft";
-                      setRightKey("draft");
-                      setRightView("review");
-                    }}
+                {results && rows.length > 1 ? (
+                  <section
+                    className="action-group diff-panel"
+                    aria-label="逐处差异裁定"
                   >
-                    查看当前裁定稿
-                  </button>
-                  {dirty && (
+                    <div className="diff-head">
+                      <strong>逐处差异</strong>
+                      <span className="diff-position">
+                        {diffItems.length
+                          ? `差异 ${diffIndex + 1} / ${diffItems.length}`
+                          : "无差异"}
+                      </span>
+                    </div>
+                    {diffItems.length ? (
+                      <>
+                        <div className="compact-actions diff-nav">
+                          <button
+                            type="button"
+                            className="quiet btn-sm"
+                            disabled={!diffIndex}
+                            onClick={() =>
+                              setDiffIndex((value) => Math.max(0, value - 1))
+                            }
+                          >
+                            上一处
+                          </button>
+                          <button
+                            type="button"
+                            className="quiet btn-sm"
+                            disabled={diffIndex >= diffItems.length - 1}
+                            onClick={() =>
+                              setDiffIndex((value) =>
+                                Math.min(diffItems.length - 1, value + 1),
+                              )
+                            }
+                          >
+                            下一处
+                          </button>
+                          <button
+                            type="button"
+                            className="quiet btn-sm"
+                            disabled={!currentDiff?.region}
+                            onClick={() => {
+                              if (currentDiff) scrollToDiff(currentDiff);
+                            }}
+                          >
+                            定位本处
+                          </button>
+                        </div>
+                        <p className="muted small diff-progress">
+                          待处理 {diffStats.pending} · 已处理{" "}
+                          {diffItems.length - diffStats.pending}
+                          {diffStats.left + diffStats.right + diffStats.custom >
+                          0
+                            ? `（左 ${diffStats.left} · 右 ${diffStats.right} · 调整 ${diffStats.custom}）`
+                            : ""}
+                        </p>
+                        {currentDiff ? (
+                          <div className="diff-current">
+                            <div className="diff-current-head">
+                              <strong>{currentDiff.summary}</strong>
+                              <span
+                                className={`diff-state state-${diffChoices[diffIndex] ?? "pending"}`}
+                              >
+                                {choiceLabel(
+                                  diffChoices[diffIndex] ?? "pending",
+                                )}
+                              </span>
+                            </div>
+                            {leftOption && rightOption ? (
+                              <div className="diff-sides">
+                                <div className="diff-side">
+                                  <small>左侧提交者</small>
+                                  <strong>
+                                    <UserName>
+                                      {leftOption.display || "提交"}
+                                    </UserName>
+                                  </strong>
+                                  <p>{currentDiff.leftText}</p>
+                                </div>
+                                <div className="diff-side">
+                                  <small>右侧提交者</small>
+                                  <strong>
+                                    <UserName>
+                                      {rightOption.display || "提交"}
+                                    </UserName>
+                                  </strong>
+                                  <p>{currentDiff.rightText}</p>
+                                </div>
+                              </div>
+                            ) : null}
+                            {currentDiff.region && leftOption ? (
+                              <blockquote className="diff-quote">
+                                {textAt(
+                                  leftOption.body.source.text,
+                                  currentDiff.region,
+                                )}
+                              </blockquote>
+                            ) : null}
+                            <div className="diff-actions">
+                              <button
+                                type="button"
+                                className="primary btn-sm"
+                                disabled={
+                                  busy ||
+                                  editorBusy ||
+                                  write.needsRead ||
+                                  write.uncertain
+                                }
+                                onClick={() => applyCurrentDiff("left")}
+                              >
+                                采用左侧
+                              </button>
+                              <button
+                                type="button"
+                                className="quiet btn-sm"
+                                disabled={busy || editorBusy}
+                                onClick={editCurrentDiff}
+                              >
+                                自行调整
+                              </button>
+                              <button
+                                type="button"
+                                className="primary btn-sm"
+                                disabled={
+                                  busy ||
+                                  editorBusy ||
+                                  write.needsRead ||
+                                  write.uncertain
+                                }
+                                onClick={() => applyCurrentDiff("right")}
+                              >
+                                采用右侧
+                              </button>
+                            </div>
+                            <div className="compact-actions diff-secondary-actions">
+                              <button
+                                type="button"
+                                className="quiet btn-sm"
+                                disabled={!historyCount || busy || editorBusy}
+                                onClick={undoDiff}
+                              >
+                                撤销上一步
+                              </button>
+                              <button
+                                type="button"
+                                className="quiet btn-sm"
+                                onClick={() => setDraftPreviewOpen(true)}
+                              >
+                                预览裁定稿
+                              </button>
+                            </div>
+                            <details className="diff-list">
+                              <summary>
+                                查看全部差异（{diffItems.length}）
+                              </summary>
+                              <ol>
+                                {diffItems.map((item, index) => (
+                                  <li key={item.id}>
+                                    <button
+                                      type="button"
+                                      className={
+                                        index === diffIndex
+                                          ? "active"
+                                          : undefined
+                                      }
+                                      aria-current={
+                                        index === diffIndex ? "true" : undefined
+                                      }
+                                      onClick={() => setDiffIndex(index)}
+                                    >
+                                      <span>
+                                        {index + 1}. {item.summary}
+                                      </span>
+                                      <em
+                                        className={`diff-state state-${diffChoices[index] ?? "pending"}`}
+                                      >
+                                        {choiceLabel(
+                                          diffChoices[index] ?? "pending",
+                                        )}
+                                      </em>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ol>
+                            </details>
+                          </div>
+                        ) : (
+                          <p className="muted small">
+                            请将左右两侧切换为两位提交者的独立版本以逐处比对。
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="muted small">
+                        {leftOption?.kind === "row" &&
+                        rightOption?.kind === "row" &&
+                        leftOption.rowId !== rightOption.rowId
+                          ? "当前两侧提交版本没有差异。"
+                          : "将左右两侧切换为两位提交者的独立版本，可逐处比对与裁定。"}
+                      </p>
+                    )}
+                  </section>
+                ) : null}
+                <details className="review-disclosure whole-adopt">
+                  <summary>整份采用版本（辅助）</summary>
+                  <div className="action-group stack">
                     <p className="muted small">
-                      当前裁定稿有未保存修改，请先保存后再采用整份版本。
+                      将所选提交的命题、标签与关系整体替换为裁定稿基础。
                     </p>
-                  )}
-                </div>
+                    <div className="adopt-grid">
+                      <button
+                        type="button"
+                        disabled={
+                          !leftOption ||
+                          busy ||
+                          editorBusy ||
+                          dirty ||
+                          leftOption.kind === "draft"
+                        }
+                        title={
+                          dirty
+                            ? "请先保存当前裁定稿修改"
+                            : "以左侧版本作为裁定稿基础"
+                        }
+                        onClick={() => adoptWhole("left")}
+                      >
+                        整份采用左侧
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          !rightOption ||
+                          busy ||
+                          editorBusy ||
+                          dirty ||
+                          rightOption.kind === "draft"
+                        }
+                        title={
+                          dirty
+                            ? "请先保存当前裁定稿修改"
+                            : "以右侧版本作为裁定稿基础"
+                        }
+                        onClick={() => adoptWhole("right")}
+                      >
+                        整份采用右侧
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="quiet btn-sm"
+                      onClick={() => {
+                        rightKeyRef.current = "draft";
+                        setRightKey("draft");
+                        setRightView("review");
+                      }}
+                    >
+                      查看当前裁定稿
+                    </button>
+                    {dirty && (
+                      <p className="muted small">
+                        当前裁定稿有未保存修改，请先保存后再采用整份版本。
+                      </p>
+                    )}
+                  </div>
+                </details>
 
                 {picked && (
                   <div className="action-group inset picked-group">
@@ -1703,6 +2521,48 @@ export function ReviewWorkspace({
                         </>
                       )
                     ) : null}
+                    {picked.option.kind === "row" ? (
+                      <button
+                        type="button"
+                        className="quiet btn-sm"
+                        disabled={busy || editorBusy}
+                        onClick={() =>
+                          openElementComposer(picked.option, picked.annotation)
+                        }
+                      >
+                        添加批注
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+
+                {pickedRelationInfo && (
+                  <div className="action-group inset picked-group">
+                    <div className="picked-head">
+                      <strong>{pickedRelationInfo.text}</strong>
+                      <span className="picked-side">
+                        {pickedRelationInfo.side === "left" ? "左栏" : "右栏"} ·{" "}
+                        {kindLabel(pickedRelationInfo.option.kind)}
+                      </span>
+                    </div>
+                    <small className="muted picked-text">
+                      {pickedRelationInfo.category}
+                    </small>
+                    {pickedRelationInfo.option.kind === "row" ? (
+                      <button
+                        type="button"
+                        className="quiet btn-sm"
+                        disabled={busy || editorBusy}
+                        onClick={() =>
+                          openRelationComposer(
+                            pickedRelationInfo.option,
+                            pickedRelationInfo.relation,
+                          )
+                        }
+                      >
+                        添加批注
+                      </button>
+                    ) : null}
                   </div>
                 )}
 
@@ -1750,7 +2610,7 @@ export function ReviewWorkspace({
                                 </span>
                               ))
                             : `第 ${index + 1} 组`}
-                          {" · "}切割一致率 {agreementText(pair)}
+                          {" · "}命题划分一致率 {agreementText(pair)}
                         </p>
                       );
                     })}
@@ -1783,6 +2643,11 @@ export function ReviewWorkspace({
                       <p className="muted small">
                         将记录以下你正在确认的当前提交版本作为裁定依据：
                       </p>
+                      {isCut ? (
+                        <p className="muted small">
+                          确认后进入标注阶段，所有成员将按当前命题划分继续标注；此前提前添加的标签与关系不会带入新起点，需要重新补充。
+                        </p>
+                      ) : null}
                       <ul className="basis-list">
                         {rows.map((row) => (
                           <li key={row.id}>
@@ -1840,156 +2705,161 @@ export function ReviewWorkspace({
                   )}
                 </div>
 
-                <details className="review-disclosure">
-                  <summary>批注与争议（{results?.notes.length ?? 0}）</summary>
-                  <div className="stack">
-                    {(results?.notes ?? []).map((note) => (
-                      <div key={note.id} className="note-item">
-                        <p>{note.reason}</p>
-                        <small className="muted">
-                          {outcomeLabels[note.outcome] ?? "批注"} ·{" "}
-                          {note.current ? "当前" : "历史"}
-                          {note.feedback ? ` · 反馈 ${note.feedback}` : ""}
-                        </small>
-                        <div className="compact-actions">
-                          {note.targets.map((target, index) => (
-                            <button
-                              key={target}
-                              type="button"
-                              className="quiet btn-sm"
-                              onClick={() => viewNoteTarget(target)}
-                            >
-                              查看关联提交 {index + 1}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                    {rows.length > 0 && (
-                      <form
-                        className="stack note-form"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void recordNote();
-                        }}
-                      >
-                        <label>
-                          关联提交
-                          <Select
-                            value={noteTarget}
-                            onChange={(event) => {
-                              setNoteTarget(event.target.value);
-                              setNoteFeedback("");
-                            }}
-                          >
-                            {rows.map((row) => (
-                              <option key={row.id} value={row.id}>
-                                {row.display || "提交"}
-                              </option>
-                            ))}
-                          </Select>
-                        </label>
-                        <label>
-                          分类
-                          <Select
-                            value={noteCategory}
-                            onChange={(event) =>
-                              setNoteCategory(
-                                event.target
-                                  .value as ApiBody<"recordReview">["category"],
-                              )
-                            }
-                          >
-                            <option value="label">标签</option>
-                            <option value="cut">切分</option>
-                            <option value="relation">关系</option>
-                            <option value="graph">图示</option>
-                            <option value="expert">专业判断</option>
-                          </Select>
-                        </label>
-                        <label>
-                          意见类型
-                          <Select
-                            value={noteOutcome}
-                            onChange={(event) => {
-                              const value = event.target.value as NonNullable<
-                                ApiBody<"recordReview">["outcome"]
-                              >;
-                              setNoteOutcome(value);
-                              if (value === "resolved" && !noteResolves) {
-                                const first = pendingDisputes(
-                                  results?.notes ?? [],
-                                )[0];
-                                if (first) setNoteResolves(first.id);
-                              }
-                            }}
-                          >
-                            <option value="comment">意见</option>
-                            <option value="disputed">提出争议</option>
-                            <option value="resolved">解决争议</option>
-                          </Select>
-                        </label>
-                        {noteOutcome === "resolved" && (
-                          <label>
-                            待解决争议
-                            <Select
-                              value={noteResolves}
-                              onChange={(event) =>
-                                setNoteResolves(event.target.value)
-                              }
-                            >
-                              {pendingDisputes(results?.notes ?? []).map(
-                                (note) => (
-                                  <option key={note.id} value={note.id}>
-                                    {note.reason}
-                                  </option>
-                                ),
-                              )}
-                            </Select>
-                          </label>
-                        )}
-                        <label>
-                          批注内容
-                          <textarea
-                            value={noteReason}
-                            required
-                            rows={2}
-                            onChange={(event) =>
-                              setNoteReason(event.target.value)
-                            }
-                            onInput={(event) =>
-                              setNoteReason(event.currentTarget.value)
-                            }
-                          />
-                        </label>
-                        <label>
-                          发给作者的定向反馈
-                          <textarea
-                            value={noteFeedback}
-                            rows={2}
-                            onChange={(event) =>
-                              setNoteFeedback(event.target.value)
-                            }
-                            onInput={(event) =>
-                              setNoteFeedback(event.currentTarget.value)
-                            }
-                          />
-                        </label>
-                        <button
-                          type="submit"
-                          className="quiet btn-sm"
-                          disabled={
-                            busy ||
-                            !noteReason.trim() ||
-                            (noteOutcome === "resolved" && !noteResolves)
-                          }
-                        >
-                          添加批注
-                        </button>
-                      </form>
-                    )}
+                <section
+                  className="review-notes-panel action-group"
+                  aria-label="批注与争议"
+                >
+                  <div className="notes-head">
+                    <strong>批注与争议（{results?.notes.length ?? 0}）</strong>
+                    <button
+                      type="button"
+                      className="quiet btn-sm"
+                      disabled={!rows.length}
+                      onClick={openOverallComposer}
+                    >
+                      整体批注
+                    </button>
                   </div>
-                </details>
+                  {composer && !composer.floating ? (
+                    <ReviewNoteComposer
+                      title={
+                        composer.mode === "overall"
+                          ? "整体批注"
+                          : composer.mode === "dispute"
+                            ? "提出争议"
+                            : composer.mode === "resolve"
+                              ? "解决争议"
+                              : "添加批注"
+                      }
+                      quote={composer.quote}
+                      context={composer.context}
+                      allowFeedback={composer.targets.length === 1}
+                      feedbackLabel={`同时发送给 ${rowName(composer.rowId)}`}
+                      submitLabel={
+                        composer.mode === "dispute"
+                          ? "提出争议"
+                          : composer.mode === "resolve"
+                            ? "解决争议"
+                            : "添加批注"
+                      }
+                      showOutcome={
+                        composer.mode === "dispute" ||
+                        composer.mode === "resolve"
+                      }
+                      outcome={
+                        composer.outcome as "comment" | "disputed" | "resolved"
+                      }
+                      targets={
+                        composer.mode === "overall" && rows.length
+                          ? rows.map((row) => ({
+                              value: row.id,
+                              label: row.display || "提交",
+                            }))
+                          : undefined
+                      }
+                      target={
+                        composer.mode === "overall" ? composer.rowId : undefined
+                      }
+                      onTargetChange={
+                        composer.mode === "overall"
+                          ? (value) =>
+                              setComposer((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      rowId: value,
+                                      targets: [value],
+                                    }
+                                  : current,
+                              )
+                          : undefined
+                      }
+                      busy={composerBusy}
+                      error={composerError}
+                      onSubmit={(reason, feedback) =>
+                        void submitComposer(reason, feedback)
+                      }
+                      onCancel={() => {
+                        setComposer(null);
+                        setComposerError("");
+                      }}
+                    />
+                  ) : null}
+                  {!results?.notes.length ? (
+                    <p className="muted small">暂无批注或争议。</p>
+                  ) : (
+                    <div className="note-list">
+                      {(results?.notes ?? []).map((note) => {
+                        const quoteText = noteQuote(note);
+                        const targetNames = note.targets
+                          .map((targetId) => rowName(targetId))
+                          .join("、");
+                        return (
+                          <div
+                            key={note.id}
+                            className={`note-item outcome-${note.outcome}${
+                              activeNote?.noteId === note.id ? " active" : ""
+                            }${note.current ? "" : " historical"}`}
+                          >
+                            <div className="note-item-head">
+                              <span
+                                className={`note-badge outcome-${note.outcome}`}
+                              >
+                                {outcomeLabels[note.outcome] ?? "批注"}
+                              </span>
+                              <span className="note-target">{targetNames}</span>
+                              {!note.current ? (
+                                <span className="note-history-tag">历史</span>
+                              ) : null}
+                            </div>
+                            <p className="note-reason">{note.reason}</p>
+                            {quoteText ? (
+                              <blockquote className="note-quote">
+                                {quoteText}
+                              </blockquote>
+                            ) : null}
+                            {note.feedback ? (
+                              <small className="note-feedback">
+                                已发送给提交者：{note.feedback}
+                              </small>
+                            ) : (
+                              <small className="note-feedback muted">
+                                内部记录
+                              </small>
+                            )}
+                            <div className="compact-actions note-actions">
+                              <button
+                                type="button"
+                                className="quiet btn-sm"
+                                onClick={() => locateNote(note)}
+                              >
+                                定位
+                              </button>
+                              {note.current && note.outcome === "comment" ? (
+                                <button
+                                  type="button"
+                                  className="quiet btn-sm"
+                                  onClick={() => openDisputeComposer(note)}
+                                >
+                                  提出争议
+                                </button>
+                              ) : null}
+                              {note.current && note.outcome === "disputed" ? (
+                                <button
+                                  type="button"
+                                  className="quiet btn-sm"
+                                  onClick={() => openResolveComposer(note)}
+                                >
+                                  解决争议
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
 
                 <details className="review-disclosure">
                   <summary>
@@ -2078,11 +2948,103 @@ export function ReviewWorkspace({
           {message}
         </p>
       )}
-      {busy && !results && (
+      {showLoading && (
         <p role="status" className="review-message">
           正在读取提交与裁定信息…
         </p>
       )}
+      {selectionAction
+        ? createPortal(
+            <div
+              className="review-selection-action"
+              style={{
+                left: Math.min(
+                  Math.max(8, selectionAction.left),
+                  Math.max(8, window.innerWidth - 120),
+                ),
+                top: selectionAction.bottom + 6,
+              }}
+            >
+              <button
+                type="button"
+                className="primary btn-sm"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={openSelectionComposer}
+              >
+                添加批注
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
+      {composer?.floating
+        ? createPortal(
+            <ReviewNoteComposer
+              floating
+              style={{
+                left: composer.position?.left ?? 8,
+                top: composer.position?.top ?? 8,
+              }}
+              title={`批注 · ${rowName(composer.rowId)}`}
+              quote={composer.quote}
+              context={composer.context}
+              allowFeedback={composer.targets.length === 1}
+              feedbackLabel={`同时发送给 ${rowName(composer.rowId)}`}
+              busy={composerBusy}
+              error={composerError}
+              onSubmit={(reason, feedback) =>
+                void submitComposer(reason, feedback)
+              }
+              onCancel={() => {
+                setComposer(null);
+                setComposerError("");
+              }}
+            />,
+            document.body,
+          )
+        : null}
+      {draftPreviewOpen ? (
+        <Modal
+          className="stack review-draft-preview"
+          label="处理后的裁定稿"
+          onClose={() => setDraftPreviewOpen(false)}
+        >
+          <h2>处理后的裁定稿</h2>
+          <p className="muted small">
+            {draftMarks.length} 命题 · {draftRelations.length}{" "}
+            关系；未保存的修改需保存后才写入云端。
+          </p>
+          <div className="review-draft-preview-body">
+            {draftMarks.length ? (
+              <ul>
+                {draftMarks.map((mark) => (
+                  <li key={mark.id}>
+                    <b>{mark.name}</b> {mark.label} ·「{mark.text}」
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted small">裁定稿还没有命题。</p>
+            )}
+            {draftRelations.length ? (
+              <div className="draft-relations">
+                {draftRelations.map((relation) => (
+                  <code key={relation.id}>{relation.text}</code>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary btn-sm"
+              onClick={() => setDraftPreviewOpen(false)}
+            >
+              关闭
+            </button>
+          </div>
+        </Modal>
+      ) : null}
     </section>
   );
 }

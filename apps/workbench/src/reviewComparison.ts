@@ -28,7 +28,7 @@ export function compareMarks(rows: Row[], cut: boolean) {
         a.span[0],
         textAt(d.source.text, a.span),
         cut
-          ? "已切割"
+          ? "已划分"
           : a.label
             ? (d.notation.labels[a.label] ?? a.label)
             : "待分类",
@@ -59,7 +59,7 @@ export function compareMarks(rows: Row[], cut: boolean) {
       const values = entry.values.map(
         (v) =>
           v.sort().join("、") ||
-          (entry.relation ? "无此关系" : cut ? "未切割" : "未标注"),
+          (entry.relation ? "无此关系" : cut ? "未划分" : "未标注"),
       );
       return { ...entry, values, different: new Set(values).size > 1 };
     });

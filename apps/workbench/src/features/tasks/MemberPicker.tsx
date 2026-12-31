@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, workbenchApi, type Collaborator } from "../../api";
+import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import "../../styles/components/MemberPicker.css";
 
 type Person = {
@@ -326,6 +327,10 @@ export function MemberPicker({
   }
 
   const empty = !loading && !error && visible.length === 0;
+  const showLoading = useDelayedFlag(
+    loading && !people.length && !legacyData,
+    260,
+  );
 
   return (
     <div className="member-picker">
@@ -362,7 +367,9 @@ export function MemberPicker({
           </button>
         </p>
       ) : loading && !people.length && !legacyData ? (
-        <p className="muted small">正在读取…</p>
+        showLoading ? (
+          <p className="muted small">正在读取…</p>
+        ) : null
       ) : empty && !keyword ? (
         <p className="muted small">暂无可选成员</p>
       ) : empty ? (

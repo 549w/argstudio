@@ -12,8 +12,9 @@ import {
 import { useCloudWrite } from "../../hooks/useCloudWrite";
 import { CloudTaskManagement } from "./CloudTaskManagement";
 import { CloudTeaching, type NewTaskPreset } from "../teaching/CloudTeaching";
-import { DeadlinePicker } from "./DeadlinePicker";
+import { TaskDeadlineControl } from "./TaskDeadlineControl";
 import { TaskPhaseBar } from "./TaskPhaseBar";
+import type { Assignment } from "../../taskParticipation";
 import { localInputValue, validFutureLocal } from "./taskUi";
 import "../../styles/components/TaskPage.css";
 
@@ -32,6 +33,9 @@ type TaskPageProps = {
   onExport: (ids: string[]) => void;
   initialSection?: TaskSection;
   onOpenReview?: (target: { itemId: string; submission: string }) => void;
+  assignments?: Assignment[];
+  onOpenAssignment?: (assignment: Assignment) => void;
+  onOpenTaskDocument?: (itemId: string) => void;
 };
 
 export function TaskPage({
@@ -46,6 +50,9 @@ export function TaskPage({
   onExport,
   initialSection = "docs",
   onOpenReview,
+  assignments = [],
+  onOpenAssignment,
+  onOpenTaskDocument,
 }: TaskPageProps) {
   const [section, setSection] = useState<TaskSection>(initialSection);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -59,7 +66,8 @@ export function TaskPage({
   const [schedule, setSchedule] = useState<TaskSchedule | null>(null);
   const [scheduleUnsupported, setScheduleUnsupported] = useState(false);
   const [rowsError, setRowsError] = useState("");
-  const [loadingRows, setLoadingRows] = useState(false);
+  const [loadingRows, setLoadingRows] = useState(true);
+  const [rowsLoaded, setRowsLoaded] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"close" | "reopen" | null>(
@@ -102,6 +110,7 @@ export function TaskPage({
       } else {
         setRows(progressResult.value ?? []);
         setRowsError("");
+        setRowsLoaded(true);
       }
       if (scheduleResult.status === "fulfilled") {
         setSchedule(scheduleResult.value ?? null);
@@ -119,7 +128,7 @@ export function TaskPage({
       if (requestId === requestRef.current) setLoadingRows(false);
     }
     if (progressFailure) throw progressFailure;
-  }, [task.id]);
+  }, [task.id, token]);
 
   useEffect(() => {
     void loadData().catch(() => {});
@@ -141,7 +150,6 @@ export function TaskPage({
   const closed = schedule
     ? schedule.submissionClosed || !schedule.open
     : !openRow;
-  const scheduleAction: "close" | "reopen" = closed ? "reopen" : "close";
   const hasScheduleTarget = Boolean(schedule || fallbackTarget);
   const deadline = schedule ? schedule.deadline : (openRow?.deadline ?? null);
   const deadlineState = deadlineView(deadline, Date.now(), closed);
@@ -155,7 +163,11 @@ export function TaskPage({
 
   const tabs = useMemo(
     () => [
-      { key: "docs" as const, label: "文书", count: rows.length },
+      {
+        key: "docs" as const,
+        label: "文书",
+        count: rowsLoaded ? rows.length : null,
+      },
       {
         key: "people" as const,
         label: "参与者",
@@ -165,7 +177,7 @@ export function TaskPage({
         ? [{ key: "teaching" as const, label: "练习反馈", count: null }]
         : []),
     ],
-    [rows.length, participantCount, task.teaching],
+    [rows.length, rowsLoaded, participantCount, task.teaching],
   );
 
   useEffect(() => {
@@ -338,9 +350,40 @@ export function TaskPage({
     void runSchedule("reschedule", iso);
   }
 
-  function askScheduleAction() {
+  function askSchedule(action: "close" | "reopen") {
     if (!hasScheduleTarget || scheduleBusy || scheduleLocked) return;
-    setConfirmAction(scheduleAction);
+    setConfirmAction(action);
+  }
+
+  function openDocWorkspace(item: TaskProgressItem) {
+    const mine = assignments.filter(
+      (entry) => entry.taskDocumentId === item.id,
+    );
+    const ownAnnotator = mine.find((entry) => entry.role === "annotator");
+    if (ownAnnotator && onOpenAssignment) {
+      onOpenAssignment(ownAnnotator);
+      return;
+    }
+    if (task.teaching) {
+      const submitted = item.participants?.find(
+        (entry) => entry.role === "annotator" && entry.submittedVersionId,
+      );
+      if (submitted?.submittedVersionId && onOpenReview) {
+        onOpenReview({
+          itemId: item.id,
+          submission: submitted.submittedVersionId,
+        });
+        return;
+      }
+      onOpenTaskDocument?.(item.id);
+      return;
+    }
+    const ownReviewer = mine.find((entry) => entry.role === "reviewer");
+    if (ownReviewer && onOpenAssignment) {
+      onOpenAssignment(ownReviewer);
+      return;
+    }
+    onOpenTaskDocument?.(item.id);
   }
 
   function confirmScheduleAction() {
@@ -410,8 +453,28 @@ export function TaskPage({
               ) : null}
             </>
           )}
-          {task.canManage ? (
-            <div className="compact-actions">
+          <div className="task-head-actions">
+            <TaskDeadlineControl
+              value={localInputValue(deadline)}
+              closed={closed}
+              hint={
+                deadline &&
+                !closed &&
+                deadlineState.relative &&
+                (deadlineState.overdue || deadlineState.ended)
+                  ? { text: deadlineState.relative, tone: deadlineState.tone }
+                  : null
+              }
+              canManage={Boolean(task.canManage)}
+              canEdit={canEditDeadline}
+              hasScheduleTarget={hasScheduleTarget}
+              busy={scheduleBusy}
+              locked={scheduleLocked}
+              onChange={changeDeadline}
+              onClose={() => askSchedule("close")}
+              onReopen={() => askSchedule("reopen")}
+            />
+            {task.canManage ? (
               <button
                 type="button"
                 className="invite-button"
@@ -420,53 +483,20 @@ export function TaskPage({
                 <Icon name="user-plus" size={14} />
                 邀请成员
               </button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
         {titleError ? (
           <p className="form-error task-title-error" role="alert">
             {titleError}
           </p>
         ) : null}
-        <div className="task-basic-info">
-          <div className="task-deadline">
-            <DeadlinePicker
-              value={localInputValue(deadline)}
-              onChange={changeDeadline}
-              disabled={!canEditDeadline}
-            />
-            {deadline &&
-            deadlineState.relative &&
-            (deadlineState.overdue || deadlineState.ended) ? (
-              <span className={`deadline-relative tone-${deadlineState.tone}`}>
-                {deadlineState.relative}
-              </span>
-            ) : null}
-            {task.canManage ? (
-              <button
-                type="button"
-                className="quiet btn-sm task-schedule-action"
-                disabled={!hasScheduleTarget || scheduleBusy || scheduleLocked}
-                title={
-                  !hasScheduleTarget
-                    ? "当前任务暂无可操作的提交"
-                    : scheduleLocked
-                      ? "请先重试核对任务状态，或确认已核对结果"
-                      : undefined
-                }
-                onClick={askScheduleAction}
-              >
-                {scheduleAction === "close" ? "提前截止" : "重新开放提交"}
-              </button>
-            ) : null}
-          </div>
-        </div>
       </header>
       {task.canManage ? (
         <>
-          {scheduleUnsupported && !rows.length ? (
+          {scheduleUnsupported && !rows.length && rowsLoaded ? (
             <p className="muted small deadline-note">
-              当前服务暂不支持为尚未添加文书的空任务设置截止时间。
+              空任务暂不支持设置截止时间，添加文书后可调整提交时间。
             </p>
           ) : null}
           <div className="task-progress-strip">
@@ -541,6 +571,8 @@ export function TaskPage({
               onRowsChange={(next) => setRows(next)}
               onExport={onExport}
               onRosterCount={(count) => setParticipantCount(count)}
+              rowsLoading={!rowsLoaded && loadingRows}
+              onOpenDocument={openDocWorkspace}
             />
           </div>
           {task.teaching && section === "teaching" ? (

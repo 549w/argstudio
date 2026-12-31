@@ -403,7 +403,7 @@ export function WelcomePage({
               </span>
               <span className="resource-main">
                 <strong>连接智能体（MCP）</strong>
-                <small>在 Codex 等智能体中授权使用 ARG</small>
+                <small>授权 Codex 等智能体使用</small>
               </span>
               <span className="row-arrow">
                 <Icon name="arrow-right" size={15} />

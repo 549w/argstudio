@@ -93,7 +93,7 @@ export function phaseKeyLabel(key: string) {
 export function stageLabel(stage: string | undefined | null) {
   switch (stage) {
     case "cut":
-      return "切割";
+      return "命题划分";
     case "annotation":
       return "标注";
     case "review":

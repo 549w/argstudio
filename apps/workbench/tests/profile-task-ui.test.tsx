@@ -445,7 +445,7 @@ it("validates teaching references in the task create form and creates directly w
   ).toBeNull();
   fireEvent.click(buttonByText("更多设置", container)!);
   await waitFor(() =>
-    expect(container.textContent).toContain("使用切割、标注与裁定阶段"),
+    expect(container.textContent).toContain("使用命题划分、标注与裁定阶段"),
   );
   expect(
     container.querySelector('[role="combobox"][aria-label="反馈时机"]'),
@@ -464,7 +464,7 @@ it("validates teaching references in the task create form and creates directly w
   );
   expect(titleInput.value).toBe("组合关系练习");
   expect(container.querySelector(".task-advanced")?.textContent).not.toContain(
-    "使用切割",
+    "使用命题划分",
   );
   // Choose an unannotated document under teaching: inline hint, no silent disable.
   const docCheckboxes = () =>
@@ -685,26 +685,32 @@ it("navigates to a page with one task deadline and separates member controls", a
   );
   await waitFor(() => expect(container.textContent).toContain("判决书"));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(container.textContent?.match(/截止时间/g)).toHaveLength(1);
+  const deadlinePill = container.querySelector(
+    ".deadline-pill",
+  ) as HTMLButtonElement;
+  expect(deadlinePill).not.toBeNull();
+  expect(deadlinePill.textContent).toContain("不限期");
+  expect(deadlinePill.disabled).toBe(false);
   expect(container.textContent).not.toContain("刷新");
-  expect(container.querySelectorAll(".deadline-picker")).toHaveLength(1);
-  fireEvent.click(
-    container.querySelector(".deadline-picker .deadline-trigger")!,
-  );
-  await waitFor(() =>
-    expect(screen.getByRole("dialog", { name: "选择截止时间" })).toBeTruthy(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "选择截止时间" })).toBeNull(),
-  );
+  expect(container.textContent).not.toContain("提前截止");
   expect(
     container.querySelectorAll(".progress-entry button.face-stack"),
   ).toHaveLength(2);
+  fireEvent.click(deadlinePill);
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "提前截止" })).toBeTruthy(),
+    expect(screen.getByRole("dialog", { name: "提交与截止时间" })).toBeTruthy(),
   );
-  expect(container.textContent?.match(/提前截止/g)).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "设置截止时间" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "提前截止" })).toBeTruthy();
+  expect(document.body.textContent?.match(/提前截止/g)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "设置截止时间" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "完成" })).toBeTruthy(),
+  );
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "提交与截止时间" })).toBeNull(),
+  );
   const peopleTab = [
     ...container.querySelectorAll('nav[aria-label="任务管理"] button'),
   ].find((button) => button.textContent?.startsWith("参与者"))!;

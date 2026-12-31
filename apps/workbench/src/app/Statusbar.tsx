@@ -1,6 +1,7 @@
 export function Statusbar({
   saveStatus,
   submitted,
+  submissionText,
   pendingSubmission,
   recordingFailure,
   onRetryRecord,
@@ -8,6 +9,7 @@ export function Statusbar({
 }: {
   saveStatus: string;
   submitted?: boolean;
+  submissionText?: string;
   pendingSubmission?: boolean;
   recordingFailure?: string;
   onRetryRecord?: () => void;
@@ -16,7 +18,11 @@ export function Statusbar({
   return (
     <footer className="statusbar">
       {leading ? <span>{leading}</span> : <span>{saveStatus}</span>}
-      {submitted ? <span>已提交</span> : null}
+      {submissionText ? (
+        <span>{submissionText}</span>
+      ) : submitted ? (
+        <span>已提交</span>
+      ) : null}
       {pendingSubmission ? <span>待确认提交</span> : null}
       {recordingFailure ? (
         <span role="status">

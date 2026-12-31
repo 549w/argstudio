@@ -172,12 +172,17 @@ it("offers copyable real client configurations and reports layered MCP status", 
     />,
   );
   await waitFor(() =>
-    expect(container.textContent).toContain(
-      "claude mcp add --transport http arg",
-    ),
+    expect(container.textContent).toContain("codex mcp add arg --url"),
   );
   expect(container.textContent).toContain(origin + "/mcp");
   expect(container.textContent).not.toContain("<ARG 域名>");
+  expect(container.textContent).toContain("可以这样对智能体说");
+  expect(container.textContent).toContain("帮我查看最近的科研任务");
+  fireEvent.click(screen.getByRole("tab", { name: "WorkBuddy" }));
+  expect(container.textContent).toContain("~/.workbuddy/mcp.json");
+  expect(container.textContent).toContain("未在 WorkBuddy 内完成真实账号验证");
+  fireEvent.click(screen.getByRole("tab", { name: "豆包" }));
+  expect(container.textContent).toContain("豆包仅支持远程 MCP");
   fireEvent.click(screen.getByRole("tab", { name: "Cursor" }));
   expect(container.textContent).toContain('"mcpServers"');
   expect(container.textContent).toContain('"url"');
@@ -186,6 +191,10 @@ it("offers copyable real client configurations and reports layered MCP status", 
   expect(container.textContent).toContain('"type": "http"');
   fireEvent.click(screen.getByRole("tab", { name: "Qoder" }));
   expect(container.textContent).toContain("~/.qoder/settings.json");
+  fireEvent.click(screen.getByRole("tab", { name: "Claude Code" }));
+  expect(container.textContent).toContain(
+    "claude mcp add --transport http arg",
+  );
   await waitFor(() =>
     expect(container.textContent).toContain("OAuth 保护资源元数据可访问"),
   );

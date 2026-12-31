@@ -46,6 +46,7 @@ import { CloudExports } from "../features/tasks/CloudExports";
 import { TasksPage } from "../features/tasks/TasksPage";
 import { TaskCreateDialog } from "../features/tasks/TaskCreateDialog";
 import { TaskPage, type TaskSection } from "../features/tasks/TaskPage";
+import { TaskDocumentWorkspace } from "../features/tasks/TaskDocumentWorkspace";
 import { TeachingReviewWorkspace } from "../features/teaching/TeachingReviewWorkspace";
 import { StudentFeedbackWorkspace } from "../features/teaching/StudentFeedbackWorkspace";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
@@ -56,6 +57,8 @@ import { TrialShell } from "./TrialShell";
 import { LoginDialog } from "./LoginDialog";
 import { Statusbar } from "./Statusbar";
 import { Toast } from "./Toast";
+import { SubmitSuccessToast } from "./SubmitSuccessToast";
+import { describeSubmissionState } from "../submissionState";
 import {
   ArchiveDialog,
   CopyDialog,
@@ -133,6 +136,10 @@ export function App() {
   const [feedbackAssignmentId, setFeedbackAssignmentId] = useState<
     string | null
   >(null);
+  const [taskDocument, setTaskDocument] = useState<{
+    taskId: string;
+    itemId: string;
+  } | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [exportDocId, setExportDocId] = useState<string | null>(null);
@@ -141,6 +148,23 @@ export function App() {
   const [exportItemIds, setExportItemIds] = useState<string[]>([]);
   const [cloudReviewOpen, setCloudReviewOpen] = useState(false);
   const [reviewEditing, setReviewEditing] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState<{
+    assignmentId: string;
+    title: string;
+    number?: number;
+    created?: string;
+    allDone: boolean;
+    teaching: boolean;
+    next?: Assignment;
+  } | null>(null);
+  const [assignmentMeta, setAssignmentMeta] = useState<
+    Record<string, { number: number; created: string; versionId: string }>
+  >({});
+  const [reviewFocus, setReviewFocus] = useState<{
+    id: string;
+    token: number;
+  } | null>(null);
+  const reviewFocusSeq = useRef(0);
   const [reviewReady, setReviewReady] = useState(false);
   const [reviewStageReady, setReviewStageReady] = useState(false);
   const [reviewReason, setReviewReason] = useState("");
@@ -306,11 +330,12 @@ export function App() {
       if (!(assignment.reviewReady || reviewStageReady))
         return {
           kind: "observe" as const,
-          label: assignment.stage === "cut" ? "查看切割进度" : "查看标注进度",
+          label:
+            assignment.stage === "cut" ? "查看命题划分进度" : "查看标注进度",
         };
       return {
         kind: "confirm" as const,
-        label: assignment.stage === "cut" ? "确认统一切割" : "确认定稿",
+        label: assignment.stage === "cut" ? "确认命题划分" : "确认定稿",
       };
     }
     if (assignment.finalized)
@@ -323,7 +348,7 @@ export function App() {
         kind: "waiting" as const,
         label:
           assignment.stage === "cut"
-            ? "等待统一切割"
+            ? "等待确认命题划分"
             : activeTeaching
               ? "等待批阅"
               : "等待裁定",
@@ -335,10 +360,54 @@ export function App() {
         : activeTeaching
           ? "提交练习"
           : assignment.stage === "cut"
-            ? "提交切割"
+            ? "提交命题划分"
             : "提交标注",
     };
   })();
+
+  const annotatorAssignment =
+    active?.assignment?.role === "annotator" ? active.assignment : null;
+  const submissionReceipt = active?.submission;
+  const meta = annotatorAssignment
+    ? assignmentMeta[annotatorAssignment.id]
+    : undefined;
+  const latestSubmittedVersion =
+    submissionReceipt?.versionId ??
+    annotatorAssignment?.submittedVersionId ??
+    null;
+  const submissionNumber =
+    submissionReceipt?.number ??
+    (meta && meta.versionId === latestSubmittedVersion
+      ? meta.number
+      : undefined);
+  const submissionCreated =
+    submissionReceipt?.created ??
+    (meta && meta.versionId === latestSubmittedVersion
+      ? meta.created
+      : undefined);
+  const submissionState = describeSubmissionState({
+    isAnnotator: Boolean(annotatorAssignment),
+    pendingSubmission: Boolean(active?.pendingSubmission),
+    latestSubmittedVersion,
+    currentVersionId: active?.document.versionId ?? "",
+    dirty: Boolean(active?.dirty),
+    pendingSave: Boolean(active?.pendingSave),
+    conflict: Boolean(active?.conflict),
+    saveFailed: active?.sync === "error" || active?.sync === "offline",
+    closed: Boolean(annotatorAssignment?.closed),
+    submitAllowed: Boolean(annotatorAssignment?.actions?.submit),
+    number: submissionNumber,
+    created: submissionCreated,
+    baseSubmitLabel:
+      stagePrimary?.kind === "submit"
+        ? stagePrimary.label
+        : annotatorAssignment?.stage === "cut"
+          ? "提交命题划分"
+          : "提交标注",
+  });
+  const submissionStatus = submissionState.status;
+  const submissionMatchesCurrent = submissionState.matchesCurrent;
+  const submitButtonLabel = submissionState.submitLabel;
 
   const saveStateText = (() => {
     if (!active || active.sample) return "";
@@ -361,6 +430,7 @@ export function App() {
     if (teachingReview) return { name: "teaching-review", ...teachingReview };
     if (feedbackAssignmentId)
       return { name: "feedback", id: feedbackAssignmentId };
+    if (taskDocument) return { name: "task-document", ...taskDocument };
     if (active?.sample) return { name: "experience" };
     if (activeId) return { name: "document", id: activeId };
     if (page === "tasks")
@@ -430,6 +500,7 @@ export function App() {
       }
       workbench.activeId.value = null;
       setCloudReviewOpen(false);
+      setTaskDocument(null);
       setPage("tasks");
       if (route.name === "teaching-review") {
         setFeedbackAssignmentId(null);
@@ -448,6 +519,27 @@ export function App() {
       if (token) void workbench.refreshTasks();
       return;
     }
+    if (route.name === "task-document") {
+      if (!(loggedIn || workspaceLocked)) {
+        setTaskDocument(null);
+        workbench.notice.value = "请先微信登录后访问正式文书。";
+        setPage("welcome");
+        window.history.replaceState(null, "", "#/");
+        return;
+      }
+      workbench.activeId.value = null;
+      setCloudReviewOpen(false);
+      setTeachingReview(null);
+      setFeedbackAssignmentId(null);
+      setTaskDocument({ taskId: route.taskId, itemId: route.itemId });
+      setPage("tasks");
+      setTaskView("created");
+      setTaskDetailId(route.taskId);
+      setTaskDetailSection("docs");
+      if (token) void workbench.refreshTasks();
+      return;
+    }
+    setTaskDocument(null);
     setTeachingReview(null);
     setFeedbackAssignmentId(null);
     if (route.name === "experience") {
@@ -499,6 +591,7 @@ export function App() {
     setTaskDetailSection("docs");
     setTeachingReview(null);
     setFeedbackAssignmentId(null);
+    setTaskDocument(null);
     workbench.activeId.value = null;
     setPage(next);
     if (next !== "library") exitSelectMode();
@@ -1038,28 +1131,36 @@ export function App() {
           !item.closed &&
           !item.submittedVersionId,
       );
-      setWorkflowBanner(
-        next
-          ? {
-              text: "已提交当前版本。",
-              actionLabel: "下一份",
-              action: () => {
-                const target = next;
-                setWorkflowBanner(null);
-                void workbench.openAssignment(target);
-              },
-            }
-          : {
-              text: "已提交当前版本，本任务当前没有待你继续处理的文书。",
-              actionLabel: "返回任务",
-              action: () => goTasks(),
-            },
+      const teaching = Boolean(
+        workbench.cloudTasks.value.find((task) => task.id === taskId)?.teaching,
       );
+      const receipt = entry.submission;
+      const title = teaching
+        ? "练习已提交"
+        : entry.assignment?.stage === "cut"
+          ? "命题划分已提交"
+          : "标注版本已提交";
+      setSubmitSuccess({
+        assignmentId: entry.assignment?.id ?? "",
+        title,
+        number: receipt?.number,
+        created: receipt?.created,
+        allDone: !next,
+        teaching,
+        next: next ?? undefined,
+      });
     } catch {
-      setWorkflowBanner({
-        text: "已提交当前版本。",
-        actionLabel: "返回任务",
-        action: () => goTasks(),
+      const receipt = entry.submission;
+      const teaching = Boolean(
+        workbench.cloudTasks.value.find((task) => task.id === taskId)?.teaching,
+      );
+      setSubmitSuccess({
+        assignmentId: entry.assignment?.id ?? "",
+        title: teaching ? "练习已提交" : "提交成功",
+        number: receipt?.number,
+        created: receipt?.created,
+        allDone: false,
+        teaching,
       });
     }
   }
@@ -1244,7 +1345,34 @@ export function App() {
     setTaskDetailSection("docs");
     setTeachingReview(null);
     setFeedbackAssignmentId(null);
+    setTaskDocument(null);
     writeRoute({ name: "tasks", view: "created", id: task.id });
+  }
+
+  function openTaskDocumentWorkspace(itemId: string) {
+    const taskId = taskDetailId ?? taskDetailTask?.id;
+    if (!taskId) return;
+    const next = { taskId, itemId };
+    setTaskDocument(next);
+    setTeachingReview(null);
+    setFeedbackAssignmentId(null);
+    setTaskDetailSection("docs");
+    workbench.activeId.value = null;
+    setCloudReviewOpen(false);
+    writeRoute({ name: "task-document", ...next });
+    if (token) void workbench.refreshTasks();
+  }
+
+  function closeTaskDocument() {
+    const current = taskDocument;
+    setTaskDocument(null);
+    if (!current) return;
+    setTaskView("created");
+    setTaskDetailId(current.taskId);
+    setPage("tasks");
+    setTaskDetailSection("docs");
+    writeRoute({ name: "tasks", view: "created", id: current.taskId }, true);
+    if (token) void workbench.refreshTasks();
   }
 
   async function onTaskCreated(task: ApiResult<"publishTask">) {
@@ -1595,6 +1723,47 @@ export function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.assignment?.id, active?.assignment?.role, activeTeaching, token]);
+
+  useEffect(() => {
+    if (!submitSuccess) return;
+    const timer = window.setTimeout(() => setSubmitSuccess(null), 9000);
+    return () => window.clearTimeout(timer);
+  }, [submitSuccess]);
+
+  useEffect(() => {
+    const assignment = active?.assignment;
+    if (!token || !assignment || assignment.role !== "annotator") return;
+    if (!assignment.submittedVersionId) return;
+    let cancelled = false;
+    void workbenchApi(token)
+      .assignmentHistory(assignment.id)
+      .then((history) => {
+        if (cancelled) return;
+        const rows = history.submissions.filter(
+          (row) => !assignment.stage || row.stage === assignment.stage,
+        );
+        const latest = rows.at(-1);
+        if (!latest) return;
+        setAssignmentMeta((previous) => ({
+          ...previous,
+          [assignment.id]: {
+            number: rows.length,
+            created: latest.created,
+            versionId: latest.version,
+          },
+        }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    token,
+    active?.assignment?.id,
+    active?.assignment?.stage,
+    active?.assignment?.submittedVersionId,
+  ]);
 
   useEffect(() => {
     const entry = active;
@@ -1998,6 +2167,24 @@ export function App() {
                 }}
               />
             </div>
+          ) : taskDocument && token ? (
+            <div className="workspace-page">
+              <TaskDocumentWorkspace
+                key={`${token}:${taskDocument.taskId}:${taskDocument.itemId}`}
+                token={token}
+                taskId={taskDocument.taskId}
+                taskTitle={
+                  cloudTasks.find((item) => item.id === taskDocument.taskId)
+                    ?.title ?? ""
+                }
+                itemId={taskDocument.itemId}
+                onClose={closeTaskDocument}
+                onUnauthorized={(failure) => {
+                  setTaskDocument(null);
+                  workbench.reportCloudError(failure);
+                }}
+              />
+            </div>
           ) : activeEntry ? (
             <>
               <div className="editor-toolbar">
@@ -2096,6 +2283,60 @@ export function App() {
                         title={saveStatus || "已保存"}
                       >
                         {saveStateText || "已保存"}
+                      </span>
+                    ) : null}
+                    {teachingRecordingNotice &&
+                    activeEntry.assignment?.id ===
+                      teachingRecordingNotice.id ? (
+                      <details className="recording-status-wrap">
+                        <summary
+                          className={`recording-chip${teachingRecordingNotice.record ? " active" : ""}`}
+                          title="查看过程记录说明"
+                        >
+                          <Icon name="shield" size={13} />
+                          过程记录
+                          {teachingRecordingNotice.record
+                            ? " · 已开启"
+                            : " · 未开启"}
+                        </summary>
+                        <div className="recording-popover" role="note">
+                          {teachingRecordingNotice.record ? (
+                            <>
+                              <p>
+                                会记录保存的时间和版本，供本任务管理者回放查看；不记录按键或屏幕。
+                              </p>
+                              <p>
+                                教师和管理者可以查看你的保存记录与版本变化，用于教学复核和回放。
+                              </p>
+                            </>
+                          ) : (
+                            <p>
+                              本练习未开启过程记录：不会采集或向管理者披露你的编辑过程。
+                            </p>
+                          )}
+                        </div>
+                      </details>
+                    ) : null}
+                    {!activeEntry.sample && submissionStatus ? (
+                      <span
+                        className={`submission-state tone-${submissionStatus.tone}`}
+                        role="status"
+                        title={`${submissionStatus.label} · ${submissionStatus.detail}`}
+                      >
+                        <Icon
+                          name={
+                            submissionStatus.tone === "success"
+                              ? "check-circle"
+                              : submissionStatus.tone === "warning"
+                                ? "alert-triangle"
+                                : "circle-dot"
+                          }
+                          size={13}
+                        />
+                        <span>{submissionStatus.label}</span>
+                        {submissionStatus.detail ? (
+                          <small>{submissionStatus.detail}</small>
+                        ) : null}
                       </span>
                     ) : null}
                     {(activeEntry.sync === "error" ||
@@ -2207,8 +2448,15 @@ export function App() {
                       stagePrimary.kind === "submit" ? (
                         <button
                           type="button"
-                          className="primary"
-                          title={stagePrimary.label}
+                          className={
+                            annotatorAssignment &&
+                            latestSubmittedVersion &&
+                            submissionMatchesCurrent &&
+                            !activeEntry.pendingSubmission
+                              ? "primary submitted-ok"
+                              : "primary"
+                          }
+                          title={submitButtonLabel}
                           disabled={
                             Boolean(preview) ||
                             !token ||
@@ -2216,11 +2464,15 @@ export function App() {
                             ((Boolean(activeEntry.conflict) ||
                               activeEntry.assignment?.closed ||
                               !activeEntry.assignment?.actions?.submit) &&
+                              !activeEntry.pendingSubmission) ||
+                            (Boolean(annotatorAssignment) &&
+                              Boolean(latestSubmittedVersion) &&
+                              submissionMatchesCurrent &&
                               !activeEntry.pendingSubmission)
                           }
                           onClick={requestSubmit}
                         >
-                          {stagePrimary.label}
+                          {submitButtonLabel}
                         </button>
                       ) : stagePrimary.kind === "waiting" ? (
                         <span className="stage-wait" role="status">
@@ -2373,17 +2625,7 @@ export function App() {
                   <OriginText entry={activeEntry} cloudTasks={cloudTasks} />
                 </div>
               ) : null}
-              {teachingRecordingNotice &&
-              activeEntry.assignment?.id === teachingRecordingNotice.id ? (
-                <div
-                  className="origin-note teaching-recording-note"
-                  role="note"
-                >
-                  {teachingRecordingNotice.record
-                    ? "本练习已开启过程记录：会记录保存的时间和版本，供本任务管理者回放查看；不记录按键或屏幕。"
-                    : "本练习未开启过程记录：不会采集或向管理者披露你的编辑过程。"}
-                </div>
-              ) : null}
+
               {activeEntry.conflict ? (
                 <div className="banner">
                   云端已有较新版本，当前界面保留尚未保存的修改。
@@ -2436,7 +2678,17 @@ export function App() {
                   onConfirmed={handleReviewConfirmed}
                   onEditDraft={(document, command) => edit(document, command)}
                   onSaveDraft={() => void saveVersion()}
-                  onEditMode={() => setReviewEditing(true)}
+                  onEditMode={(target) => {
+                    setReviewFocus(
+                      target
+                        ? {
+                            id: target.id,
+                            token: ++reviewFocusSeq.current,
+                          }
+                        : null,
+                    );
+                    setReviewEditing(true);
+                  }}
                   onReloadDraft={reloadReviewDraft}
                   onSync={syncActiveReview}
                   onReadiness={onReviewReadiness}
@@ -2482,6 +2734,9 @@ export function App() {
                         : "这份文书正在另一个窗口编辑，当前窗口暂时只读"
                   }
                   disableExport={Boolean(preview)}
+                  focusTarget={
+                    reviewEditing && !preview ? reviewFocus : undefined
+                  }
                   notations={notationChoices}
                   onEdit={edit}
                   onNotice={showNotice}
@@ -2555,13 +2810,18 @@ export function App() {
               ) : null}
               {page === "tasks" && taskDetailTask && token ? (
                 <TaskPage
-                  key={taskDetailTask.id}
+                  key={`${token}:${taskDetailTask.id}`}
                   token={token}
                   task={taskDetailTask}
                   documents={cloudDocuments}
                   tasks={cloudTasks}
+                  assignments={assignments}
                   initialSection={taskDetailSection}
                   onOpenReview={openTeachingReview}
+                  onOpenAssignment={(assignment) => {
+                    void workbench.openAssignment(assignment);
+                  }}
+                  onOpenTaskDocument={openTaskDocumentWorkspace}
                   onClose={() => go("tasks")}
                   onChanged={() => void workbench.refreshTasks()}
                   onExport={openTaskExport}
@@ -2658,6 +2918,11 @@ export function App() {
             submitted={Boolean(
               activeEntry?.assignment && activeEntry.submission,
             )}
+            submissionText={
+              submissionStatus
+                ? `${submissionStatus.label}${submissionStatus.detail ? ` · ${submissionStatus.detail}` : ""}`
+                : undefined
+            }
             pendingSubmission={Boolean(activeEntry?.pendingSubmission)}
             recordingFailure={
               recordingFailure && activeEntry?.assignment
@@ -2693,6 +2958,40 @@ export function App() {
       />
       {notice && !activeEntry?.sample && showWorkspace ? (
         <Toast text={notice} action={noticeAction} onClose={closeNotice} />
+      ) : null}
+      {submitSuccess &&
+      activeEntry?.assignment?.id === submitSuccess.assignmentId ? (
+        <SubmitSuccessToast
+          title={submitSuccess.title}
+          number={submitSuccess.number}
+          created={submitSuccess.created}
+          allDone={submitSuccess.allDone}
+          teaching={submitSuccess.teaching}
+          hasNext={Boolean(submitSuccess.next)}
+          onNext={
+            submitSuccess.next
+              ? () => {
+                  const target = submitSuccess.next!;
+                  setSubmitSuccess(null);
+                  void workbench.openAssignment(target);
+                }
+              : undefined
+          }
+          onFeedback={
+            submitSuccess.teaching
+              ? () => {
+                  const id = submitSuccess.assignmentId;
+                  setSubmitSuccess(null);
+                  openStudentFeedback(id);
+                }
+              : undefined
+          }
+          onBack={() => {
+            setSubmitSuccess(null);
+            goTasks();
+          }}
+          onDismiss={() => setSubmitSuccess(null)}
+        />
       ) : null}
       {dialog && dialog !== "login" && showWorkspace ? dialogNode : null}
       {detailEntry ? (

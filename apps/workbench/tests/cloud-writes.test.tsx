@@ -226,10 +226,18 @@ it.each(["success", "conflict", "lost"] as const)(
     const view = render(<TaskPage {...props} />);
     const { container } = view;
     await waitFor(() => expect(progressReads).toBeGreaterThanOrEqual(1));
-    const closeAction = await waitFor(() =>
-      screen.getByRole("button", { name: "提前截止" }),
-    );
-    fireEvent.click(closeAction);
+    const openDeadlineMenu = async () => {
+      fireEvent.click(
+        container.querySelector(".deadline-pill") as HTMLButtonElement,
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("dialog", { name: "提交与截止时间" }),
+        ).toBeTruthy(),
+      );
+    };
+    await openDeadlineMenu();
+    fireEvent.click(screen.getByRole("button", { name: "提前截止" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "确认提前截止" })).toBeTruthy(),
     );
@@ -258,11 +266,18 @@ it.each(["success", "conflict", "lost"] as const)(
       expect(container.textContent).toContain("提前截止结果未确认");
     }
     const nextLabel = outcome === "conflict" ? "提前截止" : "重新开放提交";
+    await openDeadlineMenu();
     const nextAction = await waitFor(() =>
       screen.getByRole("button", { name: nextLabel }),
     );
     if (outcome !== "lost")
       expect((nextAction as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "提交与截止时间" }),
+      ).toBeNull(),
+    );
     view.unmount();
 
     reads.denied = true;
@@ -273,10 +288,11 @@ it.each(["success", "conflict", "lost"] as const)(
     expect(deniedView.container.textContent).not.toContain(
       "private-invitation",
     );
-    const deniedAction = await waitFor(() =>
-      findButton("重新开放提交", deniedView.container),
-    );
-    expect(deniedAction?.disabled).toBe(true);
+    const deniedPill = deniedView.container.querySelector(
+      ".deadline-pill",
+    ) as HTMLButtonElement;
+    await waitFor(() => expect(deniedPill).not.toBeNull());
+    expect(deniedPill.disabled).toBe(true);
   },
 );
 

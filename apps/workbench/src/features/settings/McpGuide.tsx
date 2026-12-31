@@ -3,13 +3,26 @@ import { Icon, Modal } from "@arg/ui";
 import { workbenchApi } from "../../api";
 
 type ClientId =
+  | "codex"
+  | "workbuddy"
+  | "doubao"
   | "claude-code"
   | "cursor"
   | "vscode"
-  | "codex"
   | "claude-desktop"
   | "qoder"
   | "generic";
+
+const EXAMPLE_PROMPTS = [
+  "帮我查看最近的科研任务",
+  "帮我创建一份裁判文书",
+  "分析这份文书的裁判理由，标注其中的命题",
+  "根据这些命题构造论证关系",
+  "检查当前论证图中的问题",
+  "帮我创建一个教学任务，查看哪些学生尚未提交",
+  "对比不同标注者的提交版本",
+  "导出研究成果",
+];
 
 type ClientGuide = {
   id: ClientId;
@@ -34,12 +47,44 @@ function guidesFor(endpoint: string): ClientGuide[] {
     null,
     2,
   );
+  const workbuddy = JSON.stringify(
+    { mcpServers: { arg: { url: endpoint } } },
+    null,
+    2,
+  );
   const vsCode = JSON.stringify(
     { servers: { arg: { type: "http", url: endpoint } } },
     null,
     2,
   );
   return [
+    {
+      id: "codex",
+      name: "Codex",
+      summary: "在终端添加远程服务器并登录，浏览器完成微信授权后可对话使用。",
+      format: "command",
+      build: () => `codex mcp add arg --url ${endpoint}\ncodex mcp login arg`,
+      note: "已核对 Codex 官方 MCP 命令与配置格式（~/.codex/config.toml）；本机已用隔离配置验证配置写入，真实账号授权需你本人扫码完成。",
+    },
+    {
+      id: "workbuddy",
+      name: "WorkBuddy",
+      summary:
+        "在“插件 → MCP 服务器 → 配置 MCP”或 ~/.workbuddy/mcp.json 添加远程 MCP，保存后信任并授权。",
+      format: "json",
+      file: "~/.workbuddy/mcp.json",
+      build: () => workbuddy,
+      note: "适用条件：客户端需支持自定义远程 HTTP MCP 与 OAuth 授权；本机未在 WorkBuddy 内完成真实账号验证，若当前版本不支持远程 OAuth，请改用 Codex 等支持 OAuth 的客户端。",
+    },
+    {
+      id: "doubao",
+      name: "豆包",
+      summary:
+        "在豆包工作/电脑版的“连接器”或“MCP 服务”中添加自定义远程 MCP，填写地址并按提示完成微信授权。",
+      format: "command",
+      build: () => endpoint,
+      note: "豆包仅支持远程 MCP；本机未在豆包内完成真实账号验证。豆包自定义接入需要客户端支持远程 HTTP MCP 与 OAuth 动态客户端注册（ARG 已支持），若当前版本不满足请使用 Codex。",
+    },
     {
       id: "claude-code",
       name: "Claude Code",
@@ -66,13 +111,6 @@ function guidesFor(endpoint: string): ClientGuide[] {
       note: "需要 VS Code 1.101 或更新版本以支持远程 HTTP MCP。",
     },
     {
-      id: "codex",
-      name: "Codex CLI",
-      summary: "添加后执行登录命令，在浏览器完成微信授权。",
-      format: "command",
-      build: () => `codex mcp add arg --url ${endpoint}\ncodex mcp login arg`,
-    },
-    {
       id: "claude-desktop",
       name: "Claude Desktop",
       summary: "在设置 → Connectors 中添加自定义连接器并填写地址。",
@@ -96,7 +134,7 @@ function guidesFor(endpoint: string): ClientGuide[] {
         "任何支持 Streamable HTTP 与 OAuth 2.1 动态客户端注册的客户端都可接入。",
       format: "command",
       build: () => endpoint,
-      note: "只需填写该地址，无需本地安装服务、CLI 或配置密钥。",
+      note: "只需填写该地址，无需本地安装服务、CLI 或配置密钥；若客户端不支持远程 OAuth，则无法完成登录授权。",
     },
   ];
 }
@@ -166,7 +204,7 @@ export function McpGuide({
     detail: "",
   });
   const [connections, setConnections] = useState<number | null>(null);
-  const [selected, setSelected] = useState<ClientId>("claude-code");
+  const [selected, setSelected] = useState<ClientId>("codex");
   const [copied, setCopied] = useState("");
   const [configCopied, setConfigCopied] = useState(false);
   const endpoint =
@@ -321,9 +359,13 @@ export function McpGuide({
         : "error";
 
   return (
-    <Modal className="dialog-mid mcp-guide" label="接入 MCP" onClose={onClose}>
+    <Modal
+      className="dialog-mid mcp-guide"
+      label="连接智能体（MCP）"
+      onClose={onClose}
+    >
       <header className="dialog-head">
-        <h2>接入 MCP</h2>
+        <h2>连接智能体（MCP）</h2>
         <button
           type="button"
           className="icon-btn"
@@ -439,6 +481,23 @@ export function McpGuide({
             ) : null}
           </>
         ) : null}
+        <div className="mcp-examples">
+          <div className="mcp-examples-head">
+            <strong>可以这样对智能体说</strong>
+            <button
+              type="button"
+              className="quiet btn-sm"
+              onClick={() => void copy("examples", EXAMPLE_PROMPTS.join("\n"))}
+            >
+              {copied === "examples" ? "已复制示例" : "复制示例"}
+            </button>
+          </div>
+          <ul>
+            {EXAMPLE_PROMPTS.map((example) => (
+              <li key={example}>{example}</li>
+            ))}
+          </ul>
+        </div>
         <div className="mcp-guide-footer">
           <span className="muted small">
             连接时会在浏览器打开授权页，请用微信扫码并确认授权。

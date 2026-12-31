@@ -101,12 +101,16 @@ export function documentStatusBrief(
       return { text: "尚未分配", detail: progress.statusText, tone: "muted" };
     case "cutting":
       return {
-        text: `文本切割 · ${submitted}/${assigned}`,
+        text: `命题划分 · ${submitted}/${assigned}`,
         detail: progress.statusText,
         tone: "active",
       };
     case "unifying":
-      return { text: "待统一切割", detail: progress.statusText, tone: "warn" };
+      return {
+        text: "待确认命题划分",
+        detail: progress.statusText,
+        tone: "warn",
+      };
     case "annotating":
       return {
         text: `结构化标注 · ${submitted}/${assigned}`,

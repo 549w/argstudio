@@ -243,10 +243,10 @@ it("shows task phases, filters documents, manages members and runs balanced assi
       hint: step.querySelector(".arg-phase-hint")?.textContent,
     })),
   ).toEqual([
-    { label: "任务准备", count: "1", hint: "未分配 1 份" },
-    { label: "独立标注", count: "0", hint: "待开始" },
-    { label: "审核裁定", count: "1", hint: "1 份待定稿" },
-    { label: "成果输出", count: "0", hint: "待开始" },
+    { label: "任务准备", count: "1", hint: "待分配" },
+    { label: "独立标注", count: undefined, hint: "待开始" },
+    { label: "审核裁定", count: "1", hint: "待定稿" },
+    { label: "成果输出", count: undefined, hint: "待开始" },
   ]);
   expect(phaseBar.querySelector("button")).toBeNull();
   const docRows = () => container.querySelector(".doc-rows")?.textContent ?? "";
@@ -282,9 +282,7 @@ it("shows task phases, filters documents, manages members and runs balanced assi
     screen.getByRole("dialog", { name: /劳动合同纠纷判决书 · 标注人员/ }),
   );
   await waitFor(() => expect(annotatorDialog.textContent).toContain("小陈"));
-  fireEvent.click(
-    within(annotatorDialog).getByRole("button", { name: "＋ 添加标注人员" }),
-  );
+  expect(annotatorDialog.textContent).toContain("已分派");
   const candidate = await waitFor(() => {
     const label = [...annotatorDialog.querySelectorAll("label")].find(
       (element) => element.textContent?.includes("小周"),
@@ -293,6 +291,9 @@ it("shows task phases, filters documents, manages members and runs balanced assi
     return label!;
   });
   fireEvent.click(candidate.querySelector("input")!);
+  await waitFor(() =>
+    expect(annotatorDialog.textContent).toContain("已选 1 位"),
+  );
   fireEvent.click(
     within(annotatorDialog).getByRole("button", { name: "添加（1）" }),
   );

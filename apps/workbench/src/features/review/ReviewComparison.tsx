@@ -108,7 +108,7 @@ export function ReviewComparison({
     <section className="compare-sheet">
       <header className="compact-actions">
         <strong>
-          {data.stage === "cut" ? "切割" : "标注"}比对 · {data.rows.length}{" "}
+          {data.stage === "cut" ? "命题划分" : "标注"}比对 · {data.rows.length}{" "}
           人提交
         </strong>
         {data.rows.length > 1 && <span>{differences.length} 处差异</span>}
@@ -157,14 +157,14 @@ export function ReviewComparison({
               当前草稿 ·{" "}
               {local.hit
                 ? data.stage === "cut"
-                  ? "已切割"
+                  ? "已划分"
                   : local.hit.label
                     ? (draft?.notation.labels[local.hit.label] ??
                       local.hit.label)
                     : "待分类"
                 : local.overlap
                   ? "边界不同，请在裁定稿调整"
-                  : "未切割"}
+                  : "未划分"}
             </p>
           )}
           <p className="muted small compare-adopt-hint">

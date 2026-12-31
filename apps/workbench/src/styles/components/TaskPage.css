@@ -246,3 +246,31 @@
     align-items: flex-start;
   }
 }
+
+/* Task detail header actions and unified deadline entry */
+.task-page .task-page-head {
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.task-page .task-title-row {
+  flex: 1;
+}
+.task-page .task-title-row h1 {
+  overflow-wrap: anywhere;
+}
+.task-page .task-head-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.task-page .task-head-actions .invite-button {
+  height: 30px;
+}
+@media (max-width: 720px) {
+  .task-page .task-head-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}

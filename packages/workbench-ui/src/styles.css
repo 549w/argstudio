@@ -435,7 +435,6 @@
 .arg-task-progress {
   min-width: 0;
 }
-
 .arg-phase-steps {
   list-style: none;
   margin: 0;
@@ -445,87 +444,129 @@
   grid-auto-columns: minmax(0, 1fr);
   gap: 0;
 }
-
 .arg-phase-step {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 5px;
-  padding: 0 4px;
+  gap: 6px;
+  padding: 0 6px;
   text-align: center;
   min-width: 0;
 }
-
 .arg-phase-step:not(:last-child)::after {
   content: "";
   position: absolute;
-  top: 10px;
-  left: calc(50% + 15px);
-  width: calc(100% - 30px);
-  height: 1.5px;
+  top: 13px;
+  left: calc(50% + 19px);
+  width: calc(100% - 38px);
+  height: 2px;
+  border-radius: 999px;
   background: var(--border-strong, #d9d9de);
 }
-
 .arg-phase-step.state-done:not(:last-child)::after {
   background: var(--success, #26835b);
+  opacity: 0.55;
 }
-
 .arg-phase-node {
-  width: 21px;
-  height: 21px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 1.5px solid var(--border-strong, #d9d9de);
   background: var(--bg-surface, #fff);
-  color: transparent;
+  color: var(--text-4, #b4b4bc);
   display: grid;
   place-items: center;
   position: relative;
   z-index: 1;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
-
 .arg-phase-step.state-done .arg-phase-node {
   border-color: var(--success, #26835b);
   background: var(--success-soft, #e8f4ee);
   color: var(--success, #26835b);
 }
-
 .arg-phase-step.state-active .arg-phase-node {
-  border-color: var(--accent, #161616);
-  background: var(--accent-soft, #eeeeee);
+  border-color: var(--accent, #2d4a77);
+  background: var(--accent-soft, #edf2f9);
+  color: var(--accent, #2d4a77);
+  box-shadow: 0 0 0 3px var(--accent-ring, rgba(45, 74, 119, 0.18));
 }
-
-.arg-phase-step.state-active .arg-phase-node i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent, #161616);
+.arg-phase-copy {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
 }
-
+.arg-phase-label-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
 .arg-phase-label {
   font-size: 12px;
   font-weight: 550;
   color: var(--text-2, #71717a);
   white-space: nowrap;
 }
-
 .arg-phase-step.state-active .arg-phase-label {
   color: var(--text, #202124);
   font-weight: 650;
 }
-
 .arg-phase-step.state-done .arg-phase-label {
   color: var(--text, #202124);
 }
-
 .arg-phase-count {
-  font-size: 11.5px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-hover, #f4f4f5);
   color: var(--text-2, #71717a);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-
+.arg-phase-step.state-active .arg-phase-count {
+  background: var(--accent, #2d4a77);
+  color: #fff;
+}
+.arg-phase-step.state-done .arg-phase-count {
+  background: var(--success-soft, #e8f4ee);
+  color: var(--success, #26835b);
+}
 .arg-phase-hint {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--text-3, #8b8b94);
+}
+.arg-phase-step.state-active .arg-phase-hint {
+  color: var(--text-2, #71717a);
+  font-weight: 500;
+}
+.arg-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* Task card */
