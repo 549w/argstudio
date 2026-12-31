@@ -64,11 +64,7 @@ export function StudentFeedbackWorkspace({
   const [feedbackError, setFeedbackError] = useState("");
   const [error, setError] = useState("");
   const [viewMode, setViewMode] = useState<"work" | "reference">("work");
-  const [panelOpen, setPanelOpen] = useState(() =>
-    readPanelOpen(
-      typeof window === "undefined" ? true : window.innerWidth >= 1400,
-    ),
-  );
+  const [panelOpen, setPanelOpen] = useState(() => readPanelOpen(true));
   const [tab, setTab] = useState<PanelTab>("feedback");
   const [focusTarget, setFocusTarget] = useState<{
     id: string;
@@ -312,6 +308,11 @@ export function StudentFeedbackWorkspace({
     else tasksRef.current();
   }
 
+  const documentTitle =
+    typeof assignmentData?.document.metadata?.title === "string" &&
+    assignmentData.document.metadata.title.trim()
+      ? assignmentData.document.metadata.title.trim()
+      : assignmentData?.assignment.title;
   const mode = policy?.policy.feedback;
   const released = Boolean(policy?.released);
   const submissionsVisible =
@@ -338,6 +339,9 @@ export function StudentFeedbackWorkspace({
       : (versionOptions.find((entry) => entry.value === selectedVersion)
           ?.label ?? "");
   const statusLine = [
+    assignmentData && assignmentData.assignment.title !== documentTitle
+      ? assignmentData.assignment.title
+      : "",
     "学生反馈",
     policy ? feedbackStateLabel(policy.policy.feedback, policy.released) : "",
     currentVersionLabel,
@@ -356,7 +360,7 @@ export function StudentFeedbackWorkspace({
           {assignmentData ? "返回我的作答" : "返回我的任务"}
         </button>
         <div className="teaching-review-title">
-          <strong>{assignmentData?.assignment.title ?? "教学反馈"}</strong>
+          <strong>{documentTitle ?? "教学反馈"}</strong>
           <small className="muted">{statusLine}</small>
         </div>
         {versionOptions.length > 1 ? (
@@ -396,69 +400,69 @@ export function StudentFeedbackWorkspace({
         </button>
       </header>
 
+      <div className="teaching-review-toolbar">
+        <div className="segmented" role="tablist" aria-label="反馈文档切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "work"}
+            className={viewMode === "work" ? "active" : undefined}
+            onClick={() => setViewMode("work")}
+          >
+            我的作答
+          </button>
+          {referenceDoc ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "reference"}
+              className={viewMode === "reference" ? "active" : undefined}
+              onClick={() => setViewMode("reference")}
+            >
+              参考答案
+            </button>
+          ) : null}
+        </div>
+        <span className="muted small teaching-review-hint">
+          {viewMode === "reference"
+            ? "当次参考答案只读，不会影响你的作答"
+            : "查看反馈时不会修改你的作答"}
+        </span>
+        <div className="teaching-panel-controls">
+          <div
+            className="teaching-panel-tabs"
+            role="tablist"
+            aria-label="反馈功能"
+          >
+            {(Object.keys(panelLabels) as PanelTab[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={panelOpen && tab === key}
+                className={panelOpen && tab === key ? "chosen" : undefined}
+                onClick={() => selectTab(key)}
+              >
+                {panelLabels[key]}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="quiet btn-sm teaching-panel-toggle"
+            aria-expanded={panelOpen}
+            onClick={togglePanel}
+          >
+            {panelOpen ? "收起面板" : "展开面板"}
+          </button>
+        </div>
+      </div>
       <div
         className={
           panelOpen ? "teaching-review-body panel-open" : "teaching-review-body"
         }
       >
         <div className="teaching-review-main">
-          <div className="teaching-review-toolbar">
-            <div className="segmented" role="tablist" aria-label="反馈文档切换">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "work"}
-                className={viewMode === "work" ? "active" : undefined}
-                onClick={() => setViewMode("work")}
-              >
-                我的作答
-              </button>
-              {referenceDoc ? (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === "reference"}
-                  className={viewMode === "reference" ? "active" : undefined}
-                  onClick={() => setViewMode("reference")}
-                >
-                  参考答案
-                </button>
-              ) : null}
-            </div>
-            <span className="muted small teaching-review-hint">
-              {viewMode === "reference"
-                ? "当次参考答案只读，不会影响你的作答"
-                : "查看反馈时不会修改你的作答"}
-            </span>
-            <div className="teaching-panel-controls">
-              <div
-                className="teaching-panel-tabs"
-                role="tablist"
-                aria-label="反馈功能"
-              >
-                {(Object.keys(panelLabels) as PanelTab[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={panelOpen && tab === key}
-                    className={panelOpen && tab === key ? "chosen" : undefined}
-                    onClick={() => selectTab(key)}
-                  >
-                    {panelLabels[key]}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="quiet btn-sm teaching-panel-toggle"
-                aria-expanded={panelOpen}
-                onClick={togglePanel}
-              >
-                {panelOpen ? "收起面板" : "展开面板"}
-              </button>
-            </div>
-          </div>
           <div className="teaching-review-document">
             {loading && !assignmentData ? (
               <p className="empty-message">正在读取练习反馈…</p>
@@ -481,7 +485,7 @@ export function StudentFeedbackWorkspace({
               <DocumentEditor
                 key={`${assignmentId}:reference:${referenceDoc.versionId}`}
                 doc={referenceDoc}
-                title={`${assignmentData?.assignment.title ?? "练习"} · 参考答案`}
+                title={`${documentTitle ?? "练习"} · 参考答案`}
                 locked
                 readonly
                 readonlyHint="参考答案只读"

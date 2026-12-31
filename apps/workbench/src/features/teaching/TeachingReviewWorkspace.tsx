@@ -84,7 +84,7 @@ export function TeachingReviewWorkspace(props: WorkspaceProps) {
   const [viewState] = useState(() => readLearningView(taskId));
   const [panelOpen, setPanelOpen] = useState(() =>
     readPanelOpen(
-      typeof window === "undefined" ? true : window.innerWidth >= 1400,
+      typeof window === "undefined" ? true : window.innerWidth >= 1500,
     ),
   );
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(
@@ -643,96 +643,85 @@ function TeachingReviewSession({
         </div>
       </header>
 
+      <div className="teaching-review-toolbar">
+        {replaying ? (
+          <div className="replay-toolbar" role="status">
+            <span className="replay-badge">回放中</span>
+            <span className="replay-toolbar-copy">
+              {replayEvent
+                ? `${replayIndex + 1}/${replay?.events.length ?? 0} · ${replayEvent.description}`
+                : replayLoading
+                  ? "正在读取版本回放…"
+                  : "版本回放"}
+            </span>
+            <button type="button" className="quiet btn-sm" onClick={exitReplay}>
+              退出回放
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="segmented" role="tablist" aria-label="批阅文档切换">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "work"}
+                className={viewMode === "work" ? "active" : undefined}
+                onClick={() => setViewMode("work")}
+              >
+                学生作答
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "reference"}
+                className={viewMode === "reference" ? "active" : undefined}
+                onClick={() => setViewMode("reference")}
+              >
+                参考答案
+              </button>
+            </div>
+            <span className="muted small teaching-review-hint">
+              {viewMode === "work"
+                ? "只读查看学生原始提交，批阅不会修改学生作答"
+                : "当前练习的参考版本"}
+            </span>
+          </>
+        )}
+        <div className="teaching-panel-controls">
+          <div
+            className="teaching-panel-tabs"
+            role="tablist"
+            aria-label="批阅功能"
+          >
+            {(Object.keys(panelTabLabels) as PanelTab[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={panelOpen && tab === key}
+                className={panelOpen && tab === key ? "chosen" : undefined}
+                onClick={() => selectTab(key)}
+              >
+                {panelTabLabels[key]}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="quiet btn-sm teaching-panel-toggle"
+            aria-expanded={panelOpen}
+            onClick={onTogglePanel}
+          >
+            {panelOpen ? "收起面板" : "展开面板"}
+          </button>
+        </div>
+      </div>
       <div
         className={
           panelOpen ? "teaching-review-body panel-open" : "teaching-review-body"
         }
       >
         <div className="teaching-review-main">
-          <div className="teaching-review-toolbar">
-            {replaying ? (
-              <div
-                className="teaching-review-toolbar replay-toolbar"
-                role="status"
-              >
-                <span className="replay-badge">回放中</span>
-                <span className="replay-toolbar-copy">
-                  {replayEvent
-                    ? `${replayIndex + 1}/${replay?.events.length ?? 0} · ${replayEvent.description}`
-                    : replayLoading
-                      ? "正在读取版本回放…"
-                      : "版本回放"}
-                </span>
-                <button
-                  type="button"
-                  className="quiet btn-sm"
-                  onClick={exitReplay}
-                >
-                  退出回放
-                </button>
-              </div>
-            ) : (
-              <>
-                <div
-                  className="segmented"
-                  role="tablist"
-                  aria-label="批阅文档切换"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={viewMode === "work"}
-                    className={viewMode === "work" ? "active" : undefined}
-                    onClick={() => setViewMode("work")}
-                  >
-                    学生作答
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={viewMode === "reference"}
-                    className={viewMode === "reference" ? "active" : undefined}
-                    onClick={() => setViewMode("reference")}
-                  >
-                    参考答案
-                  </button>
-                </div>
-                <span className="muted small teaching-review-hint">
-                  {viewMode === "work"
-                    ? "只读查看学生原始提交，批阅不会修改学生作答"
-                    : "当前练习的参考版本"}
-                </span>
-              </>
-            )}
-            <div className="teaching-panel-controls">
-              <div
-                className="teaching-panel-tabs"
-                role="tablist"
-                aria-label="批阅功能"
-              >
-                {(Object.keys(panelTabLabels) as PanelTab[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={panelOpen && tab === key}
-                    className={panelOpen && tab === key ? "chosen" : undefined}
-                    onClick={() => selectTab(key)}
-                  >
-                    {panelTabLabels[key]}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="quiet btn-sm teaching-panel-toggle"
-                aria-expanded={panelOpen}
-                onClick={onTogglePanel}
-              >
-                {panelOpen ? "收起面板" : "展开面板"}
-              </button>
-            </div>
-          </div>
           <div className="teaching-review-document">
             {replaying ? (
               replayLoading ? (
