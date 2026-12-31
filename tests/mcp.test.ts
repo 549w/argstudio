@@ -6,6 +6,10 @@ import { digest } from "../apps/server/src/db.ts";
 import { fixture } from "../scripts/server-fixture.mts";
 import { wechatFixture } from "./wechat-handoff.ts";
 import labor from "../packages/contracts/examples/labor.json";
+import {
+  buildLearningModel,
+  percentText,
+} from "../apps/workbench/src/features/teaching/learningModel";
 
 const pg = test.skipIf(process.env.ARG_TEST_PG !== "1");
 
@@ -5013,6 +5017,617 @@ pg(
         (row: { actor: string }) => row.actor === "demo-student",
       ),
     ).toBe(false);
+  },
+  90000,
+);
+
+pg(
+  "MCP learning and feedback statistics agree on a perfect single-student class (100%) across server and workbench aggregation",
+  async () => {
+    const server = await setup();
+    onTestFinished(server.close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    await prepareWechatAccounts(server.pool, {}, server.url);
+    const client = await registerClient(
+      server.url,
+      "http://127.0.0.1:9984/cb-perfect",
+      "满分统计学情应用",
+    );
+    const teacherApp = await authorize(server.url, client, "mp-teacher");
+    const studentApp = await authorize(server.url, client, "mp-other");
+    const run = async (access: string, name: string, args: unknown = {}) => {
+      const result = await callTool(server.url, access, name, args);
+      return result.body.structuredContent as Record<string, any>;
+    };
+    const approve = async (actor: string, confirmationId: string) => {
+      const result = await sessionCall(
+        server.url,
+        "/me/confirmations/" + confirmationId,
+        { token: "mp-" + actor, body: { decision: "approve" } },
+      );
+      expect(result.status).toBe("applied");
+      return result.result as Record<string, any>;
+    };
+    const reference = await run(teacherApp.access, "create_document", {
+      operationId: "perfect-ref-doc",
+      title: "满分参考文书",
+      text: "甲向乙支付货款。乙方应当履行义务。",
+    });
+    const refPreview = await run(teacherApp.access, "preview_document_edits", {
+      library: reference.documentId,
+      operations: [
+        { op: "add_annotation", id: "ref-a1", span: [0, 8], label: "GM-L" },
+        { op: "add_annotation", id: "ref-a2", span: [8, 17], label: "SM" },
+        {
+          op: "add_relation",
+          id: "ref-r1",
+          kind: "S",
+          args: ["ref-a2", "ref-a1"],
+        },
+      ],
+    });
+    const refApplied = await run(teacherApp.access, "apply_document_edits", {
+      previewId: refPreview.previewId,
+      operationId: "perfect-ref-edit",
+    });
+    const taskRequest = await run(teacherApp.access, "create_task", {
+      operationId: "perfect-task-1",
+      title: "满分统计练习",
+      type: "teaching",
+      feedback: "submitted",
+      record: false,
+      materials: [
+        { library: reference.documentId, version: refApplied.resultVersion },
+      ],
+    });
+    expect(taskRequest.status).toBe("confirmation_required");
+    const task = await approve("teacher", taskRequest.confirmationId);
+    const taskId = task.id as string;
+    const item = task.items[0] as string;
+    const inviteRequest = await run(teacherApp.access, "invite_participants", {
+      operationId: "perfect-invite-1",
+      task: taskId,
+      items: [item],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    expect(inviteRequest.status).toBe("confirmation_required");
+    const inviteResult = await approve("teacher", inviteRequest.confirmationId);
+    const invitation = (inviteResult.invitations as Array<{ id: string }>)[0]!;
+    const accepted = await run(studentApp.access, "respond_invitation", {
+      invitation: invitation.id,
+      decision: "accept",
+    });
+    const assignment = accepted.assignments[0].id as string;
+    const opened = await run(studentApp.access, "get_document", { assignment });
+    const preview = await run(studentApp.access, "preview_document_edits", {
+      assignment,
+      baseVersion: opened.document.versionId,
+      operations: [
+        { op: "add_annotation", id: "stud-a1", span: [0, 8], label: "GM-L" },
+        { op: "add_annotation", id: "stud-a2", span: [8, 17], label: "SM" },
+        {
+          op: "add_relation",
+          id: "stud-r1",
+          kind: "S",
+          args: ["stud-a2", "stud-a1"],
+        },
+      ],
+    });
+    const applied = await run(studentApp.access, "apply_document_edits", {
+      previewId: preview.previewId,
+      operationId: "perfect-student-edit",
+    });
+    const submitted = await run(studentApp.access, "submit_assignment", {
+      assignment,
+      versionId: applied.resultVersion,
+      operationId: "perfect-student-submit",
+    });
+    expect(submitted.id).toBeTruthy();
+
+    const learning = await run(teacherApp.access, "list_learning", {
+      task: taskId,
+    });
+    const itemLearning = learning.items.find(
+      (row: { item: string }) => row.item === item,
+    );
+    expect(itemLearning.students).toHaveLength(1);
+    const row = itemLearning.students[0];
+    expect(row.actor).toBe("other");
+    const report = row.report;
+    expect(report.differences.metrics.boundaries).toMatchObject({
+      rate: 1,
+      matched: 2,
+      answerCount: 2,
+      workCount: 2,
+      sampleSize: 4,
+    });
+    expect(report.differences.metrics.labels).toMatchObject({
+      rate: 1,
+      matched: 2,
+      sampleSize: 2,
+    });
+    expect(report.differences.metrics.relations).toMatchObject({
+      rate: 1,
+      matched: 1,
+      answerCount: 1,
+      workCount: 1,
+      sampleSize: 2,
+    });
+
+    // The same report and rates come back from the HTTP learning endpoint,
+    // the workbench learning aggregation, MCP feedback and HTTP feedback.
+    const httpLearning = await sessionCall(
+      server.url,
+      "/tasks/" + taskId + "/learning/query",
+      { token: "mp-teacher", body: { actor: "other" } },
+    );
+    const httpReport = httpLearning[0].students[0].report;
+    expect(httpReport.differences.metrics).toEqual(report.differences.metrics);
+    const feedback = await run(studentApp.access, "get_lesson_feedback", {
+      assignment,
+      submission: submitted.id,
+    });
+    expect(feedback.report.differences.metrics).toEqual(
+      report.differences.metrics,
+    );
+    const httpFeedback = await sessionCall(
+      server.url,
+      "/assignments/" + assignment + "/feedback",
+      { token: "mp-other", body: { submission: submitted.id } },
+    );
+    expect(httpFeedback.report.differences.metrics).toEqual(
+      report.differences.metrics,
+    );
+    const history = await run(teacherApp.access, "get_grade_history", {
+      item,
+      submission: submitted.id,
+    });
+    expect(history.grades.at(-1).report.differences.metrics).toEqual(
+      report.differences.metrics,
+    );
+    const model = buildLearningModel(
+      httpLearning,
+      item,
+      new Map([["other", "唯一学生"]]),
+    );
+    expect(model.summary).toMatchObject({
+      due: 1,
+      submitted: 1,
+      graded: 1,
+      pending: 0,
+      missingReference: 0,
+    });
+    expect(model.summary.boundaries.rate).toBe(1);
+    expect(model.summary.labels.rate).toBe(1);
+    expect(model.summary.relations.rate).toBe(1);
+    expect(percentText(model.summary.boundaries)).toBe("100%");
+    expect(percentText(model.summary.labels)).toBe("100%");
+    expect(percentText(model.summary.relations)).toBe("100%");
+    expect(percentText(model.students[0]!.boundaries)).toBe("100%");
+    expect(percentText(model.students[0]!.labels)).toBe("100%");
+    expect(percentText(model.students[0]!.relations)).toBe("100%");
+  },
+  90000,
+);
+
+pg(
+  "MCP decide_case revalidates confirmation context after denial, document changes, revoked grants, expiry, another finalization and revoked permission",
+  async () => {
+    const server = await setup();
+    onTestFinished(server.close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    await prepareWechatAccounts(server.pool, {}, server.url);
+    const client = await registerClient(
+      server.url,
+      "http://127.0.0.1:9985/cb-decide-stale",
+      "裁定确认重验应用",
+    );
+    const teacherApp = await authorize(server.url, client, "mp-teacher");
+    const otherApp = await authorize(server.url, client, "mp-other");
+    const reviewerApp = await authorize(server.url, client, "mp-reviewer");
+    const reviewer2App = await authorize(server.url, client, "mp-reviewer2");
+    const run = async (access: string, name: string, args: unknown = {}) => {
+      const result = await callTool(server.url, access, name, args);
+      return result.body.structuredContent as Record<string, any>;
+    };
+    const approveRaw = (actor: string, confirmationId: string) =>
+      request(server.url, "/me/confirmations/" + confirmationId, {
+        token: "mp-" + actor,
+        body: { decision: "approve" },
+      });
+    const approve = async (actor: string, confirmationId: string) => {
+      const result = await approveRaw(actor, confirmationId);
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      expect(result.body.status).toBe("applied");
+      return result.body.result as Record<string, any>;
+    };
+    const doc = await run(teacherApp.access, "create_document", {
+      operationId: "stale-doc",
+      title: "重验参考文书",
+      text: "甲乙丙丁",
+    });
+    const taskRequest = await run(teacherApp.access, "create_task", {
+      operationId: "stale-task",
+      title: "确认重验科研任务",
+      type: "research",
+      workflow: false,
+      materials: [{ library: doc.documentId, version: doc.versionId }],
+    });
+    expect(taskRequest.status).toBe("confirmation_required");
+    const task = await approve("teacher", taskRequest.confirmationId);
+    const taskId = task.id as string;
+    const item = task.items[0] as string;
+    const inviteRequest = await run(teacherApp.access, "invite_participants", {
+      operationId: "stale-invite",
+      task: taskId,
+      items: [item],
+      targets: [
+        { actor: "other", duty: "annotator" },
+        { actor: "reviewer", duty: "reviewer" },
+        { actor: "reviewer2", duty: "reviewer" },
+      ],
+    });
+    expect(inviteRequest.status).toBe("confirmation_required");
+    const inviteResult = await approve("teacher", inviteRequest.confirmationId);
+    for (const invitation of inviteResult.invitations as Array<{
+      id: string;
+      actor: string;
+    }>) {
+      await sessionCall(
+        server.url,
+        "/invitations/" + invitation.id + "/accept",
+        {
+          token: "mp-" + invitation.actor,
+          body: {},
+        },
+      );
+    }
+    const progress = async (access: string) =>
+      (await run(access, "get_task_progress", { task: taskId }))
+        .assignments as Array<{
+        id: string;
+        taskId: string;
+        role: string;
+      }>;
+    const otherAssignment = (await progress(otherApp.access)).find(
+      (row) => row.taskId === taskId,
+    )!.id;
+    const reviewerAssignment = (await progress(reviewerApp.access)).find(
+      (row) => row.taskId === taskId && row.role === "reviewer",
+    )!.id;
+    const reviewer2Assignment = (await progress(reviewer2App.access)).find(
+      (row) => row.taskId === taskId && row.role === "reviewer",
+    )!.id;
+    const submitOther = async (operationId: string, label: string) => {
+      const opened = await run(otherApp.access, "get_document", {
+        assignment: otherAssignment,
+      });
+      const preview = await run(otherApp.access, "preview_document_edits", {
+        assignment: otherAssignment,
+        baseVersion: opened.document.versionId,
+        operations: [
+          { op: "add_annotation", id: `a-${operationId}`, span: [0, 2], label },
+        ],
+      });
+      const applied = await run(otherApp.access, "apply_document_edits", {
+        previewId: preview.previewId,
+        operationId: `edit-${operationId}`,
+      });
+      return (
+        await run(otherApp.access, "submit_assignment", {
+          assignment: otherAssignment,
+          versionId: applied.resultVersion,
+          operationId: `submit-${operationId}`,
+        })
+      ).id as string;
+    };
+    const firstSubmission = await submitOther("stale-s1", "GM-L");
+    const prepareReviewer = async (
+      access: string,
+      assignment: string,
+      operationId: string,
+    ) => {
+      const opened = await run(access, "get_document", { assignment });
+      const preview = await run(access, "preview_document_edits", {
+        assignment,
+        baseVersion: opened.document.versionId,
+        operations: [
+          {
+            op: "add_annotation",
+            id: `r-${operationId}`,
+            span: [0, 2],
+            label: "GM-L",
+          },
+        ],
+      });
+      const applied = await run(access, "apply_document_edits", {
+        previewId: preview.previewId,
+        operationId: `edit-${operationId}`,
+      });
+      return applied.resultVersion as string;
+    };
+
+    const initial = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerAssignment,
+    });
+    const initialVersion = await prepareReviewer(
+      reviewerApp.access,
+      reviewerAssignment,
+      "stale-rv1",
+    );
+    const decideArgs = (
+      assignment: string,
+      version: string,
+      targets: string[],
+      epoch: number,
+      expectedFinal: string | null,
+      reason: string,
+    ) => ({
+      assignment,
+      epoch,
+      targets,
+      expectedFinal,
+      version,
+      reason,
+    });
+
+    // Deny leaves no formal result; retrying the same operation stays denied
+    // until a new operation is requested.
+    const deniedRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-deny",
+      ...decideArgs(
+        reviewerAssignment,
+        initialVersion,
+        [firstSubmission],
+        initial.epoch,
+        initial.current,
+        "先拒绝再重新发起",
+      ),
+    });
+    expect(deniedRequest.status).toBe("confirmation_required");
+    expect(deniedRequest.summary.heading).toContain("正式定稿");
+    const previewLines = deniedRequest.summary.lines.join("\n");
+    expect(previewLines).toContain("确认重验科研任务");
+    expect(previewLines).toContain("重验参考文书");
+    expect(previewLines).toContain("审核提交");
+    expect(previewLines).toContain("先拒绝再重新发起");
+    expect(previewLines).toContain("需由有权裁定者本人在 ARG 中明确确认");
+    const denied = await sessionCall(
+      server.url,
+      "/me/confirmations/" + deniedRequest.confirmationId,
+      { token: "mp-reviewer", body: { decision: "deny" } },
+    );
+    expect(denied.status).toBe("denied");
+    const replayDenied = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-deny",
+      ...decideArgs(
+        reviewerAssignment,
+        initialVersion,
+        [firstSubmission],
+        initial.epoch,
+        initial.current,
+        "先拒绝再重新发起",
+      ),
+    });
+    expect(replayDenied.status).toBe("denied");
+    const noDecision = async (
+      access = reviewerApp.access,
+      assignment = reviewerAssignment,
+    ) =>
+      (await run(access, "get_comparison", {
+        assignment,
+      })) as { current: string | null; decisions: unknown[] };
+    expect((await noDecision()).current).toBeNull();
+    expect((await noDecision()).decisions).toHaveLength(0);
+
+    // Cancelling OAuth authorization blocks the pending human confirmation.
+    const authRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-auth",
+      ...decideArgs(
+        reviewerAssignment,
+        initialVersion,
+        [firstSubmission],
+        initial.epoch,
+        initial.current,
+        "授权取消测试",
+      ),
+    });
+    expect(authRequest.status).toBe("confirmation_required");
+    await server.pool.query(
+      "update oauth_grants set revoked_at=now() where actor='reviewer' and revoked_at is null",
+    );
+    const authDenied = await approveRaw("reviewer", authRequest.confirmationId);
+    expect(authDenied.status).toBe(403);
+    expect(authDenied.body.code).toBe("FORBIDDEN");
+    expect(
+      (await noDecision(reviewer2App.access, reviewer2Assignment)).decisions,
+    ).toHaveLength(0);
+    const reauthorized = await authorize(server.url, client, "mp-reviewer");
+    reviewerApp.access = reauthorized.access;
+
+    // Updating the reviewer draft during a pending confirmation invalidates it.
+    const staleVersionRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-version",
+      ...decideArgs(
+        reviewerAssignment,
+        initialVersion,
+        [firstSubmission],
+        initial.epoch,
+        initial.current,
+        "初稿版本",
+      ),
+    });
+    expect(staleVersionRequest.status).toBe("confirmation_required");
+    const updatedVersion = await prepareReviewer(
+      reviewerApp.access,
+      reviewerAssignment,
+      "stale-rv2",
+    );
+    const staleVersionApproval = await approveRaw(
+      "reviewer",
+      staleVersionRequest.confirmationId,
+    );
+    expect(staleVersionApproval.status).toBe(409);
+    expect(staleVersionApproval.body.code).toBe("VERSION_CONFLICT");
+    expect((await noDecision()).decisions).toHaveLength(0);
+
+    // A new student submission also invalidates a pending confirmation.
+    const staleTargetRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-target",
+      ...decideArgs(
+        reviewerAssignment,
+        updatedVersion,
+        [firstSubmission],
+        initial.epoch,
+        initial.current,
+        "旧提交版本",
+      ),
+    });
+    expect(staleTargetRequest.status).toBe("confirmation_required");
+    const secondSubmission = await submitOther("stale-s2", "SF");
+    expect(secondSubmission).not.toBe(firstSubmission);
+    const staleTargetApproval = await approveRaw(
+      "reviewer",
+      staleTargetRequest.confirmationId,
+    );
+    expect(staleTargetApproval.status).toBe(409);
+    expect(staleTargetApproval.body.code).toBe("VERSION_CONFLICT");
+    expect((await noDecision()).decisions).toHaveLength(0);
+    const refreshed = await run(reviewerApp.access, "get_comparison", {
+      assignment: reviewerAssignment,
+    });
+    expect(refreshed.rows.map((row: { id: string }) => row.id)).toEqual([
+      secondSubmission,
+    ]);
+
+    // Expired confirmation requires a fresh record.
+    const expireRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-expire",
+      ...decideArgs(
+        reviewerAssignment,
+        updatedVersion,
+        [secondSubmission],
+        refreshed.epoch,
+        refreshed.current,
+        "过期确认",
+      ),
+    });
+    expect(expireRequest.status).toBe("confirmation_required");
+    await server.pool.query(
+      "update agent_confirmations set expires=now()-interval '1 minute' where id=$1",
+      [expireRequest.confirmationId],
+    );
+    const expiredApproval = await approveRaw(
+      "reviewer",
+      expireRequest.confirmationId,
+    );
+    expect(expiredApproval.status).toBe(409);
+    expect(expiredApproval.body.code).toBe("VERSION_CONFLICT");
+    const retried = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-expire",
+      ...decideArgs(
+        reviewerAssignment,
+        updatedVersion,
+        [secondSubmission],
+        refreshed.epoch,
+        refreshed.current,
+        "过期确认",
+      ),
+    });
+    expect(retried.status).toBe("confirmation_required");
+    expect(retried.confirmationId).not.toBe(expireRequest.confirmationId);
+    expect((await noDecision()).decisions).toHaveLength(0);
+
+    // Two reviewers request confirmation from the same base state; after the
+    // first finalizes, the second stale request cannot overwrite the result.
+    const reviewer2Version = await prepareReviewer(
+      reviewer2App.access,
+      reviewer2Assignment,
+      "stale-rv2b",
+    );
+    const firstFinalRequest = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-final-a",
+      ...decideArgs(
+        reviewerAssignment,
+        updatedVersion,
+        [secondSubmission],
+        refreshed.epoch,
+        refreshed.current,
+        "正式定稿 A",
+      ),
+    });
+    expect(firstFinalRequest.status).toBe("confirmation_required");
+    const secondFinalArgs = decideArgs(
+      reviewer2Assignment,
+      reviewer2Version,
+      [secondSubmission],
+      refreshed.epoch,
+      refreshed.current,
+      "正式定稿 B",
+    );
+    const secondFinalRequest = await run(reviewer2App.access, "decide_case", {
+      operationId: "decide-final-b",
+      ...secondFinalArgs,
+    });
+    expect(secondFinalRequest.status).toBe("confirmation_required");
+    const revokedPermissionRequest = await run(
+      reviewer2App.access,
+      "decide_case",
+      { operationId: "decide-revoked", ...secondFinalArgs },
+    );
+    expect(revokedPermissionRequest.status).toBe("confirmation_required");
+    const firstFinal = await approve(
+      "reviewer",
+      firstFinalRequest.confirmationId,
+    );
+    expect(firstFinal.result.annotations.length).toBeGreaterThanOrEqual(1);
+    const comparisonAfterFinal = await noDecision();
+    expect(comparisonAfterFinal.current).toBe(firstFinal.id);
+    expect(comparisonAfterFinal.decisions).toHaveLength(1);
+    const staleFinalApproval = await approveRaw(
+      "reviewer2",
+      secondFinalRequest.confirmationId,
+    );
+    expect(staleFinalApproval.status).toBe(409);
+    expect((await noDecision()).decisions).toHaveLength(1);
+    expect((await noDecision()).current).toBe(firstFinal.id);
+
+    // Duplicate confirmation and operation replay never create another decision.
+    const duplicateApproval = await approveRaw(
+      "reviewer",
+      firstFinalRequest.confirmationId,
+    );
+    expect(duplicateApproval.status).toBe(200);
+    expect(duplicateApproval.body.replayed).toBe(true);
+    const replayFinal = await run(reviewerApp.access, "decide_case", {
+      operationId: "decide-final-a",
+      ...decideArgs(
+        reviewerAssignment,
+        updatedVersion,
+        [secondSubmission],
+        refreshed.epoch,
+        refreshed.current,
+        "正式定稿 A",
+      ),
+    });
+    expect(replayFinal).toMatchObject({ status: "applied", replayed: true });
+    expect((await noDecision()).decisions).toHaveLength(1);
+
+    // Revoking the reviewer's item permission during the pending confirmation
+    // stops execution from writing any formal result.
+    await sessionCall(server.url, "/items/" + item + "/revoke", {
+      token: "mp-teacher",
+      body: { actor: "reviewer2" },
+    });
+    const revokedApproval = await approveRaw(
+      "reviewer2",
+      revokedPermissionRequest.confirmationId,
+    );
+    expect([403, 404]).toContain(revokedApproval.status);
+    expect((await noDecision()).decisions).toHaveLength(1);
+    expect((await noDecision()).current).toBe(firstFinal.id);
   },
   90000,
 );
