@@ -760,6 +760,7 @@ pg(
       "apply_document_edits",
       "change_task_schedule",
       "create_document",
+      "import_document",
       "mark_notifications_read",
       "record_case_review",
       "rename_document",
@@ -2989,7 +2990,7 @@ pg(
 
     // Another independently authorized app is unaffected.
     const bTools = await listedTools(server.url, appB.access);
-    expect(bTools).toHaveLength(55);
+    expect(bTools).toHaveLength(56);
     expect(bTools).toContain("create_document");
     const bCreated = await callTool(
       server.url,
@@ -3038,7 +3039,7 @@ pg(
         })
       ).status,
     ).toBe(400);
-    expect(await listedTools(server.url, appB.access)).toHaveLength(55);
+    expect(await listedTools(server.url, appB.access)).toHaveLength(56);
   },
   90000,
 );

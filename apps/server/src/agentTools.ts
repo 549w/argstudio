@@ -29,7 +29,7 @@ import {
 import { routes } from "./routes.ts";
 import { library, revision, append } from "./documents.ts";
 import { owned } from "./access.ts";
-import { validate, diagnostics } from "./validation.ts";
+import { validate, diagnostics, documentInput } from "./validation.ts";
 import { missingScopes, requireGrant } from "./oauth.ts";
 import {
   listBatches,
@@ -481,6 +481,12 @@ const toolsInput = {
     text: z.string().min(1).max(500_000),
     kind: z.string().trim().min(1).max(80).optional(),
   }),
+  import_document: z.strictObject({
+    operationId: id,
+    document: documentInput.describe(
+      "Single ARG draft-02 document object including source, metadata, notation, annotations, relations and layout",
+    ),
+  }),
   copy_document: z.strictObject({
     operationId: id,
     library: id,
@@ -855,6 +861,14 @@ export const toolSpecs: ToolSpec[] = [
     description:
       "Create a new personal cloud document with source text and the built-in notation. Idempotent by operationId.",
     schema: toolsInput.create_document,
+  },
+  {
+    name: "import_document",
+    scopes: ["arg:write"],
+    title: "Import ARG document",
+    description:
+      "Import one ARG draft-02 JSON document as a new personal cloud copy with new document and version IDs. Reuse operationId only for identical retries. No ZIP or file paths.",
+    schema: toolsInput.import_document,
   },
   {
     name: "copy_document",
@@ -2054,6 +2068,21 @@ const handlers: Record<
       return (await route.run(baseContext(db, base, {}), {
         operationId,
         document,
+      })) as Record<string, unknown>;
+    });
+  },
+  async import_document(base, input: { operationId: string; document: Doc }) {
+    return transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:write"]);
+      validate(input.document);
+      const route = routes.find((item) => item.name === "createDocument")!;
+      return (await route.run(baseContext(db, base, {}), {
+        operationId: agentOperationId(
+          base,
+          "import_document",
+          input.operationId,
+        ),
+        document: input.document,
       })) as Record<string, unknown>;
     });
   },

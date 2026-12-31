@@ -412,7 +412,7 @@ pg(
     expect(client.getServerVersion()?.name).toBe("arg-studio");
     expect(transport.protocolVersion).toBe("2025-11-25");
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(55);
+    expect(listed.tools).toHaveLength(56);
     const toolNames = listed.tools.map((tool) => tool.name);
     expect(toolNames).toEqual(
       expect.arrayContaining([
@@ -459,6 +459,35 @@ pg(
       (
         notations.structuredContent as { notations: { version: string }[] }
       ).notations.some((item) => item.version === "1.2"),
+    ).toBe(true);
+
+    const requestImport = {
+      name: "import_document",
+      arguments: { operationId: "sdk-import", document: labor },
+    };
+    const imported = await client.callTool(requestImport);
+    expect(imported.isError).toBe(false);
+    const importedCopy = imported.structuredContent as typeof labor;
+    expect(importedCopy.documentId).not.toBe(labor.documentId);
+    expect(importedCopy.versionId).not.toBe(labor.versionId);
+    expect(importedCopy).toEqual({
+      ...labor,
+      documentId: importedCopy.documentId,
+      versionId: importedCopy.versionId,
+    });
+    expect((await client.callTool(requestImport)).structuredContent).toEqual(
+      importedCopy,
+    );
+    expect(
+      (
+        await client.callTool({
+          ...requestImport,
+          arguments: {
+            operationId: "invalid-import",
+            document: { ...labor, annotations: [] },
+          },
+        })
+      ).isError,
     ).toBe(true);
 
     // Create, preview, apply and verify a nested batch through the SDK.
@@ -728,7 +757,7 @@ pg(
       access_token: "invalid-access-token-for-refresh",
     };
     const toolsAfterRefresh = await client.listTools();
-    expect(toolsAfterRefresh.tools).toHaveLength(55);
+    expect(toolsAfterRefresh.tools).toHaveLength(56);
     const tokenRequestsAfter = requests.filter((row) =>
       row.url.endsWith("/oauth/token"),
     );
