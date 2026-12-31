@@ -6,7 +6,7 @@ cp -R packages package.json pnpm-workspace.yaml pnpm-lock.yaml ../output/
 cp -R apps/server/{migrations,package.json} ../output/apps/server/
 pnpm install --store-dir=/var/cache/arg-build/store --frozen-lockfile --ignore-scripts --network-concurrency=6
 pnpm --filter @arg/server build
-VITE_ARG_API_BASE_URL=/api pnpm --filter @arg/workbench build
+ARG_RELEASE=1 VITE_ARG_API_BASE_URL=/api pnpm --filter @arg/workbench build
 cp -R apps/server/dist ../output/apps/server/
 cp -R apps/workbench/dist ../output/web
 cd ../output

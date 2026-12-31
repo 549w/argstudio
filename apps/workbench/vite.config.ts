@@ -42,7 +42,9 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           main: resolve(__dirname, "index.html"),
-          gallery: resolve(__dirname, "gallery.html"),
+          ...(process.env.ARG_RELEASE === "1"
+            ? {}
+            : { gallery: resolve(__dirname, "gallery.html") }),
         },
       },
     },
