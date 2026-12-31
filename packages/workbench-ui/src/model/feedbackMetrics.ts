@@ -67,9 +67,21 @@ export function describeDifferences(differences: Differences | undefined) {
     relations,
     assumptions: metrics.assumptions ?? differences.assumptions ?? [],
     comparable:
-      metrics.boundaries.rate !== null ||
-      metrics.labels.rate !== null ||
-      metrics.relations.rate !== null,
+      matchingRate(
+        "boundaries",
+        metrics.boundaries.matched,
+        metrics.boundaries.sampleSize,
+      ) !== null ||
+      matchingRate(
+        "labels",
+        metrics.labels.matched,
+        metrics.labels.sampleSize,
+      ) !== null ||
+      matchingRate(
+        "relations",
+        metrics.relations.matched,
+        metrics.relations.sampleSize,
+      ) !== null,
   };
 }
 
