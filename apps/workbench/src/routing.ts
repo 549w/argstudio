@@ -9,7 +9,14 @@ export type WorkbenchRoute =
   | { name: "notifications" }
   | { name: "me" }
   | { name: "experience" }
-  | { name: "document"; id: string };
+  | { name: "document"; id: string }
+  | {
+      name: "teaching-review";
+      taskId: string;
+      itemId: string;
+      submission: string;
+    }
+  | { name: "feedback"; id: string };
 
 const taskViews: TaskView[] = ["assigned", "created"];
 
@@ -24,14 +31,25 @@ function decodeSegment(segment: string) {
 export function parseRoute(hash: string): WorkbenchRoute {
   const raw = hash.replace(/^#/, "").replace(/^\/+/, "");
   const [path] = raw.split("?", 1);
-  const [first, second, third] = (path ?? "").split("/").filter(Boolean);
+  const [first, second, third, fourth, fifth, sixth] = (path ?? "")
+    .split("/")
+    .filter(Boolean);
   if (!first) return { name: "welcome" };
   if (first === "library") return { name: "library" };
   if (first === "notifications") return { name: "notifications" };
   if (first === "me") return { name: "me" };
   if (first === "experience") return { name: "experience" };
+  if (first === "feedback" && second)
+    return { name: "feedback", id: decodeSegment(second) };
   if (first === "tasks") {
     const view = taskViews.find((item) => item === second) ?? "assigned";
+    if (view === "created" && third && fourth === "review" && fifth && sixth)
+      return {
+        name: "teaching-review",
+        taskId: decodeSegment(third),
+        itemId: decodeSegment(fifth),
+        submission: decodeSegment(sixth),
+      };
     return view === "created" && third
       ? { name: "tasks", view, id: decodeSegment(third) }
       : { name: "tasks", view };
@@ -59,5 +77,9 @@ export function hashForRoute(route: WorkbenchRoute): string {
       return route.view === "assigned" ? "#/tasks" : `#/tasks/${route.view}`;
     case "document":
       return `#/documents/${encodeURIComponent(route.id)}`;
+    case "teaching-review":
+      return `#/tasks/created/${encodeURIComponent(route.taskId)}/review/${encodeURIComponent(route.itemId)}/${encodeURIComponent(route.submission)}`;
+    case "feedback":
+      return `#/feedback/${encodeURIComponent(route.id)}`;
   }
 }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   cleanup,
   fireEvent,
@@ -29,16 +29,14 @@ vi.mock("../src/features/documents/DocumentEditor", () => ({
 }));
 
 import { CloudTeaching } from "../src/features/teaching/CloudTeaching";
-import {
-  TeachingReviewWorkspace,
-  type TeachingReviewPeer,
-} from "../src/features/teaching/TeachingReviewWorkspace";
+import { TeachingReviewWorkspace } from "../src/features/teaching/TeachingReviewWorkspace";
 import { chooseByLabel } from "./selectHelpers";
 
 const { Response } = globalThis;
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -291,8 +289,13 @@ it("shows a real learning table, filters, settings and opens the review workspac
     return response([]);
   });
   vi.stubGlobal("fetch", fetchMock);
+  const openReview = vi.fn();
   const { container } = render(
-    <CloudTeaching token="teacher" tasks={[task as never]} />,
+    <CloudTeaching
+      token="teacher"
+      tasks={[task as never]}
+      onOpenReview={openReview}
+    />,
   );
   chooseByLabel(container, "教学任务", "审查任务");
   await waitFor(() => expect(container.textContent).toContain("小陈"));
@@ -360,79 +363,88 @@ it("shows a real learning table, filters, settings and opens the review workspac
     )?.body,
   ).toMatchObject({ feedback: "submitted" });
 
-  // Clicking a submitted row opens the teacher workspace; unsubmitted rows do not.
+  // Clicking a submitted row navigates to the standalone review workspace;
+  // unsubmitted rows do nothing.
   const liveRows = [...container.querySelectorAll(".learning-table tbody tr")];
   const liveChen = liveRows.find((row) => row.textContent?.includes("小陈"))!;
   const liveZhou = liveRows.find((row) => row.textContent?.includes("小周"))!;
   fireEvent.click(liveZhou);
+  expect(openReview).not.toHaveBeenCalled();
   expect(container.querySelector(".teaching-review-workspace")).toBeNull();
   fireEvent.click(liveChen);
-  await waitFor(() =>
-    expect(
-      container.querySelector(".teaching-review-workspace"),
-    ).not.toBeNull(),
-  );
-  await waitFor(() =>
-    expect(container.querySelector(".stub-title")?.textContent).toContain(
-      "小陈",
-    ),
-  );
-  fireEvent.click(
-    [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("返回学情"),
-    )!,
-  );
-  await waitFor(() =>
-    expect(container.querySelector(".learning-table")).not.toBeNull(),
-  );
+  expect(openReview).toHaveBeenCalledWith({
+    itemId: "item-1",
+    submission: "sub-1",
+  });
+  expect(container.querySelector(".teaching-review-workspace")).toBeNull();
 });
 
-function workspaceHarness(
-  onNewTask = vi.fn(),
-  onSelectPeer?: (peer: TeachingReviewPeer) => void,
-) {
-  const peers: TeachingReviewPeer[] = [
-    {
-      itemId: "item-1",
-      itemTitle: "练习一",
-      actor: "u1",
-      name: "小陈",
-      copy: "copy-1",
-      submission: "sub-1",
-      version: "work-1",
-    },
-    {
-      itemId: "item-1",
-      itemTitle: "练习一",
-      actor: "u2",
-      name: "小何",
-      copy: "copy-2",
-      submission: "sub-2",
-      version: "work-2",
-    },
-  ];
+const reviewParticipants = [
+  ...participants.filter((person) => person.actor !== "u2"),
+  {
+    ...participants[1]!,
+    invitation: "i4",
+    actor: "u4",
+    display: "小何",
+    assignments: ["copy-2"],
+  },
+];
+
+function reviewLearningRow() {
+  return {
+    item: "item-1",
+    stage: "annotation",
+    metadata: { title: "练习一" },
+    submitted: 2,
+    graded: 1,
+    students: [
+      {
+        actor: "u1",
+        copy: "copy-1",
+        submission: "sub-1",
+        version: "work-1",
+        report: gradeReport(),
+      },
+      {
+        actor: "u4",
+        copy: "copy-2",
+        submission: "sub-2",
+        version: "work-2",
+        report: null,
+      },
+    ],
+  };
+}
+
+function workspaceHarness(onNewTask = vi.fn()) {
   function Harness() {
-    const draftsRef = useRef(new Map<string, string>());
-    const [peer, setPeer] = useState(peers[0]!);
+    const [target, setTarget] = useState({
+      taskId: "t1",
+      itemId: "item-1",
+      submission: "sub-1",
+    });
     return (
       <TeachingReviewWorkspace
         token="teacher"
-        peer={peer}
-        peers={peers}
-        draftsRef={draftsRef}
-        onSelect={(next) => {
-          onSelectPeer?.(next);
-          setPeer(next);
-        }}
+        taskId={target.taskId}
+        taskTitle="审查任务"
+        itemId={target.itemId}
+        submission={target.submission}
+        onNavigate={(next) =>
+          setTarget((current) => ({
+            taskId: current.taskId,
+            itemId: next.itemId,
+            submission: next.submission,
+          }))
+        }
         onClose={() => undefined}
         onNewTask={onNewTask}
-        onGraded={() => undefined}
         onChanged={() => undefined}
         onUnauthorized={() => undefined}
       />
     );
   }
-  return { Harness, peers, onNewTask };
+  return { Harness, onNewTask };
 }
 
 it("reviews a student submission in the workspace with diffs, drafts, comments, regrade, release, replay and history", async () => {
@@ -470,7 +482,7 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
         id: "sub-2",
         stage: "annotation",
         version: "work-2",
-        actor: "u2",
+        actor: "u4",
         copy: "copy-2",
         body: makeDoc("甲乙丙丁戊己", "work-2", [
           { id: "w1", span: [0, 2], label: "SF" },
@@ -478,6 +490,10 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
         ]),
         created: "2026-01-01T10:05:00Z",
       });
+    if (url === "/api/tasks/t1/learning/query")
+      return response([reviewLearningRow()]);
+    if (url === "/api/tasks/t1/participants")
+      return response(reviewParticipants);
     if (url === "/api/items/item-1/grades/sub-1")
       return response({
         work: workDoc,
@@ -560,7 +576,7 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
     )!,
   );
   await waitFor(() =>
-    expect(container.textContent).toContain("命题边界 · 参考答案有而学生缺少"),
+    expect(container.textContent).toContain("命题边界 · 参考答案有而作答缺少"),
   );
   expect(container.textContent).toContain("标签");
   fireEvent.click(
@@ -768,4 +784,57 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
   );
   await waitFor(() => expect(container.textContent).toContain("当前有效评价"));
   expect(container.textContent).toContain("对应作答");
+});
+
+it("restores the saved learning filters and scroll position after returning from review", async () => {
+  sessionStorage.setItem(
+    "arg.teaching.view.t1",
+    JSON.stringify({
+      scopeItem: "item-1",
+      query: "小吴",
+      statusFilter: "pending",
+      scrollTop: 140,
+    }),
+  );
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === "/api/tasks/t1/learning/query")
+      return response([learningRow()]);
+    if (url === "/api/tasks/t1/participants") return response(participants);
+    if (url === "/api/documents") return response([]);
+    return response([]);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const openReview = vi.fn();
+  const { container } = render(
+    <div className="page-content">
+      <CloudTeaching
+        token="teacher"
+        tasks={[task as never]}
+        focusTask="t1"
+        onOpenReview={openReview}
+      />
+    </div>,
+  );
+  const page = container.querySelector(".page-content") as HTMLElement;
+  await waitFor(() =>
+    expect(container.querySelectorAll(".learning-table tbody tr")).toHaveLength(
+      1,
+    ),
+  );
+  expect(container.textContent).toContain("小吴");
+  await waitFor(() => expect(page.scrollTop).toBe(140));
+  const row = container.querySelector(".learning-table tbody tr")!;
+  fireEvent.click(row);
+  expect(openReview).toHaveBeenCalledWith({
+    itemId: "item-1",
+    submission: "sub-3",
+  });
+  expect(
+    JSON.parse(sessionStorage.getItem("arg.teaching.view.t1") ?? "{}"),
+  ).toMatchObject({
+    scopeItem: "item-1",
+    query: "小吴",
+    statusFilter: "pending",
+    scrollTop: 140,
+  });
 });

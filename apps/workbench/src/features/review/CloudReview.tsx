@@ -9,7 +9,6 @@ import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { compactMetrics } from "../../feedbackMetrics";
 import type { Assignment } from "../../taskParticipation";
 import { stageLabel } from "../../taskDisplay";
-import { CloudStudentFeedback } from "../teaching/CloudStudentFeedback";
 import { DocumentSnapshot } from "../documents/DocumentSnapshot";
 import "../../styles/components/CloudReview.css";
 
@@ -318,15 +317,6 @@ export function CloudReview({
             </button>
           </div>
         </header>
-        {teaching && assignment.role === "annotator" && (
-          <CloudStudentFeedback
-            token={token}
-            assignmentId={id}
-            onUnauthorized={(failure) =>
-              propsRef.current.onUnauthorized?.(failure)
-            }
-          />
-        )}
         {workflow && (
           <>
             <p>

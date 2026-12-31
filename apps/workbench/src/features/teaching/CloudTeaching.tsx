@@ -1,21 +1,18 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Select, UserName } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { useCloudWrite } from "../../hooks/useCloudWrite";
 import {
   buildLearningModel,
+  filterLearningStudents,
   learningItemTitle,
   percentText,
   type LearningStudentRow,
+  type StudentStatusFilter,
 } from "./learningModel";
-import type { TeachingReviewPeer } from "./TeachingReviewWorkspace";
+import { peerForStudent } from "./teachingPeers";
+import { readLearningView, saveLearningView } from "./teachingSession";
 import "../../styles/components/LearningPage.css";
-
-const TeachingReviewWorkspace = lazy(() =>
-  import("./TeachingReviewWorkspace").then((module) => ({
-    default: module.TeachingReviewWorkspace,
-  })),
-);
 
 export type NewTaskPreset = {
   learner?: string;
@@ -29,14 +26,12 @@ type CloudTeachingProps = {
   focusTask?: string;
   onUnauthorized?: (failure: ApiError) => void;
   onPublished?: () => void;
-  onGraded?: (id: string) => void;
   onNewTask?: (preset: NewTaskPreset) => void;
+  onOpenReview?: (target: { itemId: string; submission: string }) => void;
 };
 
 type FeedbackMode = "live" | "submitted" | "manual";
 type PolicyDraft = { feedback: FeedbackMode; record: boolean };
-type StudentStatusFilter =
-  "all" | "unsubmitted" | "pending" | "graded" | "missing-reference";
 
 function libraryTitle(doc: { metadata?: Record<string, unknown> }) {
   const title = doc.metadata?.title;
@@ -82,8 +77,8 @@ export function CloudTeaching({
   focusTask,
   onUnauthorized,
   onPublished,
-  onGraded,
   onNewTask,
+  onOpenReview,
 }: CloudTeachingProps) {
   const api = useMemo(() => workbenchApi(token), [token]);
   const manageable = useMemo(
@@ -101,9 +96,15 @@ export function CloudTeaching({
   const [people, setPeople] = useState<ApiResult<"participants">>([]);
   const [learning, setLearning] = useState<ApiResult<"filterLearning">>();
   const [library, setLibrary] = useState<ApiResult<"listDocuments">>([]);
-  const [scopeItem, setScopeItem] = useState("__all__");
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StudentStatusFilter>("all");
+  const [scopeItem, setScopeItem] = useState(
+    () => readLearningView(focusTask ?? "").scopeItem ?? "__all__",
+  );
+  const [query, setQuery] = useState(
+    () => readLearningView(focusTask ?? "").query ?? "",
+  );
+  const [statusFilter, setStatusFilter] = useState<StudentStatusFilter>(
+    () => readLearningView(focusTask ?? "").statusFilter ?? "all",
+  );
   const [learners, setLearners] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -113,7 +114,6 @@ export function CloudTeaching({
   const [answerSource, setAnswerSource] = useState("");
   const [policyState, setPolicyState] = useState<ApiResult<"readItemPolicy">>();
   const [policyDraft, setPolicyDraft] = useState<PolicyDraft>();
-  const [reviewPeer, setReviewPeer] = useState<TeachingReviewPeer | null>(null);
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const policy = useCloudWrite();
 
@@ -124,11 +124,12 @@ export function CloudTeaching({
   const unauthorizedRef = useRef(onUnauthorized);
   const publishedRef = useRef(onPublished);
   const newTaskRef = useRef(onNewTask);
-  const draftsRef = useRef(new Map<string, string>());
-  const scrollRef = useRef(0);
+  const openReviewRef = useRef(onOpenReview);
+  const restoredScrollRef = useRef("");
   unauthorizedRef.current = onUnauthorized;
   publishedRef.current = onPublished;
   newTaskRef.current = onNewTask;
+  openReviewRef.current = onOpenReview;
 
   useEffect(() => {
     aliveRef.current = true;
@@ -160,6 +161,26 @@ export function CloudTeaching({
         if (current === "__all__") return "__all__";
         return rows.some((row) => row.item === current) ? current : "__all__";
       });
+      const storedScroll = readLearningView(target).scrollTop;
+      if (
+        storedScroll &&
+        storedScroll > 0 &&
+        restoredScrollRef.current !== target
+      ) {
+        restoredScrollRef.current = target;
+        const restore = () => {
+          const container = document.querySelector(
+            ".page-content",
+          ) as HTMLElement | null;
+          if (container) container.scrollTop = storedScroll;
+        };
+        if (typeof window !== "undefined") {
+          window.requestAnimationFrame(() => {
+            restore();
+            window.setTimeout(restore, 0);
+          });
+        }
+      }
     } catch (failure) {
       if (!aliveRef.current || seq !== sequenceRef.current) return;
       if (failure instanceof ApiError && failure.status === 401) {
@@ -186,12 +207,13 @@ export function CloudTeaching({
   useEffect(() => {
     if (!focusTask) return;
     taskRef.current = focusTask;
+    const stored = readLearningView(focusTask);
     setTask(focusTask);
-    setReviewPeer(null);
     setSettingsOpen(false);
     setLearners([]);
-    setQuery("");
-    setStatusFilter("all");
+    setScopeItem(stored.scopeItem ?? "__all__");
+    setQuery(stored.query ?? "");
+    setStatusFilter(stored.statusFilter ?? "all");
     setLearning(undefined);
     void loadLearning(focusTask);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,51 +231,21 @@ export function CloudTeaching({
     [learning, scopeItem, names],
   );
 
-  const visibleStudents = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase();
-    return model.students.filter((row) => {
-      if (keyword && !row.name.toLocaleLowerCase().includes(keyword))
-        return false;
-      if (statusFilter === "all") return true;
-      if (statusFilter === "pending")
-        return row.status === "pending" || row.status === "partial";
-      return row.status === statusFilter;
-    });
-  }, [model.students, query, statusFilter]);
-
-  const peers = useMemo<TeachingReviewPeer[]>(
-    () =>
-      model.students
-        .filter(
-          (
-            row,
-          ): row is LearningStudentRow & {
-            submission: string;
-            version: string;
-          } => Boolean(row.submission && row.version),
-        )
-        .map((row) => ({
-          itemId: row.itemId,
-          itemTitle: row.itemTitle,
-          actor: row.actor,
-          name: row.name,
-          copy: row.copy,
-          submission: row.submission,
-          version: row.version,
-        })),
-    [model.students],
+  const visibleStudents = useMemo(
+    () => filterLearningStudents(model.students, query, statusFilter),
+    [model.students, query, statusFilter],
   );
 
   function selectTaskChange(next: string) {
     taskRef.current = next;
+    const stored = readLearningView(next);
     setTask(next);
     setLearning(undefined);
-    setReviewPeer(null);
     setSettingsOpen(false);
     setLearners([]);
-    setQuery("");
-    setStatusFilter("all");
-    setScopeItem("__all__");
+    setQuery(stored.query ?? "");
+    setStatusFilter(stored.statusFilter ?? "all");
+    setScopeItem(stored.scopeItem ?? "__all__");
     setMessage("");
     setError("");
     if (next) void loadLearning(next);
@@ -391,52 +383,30 @@ export function CloudTeaching({
     }
   }
 
-  function openReview(peer: TeachingReviewPeer) {
-    scrollRef.current = typeof window === "undefined" ? 0 : window.scrollY;
-    setReviewPeer(peer);
-  }
-
-  function closeReview() {
-    setReviewPeer(null);
-    const scroll = scrollRef.current;
-    window.requestAnimationFrame(() => window.scrollTo(0, scroll));
-    void loadLearning();
-  }
-
   function openStudent(row: LearningStudentRow) {
     if (!row.submission || !row.version) return;
-    openReview({
+    const target = peerForStudent(
+      learning ?? [],
+      scopeItem,
+      row.actor,
+      names,
+    ) ?? {
       itemId: row.itemId,
-      itemTitle: row.itemTitle,
-      actor: row.actor,
-      name: row.name,
-      copy: row.copy,
       submission: row.submission,
-      version: row.version,
+    };
+    const container = document.querySelector(
+      ".page-content",
+    ) as HTMLElement | null;
+    saveLearningView(taskRef.current, {
+      scopeItem,
+      query,
+      statusFilter,
+      scrollTop: container?.scrollTop ?? 0,
     });
-  }
-
-  if (reviewPeer) {
-    return (
-      <Suspense fallback={<p className="empty-message">正在打开批阅工作区…</p>}>
-        <TeachingReviewWorkspace
-          token={token}
-          peer={reviewPeer}
-          peers={peers}
-          draftsRef={draftsRef}
-          onSelect={setReviewPeer}
-          onClose={closeReview}
-          onNewTask={(preset) => newTaskRef.current?.(preset)}
-          onGraded={(id) => {
-            onGraded?.(id);
-          }}
-          onChanged={() => {
-            publishedRef.current?.();
-          }}
-          onUnauthorized={unauthorizedRef.current}
-        />
-      </Suspense>
-    );
+    openReviewRef.current?.({
+      itemId: target.itemId,
+      submission: target.submission,
+    });
   }
 
   const summary = model.summary;
@@ -500,6 +470,9 @@ export function CloudTeaching({
                 onChange={(event) => {
                   setScopeItem(event.target.value);
                   setLearners([]);
+                  saveLearningView(taskRef.current, {
+                    scopeItem: event.target.value,
+                  });
                 }}
               >
                 {scopeRows.length > 1 ? (
@@ -711,7 +684,8 @@ export function CloudTeaching({
               </div>
               {summary.missingReference > 0 ? (
                 <p className="muted small" role="status">
-                  缺少参考版本 {summary.missingReference} 份：已提交但当前参考版本无法比较，未计入已批阅和指标样本。
+                  缺少参考版本 {summary.missingReference}{" "}
+                  份：已提交但当前参考版本无法比较，未计入已批阅和指标样本。
                 </p>
               ) : null}
               <div className="learning-scope-line">
@@ -737,16 +711,20 @@ export function CloudTeaching({
                     已提交：存在当前阶段最新提交的记录；已批阅：已有可计算的自动或教师评价；待批阅：已提交但尚无评价；缺少参考：已提交但当前参考版本没有可比较样本。未提交与无评价记录不计入指标样本。
                   </p>
                   <p>
-                    指标按样本量合并（不是学生百分比或练习平均值的算术平均）：命题边界 =
-                    2×匹配命题数 ÷（参考命题数+提交命题数），匹配{" "}
-                    {summary.boundaries.matched} · 缺少 {summary.boundaries.missing} ·
-                    多出 {summary.boundaries.extra} · 待复核 {summary.boundaries.review} ·
-                    样本 {summary.boundaries.sample}；标签 = 一致数 ÷ 已匹配命题数，一致{" "}
-                    {summary.labels.matched} · 不同 {summary.labels.different} · 样本{" "}
-                    {summary.labels.sample}；关系 = 2×匹配关系数 ÷（参考关系数+提交关系数），匹配{" "}
-                    {summary.relations.matched} · 缺少 {summary.relations.missing} ·
-                    多出 {summary.relations.extra} · 待定{" "}
-                    {summary.relations.unresolved} · 样本 {summary.relations.sample}。
+                    指标按样本量合并（不是学生百分比或练习平均值的算术平均）：命题边界
+                    = 2×匹配命题数 ÷（参考命题数+提交命题数），匹配{" "}
+                    {summary.boundaries.matched} · 缺少{" "}
+                    {summary.boundaries.missing} · 多出{" "}
+                    {summary.boundaries.extra} · 待复核{" "}
+                    {summary.boundaries.review} · 样本{" "}
+                    {summary.boundaries.sample}；标签 = 一致数 ÷
+                    已匹配命题数，一致 {summary.labels.matched} · 不同{" "}
+                    {summary.labels.different} · 样本 {summary.labels.sample}
+                    ；关系 = 2×匹配关系数 ÷（参考关系数+提交关系数），匹配{" "}
+                    {summary.relations.matched} · 缺少{" "}
+                    {summary.relations.missing} · 多出 {summary.relations.extra}{" "}
+                    · 待定 {summary.relations.unresolved} · 样本{" "}
+                    {summary.relations.sample}。
                   </p>
                   <p>
                     参考答案版本：
@@ -767,7 +745,12 @@ export function CloudTeaching({
                     value={query}
                     aria-label="搜索学生"
                     placeholder="搜索学生"
-                    onChange={(event) => setQuery(event.target.value)}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      saveLearningView(taskRef.current, {
+                        query: event.target.value,
+                      });
+                    }}
                   />
                 </div>
                 <label className="compact-field">
@@ -775,9 +758,14 @@ export function CloudTeaching({
                   <Select
                     value={statusFilter}
                     aria-label="按状态筛选学生"
-                    onChange={(event) =>
-                      setStatusFilter(event.target.value as StudentStatusFilter)
-                    }
+                    onChange={(event) => {
+                      setStatusFilter(
+                        event.target.value as StudentStatusFilter,
+                      );
+                      saveLearningView(taskRef.current, {
+                        statusFilter: event.target.value as StudentStatusFilter,
+                      });
+                    }}
                   >
                     <option value="all">全部</option>
                     <option value="unsubmitted">未提交</option>

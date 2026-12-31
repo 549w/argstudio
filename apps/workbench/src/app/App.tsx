@@ -41,7 +41,9 @@ import { ReviewWorkspace } from "../features/review/ReviewWorkspace";
 import { CloudExports } from "../features/tasks/CloudExports";
 import { TasksPage } from "../features/tasks/TasksPage";
 import { TaskCreateDialog } from "../features/tasks/TaskCreateDialog";
-import { TaskPage } from "../features/tasks/TaskPage";
+import { TaskPage, type TaskSection } from "../features/tasks/TaskPage";
+import { TeachingReviewWorkspace } from "../features/teaching/TeachingReviewWorkspace";
+import { StudentFeedbackWorkspace } from "../features/teaching/StudentFeedbackWorkspace";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { ProfilePage } from "../features/settings/ProfilePage";
 import { McpGuide } from "../features/settings/McpGuide";
@@ -117,6 +119,16 @@ export function App() {
   const [taskCreatePreset, setTaskCreatePreset] =
     useState<TaskCreatePreset | null>(null);
   const [taskDetailId, setTaskDetailId] = useState<string | null>(null);
+  const [taskDetailSection, setTaskDetailSection] =
+    useState<TaskSection>("docs");
+  const [teachingReview, setTeachingReview] = useState<{
+    taskId: string;
+    itemId: string;
+    submission: string;
+  } | null>(null);
+  const [feedbackAssignmentId, setFeedbackAssignmentId] = useState<
+    string | null
+  >(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
   const [exportDocId, setExportDocId] = useState<string | null>(null);
@@ -342,6 +354,9 @@ export function App() {
   }
 
   function currentRoute(): WorkbenchRoute {
+    if (teachingReview) return { name: "teaching-review", ...teachingReview };
+    if (feedbackAssignmentId)
+      return { name: "feedback", id: feedbackAssignmentId };
     if (active?.sample) return { name: "experience" };
     if (activeId) return { name: "document", id: activeId };
     if (page === "tasks")
@@ -400,6 +415,37 @@ export function App() {
   function applyRoute(hash: string) {
     const route = parseRoute(hash);
     setTaskDetailId(route.name === "tasks" ? (route.id ?? null) : null);
+    if (route.name === "teaching-review" || route.name === "feedback") {
+      if (!(loggedIn || workspaceLocked)) {
+        setTeachingReview(null);
+        setFeedbackAssignmentId(null);
+        workbench.notice.value = "请先微信登录后访问正式文书。";
+        setPage("welcome");
+        window.history.replaceState(null, "", "#/");
+        return;
+      }
+      workbench.activeId.value = null;
+      setCloudReviewOpen(false);
+      setPage("tasks");
+      if (route.name === "teaching-review") {
+        setFeedbackAssignmentId(null);
+        setTeachingReview({
+          taskId: route.taskId,
+          itemId: route.itemId,
+          submission: route.submission,
+        });
+        setTaskView("created");
+        setTaskDetailId(route.taskId);
+        setTaskDetailSection("teaching");
+      } else {
+        setTeachingReview(null);
+        setFeedbackAssignmentId(route.id);
+      }
+      if (token) void workbench.refreshTasks();
+      return;
+    }
+    setTeachingReview(null);
+    setFeedbackAssignmentId(null);
     if (route.name === "experience") {
       openTrialCase();
       return;
@@ -446,6 +492,9 @@ export function App() {
   function go(next: WorkbenchPage) {
     if (next === "me") void refreshWechatIdentity();
     setTaskDetailId(null);
+    setTaskDetailSection("docs");
+    setTeachingReview(null);
+    setFeedbackAssignmentId(null);
     workbench.activeId.value = null;
     setPage(next);
     if (next !== "library") exitSelectMode();
@@ -1181,6 +1230,9 @@ export function App() {
   function openTaskDetail(task: { id: string }) {
     setTaskView("created");
     setTaskDetailId(task.id);
+    setTaskDetailSection("docs");
+    setTeachingReview(null);
+    setFeedbackAssignmentId(null);
     writeRoute({ name: "tasks", view: "created", id: task.id });
   }
 
@@ -1222,6 +1274,62 @@ export function App() {
 
   function openTaskAssignment(assignment: Assignment) {
     void workbench.openAssignment(assignment);
+  }
+
+  function openTeachingReview(target: { itemId: string; submission: string }) {
+    const taskId = taskDetailId ?? taskDetailTask?.id;
+    if (!taskId) return;
+    const next = { taskId, ...target };
+    setTeachingReview(next);
+    setFeedbackAssignmentId(null);
+    setTaskDetailSection("teaching");
+    workbench.activeId.value = null;
+    setCloudReviewOpen(false);
+    writeRoute({ name: "teaching-review", ...next });
+    if (token) void workbench.refreshTasks();
+  }
+
+  function navigateTeachingReview(target: {
+    itemId: string;
+    submission: string;
+  }) {
+    if (!teachingReview) return;
+    const next = { taskId: teachingReview.taskId, ...target };
+    setTeachingReview(next);
+    writeRoute({ name: "teaching-review", ...next }, true);
+  }
+
+  function closeTeachingReview() {
+    const current = teachingReview;
+    setTeachingReview(null);
+    if (!current) return;
+    setTaskView("created");
+    setTaskDetailId(current.taskId);
+    setPage("tasks");
+    setTaskDetailSection("teaching");
+    writeRoute({ name: "tasks", view: "created", id: current.taskId }, true);
+    if (token) void workbench.refreshTasks();
+  }
+
+  function openStudentFeedback(assignmentId: string) {
+    setTeachingReview(null);
+    setFeedbackAssignmentId(assignmentId);
+    setPage("tasks");
+    workbench.activeId.value = null;
+    setCloudReviewOpen(false);
+    writeRoute({ name: "feedback", id: assignmentId });
+    if (token) void workbench.refreshTasks();
+  }
+
+  function returnToAssignment(assignment: Assignment) {
+    setFeedbackAssignmentId(null);
+    setPage("tasks");
+    void workbench.openAssignment(assignment);
+  }
+
+  function closeStudentFeedback() {
+    setFeedbackAssignmentId(null);
+    goTasks();
   }
 
   function closeActionsMenu() {
@@ -1429,6 +1537,8 @@ export function App() {
     setPreview(null);
     if (!readyForRouting.current) return;
     if (activeId) {
+      setTeachingReview(null);
+      setFeedbackAssignmentId(null);
       const entry = workbench.library.value.find(
         (item) => item.id === activeId,
       );
@@ -1842,7 +1952,43 @@ export function App() {
               </div>
             ) : null}
           </header>
-          {activeEntry ? (
+          {teachingReview && token ? (
+            <div className="workspace-page">
+              <TeachingReviewWorkspace
+                key={teachingReview.taskId}
+                token={token}
+                taskId={teachingReview.taskId}
+                taskTitle={
+                  cloudTasks.find((item) => item.id === teachingReview.taskId)
+                    ?.title ?? ""
+                }
+                itemId={teachingReview.itemId}
+                submission={teachingReview.submission}
+                onNavigate={navigateTeachingReview}
+                onClose={closeTeachingReview}
+                onNewTask={openNewTaskFromTeaching}
+                onChanged={() => void workbench.refreshTasks()}
+                onUnauthorized={(failure) => {
+                  setTeachingReview(null);
+                  workbench.reportCloudError(failure);
+                }}
+              />
+            </div>
+          ) : feedbackAssignmentId && token ? (
+            <div className="workspace-page">
+              <StudentFeedbackWorkspace
+                key={feedbackAssignmentId}
+                token={token}
+                assignmentId={feedbackAssignmentId}
+                onBackToAssignment={returnToAssignment}
+                onGoTasks={closeStudentFeedback}
+                onUnauthorized={(failure) => {
+                  setFeedbackAssignmentId(null);
+                  workbench.reportCloudError(failure);
+                }}
+              />
+            </div>
+          ) : activeEntry ? (
             <>
               <div className="editor-toolbar">
                 <nav className="breadcrumbs" aria-label="文书路径">
@@ -2038,7 +2184,11 @@ export function App() {
                       <button
                         type="button"
                         className="quiet"
-                        onClick={openReview}
+                        onClick={() => {
+                          if (activeTeaching && activeEntry.assignment)
+                            openStudentFeedback(activeEntry.assignment.id);
+                          else openReview();
+                        }}
                       >
                         {activeTeaching ? "查看反馈" : "阶段反馈与定稿"}
                       </button>
@@ -2072,7 +2222,11 @@ export function App() {
                           type="button"
                           className="primary"
                           disabled={Boolean(preview)}
-                          onClick={openReview}
+                          onClick={() => {
+                            if (activeTeaching && activeEntry.assignment)
+                              openStudentFeedback(activeEntry.assignment.id);
+                            else openReview();
+                          }}
                         >
                           {stagePrimary.label}
                         </button>
@@ -2349,6 +2503,7 @@ export function App() {
                   onOpenManagedTask={(task) => {
                     setTaskView("created");
                     setPage("tasks");
+                    setTaskDetailSection("docs");
                     openTaskDetail(task);
                   }}
                   onOpenMcpGuide={() => setDialog("mcp")}
@@ -2402,6 +2557,8 @@ export function App() {
                   task={taskDetailTask}
                   documents={cloudDocuments}
                   tasks={cloudTasks}
+                  initialSection={taskDetailSection}
+                  onOpenReview={openTeachingReview}
                   onClose={() => go("tasks")}
                   onChanged={() => void workbench.refreshTasks()}
                   onExport={openTaskExport}
@@ -2451,9 +2608,11 @@ export function App() {
                     tasks={cloudTasks}
                     assignments={assignments}
                     onOpenAssignment={openTaskAssignment}
+                    onOpenTeachingFeedback={openStudentFeedback}
                     onOpenManagedTask={(task) => {
                       setTaskView("created");
                       setPage("tasks");
+                      setTaskDetailSection("docs");
                       openTaskDetail(task);
                     }}
                     onGoTasks={goTasks}

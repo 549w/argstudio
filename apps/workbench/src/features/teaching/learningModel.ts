@@ -20,6 +20,25 @@ export type LearningMetric = {
 export type LearningStudentStatus =
   "unsubmitted" | "pending" | "graded" | "partial" | "missing-reference";
 
+export type StudentStatusFilter =
+  "all" | "unsubmitted" | "pending" | "graded" | "missing-reference";
+
+export function filterLearningStudents(
+  students: LearningStudentRow[],
+  query: string,
+  statusFilter: StudentStatusFilter,
+) {
+  const keyword = query.trim().toLocaleLowerCase();
+  return students.filter((row) => {
+    if (keyword && !row.name.toLocaleLowerCase().includes(keyword))
+      return false;
+    if (statusFilter === "all") return true;
+    if (statusFilter === "pending")
+      return row.status === "pending" || row.status === "partial";
+    return row.status === statusFilter;
+  });
+}
+
 export type LearningStudentRow = {
   key: string;
   actor: string;

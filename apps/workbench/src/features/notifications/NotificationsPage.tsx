@@ -29,6 +29,7 @@ type NotificationsPageProps = {
   tasks: ApiResult<"myTasks">;
   assignments: Assignment[];
   onOpenAssignment: (assignment: Assignment) => void;
+  onOpenTeachingFeedback?: (assignmentId: string) => void;
   onOpenManagedTask: (task: ApiResult<"myTasks">[number]) => void;
   onGoTasks: () => void;
   onRefreshTasks: () => Promise<void>;
@@ -210,6 +211,7 @@ export function NotificationsPage({
   tasks,
   assignments,
   onOpenAssignment,
+  onOpenTeachingFeedback,
   onOpenManagedTask,
   onGoTasks,
   onRefreshTasks,
@@ -344,10 +346,24 @@ export function NotificationsPage({
           return;
         }
       }
+      const openAssignment = (assignment: Assignment) => {
+        const teaching = Boolean(
+          fresh.find((item) => item.id === assignment.taskId)?.teaching ??
+          task?.teaching,
+        );
+        if (
+          onOpenTeachingFeedback &&
+          teaching &&
+          assignment.role === "annotator" &&
+          (notice.kind === "review" || notice.kind === "released")
+        )
+          onOpenTeachingFeedback(assignment.id);
+        else onOpenAssignment(assignment);
+      };
       if (target?.type === "assignment") {
         const assignment = mine.find((item) => item.id === target.id);
         if (assignment) {
-          onOpenAssignment(assignment);
+          openAssignment(assignment);
           return;
         }
       }
@@ -359,7 +375,7 @@ export function NotificationsPage({
           ? undefined
           : preferredTaskAssignment(notice.kind, taskAssignments));
       if (assignment) {
-        onOpenAssignment(assignment);
+        openAssignment(assignment);
         return;
       }
       if (task?.canManage) {

@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  displayNames,
-  textAt,
-  type ArgumentDocument,
-} from "@arg/annotation-engine";
-import { Icon, UserName } from "@arg/ui";
+import type { ArgumentDocument } from "@arg/annotation-engine";
+import { Icon, Select, UserName } from "@arg/ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
 import { compactMetrics, describeDifferences } from "../../feedbackMetrics";
 import {
@@ -16,71 +12,271 @@ import { DocumentEditor } from "../documents/DocumentEditor";
 import { GradeDetails } from "./GradeDetails";
 import { ReplayPanel } from "./ReplayPanel";
 import type { NewTaskPreset } from "./CloudTeaching";
+import type { LearningRow } from "./learningModel";
+import {
+  buildReviewPeers,
+  findPeerBySubmission,
+  normalizeScope,
+  peerEntriesForStudent,
+  type TeachingPeer,
+} from "./teachingPeers";
+import { buildTeachingDiffItems, hasTeachingTarget } from "./teachingDiff";
+import {
+  clearTeacherDraft,
+  readLearningView,
+  readPanelOpen,
+  savePanelOpen,
+  setTeacherDraft,
+  teacherDraft,
+} from "./teachingSession";
+import { feedbackStateLabel } from "./teachingLabels";
 import "../../styles/components/TeachingReviewWorkspace.css";
 
-export type TeachingReviewPeer = {
+export type TeachingReviewTarget = {
   itemId: string;
-  itemTitle: string;
-  actor: string;
-  name: string;
-  copy: string;
   submission: string;
-  version: string;
 };
 
-type Props = {
+type WorkspaceProps = {
   token: string;
-  peer: TeachingReviewPeer;
-  peers: TeachingReviewPeer[];
-  draftsRef: React.MutableRefObject<Map<string, string>>;
-  onSelect: (peer: TeachingReviewPeer) => void;
+  taskId: string;
+  taskTitle?: string;
+  itemId: string;
+  submission: string;
+  onNavigate: (target: TeachingReviewTarget) => void;
   onClose: () => void;
   onNewTask?: (preset: NewTaskPreset) => void;
-  onGraded?: (id: string) => void;
   onChanged?: () => void;
   onUnauthorized?: (failure: ApiError) => void;
 };
 
 type PanelTab = "grade" | "diff" | "replay" | "history";
 
-function feedbackLabel(value: string | undefined) {
-  return value === "live"
-    ? "实时反馈"
-    : value === "manual"
-      ? "教师手动发布反馈"
-      : "提交后立即反馈";
+const panelTabLabels: Record<PanelTab, string> = {
+  grade: "批阅",
+  diff: "差异",
+  replay: "回放",
+  history: "历史",
+};
+
+function rowKeyOf(itemId: string, submission: string) {
+  return `${itemId}:${submission}`;
 }
 
-function elementText(document: ArgumentDocument, id: string) {
-  const names = displayNames(document);
-  const annotation = document.annotations.find((item) => item.id === id);
-  const relation = document.relations.find((item) => item.id === id);
-  const name = names.get(id) ?? id;
-  if (annotation) {
-    return `${name} · ${annotation.label ?? "待分类"} · ${textAt(document.source.text, annotation.span)}`;
-  }
-  if (relation) return `${name} · ${relation.kind}`;
-  return name;
+// Route-level wrapper: keeps learning metadata and navigation order across
+// student switches, while every submission gets a fresh read-only session.
+export function TeachingReviewWorkspace(props: WorkspaceProps) {
+  const {
+    token,
+    taskId,
+    taskTitle = "",
+    itemId,
+    submission,
+    onNavigate,
+    onClose,
+    onNewTask,
+    onChanged,
+    onUnauthorized,
+  } = props;
+  const api = useMemo(() => workbenchApi(token), [token]);
+  const [rows, setRows] = useState<LearningRow[]>([]);
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [viewState] = useState(() => readLearningView(taskId));
+  const [panelOpen, setPanelOpen] = useState(() =>
+    readPanelOpen(
+      typeof window === "undefined" ? true : window.innerWidth >= 1400,
+    ),
+  );
+  const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const aliveRef = useRef(true);
+  const unauthorizedRef = useRef(onUnauthorized);
+  unauthorizedRef.current = onUnauthorized;
+  const metaSeqRef = useRef(0);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const seq = ++metaSeqRef.current;
+    setRows([]);
+    setNames(new Map());
+    void Promise.all([
+      api.learning(taskId, {}).catch((failure: unknown) => {
+        if (failure instanceof ApiError && failure.status === 401)
+          throw failure;
+        return [] as LearningRow[];
+      }),
+      api.participants(taskId).catch(() => [] as ApiResult<"participants">),
+    ])
+      .then(([nextRows, people]) => {
+        if (seq !== metaSeqRef.current || !aliveRef.current) return;
+        setRows(nextRows);
+        const map = new Map<string, string>();
+        for (const person of people)
+          if (person.display) map.set(person.actor, person.display);
+        setNames(map);
+      })
+      .catch((failure: unknown) => {
+        if (seq !== metaSeqRef.current || !aliveRef.current) return;
+        if (failure instanceof ApiError && failure.status === 401)
+          unauthorizedRef.current?.(failure);
+      });
+    return () => {
+      metaSeqRef.current += 1;
+    };
+  }, [api, taskId]);
+
+  const scope = useMemo(
+    () => normalizeScope(rows, viewState.scopeItem),
+    [rows, viewState.scopeItem],
+  );
+  const peers = useMemo(
+    () =>
+      rows.length
+        ? buildReviewPeers(
+            rows,
+            scope,
+            names,
+            viewState.query ?? "",
+            viewState.statusFilter ?? "all",
+          )
+        : [],
+    [rows, scope, names, viewState.query, viewState.statusFilter],
+  );
+  const allPeers = useMemo(
+    () => (rows.length ? buildReviewPeers(rows, scope, names, "", "all") : []),
+    [rows, scope, names],
+  );
+  const currentPeer = useMemo(
+    () => findPeerBySubmission(rows, itemId, submission, names),
+    [rows, itemId, submission, names],
+  );
+  const actor = currentPeer?.actor ?? "";
+  const navPeers = useMemo(() => {
+    if (!actor) return peers;
+    return peers.some((peer) => peer.actor === actor) ? peers : allPeers;
+  }, [peers, allPeers, actor]);
+  const index = actor ? navPeers.findIndex((peer) => peer.actor === actor) : -1;
+  const previousPeer = index > 0 ? navPeers[index - 1] : undefined;
+  const nextPeer =
+    index >= 0 && index < navPeers.length - 1 ? navPeers[index + 1] : undefined;
+  const exercises = useMemo(
+    () => (actor ? peerEntriesForStudent(rows, actor, names) : []),
+    [rows, actor, names],
+  );
+
+  const togglePanel = useCallback(() => {
+    setPanelOpen((open) => {
+      const next = !open;
+      savePanelOpen(next);
+      return next;
+    });
+  }, []);
+  const openPanel = useCallback(() => {
+    setPanelOpen((open) => {
+      if (!open) savePanelOpen(true);
+      return true;
+    });
+  }, []);
+
+  const onPending = useCallback((key: string, value: boolean) => {
+    setPendingKeys((current) => {
+      const next = new Set(current);
+      if (value) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  const key = rowKeyOf(itemId, submission);
+  const navigateToPeer = (peer: TeachingPeer | undefined) => {
+    if (!peer) return;
+    onNavigate({ itemId: peer.itemId, submission: peer.submission });
+  };
+
+  return (
+    <TeachingReviewSession
+      key={key}
+      token={token}
+      taskTitle={taskTitle}
+      itemId={itemId}
+      submission={submission}
+      peer={currentPeer}
+      exercises={exercises}
+      previousPeer={previousPeer}
+      nextPeer={nextPeer}
+      onNavigate={onNavigate}
+      onPrevious={() => navigateToPeer(previousPeer)}
+      onNext={() => navigateToPeer(nextPeer)}
+      onClose={onClose}
+      onNewTask={onNewTask}
+      onChanged={onChanged}
+      onUnauthorized={onUnauthorized}
+      panelOpen={panelOpen}
+      onOpenPanel={openPanel}
+      onTogglePanel={togglePanel}
+      pending={pendingKeys.has(key)}
+      onPending={(value) => onPending(key, value)}
+    />
+  );
 }
 
-export function TeachingReviewWorkspace({
+type SessionProps = {
+  token: string;
+  taskTitle: string;
+  itemId: string;
+  submission: string;
+  peer: TeachingPeer | null;
+  exercises: TeachingPeer[];
+  previousPeer?: TeachingPeer;
+  nextPeer?: TeachingPeer;
+  onNavigate: (target: TeachingReviewTarget) => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onClose: () => void;
+  onNewTask?: (preset: NewTaskPreset) => void;
+  onChanged?: () => void;
+  onUnauthorized?: (failure: ApiError) => void;
+  panelOpen: boolean;
+  onOpenPanel: () => void;
+  onTogglePanel: () => void;
+  pending: boolean;
+  onPending: (value: boolean) => void;
+};
+
+function TeachingReviewSession({
   token,
+  taskTitle,
+  itemId,
+  submission,
   peer,
-  peers,
-  draftsRef,
-  onSelect,
+  exercises,
+  previousPeer,
+  nextPeer,
+  onNavigate,
+  onPrevious,
+  onNext,
   onClose,
   onNewTask,
-  onGraded,
   onChanged,
   onUnauthorized,
-}: Props) {
+  panelOpen,
+  onOpenPanel,
+  onTogglePanel,
+  pending,
+  onPending,
+}: SessionProps) {
   const api = useMemo(() => workbenchApi(token), [token]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [submission, setSubmission] = useState<
+  const [submissionData, setSubmissionData] = useState<
     ApiResult<"teachingSubmission"> | undefined
   >();
   const [history, setHistory] = useState<
@@ -91,43 +287,34 @@ export function TeachingReviewWorkspace({
   >();
   const [viewMode, setViewMode] = useState<"work" | "reference">("work");
   const [tab, setTab] = useState<PanelTab>("grade");
-  const [comment, setComment] = useState(
-    () => draftsRef.current.get(peer.submission) ?? "",
-  );
+  const [comment, setComment] = useState(() => teacherDraft(submission));
   const [focusTarget, setFocusTarget] = useState<{
     id: string;
     token: number;
   } | null>(null);
+  const [replayAttempt, setReplayAttempt] = useState(0);
   const [replay, setReplay] = useState<Replay | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState(1);
   const [replaySkip, setReplaySkip] = useState(true);
+  const [replayModeKey, setReplayModeKey] = useState("");
   const [replayFocus, setReplayFocus] = useState<{
     id: string;
     token: number;
   } | null>(null);
   const seqRef = useRef(0);
+  const aliveRef = useRef(true);
   const focusTokenRef = useRef(0);
-  const peerRef = useRef(peer);
-  peerRef.current = peer;
-  const busyRef = useRef(false);
+  const currentRef = useRef({ itemId, submission });
+  currentRef.current = { itemId, submission };
   const unauthorizedRef = useRef(onUnauthorized);
   unauthorizedRef.current = onUnauthorized;
-  const gradedRef = useRef(onGraded);
-  gradedRef.current = onGraded;
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
-
-  const peerIndex = peers.findIndex(
-    (entry) => entry.submission === peer.submission,
-  );
-  const previousPeer = peerIndex > 0 ? peers[peerIndex - 1] : undefined;
-  const nextPeer =
-    peerIndex >= 0 && peerIndex < peers.length - 1
-      ? peers[peerIndex + 1]
-      : undefined;
+  const rowKey = rowKeyOf(itemId, submission);
+  const replaying = tab === "replay" && replayModeKey === rowKey;
 
   const handleFailure = useCallback(
     (failure: unknown, current: () => boolean) => {
@@ -149,11 +336,11 @@ export function TeachingReviewWorkspace({
 
   const load = useCallback(async () => {
     const seq = ++seqRef.current;
-    const current = () => seq === seqRef.current;
+    const current = () => seq === seqRef.current && aliveRef.current;
     setLoading(true);
     setError("");
     setMessage("");
-    setSubmission(undefined);
+    setSubmissionData(undefined);
     setHistory(undefined);
     setPolicy(undefined);
     setReplay(null);
@@ -162,18 +349,19 @@ export function TeachingReviewWorkspace({
     setReplaySpeed(1);
     setReplaySkip(true);
     setReplayFocus(null);
+    setReplayModeKey("");
     setViewMode("work");
     setTab("grade");
     setFocusTarget(null);
-    setComment(draftsRef.current.get(peer.submission) ?? "");
+    setComment(teacherDraft(submission));
     try {
       const [nextSubmission, nextHistory, nextPolicy] = await Promise.all([
-        api.teachingSubmission(peer.itemId, peer.submission),
-        api.gradeHistory(peer.itemId, peer.submission),
-        api.itemPolicy(peer.itemId).catch(() => undefined),
+        api.teachingSubmission(itemId, submission),
+        api.gradeHistory(itemId, submission),
+        api.itemPolicy(itemId).catch(() => undefined),
       ]);
       if (!current()) return;
-      setSubmission(nextSubmission);
+      setSubmissionData(nextSubmission);
       setHistory(nextHistory);
       if (nextPolicy !== undefined) setPolicy(nextPolicy);
     } catch (failure) {
@@ -181,84 +369,119 @@ export function TeachingReviewWorkspace({
     } finally {
       if (current()) setLoading(false);
     }
-  }, [api, draftsRef, handleFailure, peer.itemId, peer.submission]);
+  }, [api, handleFailure, itemId, submission]);
 
   useEffect(() => {
+    aliveRef.current = true;
     void load();
     return () => {
+      aliveRef.current = false;
       seqRef.current += 1;
     };
   }, [load]);
 
-  const workDoc = history?.work ?? submission?.body;
+  const workDoc = history?.work ?? submissionData?.body;
   const referenceDoc = history?.answer;
   const latestGrade = history?.grades.at(-1);
   const report = latestGrade?.report;
+  const actor = submissionData?.actor ?? peer?.actor ?? "";
+  const name = peer?.name ?? actor;
+  const itemTitle = peer?.itemTitle ?? "练习";
+  const copy = submissionData?.copy ?? peer?.copy ?? "";
+  const selectedExercise = exercises.some(
+    (entry) => entry.submission === submission,
+  )
+    ? submission
+    : "";
 
-  async function refreshHistory(target: TeachingReviewPeer) {
+  async function refreshHistory(target: {
+    itemId: string;
+    submission: string;
+  }) {
     const next = await api.gradeHistory(target.itemId, target.submission);
-    if (peerRef.current.submission === target.submission) setHistory(next);
+    const current = currentRef.current;
+    if (
+      aliveRef.current &&
+      current.itemId === target.itemId &&
+      current.submission === target.submission
+    )
+      setHistory(next);
     return next;
   }
 
   async function runGrade(action: "regrade" | "comment" | "release") {
-    if (busyRef.current) return;
-    const target = peerRef.current;
+    if (pending) return;
+    const target = { itemId, submission };
     const draft = comment.trim();
     if (action === "comment" && (!draft || !history?.grades.length)) return;
-    busyRef.current = true;
-    setBusy(true);
-    setMessage("");
-    setError("");
+    const stillCurrent = () =>
+      aliveRef.current &&
+      currentRef.current.itemId === target.itemId &&
+      currentRef.current.submission === target.submission;
+    onPending(true);
+    if (aliveRef.current) {
+      setMessage("");
+      setError("");
+    }
     try {
       if (action === "release") {
         const result = await api.releaseLesson(target.itemId);
-        if (peerRef.current.submission !== target.submission) return;
-        if (result.released && policy) setPolicy({ ...policy, released: true });
-        setMessage("已发布本练习反馈");
         changedRef.current?.();
+        if (stillCurrent()) {
+          if (result.released && policy)
+            setPolicy({ ...policy, released: true });
+          setMessage("已发布本练习反馈");
+        }
       } else {
-        const saved = await api.grade(target.itemId, {
+        await api.grade(target.itemId, {
           submission: target.submission,
           ...(action === "comment" ? { review: draft } : {}),
         });
-        if (peerRef.current.submission !== target.submission) return;
-        if (action === "comment") {
-          draftsRef.current.delete(target.submission);
-          setComment("");
+        if (action === "comment") clearTeacherDraft(target.submission);
+        changedRef.current?.();
+        if (!stillCurrent()) return;
+        if (action === "comment") setComment("");
+        let latestId: string | undefined;
+        try {
+          const next = await refreshHistory(target);
+          latestId = next.grades.at(-1)?.id;
+        } catch {
+          /* The write succeeded; history will refresh on the next open. */
         }
-        const next = await refreshHistory(target);
-        const latest = next.grades.at(-1);
+        if (!stillCurrent()) return;
         setMessage(
           action === "comment"
             ? "已保存教师评语"
-            : `已重新批改${latest ? "" : "（等待评价记录）"}`,
+            : `已重新批改${latestId ? "" : "（等待评价记录）"}`,
         );
-        gradedRef.current?.(saved.id);
       }
     } catch (failure) {
-      if (peerRef.current.submission !== target.submission) return;
       if (failure instanceof ApiError && failure.status === 401) {
         unauthorizedRef.current?.(failure);
-      } else if (failure instanceof ApiError && failure.status === 409) {
+        return;
+      }
+      if (!stillCurrent()) return;
+      if (failure instanceof ApiError && failure.status === 409) {
         await refreshHistory(target).catch(() => undefined);
-        setError("评价记录已发生变化，已刷新为最新状态，请核对后再操作。");
+        if (stillCurrent())
+          setError("评价记录已发生变化，已刷新为最新状态，请核对后再操作。");
       } else {
         setError(
           failure instanceof Error ? failure.message : "批阅操作未能完成",
         );
       }
     } finally {
-      busyRef.current = false;
-      setBusy(false);
+      onPending(false);
     }
   }
 
   useEffect(() => {
-    if (tab !== "replay") {
-      setReplayPlaying(false);
-      setReplayIndex(0);
-      setReplayFocus(null);
+    if (!replaying || !copy) {
+      if (!replaying) {
+        setReplayPlaying(false);
+        setReplayIndex(0);
+        setReplayFocus(null);
+      }
       return;
     }
     let cancelled = false;
@@ -269,13 +492,13 @@ export function TeachingReviewWorkspace({
     setReplayFocus(null);
     setError("");
     void api
-      .lessonReplay(peer.itemId, peer.copy)
+      .lessonReplay(itemId, copy)
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || !aliveRef.current) return;
         setReplay(cloudReplay(data));
       })
       .catch((failure: unknown) => {
-        if (cancelled) return;
+        if (cancelled || !aliveRef.current) return;
         if (failure instanceof ApiError && failure.status === 401)
           unauthorizedRef.current?.(failure);
         else
@@ -284,14 +507,13 @@ export function TeachingReviewWorkspace({
           );
       })
       .finally(() => {
-        if (!cancelled) setReplayLoading(false);
+        if (!cancelled && aliveRef.current) setReplayLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [api, peer.copy, peer.itemId, tab]);
+  }, [api, copy, itemId, replaying, replayAttempt]);
 
-  const replaying = tab === "replay";
   const replayEvent = replay?.events[replayIndex];
   const replayDoc = replayDocumentAt(replay, replayIndex, undefined);
 
@@ -300,10 +522,8 @@ export function TeachingReviewWorkspace({
       setReplayFocus(null);
       return;
     }
-    const first = replayEvent.changedIds.find(
-      (id) =>
-        replayEvent.document!.annotations.some((item) => item.id === id) ||
-        replayEvent.document!.relations.some((item) => item.id === id),
+    const first = replayEvent.changedIds.find((id) =>
+      hasTeachingTarget(replayEvent.document, id),
     );
     setReplayFocus(
       first ? { id: first, token: ++focusTokenRef.current } : null,
@@ -314,103 +534,42 @@ export function TeachingReviewWorkspace({
     setReplayPlaying(false);
     setReplayIndex(0);
     setReplayFocus(null);
+    setReplayModeKey("");
     setTab("grade");
   }
 
   function locateReplay(id: string, document?: ArgumentDocument) {
-    if (!document) return;
-    const exists =
-      document.annotations.some((item) => item.id === id) ||
-      document.relations.some((item) => item.id === id);
-    if (!exists) return;
+    if (!hasTeachingTarget(document, id)) return;
     setReplayFocus({ id, token: ++focusTokenRef.current });
   }
 
   function updateComment(value: string) {
     setComment(value);
-    if (value.trim()) draftsRef.current.set(peer.submission, value);
-    else draftsRef.current.delete(peer.submission);
+    setTeacherDraft(submission, value);
   }
 
-  function locate(id: string, document: ArgumentDocument | undefined) {
-    if (!document) return;
-    const exists =
-      document.annotations.some((item) => item.id === id) ||
-      document.relations.some((item) => item.id === id);
-    if (!exists) return;
-    setViewMode(document === referenceDoc ? "reference" : "work");
+  function locate(
+    side: "work" | "reference",
+    id: string,
+    document: ArgumentDocument | undefined,
+  ) {
+    if (!hasTeachingTarget(document, id)) return;
+    setViewMode(side);
     setFocusTarget({ id, token: ++focusTokenRef.current });
   }
 
-  function diffItems() {
-    if (!report || !workDoc || !referenceDoc) return [];
-    const differences = report.differences;
-    const items: {
-      key: string;
-      group: string;
-      text: string;
-      document: ArgumentDocument;
-      id: string;
-    }[] = [];
-    const add = (
-      key: string,
-      group: string,
-      id: string,
-      document: ArgumentDocument,
-    ) => {
-      items.push({
-        key,
-        group,
-        id,
-        document,
-        text: elementText(document, id),
-      });
-    };
-    differences.boundaries.missing.forEach((id, index) =>
-      add(
-        `b-missing-${index}`,
-        "命题边界 · 参考答案有而学生缺少",
-        id,
-        referenceDoc,
-      ),
-    );
-    differences.boundaries.extra.forEach((id, index) =>
-      add(`b-extra-${index}`, "命题边界 · 学生多出", id, workDoc),
-    );
-    differences.boundaries.review.forEach((id, index) =>
-      add(`b-review-${index}`, "命题边界 · 待人工核对", id, referenceDoc),
-    );
-    differences.labels.different.forEach((entry, index) => {
-      const referenceName =
-        displayNames(referenceDoc).get(entry.answer) ?? entry.answer;
-      const workName = displayNames(workDoc).get(entry.work) ?? entry.work;
-      items.push({
-        key: `label-${index}`,
-        group: "标签",
-        id: entry.work,
-        document: workDoc,
-        text: `${workName}「${elementText(workDoc, entry.work)}」与参考 ${referenceName} 标签不同`,
-      });
-    });
-    differences.relations.missing.forEach((id, index) =>
-      add(
-        `r-missing-${index}`,
-        "关系 · 参考答案有而学生缺少",
-        id,
-        referenceDoc,
-      ),
-    );
-    differences.relations.extra.forEach((id, index) =>
-      add(`r-extra-${index}`, "关系 · 学生多出", id, workDoc),
-    );
-    differences.relations.unresolved.forEach((id, index) =>
-      add(`r-unresolved-${index}`, "关系 · 待人工核对", id, workDoc),
-    );
-    return items;
+  function selectTab(next: PanelTab) {
+    setTab(next);
+    if (next === "replay") setReplayModeKey(rowKey);
+    else setReplayModeKey("");
+    if (!panelOpen) onOpenPanel();
   }
 
   const described = describeDifferences(report?.differences);
-  const diffs = useMemo(diffItems, [report, workDoc, referenceDoc]);
+  const diffs = useMemo(
+    () => buildTeachingDiffItems(report, workDoc, referenceDoc),
+    [report, workDoc, referenceDoc],
+  );
 
   return (
     <section className="teaching-review-workspace" aria-label="教师批阅工作区">
@@ -421,24 +580,53 @@ export function TeachingReviewWorkspace({
         </button>
         <div className="teaching-review-title">
           <strong>
-            <UserName>{peer.name}</UserName> · {peer.itemTitle}
+            <UserName>{name}</UserName> · {itemTitle}
           </strong>
           <small className="muted">
-            学生提交版本
-            {submission?.created
-              ? ` · ${new Date(submission.created).toLocaleString()}`
+            {taskTitle ? `${taskTitle} · ` : ""}学生提交版本
+            {submissionData?.created
+              ? ` · ${new Date(submissionData.created).toLocaleString()}`
               : ""}
             {policy
-              ? ` · ${feedbackLabel(policy.policy.feedback)}${policy.released ? "（已发布）" : policy.policy.feedback === "manual" ? "（未发布）" : ""}`
+              ? ` · ${feedbackStateLabel(
+                  policy.policy.feedback,
+                  policy.released,
+                )}`
               : ""}
           </small>
         </div>
+        {exercises.length > 1 ? (
+          <label className="compact-field teaching-exercise-select">
+            当前练习
+            <Select
+              value={selectedExercise}
+              aria-label="当前练习"
+              onChange={(changeEvent) => {
+                const target = exercises.find(
+                  (entry) => entry.submission === changeEvent.target.value,
+                );
+                if (target)
+                  onNavigate({
+                    itemId: target.itemId,
+                    submission: target.submission,
+                  });
+              }}
+            >
+              {selectedExercise ? null : <option value="">{itemTitle}</option>}
+              {exercises.map((entry) => (
+                <option key={entry.submission} value={entry.submission}>
+                  {entry.itemTitle}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
         <div className="teaching-review-nav">
           <button
             type="button"
             className="quiet btn-sm"
-            disabled={!previousPeer || busy}
-            onClick={() => previousPeer && onSelect(previousPeer)}
+            disabled={!previousPeer}
+            onClick={onPrevious}
           >
             <Icon name="chevron-left" size={14} />
             上一位
@@ -446,8 +634,8 @@ export function TeachingReviewWorkspace({
           <button
             type="button"
             className="quiet btn-sm"
-            disabled={!nextPeer || busy}
-            onClick={() => nextPeer && onSelect(nextPeer)}
+            disabled={!nextPeer}
+            onClick={onNext}
           >
             下一位
             <Icon name="chevron-right" size={14} />
@@ -455,328 +643,388 @@ export function TeachingReviewWorkspace({
         </div>
       </header>
 
-      <div className="teaching-review-body">
+      <div
+        className={
+          panelOpen ? "teaching-review-body panel-open" : "teaching-review-body"
+        }
+      >
         <div className="teaching-review-main">
-          {replaying ? (
-            <div
-              className="teaching-review-toolbar replay-toolbar"
-              role="status"
-            >
-              <span className="replay-badge">回放中</span>
-              <span className="replay-toolbar-copy">
-                {replayEvent
-                  ? `${replayIndex + 1}/${replay?.events.length ?? 0} · ${replayEvent.description}`
-                  : replayLoading
-                    ? "正在读取版本回放…"
-                    : "版本回放"}
-              </span>
+          <div className="teaching-review-toolbar">
+            {replaying ? (
+              <div
+                className="teaching-review-toolbar replay-toolbar"
+                role="status"
+              >
+                <span className="replay-badge">回放中</span>
+                <span className="replay-toolbar-copy">
+                  {replayEvent
+                    ? `${replayIndex + 1}/${replay?.events.length ?? 0} · ${replayEvent.description}`
+                    : replayLoading
+                      ? "正在读取版本回放…"
+                      : "版本回放"}
+                </span>
+                <button
+                  type="button"
+                  className="quiet btn-sm"
+                  onClick={exitReplay}
+                >
+                  退出回放
+                </button>
+              </div>
+            ) : (
+              <>
+                <div
+                  className="segmented"
+                  role="tablist"
+                  aria-label="批阅文档切换"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === "work"}
+                    className={viewMode === "work" ? "active" : undefined}
+                    onClick={() => setViewMode("work")}
+                  >
+                    学生作答
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === "reference"}
+                    className={viewMode === "reference" ? "active" : undefined}
+                    onClick={() => setViewMode("reference")}
+                  >
+                    参考答案
+                  </button>
+                </div>
+                <span className="muted small teaching-review-hint">
+                  {viewMode === "work"
+                    ? "只读查看学生原始提交，批阅不会修改学生作答"
+                    : "当前练习的参考版本"}
+                </span>
+              </>
+            )}
+            <div className="teaching-panel-controls">
+              <div
+                className="teaching-panel-tabs"
+                role="tablist"
+                aria-label="批阅功能"
+              >
+                {(Object.keys(panelTabLabels) as PanelTab[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={panelOpen && tab === key}
+                    className={panelOpen && tab === key ? "chosen" : undefined}
+                    onClick={() => selectTab(key)}
+                  >
+                    {panelTabLabels[key]}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
-                className="quiet btn-sm"
-                onClick={exitReplay}
+                className="quiet btn-sm teaching-panel-toggle"
+                aria-expanded={panelOpen}
+                onClick={onTogglePanel}
               >
-                退出回放
+                {panelOpen ? "收起面板" : "展开面板"}
               </button>
             </div>
-          ) : (
-            <div className="teaching-review-toolbar">
-              <div
-                className="segmented"
-                role="tablist"
-                aria-label="批阅文档切换"
-              >
+          </div>
+          <div className="teaching-review-document">
+            {replaying ? (
+              replayLoading ? (
+                <p className="empty-message">正在读取版本回放…</p>
+              ) : error && !replay ? (
+                <p className="form-error" role="status">
+                  {error}
+                </p>
+              ) : replay && !replay.events.length ? (
+                <div className="empty-message replay-empty">
+                  此练习尚无可播放的版本记录。
+                </div>
+              ) : replayDoc ? (
+                <DocumentEditor
+                  key={`${submission}:replay:${replayDoc.versionId}`}
+                  doc={replayDoc}
+                  title={`${name} · ${itemTitle} · 版本回放`}
+                  locked
+                  readonly
+                  readonlyHint="版本回放只读展示历史版本，不会修改学生原始提交"
+                  disableExport
+                  docKey={`${submission}:replay`}
+                  focusTarget={replayFocus}
+                  onEdit={() => undefined}
+                  onNotice={() => undefined}
+                  onUndoNotice={() => undefined}
+                  onEditing={() => undefined}
+                />
+              ) : (
+                <p className="empty-message">
+                  当前回放事件没有可恢复的历史版本。
+                </p>
+              )
+            ) : loading ? (
+              <p className="empty-message">正在读取学生提交与参考答案…</p>
+            ) : error && !submissionData ? (
+              <div className="empty-message">
+                <p className="form-error" role="status">
+                  {error}
+                </p>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={viewMode === "work"}
-                  className={viewMode === "work" ? "active" : undefined}
-                  onClick={() => setViewMode("work")}
+                  className="quiet btn-sm"
+                  onClick={() => void load()}
                 >
-                  学生作答
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === "reference"}
-                  className={viewMode === "reference" ? "active" : undefined}
-                  onClick={() => setViewMode("reference")}
-                >
-                  参考答案
+                  重试
                 </button>
               </div>
-              <span className="muted small">
-                {viewMode === "work"
-                  ? "只读查看学生原始提交，批阅不会修改学生作答"
-                  : "当前练习的参考版本"}
-              </span>
-            </div>
-          )}
-          {replaying ? (
-            replayLoading ? (
-              <p className="empty-message">正在读取版本回放…</p>
-            ) : error && !replay ? (
-              <p className="form-error" role="status">
-                {error}
-              </p>
-            ) : replay && !replay.events.length ? (
-              <div className="empty-message replay-empty">
-                此练习尚无可播放的版本记录。
-              </div>
-            ) : replayDoc ? (
+            ) : viewMode === "work" && workDoc ? (
               <DocumentEditor
-                key={`${peer.submission}:replay:${replayDoc.versionId}`}
-                doc={replayDoc}
-                title={`${peer.name} · ${peer.itemTitle} · 版本回放`}
+                key={`${submission}:work`}
+                doc={workDoc}
+                title={`${name} · ${itemTitle}`}
                 locked
                 readonly
-                readonlyHint="版本回放只读展示历史版本，不会修改学生原始提交"
+                readonlyHint="学生提交版本只读，批阅不会修改学生原始作答"
                 disableExport
-                docKey={`${peer.submission}:replay`}
-                focusTarget={replayFocus}
+                docKey={`${submission}:work`}
+                focusTarget={focusTarget}
+                onEdit={() => undefined}
+                onNotice={() => undefined}
+                onUndoNotice={() => undefined}
+                onEditing={() => undefined}
+              />
+            ) : viewMode === "reference" && referenceDoc ? (
+              <DocumentEditor
+                key={`${submission}:reference`}
+                doc={referenceDoc}
+                title={`${itemTitle} · 参考答案`}
+                locked
+                readonly
+                readonlyHint="参考答案只读"
+                disableExport
+                docKey={`${submission}:reference`}
+                focusTarget={focusTarget}
                 onEdit={() => undefined}
                 onNotice={() => undefined}
                 onUndoNotice={() => undefined}
                 onEditing={() => undefined}
               />
             ) : (
-              <p className="empty-message">
-                当前回放事件没有可恢复的历史版本。
-              </p>
-            )
-          ) : loading ? (
-            <p className="empty-message">正在读取学生提交与参考答案…</p>
-          ) : error && !submission ? (
-            <p className="form-error" role="status">
-              {error}
-            </p>
-          ) : viewMode === "work" && workDoc ? (
-            <DocumentEditor
-              key={`${peer.submission}:work`}
-              doc={workDoc}
-              title={`${peer.name} · ${peer.itemTitle}`}
-              locked
-              readonly
-              readonlyHint="学生提交版本只读，批阅不会修改学生原始作答"
-              disableExport
-              docKey={`${peer.submission}:work`}
-              focusTarget={focusTarget}
-              onEdit={() => undefined}
-              onNotice={() => undefined}
-              onUndoNotice={() => undefined}
-              onEditing={() => undefined}
-            />
-          ) : viewMode === "reference" && referenceDoc ? (
-            <DocumentEditor
-              key={`${peer.submission}:reference`}
-              doc={referenceDoc}
-              title={`${peer.itemTitle} · 参考答案`}
-              locked
-              readonly
-              readonlyHint="参考答案只读"
-              disableExport
-              docKey={`${peer.submission}:reference`}
-              focusTarget={focusTarget}
-              onEdit={() => undefined}
-              onNotice={() => undefined}
-              onUndoNotice={() => undefined}
-              onEditing={() => undefined}
-            />
-          ) : (
-            <p className="empty-message">暂未读取到参考答案。</p>
-          )}
+              <p className="empty-message">暂未读取到参考答案。</p>
+            )}
+          </div>
         </div>
 
-        <aside className="teaching-review-panel" aria-label="批阅面板">
-          <nav className="editor-tabs" aria-label="批阅功能">
-            {(
-              [
-                ["grade", "批阅"],
-                ["diff", "差异"],
-                ["replay", "回放"],
-                ["history", "历史"],
-              ] as const
-            ).map(([key, label]) => (
+        {panelOpen ? (
+          <aside className="teaching-review-panel" aria-label="批阅面板">
+            <div className="teaching-panel-head">
+              <strong>{panelTabLabels[tab]}</strong>
               <button
-                key={key}
                 type="button"
-                className={tab === key ? "chosen" : undefined}
-                onClick={() => setTab(key)}
+                className="quiet btn-sm"
+                onClick={onTogglePanel}
               >
-                {label}
+                收起
               </button>
-            ))}
-          </nav>
-          {message ? (
-            <p className="muted small" role="status">
-              {message}
-            </p>
-          ) : null}
-          {tab === "grade" ? (
-            <div className="stack teaching-panel-section">
-              {report ? (
-                <>
-                  <strong>自动评价</strong>
-                  <p>{compactMetrics(report.differences)}</p>
-                  {report.review ? (
-                    <p className="muted small">当前评语：{report.review}</p>
-                  ) : null}
-                </>
-              ) : (
-                <p className="muted small">
-                  {loading
-                    ? "正在读取…"
-                    : "尚未生成评价。可先使用当前参考版本批改。"}
-                </p>
-              )}
-              <label className="field">
-                教师评语
-                <textarea
-                  rows={4}
-                  maxLength={4000}
-                  value={comment}
-                  disabled={busy}
-                  onChange={(event) => updateComment(event.target.value)}
-                />
-              </label>
-              <div className="compact-actions">
-                <button
-                  type="button"
-                  className="primary btn-sm"
-                  disabled={busy || !comment.trim() || !history?.grades.length}
-                  onClick={() => void runGrade("comment")}
-                >
-                  保存评语
-                </button>
-                <button
-                  type="button"
-                  className="quiet btn-sm"
-                  disabled={busy || loading}
-                  onClick={() => void runGrade("regrade")}
-                >
-                  使用当前参考版本重新批改
-                </button>
-              </div>
-              {!history?.grades.length ? (
-                <p className="muted small">
-                  需先完成一次批改或重新批改，才能添加教师评语。
-                </p>
-              ) : null}
-              <div className="compact-actions">
-                {policy?.policy.feedback === "manual" &&
-                !policy.released &&
-                !loading ? (
-                  <button
-                    type="button"
-                    className="quiet btn-sm"
-                    disabled={busy}
-                    onClick={() => void runGrade("release")}
-                  >
-                    发布本练习反馈
-                  </button>
-                ) : null}
-                {onNewTask ? (
-                  <button
-                    type="button"
-                    className="quiet btn-sm"
-                    disabled={busy || loading}
-                    onClick={() => onNewTask({ learners: [peer.actor] })}
-                  >
-                    布置针对性练习
-                  </button>
-                ) : null}
-              </div>
-              {error ? (
-                <p className="form-error" role="status">
-                  {error}
-                </p>
-              ) : null}
             </div>
-          ) : tab === "diff" ? (
-            <div className="stack teaching-panel-section">
-              {!described || !report ? (
-                <p className="muted small">
-                  尚无自动评价差异，可先在“批阅”中重新批改。
-                </p>
-              ) : (
-                <>
-                  <div className="diff-summary">
-                    <span>
-                      命题边界 {described.boundaries?.rateText ?? "—"}
-                    </span>
-                    <span>标签 {described.labels?.rateText ?? "—"}</span>
-                    <span>关系 {described.relations?.rateText ?? "—"}</span>
-                  </div>
-                  {!diffs.length ? (
-                    <p className="muted small">与参考答案一致，未发现差异。</p>
-                  ) : (
-                    diffs.map((item) => (
-                      <button
-                        key={item.key}
-                        type="button"
-                        className="diff-item"
-                        onClick={() => locate(item.id, item.document)}
-                      >
-                        <small className="muted">{item.group}</small>
-                        <span>{item.text}</span>
-                      </button>
-                    ))
-                  )}
-                  {described.assumptions.length ? (
-                    <details className="muted small">
-                      <summary>统计口径</summary>
-                      {described.assumptions.map((line) => (
-                        <p key={line}>{line}</p>
-                      ))}
-                    </details>
-                  ) : null}
-                </>
-              )}
-            </div>
-          ) : tab === "replay" ? (
-            <div className="stack teaching-panel-section">
-              {replayLoading ? (
-                <p className="muted small">正在读取编辑过程…</p>
-              ) : replay ? (
-                <ReplayPanel
-                  key={peer.copy}
-                  cloud={replay}
-                  index={replayIndex}
-                  playing={replayPlaying}
-                  speed={replaySpeed}
-                  skip={replaySkip}
-                  onIndex={setReplayIndex}
-                  onPlaying={setReplayPlaying}
-                  onSpeed={setReplaySpeed}
-                  onSkip={setReplaySkip}
-                  onExit={exitReplay}
-                  onLocate={locateReplay}
-                />
-              ) : error ? (
-                <p className="form-error" role="status">
-                  {error}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <div className="stack teaching-panel-section">
-              {!history?.grades.length ? (
-                <p className="muted small">暂无评价记录。</p>
-              ) : (
-                [...history.grades].reverse().map((grade, index) => (
-                  <details key={grade.id} className="inset" open={index === 0}>
-                    <summary>
-                      {index === 0 ? "当前有效评价" : "历史评价"} ·{" "}
-                      {new Date(grade.created).toLocaleString()}
-                    </summary>
-                    {history.work ? (
-                      <GradeDetails report={grade.report} work={history.work} />
+            {message ? (
+              <p className="muted small" role="status">
+                {message}
+              </p>
+            ) : null}
+            {tab === "grade" ? (
+              <div className="stack teaching-panel-section">
+                {report ? (
+                  <>
+                    <strong>自动评价</strong>
+                    <p>{compactMetrics(report.differences)}</p>
+                    {report.review ? (
+                      <p className="muted small">当前评语：{report.review}</p>
                     ) : null}
-                  </details>
-                ))
-              )}
-            </div>
-          )}
-        </aside>
+                  </>
+                ) : (
+                  <p className="muted small">
+                    {loading
+                      ? "正在读取…"
+                      : "尚未生成评价。可先使用当前参考版本批改。"}
+                  </p>
+                )}
+                <label className="field">
+                  教师评语
+                  <textarea
+                    rows={4}
+                    maxLength={4000}
+                    value={comment}
+                    disabled={pending}
+                    onChange={(event) => updateComment(event.target.value)}
+                  />
+                </label>
+                <div className="compact-actions">
+                  <button
+                    type="button"
+                    className="primary btn-sm"
+                    disabled={
+                      pending || !comment.trim() || !history?.grades.length
+                    }
+                    onClick={() => void runGrade("comment")}
+                  >
+                    保存评语
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet btn-sm"
+                    disabled={pending || loading}
+                    onClick={() => void runGrade("regrade")}
+                  >
+                    使用当前参考版本重新批改
+                  </button>
+                </div>
+                {!history?.grades.length ? (
+                  <p className="muted small">
+                    需先完成一次批改或重新批改，才能添加教师评语。
+                  </p>
+                ) : null}
+                <div className="compact-actions">
+                  {policy?.policy.feedback === "manual" &&
+                  !policy.released &&
+                  !loading ? (
+                    <button
+                      type="button"
+                      className="quiet btn-sm"
+                      disabled={pending}
+                      onClick={() => void runGrade("release")}
+                    >
+                      发布本练习反馈
+                    </button>
+                  ) : null}
+                  {onNewTask ? (
+                    <button
+                      type="button"
+                      className="quiet btn-sm"
+                      disabled={pending || loading}
+                      onClick={() => onNewTask({ learners: [actor] })}
+                    >
+                      布置针对性练习
+                    </button>
+                  ) : null}
+                </div>
+                {error ? (
+                  <p className="form-error" role="status">
+                    {error}
+                  </p>
+                ) : null}
+              </div>
+            ) : tab === "diff" ? (
+              <div className="stack teaching-panel-section">
+                {!described || !report ? (
+                  <p className="muted small">
+                    尚无自动评价差异，可先在“批阅”中重新批改。
+                  </p>
+                ) : (
+                  <>
+                    <div className="diff-summary">
+                      <span>
+                        命题边界 {described.boundaries?.rateText ?? "—"}
+                      </span>
+                      <span>标签 {described.labels?.rateText ?? "—"}</span>
+                      <span>关系 {described.relations?.rateText ?? "—"}</span>
+                    </div>
+                    {!diffs.length ? (
+                      <p className="muted small">
+                        与参考答案一致，未发现差异。
+                      </p>
+                    ) : (
+                      diffs.map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className="diff-item"
+                          onClick={() =>
+                            locate(item.side, item.id, item.document)
+                          }
+                        >
+                          <small className="muted">{item.group}</small>
+                          <span>{item.text}</span>
+                        </button>
+                      ))
+                    )}
+                    {described.assumptions.length ? (
+                      <details className="muted small">
+                        <summary>统计口径</summary>
+                        {described.assumptions.map((line) => (
+                          <p key={line}>{line}</p>
+                        ))}
+                      </details>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : tab === "replay" ? (
+              <div className="stack teaching-panel-section">
+                {replayLoading ? (
+                  <p className="muted small">正在读取编辑过程…</p>
+                ) : replay ? (
+                  <ReplayPanel
+                    key={copy}
+                    cloud={replay}
+                    index={replayIndex}
+                    playing={replayPlaying}
+                    speed={replaySpeed}
+                    skip={replaySkip}
+                    onIndex={setReplayIndex}
+                    onPlaying={setReplayPlaying}
+                    onSpeed={setReplaySpeed}
+                    onSkip={setReplaySkip}
+                    onExit={exitReplay}
+                    onLocate={locateReplay}
+                  />
+                ) : error ? (
+                  <div className="stack">
+                    <p className="form-error" role="status">
+                      {error}
+                    </p>
+                    <button
+                      type="button"
+                      className="quiet btn-sm"
+                      onClick={() => setReplayAttempt((value) => value + 1)}
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="stack teaching-panel-section">
+                {!history?.grades.length ? (
+                  <p className="muted small">暂无评价记录。</p>
+                ) : (
+                  [...history.grades].reverse().map((grade, index) => (
+                    <details
+                      key={grade.id}
+                      className="inset"
+                      open={index === 0}
+                    >
+                      <summary>
+                        {index === 0 ? "当前有效评价" : "历史评价"} ·{" "}
+                        {new Date(grade.created).toLocaleString()}
+                      </summary>
+                      {history.work ? (
+                        <GradeDetails
+                          report={grade.report}
+                          work={history.work}
+                        />
+                      ) : null}
+                    </details>
+                  ))
+                )}
+              </div>
+            )}
+          </aside>
+        ) : null}
       </div>
     </section>
   );

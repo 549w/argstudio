@@ -17,7 +17,7 @@ import { TaskPhaseBar } from "./TaskPhaseBar";
 import { localInputValue, validFutureLocal } from "./taskUi";
 import "../../styles/components/TaskPage.css";
 
-type Section = "docs" | "people" | "teaching";
+export type TaskSection = "docs" | "people" | "teaching";
 type ScheduleAction = "reschedule" | "close" | "reopen";
 
 type TaskPageProps = {
@@ -30,6 +30,8 @@ type TaskPageProps = {
   onChanged: () => void;
   onNewTask: (preset: NewTaskPreset) => void;
   onExport: (ids: string[]) => void;
+  initialSection?: TaskSection;
+  onOpenReview?: (target: { itemId: string; submission: string }) => void;
 };
 
 export function TaskPage({
@@ -42,8 +44,10 @@ export function TaskPage({
   onChanged,
   onNewTask,
   onExport,
+  initialSection = "docs",
+  onOpenReview,
 }: TaskPageProps) {
-  const [section, setSection] = useState<Section>("docs");
+  const [section, setSection] = useState<TaskSection>(initialSection);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [displayTitle, setDisplayTitle] = useState(task.title);
   const [titleEditing, setTitleEditing] = useState(false);
@@ -224,7 +228,7 @@ export function TaskPage({
     }
   }
 
-  function selectSection(key: Section) {
+  function selectSection(key: TaskSection) {
     setSection(key);
     if (key !== "docs") setInviteOpen(false);
   }
@@ -547,8 +551,8 @@ export function TaskPage({
               focusTask={task.id}
               onUnauthorized={onUnauthorized}
               onPublished={onChanged}
-              onGraded={onChanged}
               onNewTask={onNewTask}
+              onOpenReview={onOpenReview}
             />
           ) : null}
         </>
