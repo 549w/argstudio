@@ -86,6 +86,17 @@ async function write(
       "insert into submissions(id,copy,version,stage) values($1,$2,$3,$4)",
       [result.id, a.id, d.versionId, item.stage],
     );
+    const meta = (
+      await db.query<{ number: number; created: Date }>(
+        "select count(*)::int number,max(created) created from submissions where copy=$1 and stage=$2",
+        [a.id, item.stage],
+      )
+    ).rows[0]!;
+    result = {
+      ...result,
+      number: meta.number,
+      created: meta.created.toISOString(),
+    };
     await automatic(db, item, d, result.id);
     await syncDueNotices(db, item.task);
     if (!item.teaching) await syncReviewReady(db, item.task);

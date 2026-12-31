@@ -1004,8 +1004,8 @@ export function createMock(
           progress: {
             phase: "annotate",
             detail: workflow ? "cutting" : "annotating",
-            detailLabel: workflow ? "文本切割" : "结构化标注",
-            statusText: workflow ? "文本切割 0/0" : "结构化标注 0/0",
+            detailLabel: workflow ? "命题划分" : "结构化标注",
+            statusText: workflow ? "命题划分 0/0" : "结构化标注 0/0",
             steps: [],
             activeStep: 0,
           },

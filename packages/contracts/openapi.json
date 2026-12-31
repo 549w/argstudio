@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARG 协作与教学 API",
-    "version": "0.23.0"
+    "version": "0.24.0"
   },
   "paths": {
     "/sessions/wechat": {
@@ -1697,8 +1697,14 @@
                     "creator": {
                       "type": "string"
                     },
+                    "creatorAvatar": {
+                      "type": ["string", "null"]
+                    },
                     "inviter": {
                       "type": "string"
+                    },
+                    "inviterAvatar": {
+                      "type": ["string", "null"]
                     },
                     "deadline": {
                       "type": ["string", "null"]
@@ -1737,7 +1743,9 @@
                     "title",
                     "teaching",
                     "creator",
+                    "creatorAvatar",
                     "inviter",
+                    "inviterAvatar",
                     "deadline",
                     "closed",
                     "targeted",
@@ -5779,6 +5787,97 @@
         }
       }
     },
+    "/items/{item}/document": {
+      "get": {
+        "operationId": "itemDocument",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "itemId": {
+                      "type": "string"
+                    },
+                    "taskId": {
+                      "type": "string"
+                    },
+                    "taskTitle": {
+                      "type": "string"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "closed": {
+                      "type": "boolean"
+                    },
+                    "document": {
+                      "$ref": "#/components/schemas/Document"
+                    },
+                    "final": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "created": {
+                              "type": "string"
+                            },
+                            "result": {
+                              "$ref": "#/components/schemas/Document"
+                            }
+                          },
+                          "required": ["id", "reason", "created", "result"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "itemId",
+                    "taskId",
+                    "taskTitle",
+                    "stage",
+                    "closed",
+                    "document",
+                    "final"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/assignments/{id}/workflow": {
       "get": {
         "operationId": "assignmentWorkflow",
@@ -6217,9 +6316,23 @@
                         "element": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "start": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "end": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "quote": {
+                          "type": "string",
+                          "maxLength": 4000
                         }
                       },
-                      "required": ["submission", "element"],
+                      "required": ["submission"],
                       "additionalProperties": false
                     }
                   },
@@ -8463,6 +8576,12 @@
             "minLength": 1,
             "maxLength": 200,
             "pattern": "^(?!\\.{1,2}$)[^\\p{Cc}\\p{Cs}]+$"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "created": {
+            "type": "string"
           }
         },
         "required": ["id", "assignmentId", "versionId"]
@@ -8915,9 +9034,18 @@
                 },
                 "element": {
                   "type": "string"
+                },
+                "start": {
+                  "type": "integer"
+                },
+                "end": {
+                  "type": "integer"
+                },
+                "quote": {
+                  "type": "string"
                 }
               },
-              "required": ["submission", "element"]
+              "required": ["submission"]
             }
           },
           "outcome": {

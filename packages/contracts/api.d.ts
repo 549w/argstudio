@@ -1220,6 +1220,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/items/{item}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["itemDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assignments/{id}/workflow": {
         parameters: {
             query?: never;
@@ -1712,6 +1728,8 @@ export interface components {
             id: string;
             assignmentId: string;
             versionId: string;
+            number?: number;
+            created?: string;
         };
         Error: {
             /** @enum {string} */
@@ -1824,7 +1842,10 @@ export interface components {
             current: boolean;
             anchors: {
                 submission: string;
-                element: string;
+                element?: string;
+                start?: number;
+                end?: number;
+                quote?: string;
             }[];
             /** @enum {string} */
             outcome: "comment" | "approved" | "changes" | "disputed" | "resolved";
@@ -3183,7 +3204,9 @@ export interface operations {
                         title: string;
                         teaching: boolean;
                         creator: string;
+                        creatorAvatar: string | null;
                         inviter: string;
+                        inviterAvatar: string | null;
                         deadline: string | null;
                         closed: boolean;
                         targeted: boolean;
@@ -5442,6 +5465,50 @@ export interface operations {
             };
         };
     };
+    itemDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        itemId: string;
+                        taskId: string;
+                        taskTitle: string;
+                        stage: string;
+                        closed: boolean;
+                        document: components["schemas"]["document.schema"];
+                        final: {
+                            id: string;
+                            reason: string;
+                            created: string;
+                            result: components["schemas"]["document.schema"];
+                        } | null;
+                    };
+                };
+            };
+            /** @description 业务错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     assignmentWorkflow: {
         parameters: {
             query?: never;
@@ -5636,7 +5703,10 @@ export interface operations {
                     /** @default [] */
                     anchors?: {
                         submission: string;
-                        element: string;
+                        element?: string;
+                        start?: number;
+                        end?: number;
+                        quote?: string;
                     }[];
                     /**
                      * @default comment

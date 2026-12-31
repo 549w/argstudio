@@ -774,4 +774,47 @@ export const tasks = [
       return { epoch: fresh.rows[0]!.epoch };
     },
   ),
+  get(
+    "/items/:item/document",
+    "itemDocument",
+    async ({ db, user, params: p }) => {
+      const c = await itemAccess(db, p.item!, user);
+      requireThat(c.owner_id === user || c.manager, 403, "FORBIDDEN");
+      let final: {
+        id: string;
+        reason: string;
+        created: string;
+        result: Doc;
+      } | null = null;
+      if (c.current_final) {
+        const row = (
+          await db.query<{
+            id: string;
+            reason: string;
+            created: Date;
+            result: Doc;
+          }>(
+            "select id,reason,created,result from decisions where id=$1 and item=$2 and stage<>'cut'",
+            [c.current_final, c.id],
+          )
+        ).rows[0];
+        if (row)
+          final = {
+            id: row.id,
+            reason: row.reason,
+            created: row.created.toISOString(),
+            result: row.result,
+          };
+      }
+      return {
+        itemId: c.id,
+        taskId: c.task,
+        taskTitle: c.title,
+        stage: c.stage,
+        closed: Boolean(c.closed),
+        document: c.question as Doc,
+        final,
+      };
+    },
+  ),
 ];

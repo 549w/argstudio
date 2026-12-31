@@ -1329,6 +1329,7 @@ pg(
         "get_document",
         "list_document_versions",
         "diagnose_document",
+        "locate_text",
         "list_notations",
         "list_tasks",
         "get_task_progress",
@@ -2988,7 +2989,7 @@ pg(
 
     // Another independently authorized app is unaffected.
     const bTools = await listedTools(server.url, appB.access);
-    expect(bTools).toHaveLength(54);
+    expect(bTools).toHaveLength(55);
     expect(bTools).toContain("create_document");
     const bCreated = await callTool(
       server.url,
@@ -3037,7 +3038,7 @@ pg(
         })
       ).status,
     ).toBe(400);
-    expect(await listedTools(server.url, appB.access)).toHaveLength(54);
+    expect(await listedTools(server.url, appB.access)).toHaveLength(55);
   },
   90000,
 );
@@ -4437,10 +4438,10 @@ pg(
       targets: cutTargets,
       expectedFinal: cutComparison.current,
       version: reviewerCutApplied.resultVersion,
-      reason: "统一切割边界",
+      reason: "确认命题划分边界",
     });
     expect(cutDecisionRequest.status).toBe("confirmation_required");
-    expect(cutDecisionRequest.summary.heading).toContain("统一切割");
+    expect(cutDecisionRequest.summary.heading).toContain("确认命题划分");
     expect(
       (
         await run(reviewerApp.access, "get_comparison", {
@@ -4469,7 +4470,7 @@ pg(
       targets: cutTargets,
       expectedFinal: cutComparison.current,
       version: reviewerCutApplied.resultVersion,
-      reason: "统一切割边界",
+      reason: "确认命题划分边界",
     });
     expect(replayedCut).toMatchObject({ status: "applied", replayed: true });
     const afterCutWorkflow = await run(
@@ -5630,4 +5631,152 @@ pg(
     expect((await noDecision()).current).toBe(firstFinal.id);
   },
   90000,
+);
+
+pg(
+  "MCP text locating resolves quotes and refuses ambiguous positions",
+  async () => {
+    const server = await setup();
+    onTestFinished(server.close);
+    wechatFixture(onTestFinished);
+    vi.stubEnv("WECHAT_DEVICE_LOGIN", "isolated");
+    await prepareWechatAccounts(server.pool, {}, server.url);
+    const client = await registerClient(
+      server.url,
+      "http://127.0.0.1:9993/cb-locate",
+      "定位应用",
+    );
+    const app = await authorize(server.url, client, "mp-teacher");
+    const created = await callTool(server.url, app.access, "create_document", {
+      operationId: "locate-doc",
+      title: "引文定位测试",
+      text: "甲应当付款。乙应当付款。甲与乙协商。",
+    });
+    const document = created.body.structuredContent as {
+      documentId: string;
+      versionId: string;
+    };
+    const repeated = await callTool(server.url, app.access, "locate_text", {
+      library: document.documentId,
+      text: "应当付款",
+    });
+    expect(repeated.body.isError).toBe(false);
+    expect(repeated.body.structuredContent).toMatchObject({
+      total: 2,
+      ambiguous: true,
+    });
+    expect(
+      repeated.body.structuredContent.matches.map(
+        (item: { span: number[] }) => item.span,
+      ),
+    ).toEqual([
+      [1, 5],
+      [7, 11],
+    ]);
+    const unique = await callTool(server.url, app.access, "locate_text", {
+      library: document.documentId,
+      text: "甲与乙协商",
+    });
+    expect(unique.body.structuredContent).toMatchObject({
+      total: 1,
+      ambiguous: false,
+    });
+
+    const ambiguousEdit = await callTool(
+      server.url,
+      app.access,
+      "preview_document_edits",
+      {
+        library: document.documentId,
+        baseVersion: document.versionId,
+        operations: [{ op: "add_annotation", text: "应当付款", label: "SF" }],
+      },
+    );
+    expect(ambiguousEdit.body.isError).toBe(true);
+    expect(ambiguousEdit.body.structuredContent.error.code).toBe(
+      "INVALID_REQUEST",
+    );
+    expect(
+      JSON.stringify(ambiguousEdit.body.structuredContent.error),
+    ).toContain("appears 2 times");
+
+    const outOfRange = await callTool(
+      server.url,
+      app.access,
+      "preview_document_edits",
+      {
+        library: document.documentId,
+        baseVersion: document.versionId,
+        operations: [
+          {
+            op: "add_annotation",
+            text: "应当付款",
+            occurrence: 3,
+            label: "SF",
+          },
+        ],
+      },
+    );
+    expect(outOfRange.body.isError).toBe(true);
+
+    const preview = await callTool(
+      server.url,
+      app.access,
+      "preview_document_edits",
+      {
+        library: document.documentId,
+        baseVersion: document.versionId,
+        operations: [
+          { op: "add_annotation", id: "q1", text: "甲与乙协商", label: "SF" },
+          {
+            op: "add_annotation",
+            id: "q2",
+            text: "应当付款",
+            occurrence: 2,
+            label: "GF",
+          },
+          { op: "add_annotation", id: "q3", span: [0, 1], label: "SM" },
+        ],
+      },
+    );
+    expect(preview.body.isError).toBe(false);
+    const applied = await callTool(
+      server.url,
+      app.access,
+      "apply_document_edits",
+      {
+        previewId: preview.body.structuredContent.previewId,
+        operationId: "apply-quotes",
+      },
+    );
+    expect(applied.body.structuredContent.applied).toBe(true);
+    const read = await callTool(server.url, app.access, "get_document", {
+      library: document.documentId,
+    });
+    const annotations = read.body.structuredContent.document.annotations as {
+      id: string;
+      span: number[];
+      label: string | null;
+    }[];
+    expect(annotations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "q1", span: [12, 17], label: "SF" }),
+        expect.objectContaining({ id: "q2", span: [7, 11], label: "GF" }),
+        expect.objectContaining({ id: "q3", span: [0, 1], label: "SM" }),
+      ]),
+    );
+
+    const badSpan = await callTool(
+      server.url,
+      app.access,
+      "preview_document_edits",
+      {
+        library: document.documentId,
+        baseVersion: applied.body.structuredContent.resultVersion,
+        operations: [{ op: "add_annotation", span: [0, 99], label: "SF" }],
+      },
+    );
+    expect(badSpan.body.isError).toBe(true);
+  },
+  30000,
 );

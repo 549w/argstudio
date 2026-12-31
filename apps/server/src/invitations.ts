@@ -968,14 +968,14 @@ export const invitations = [
       "annotator",
     );
     const creator = (
-      await db.query<{ display: string }>(
-        "select display from people where id=$1",
+      await db.query<{ display: string; avatar: string | null }>(
+        "select display,avatar from people where id=$1",
         [task.owner_id],
       )
     ).rows[0];
     const inviter = (
-      await db.query<{ display: string }>(
-        "select display from people where id=$1",
+      await db.query<{ display: string; avatar: string | null }>(
+        "select display,avatar from people where id=$1",
         [user],
       )
     ).rows[0];
@@ -984,7 +984,9 @@ export const invitations = [
       title: task.title as string,
       teaching: Boolean(task.teaching),
       creator: creator?.display ?? "成员",
+      creatorAvatar: creator?.avatar ?? null,
       inviter: inviter?.display ?? "成员",
+      inviterAvatar: inviter?.avatar ?? null,
       deadline: task.deadline ? new Date(task.deadline).toISOString() : null,
       closed: await taskClosed(db, task.id),
       targeted: Boolean(task.targeted),
@@ -1029,14 +1031,14 @@ export const invitations = [
     requireThat(row, 410, "UNAVAILABLE");
     const task = await taskOwner(db, row.task, user);
     const creator = (
-      await db.query<{ display: string }>(
-        "select display from people where id=$1",
+      await db.query<{ display: string; avatar: string | null }>(
+        "select display,avatar from people where id=$1",
         [task.owner_id],
       )
     ).rows[0];
     const inviter = (
-      await db.query<{ display: string }>(
-        "select display from people where id=$1",
+      await db.query<{ display: string; avatar: string | null }>(
+        "select display,avatar from people where id=$1",
         [user],
       )
     ).rows[0];
@@ -1045,7 +1047,9 @@ export const invitations = [
       title: task.title as string,
       teaching: Boolean(task.teaching),
       creator: creator?.display ?? "成员",
+      creatorAvatar: creator?.avatar ?? null,
       inviter: inviter?.display ?? "成员",
+      inviterAvatar: inviter?.avatar ?? null,
       deadline: task.deadline ? new Date(task.deadline).toISOString() : null,
       closed: await taskClosed(db, row.task),
       targeted: Boolean(task.targeted),

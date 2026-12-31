@@ -7,7 +7,7 @@ const url = new URL(
   import.meta.url,
 );
 const api = JSON.parse(await readFile(url, "utf8"));
-api.info = { title: "ARG 协作与教学 API", version: "0.23.0" };
+api.info = { title: "ARG 协作与教学 API", version: "0.24.0" };
 const ref = (name: string) => ({ $ref: "#/components/schemas/" + name });
 const arr = (items: unknown) => ({ type: "array", items });
 const str = { type: "string" },
@@ -20,6 +20,17 @@ const shape = (properties: Record<string, unknown>) => ({
   properties,
   required: Object.keys(properties),
 });
+const reviewAnchor = {
+  type: "object",
+  properties: {
+    submission: str,
+    element: str,
+    start: num,
+    end: num,
+    quote: str,
+  },
+  required: ["submission"],
+};
 const doc = ref("Document"),
   ok = shape({ ok: bool }),
   key = shape({ id: str }),
@@ -150,7 +161,17 @@ Object.assign(api.components.schemas, {
     compare: bool,
     decide: bool,
   }),
-  Submission: shape({ id: str, assignmentId: str, versionId: versionSchema }),
+  Submission: {
+    type: "object",
+    properties: {
+      id: str,
+      assignmentId: str,
+      versionId: versionSchema,
+      number: num,
+      created: str,
+    },
+    required: ["id", "assignmentId", "versionId"],
+  },
   Assignment: { ...shape(assignment), additionalProperties: false },
   Invitation: {
     ...shape({
@@ -224,7 +245,7 @@ Object.assign(api.components.schemas, {
     feedback: nullable,
     stage: str,
     current: bool,
-    anchors: arr(shape({ submission: str, element: str })),
+    anchors: arr(reviewAnchor),
     outcome: {
       type: "string",
       enum: ["comment", "approved", "changes", "disputed", "resolved"],
@@ -712,7 +733,9 @@ const responses: Record<string, unknown> = {
     title: str,
     teaching: bool,
     creator: str,
+    creatorAvatar: nullable,
     inviter: str,
+    inviterAvatar: nullable,
     deadline: nullable,
     closed: bool,
     targeted: bool,
@@ -735,6 +758,25 @@ const responses: Record<string, unknown> = {
     nextCursor: nullable,
   }),
   markAllRead: shape({ ok: bool, count: num }),
+  itemDocument: shape({
+    itemId: str,
+    taskId: str,
+    taskTitle: str,
+    stage: str,
+    closed: bool,
+    document: doc,
+    final: {
+      anyOf: [
+        shape({
+          id: str,
+          reason: str,
+          created: str,
+          result: doc,
+        }),
+        { type: "null" },
+      ],
+    },
+  }),
   itemFinalResult: shape({
     itemId: str,
     taskId: str,

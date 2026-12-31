@@ -44,6 +44,14 @@ async function authority(ctx: Context) {
 }
 const targets = z.array(id).min(1);
 const reason = z.string().trim().min(1).max(4000);
+const reviewAnchor = z.strictObject({
+  submission: id,
+  element: z.string().min(1).optional(),
+  start: z.int().min(0).optional(),
+  end: z.int().min(0).optional(),
+  quote: z.string().min(1).max(4000).optional(),
+  occurrence: z.int().min(1).optional(),
+});
 function verify(expected: string[], ids: string[]) {
   const selected = new Set(expected);
   current(
@@ -323,10 +331,7 @@ export const review = [
       category: z.enum(["cut", "label", "relation", "graph", "expert"]),
       reason,
       targets,
-      anchors: z
-        .array(z.strictObject({ submission: id, element: z.string().min(1) }))
-        .max(1000)
-        .default([]),
+      anchors: z.array(reviewAnchor).max(1000).default([]),
       outcome: z
         .enum(["comment", "approved", "changes", "disputed", "resolved"])
         .default("comment"),
@@ -351,19 +356,100 @@ export const review = [
       }
       const sources = new Map(rows.map((r) => [r.id, r.body]));
       current(b.targets.every((x) => sources.has(x)));
-      for (const { submission, element } of b.anchors) {
+      const normalizedAnchors: {
+        submission: string;
+        element?: string;
+        start?: number;
+        end?: number;
+        quote?: string;
+      }[] = [];
+      for (const anchor of b.anchors) {
+        const { submission, element } = anchor;
         valid(b.targets.includes(submission));
         const source = sources.get(submission)!;
-        const mark = source.annotations.some((a) => a.id === element);
-        const relation = source.relations.some((r) => r.id === element);
-        valid(
-          b.category === "relation"
-            ? relation
-            : b.category === "cut" || b.category === "label"
-              ? mark
-              : mark || relation,
-          element,
-        );
+        const points = Array.from(source.source.text);
+        const hasRange = anchor.start !== undefined || anchor.end !== undefined;
+        if (element !== undefined) {
+          valid(
+            !hasRange &&
+              anchor.quote === undefined &&
+              anchor.occurrence === undefined,
+            "anchor",
+          );
+          const mark = source.annotations.some((a) => a.id === element);
+          const relation = source.relations.some((r) => r.id === element);
+          valid(
+            b.category === "relation"
+              ? relation
+              : b.category === "cut" || b.category === "label"
+                ? mark
+                : mark || relation,
+            element,
+          );
+          normalizedAnchors.push({ submission, element });
+          continue;
+        }
+        let start = anchor.start;
+        let end = anchor.end;
+        if (start === undefined || end === undefined) {
+          valid(
+            start === undefined &&
+              end === undefined &&
+              anchor.quote !== undefined,
+            "anchor",
+          );
+          const query = Array.from(anchor.quote!);
+          const matches: number[] = [];
+          for (
+            let index = 0;
+            index + query.length <= points.length;
+            index += 1
+          ) {
+            let equal = true;
+            for (let offset = 0; offset < query.length; offset += 1) {
+              if (points[index + offset] !== query[offset]) {
+                equal = false;
+                break;
+              }
+            }
+            if (equal) matches.push(index);
+          }
+          valid(matches.length > 0, "anchor quote not found in source text");
+          if (matches.length > 1) {
+            const occurrence = anchor.occurrence;
+            valid(
+              occurrence !== undefined &&
+                occurrence >= 1 &&
+                occurrence <= matches.length,
+              `anchor quote is ambiguous (${matches.length} matches at code point offsets ${matches.join(", ")}); specify occurrence or start/end`,
+            );
+            start = matches[occurrence! - 1]!;
+          } else {
+            valid(
+              anchor.occurrence === undefined || anchor.occurrence === 1,
+              "anchor occurrence out of range",
+            );
+            start = matches[0]!;
+          }
+          end = start! + query.length;
+          normalizedAnchors.push({
+            submission,
+            start: start!,
+            end,
+            quote: anchor.quote!,
+          });
+          continue;
+        }
+        valid(start! >= 0 && end! > start! && end! <= points.length, "anchor");
+        if (anchor.quote !== undefined)
+          valid(points.slice(start!, end!).join("") === anchor.quote, "anchor");
+        valid(anchor.occurrence === undefined, "anchor");
+        normalizedAnchors.push({
+          submission,
+          start: start!,
+          end: end!,
+          ...(anchor.quote !== undefined ? { quote: anchor.quote } : {}),
+        });
       }
       const key = uid();
       await ctx.db.query(
@@ -376,7 +462,7 @@ export const review = [
           b.reason,
           b.targets,
           item.stage,
-          JSON.stringify(b.anchors),
+          JSON.stringify(normalizedAnchors),
           b.outcome,
           b.resolves,
           b.feedback,

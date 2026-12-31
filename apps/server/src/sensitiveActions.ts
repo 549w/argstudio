@@ -759,7 +759,7 @@ const decisionBuilder: Builder<Payload> = async (db, actor, payload) => {
       }),
     ),
   );
-  const stage = cut ? "统一切割" : "正式定稿";
+  const stage = cut ? "确认命题划分" : "正式定稿";
   const lines = [
     `任务：${c.title}`,
     `文书：《${title}》`,
@@ -773,7 +773,7 @@ const decisionBuilder: Builder<Payload> = async (db, actor, payload) => {
   ];
   if (cut)
     lines.push(
-      "确认后进入结构化标注阶段：生成统一起始版本，保留原提交历史并同步活跃成员副本。",
+      "确认后进入结构化标注阶段：生成统一的命题划分版本，保留原提交历史并同步活跃成员副本。",
     );
   else
     lines.push(

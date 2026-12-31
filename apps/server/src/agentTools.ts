@@ -165,7 +165,9 @@ const spanSchema = z
 
 const annotationSchema = z.strictObject({
   id: id.optional(),
-  span: spanSchema,
+  span: spanSchema.optional(),
+  text: z.string().min(1).max(2000).optional(),
+  occurrence: z.int().min(1).optional(),
   label: z.string().min(1).max(80).nullable().default(null),
 });
 
@@ -184,6 +186,8 @@ const editOp = z.discriminatedUnion("op", [
     op: z.literal("update_annotation"),
     id,
     span: spanSchema.optional(),
+    text: z.string().min(1).max(2000).optional(),
+    occurrence: z.int().min(1).optional(),
     label: z.string().min(1).max(80).nullable().optional(),
   }),
   z.strictObject({ op: z.literal("remove_annotation"), id }),
@@ -228,6 +232,74 @@ const editOp = z.discriminatedUnion("op", [
 ]);
 type EditOp = z.output<typeof editOp>;
 
+function quoteMatches(sourceText: string, text: string) {
+  const points = Array.from(sourceText);
+  const query = Array.from(text);
+  const matches: number[] = [];
+  for (let index = 0; index + query.length <= points.length; index += 1) {
+    let equal = true;
+    for (let offset = 0; offset < query.length; offset += 1) {
+      if (points[index + offset] !== query[offset]) {
+        equal = false;
+        break;
+      }
+    }
+    if (equal) matches.push(index);
+  }
+  return { points, query, matches };
+}
+
+function resolveOpSpan(
+  sourceText: string,
+  target: { span?: [number, number]; text?: string; occurrence?: number },
+  label: string,
+): [number, number] {
+  const { points, query, matches } = target.text
+    ? quoteMatches(sourceText, target.text)
+    : { points: Array.from(sourceText), query: [], matches: [] };
+  if (target.span !== undefined && target.text !== undefined)
+    throw new Failure(400, "INVALID_REQUEST", [
+      `${label}: use either span or text, not both`,
+    ]);
+  if (target.text !== undefined) {
+    if (!matches.length)
+      throw new Failure(400, "INVALID_REQUEST", [
+        `${label}: text not found in current source`,
+      ]);
+    if (matches.length > 1) {
+      if (target.occurrence === undefined)
+        throw new Failure(400, "INVALID_REQUEST", [
+          `${label}: text appears ${matches.length} times at code point offsets ${matches.join(", ")}; specify occurrence (1-based) or an explicit span`,
+        ]);
+      const start = matches[target.occurrence - 1];
+      if (start === undefined)
+        throw new Failure(400, "INVALID_REQUEST", [
+          `${label}: occurrence must be between 1 and ${matches.length}`,
+        ]);
+      return [start, start + query.length];
+    }
+    if (target.occurrence !== undefined && target.occurrence !== 1)
+      throw new Failure(400, "INVALID_REQUEST", [
+        `${label}: occurrence must be 1 for a unique text match`,
+      ]);
+    return [matches[0]!, matches[0]! + query.length];
+  }
+  if (target.occurrence !== undefined)
+    throw new Failure(400, "INVALID_REQUEST", [
+      `${label}: occurrence requires text`,
+    ]);
+  if (!target.span)
+    throw new Failure(400, "INVALID_REQUEST", [
+      `${label}: span or text is required`,
+    ]);
+  const [start, end] = target.span;
+  if (start < 0 || end <= start || end > points.length)
+    throw new Failure(400, "INVALID_REQUEST", [
+      `${label}: span must be within source text length ${points.length}`,
+    ]);
+  return [start, end];
+}
+
 function applyEdits(doc: Doc, ops: EditOp[]) {
   let next = JSON.parse(JSON.stringify(doc)) as Doc;
   const ids = () =>
@@ -239,9 +311,10 @@ function applyEdits(doc: Doc, ops: EditOp[]) {
         throw new Failure(400, "INVALID_REQUEST", [
           "annotation id already exists: " + key,
         ]);
+      const span = resolveOpSpan(next.source.text, op, "add_annotation");
       next.annotations.push({
         id: key,
-        span: [op.span[0], op.span[1]],
+        span: [span[0], span[1]],
         label: op.label,
       });
     } else if (op.op === "update_annotation") {
@@ -249,11 +322,16 @@ function applyEdits(doc: Doc, ops: EditOp[]) {
       if (index < 0)
         throw new Failure(404, "NOT_FOUND", ["annotation not found: " + op.id]);
       const current = next.annotations[index]!;
+      const changesRange =
+        op.span !== undefined ||
+        op.text !== undefined ||
+        op.occurrence !== undefined;
+      const span = changesRange
+        ? resolveOpSpan(next.source.text, op, "update_annotation")
+        : undefined;
       next.annotations[index] = {
         ...current,
-        ...(op.span
-          ? { span: [op.span[0], op.span[1]] as [number, number] }
-          : {}),
+        ...(span ? { span: [span[0], span[1]] as [number, number] } : {}),
         ...(op.label !== undefined ? { label: op.label } : {}),
       };
     } else if (op.op === "remove_annotation") {
@@ -361,6 +439,13 @@ const toolsInput = {
     library: id.optional(),
     assignment: id.optional(),
     version: versionId.optional(),
+  }),
+  locate_text: z.strictObject({
+    library: id.optional(),
+    assignment: id.optional(),
+    version: versionId.optional(),
+    text: z.string().min(1).max(2000),
+    limit: z.int().min(1).max(50).default(20),
   }),
   list_notations: z.strictObject({}),
   list_tasks: z.strictObject({}),
@@ -551,7 +636,14 @@ const toolsInput = {
       .default("comment"),
     anchors: z
       .array(
-        z.strictObject({ submission: id, element: z.string().min(1).max(200) }),
+        z.strictObject({
+          submission: id,
+          element: z.string().min(1).max(200).optional(),
+          start: z.int().min(0).optional(),
+          end: z.int().min(0).optional(),
+          quote: z.string().min(1).max(4000).optional(),
+          occurrence: z.int().min(1).optional(),
+        }),
       )
       .max(1000)
       .default([]),
@@ -671,6 +763,14 @@ export const toolSpecs: ToolSpec[] = [
     schema: toolsInput.diagnose_document,
   },
   {
+    name: "locate_text",
+    scopes: ["arg:read"],
+    title: "Locate text in document",
+    description:
+      "Read-only: find exact occurrences of a text snippet in a document's source using Unicode code point (half-open) spans with nearby context. Multiple matches are reported as ambiguous instead of guessing; pass occurrence (1-based) with text-based annotation edits or use a unique quote or explicit span.",
+    schema: toolsInput.locate_text,
+  },
+  {
     name: "list_notations",
     scopes: ["arg:read"],
     title: "List notations",
@@ -769,7 +869,7 @@ export const toolSpecs: ToolSpec[] = [
     scopes: readWrite,
     title: "Preview document edits",
     description:
-      "Preview a batch of proposition, nested relation and layout edits bound to target and base version. Nothing is saved.",
+      "Preview a batch of proposition, nested relation and layout edits bound to target and base version. Nothing is saved. Annotation add/update accepts either a Unicode code point span or an exact text quote (with occurrence when the quote appears multiple times); ambiguity fails instead of guessing.",
     schema: toolsInput.preview_document_edits,
   },
   {
@@ -1013,7 +1113,7 @@ export const toolSpecs: ToolSpec[] = [
     scopes: ["arg:write"],
     title: "Record case review",
     description:
-      "Reviewer only: record categorized review comments or dispute resolutions for authorized submissions. Formal unified cut or finalization uses decide_case with ARG confirmation.",
+      "Reviewer only: record categorized review comments or dispute resolutions for authorized submissions. Anchors reference a proposition/relation element or a source text range by span or exact quote (ambiguous quotes require occurrence). Formal unified cut or finalization uses decide_case with ARG confirmation.",
     schema: toolsInput.record_case_review,
   },
   {
@@ -1247,6 +1347,40 @@ const handlers: Record<
         ];
       }
       return { valid: validDocument, diagnostics: issues };
+    });
+  },
+  async locate_text(
+    base,
+    input: {
+      library?: string;
+      assignment?: string;
+      version?: string;
+      text: string;
+      limit: number;
+    },
+  ) {
+    return transaction(base.pool, async (db) => {
+      await ensureGrant(db, base, ["arg:read"]);
+      const { doc } = await resolveDocument(db, base.user, input);
+      const { points, query, matches } = quoteMatches(
+        doc.source.text,
+        input.text,
+      );
+      return {
+        sourceLength: points.length,
+        total: matches.length,
+        ambiguous: matches.length > 1,
+        matches: matches.slice(0, input.limit).map((start) => ({
+          span: [start, start + query.length],
+          text: input.text,
+          context: {
+            before: points.slice(Math.max(0, start - 24), start).join(""),
+            after: points
+              .slice(start + query.length, start + query.length + 24)
+              .join(""),
+          },
+        })),
+      };
     });
   },
   async list_notations(base) {
@@ -2415,7 +2549,14 @@ const handlers: Record<
       reason: string;
       targets: string[];
       outcome: "comment" | "approved" | "changes" | "disputed" | "resolved";
-      anchors: { submission: string; element: string }[];
+      anchors: {
+        submission: string;
+        element?: string;
+        start?: number;
+        end?: number;
+        quote?: string;
+        occurrence?: number;
+      }[];
       resolves?: string;
     },
   ) {

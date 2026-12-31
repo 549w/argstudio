@@ -2199,6 +2199,94 @@ pg(
   },
 );
 pg(
+  "range anchors validate against source text and managers can read task documents",
+  async ({ onTestFinished }) => {
+    const { call, close } = await setup();
+    onTestFinished(close);
+    const { paths, item } = await publish(call);
+    const [student, reviewerPath] = paths;
+    const submitted = await call(student + "/submissions", "demo-student", {
+      operationId: "submit-range",
+      versionId: sample.versionId,
+    });
+    const points = Array.from(sample.source.text);
+    const quote = points.slice(0, 3).join("");
+    const reviewPath = reviewerPath + "/reviews";
+    const base = {
+      category: "expert",
+      reason: "核对原文表述",
+      targets: [submitted.id],
+      outcome: "comment",
+    };
+    await call(
+      reviewPath,
+      "reviewer",
+      {
+        ...base,
+        anchors: [
+          { submission: submitted.id, start: 0, end: points.length + 1 },
+        ],
+      },
+      400,
+    );
+    await call(
+      reviewPath,
+      "reviewer",
+      {
+        ...base,
+        anchors: [
+          { submission: submitted.id, start: 0, end: 3, quote: "不匹配" },
+        ],
+      },
+      400,
+    );
+    await call(
+      reviewPath,
+      "reviewer",
+      {
+        ...base,
+        anchors: [
+          {
+            submission: submitted.id,
+            element: sample.annotations[0]!.id,
+            start: 0,
+            end: 3,
+          },
+        ],
+      },
+      400,
+    );
+    const created = await call(reviewPath, "reviewer", {
+      ...base,
+      anchors: [{ submission: submitted.id, start: 0, end: 3, quote }],
+    });
+    const comparison = await call(reviewerPath + "/comparison", "reviewer");
+    expect(comparison.notes).toMatchObject([
+      {
+        id: created.id,
+        anchors: [{ submission: submitted.id, start: 0, end: 3, quote }],
+        reason: "核对原文表述",
+        current: true,
+      },
+    ]);
+
+    const document = await call(item + "/document", "teacher");
+    expect(document).toMatchObject({
+      itemId: expect.any(String),
+      taskId: expect.any(String),
+      taskTitle: "劳务案",
+      stage: "annotation",
+      closed: false,
+      final: null,
+    });
+    expect(document.document.source.text).toBe(sample.source.text);
+    expect(document.document.annotations).toEqual([]);
+    expect(document.document.relations).toEqual([]);
+    await call(item + "/document", "demo-student", undefined, 403);
+    await call(item + "/document", "other", undefined, 403);
+  },
+);
+pg(
   "V03 research handoff warns at 80 percent, keeps prior drafts and partitions feedback",
   async ({ onTestFinished }) => {
     const { call, close, pool } = await setup();
