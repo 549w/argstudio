@@ -1,6 +1,6 @@
 # ARG MCP 能力覆盖矩阵
 
-**契约 0.23.0** · 依据设计基线 v0.72（DD-032、DD-089、DD-092、DD-093）与 SDD v0.2。远程 MCP 端点同源 `POST /mcp`（Streamable HTTP），使用 OAuth 2.1 + PKCE S256、动态客户端注册（2026-07-28 起规范推荐 Client ID Metadata Documents，DCR 保留兼容）与微信扫码确认。工具总数 **54**：仅 `arg:read` 只读工具 **28**，仅 `arg:write` 写工具 **13**，同时要求 `arg:read arg:write` 的读写工具 **13**。
+**契约 0.23.0** · 依据设计基线 v0.73（DD-032、DD-089、DD-092、DD-093）与 SDD v0.2。远程 MCP 端点同源 `POST /mcp`（Streamable HTTP），使用 OAuth 2.1 + PKCE S256、动态客户端注册（2026-07-28 起规范推荐 Client ID Metadata Documents，DCR 保留兼容）与微信扫码确认。工具总数 **54**：仅 `arg:read` 只读工具 **28**，仅 `arg:write` 写工具 **13**，同时要求 `arg:read arg:write` 的读写工具 **13**。
 
 ## 1. 协议、安全与交互基线
 

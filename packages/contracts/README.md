@@ -2,7 +2,7 @@
 
 **契约 0.23.0**　迁移至 034。关闭公开开放邀请生成链路，保留私密卡片、定向邀请与管理者分享链接：
 
-- **分享**：移除 `POST /tasks/{task}/open-invitation` 与 `POST /tasks/{task}/share-code` 的 `open` 参数；`POST /tasks/{task}/share-code` 仅生成管理者分享入口（`{task, scene, qrImage, link, expiresAt}`，`link` 为打开小程序分享页的 URL Link，二维码或链接任一可用即可，二者皆失败返回 503 并清理 scene）。`GET /tasks/{task}/share` 移除 `openInvitation` 字段，仅保留 `privateInvitation` 与 `shareActive`；`GET /shares/{scene}` 移除 `invitation` 字段。针对性教学任务调用分享码/私密分享返回 403。
+- **分享**：移除 `POST /tasks/{task}/open-invitation` 与 `POST /tasks/{task}/share-code` 的 `open` 参数；`POST /tasks/{task}/share-code` 仅生成管理者分享入口（`{task, scene, qrImage, link, expiresAt}`，`link` 为打开小程序分享页的 URL Link，使用与小程序码一致的 `env_version` 与 7 天有效期；二维码或链接任一可用即可，二者皆失败返回 503 并清理 scene。Web/桌面弹窗同时展示可用的小程序码与可复制的“复制分享入口链接”（仅管理者本人打开分享页，不是加入凭证），不恢复公开加入链接）。`GET /tasks/{task}/share` 移除 `openInvitation` 字段，仅保留 `privateInvitation` 与 `shareActive`；`GET /shares/{scene}` 移除 `invitation` 字段。针对性教学任务调用分享码/私密分享返回 403。
 - **邀请资格**：`POST /tasks/{task}/invitations`/`POST /tasks` 目标的 `actor` 对普通（非受限）邀请必填；仅任务级 `restricted: true` 的标注者私密卡片入口可省略 `actor`（由 `POST /tasks/{task}/private-share` 创建）。旧版非受限匿名邀请在预览/接受时返回 410。
 - **迁移 034**：撤销既有非受限匿名开放邀请（不改动已接受成员、分派、提交与历史），删除指向旧邀请的分享场景并移除 `share_codes.invitation`/`open_invitation` 列与待激活开放邀请索引。
 - **远程 MCP（非 OpenAPI 路由）**：工具总数 54，补齐 `get_assignment_workflow`、`get_assignment_final`、`get_case_final`、`get_review_source`、`list_exports`、`export_case_result`、`allocate_documents`、`remove_participant`、`get_lesson_answer`、`replace_lesson_answer`、`decide_case`；`decide_case` 以 `confirmation_required` 交由有权裁定者在 ARG 确认后执行并支持幂等查询。协议同时支持 `2026-07-28`（无状态 `server/discover`、必需请求头与 `resultType`/`cacheScope`）与 `2025-11-25` 及更早握手版本，OAuth 授权响应新增 RFC 9207 `iss`。
