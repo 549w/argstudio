@@ -22,12 +22,9 @@ import {
 } from "./teachingPeers";
 import { buildTeachingDiffItems, hasTeachingTarget } from "./teachingDiff";
 import {
-  clearTeacherDraft,
   readLearningView,
   readPanelOpen,
   savePanelOpen,
-  setTeacherDraft,
-  teacherDraft,
 } from "./teachingSession";
 import { feedbackStateLabel } from "./teachingLabels";
 import "../../styles/components/TeachingReviewWorkspace.css";
@@ -66,6 +63,12 @@ function rowKeyOf(itemId: string, submission: string) {
 // Route-level wrapper: keeps learning metadata and navigation order across
 // student switches, while every submission gets a fresh read-only session.
 export function TeachingReviewWorkspace(props: WorkspaceProps) {
+  return <TeacherSession key={props.token} {...props} />;
+}
+
+function TeacherSession(props: WorkspaceProps) {
+  // This map lives only for the current signed-in review session.
+  const [drafts] = useState(() => new Map<string, string>());
   const {
     token,
     taskId,
@@ -202,6 +205,7 @@ export function TeachingReviewWorkspace(props: WorkspaceProps) {
 
   return (
     <TeachingReviewSession
+      drafts={drafts}
       key={key}
       token={token}
       taskTitle={taskTitle}
@@ -228,6 +232,7 @@ export function TeachingReviewWorkspace(props: WorkspaceProps) {
 }
 
 type SessionProps = {
+  drafts: Map<string, string>;
   token: string;
   taskTitle: string;
   itemId: string;
@@ -251,6 +256,7 @@ type SessionProps = {
 };
 
 function TeachingReviewSession({
+  drafts,
   token,
   taskTitle,
   itemId,
@@ -287,7 +293,7 @@ function TeachingReviewSession({
   >();
   const [viewMode, setViewMode] = useState<"work" | "reference">("work");
   const [tab, setTab] = useState<PanelTab>("grade");
-  const [comment, setComment] = useState(() => teacherDraft(submission));
+  const [comment, setComment] = useState(() => drafts.get(submission) ?? "");
   const [focusTarget, setFocusTarget] = useState<{
     id: string;
     token: number;
@@ -353,7 +359,7 @@ function TeachingReviewSession({
     setViewMode("work");
     setTab("grade");
     setFocusTarget(null);
-    setComment(teacherDraft(submission));
+    setComment(drafts.get(submission) ?? "");
     try {
       const [nextSubmission, nextHistory, nextPolicy] = await Promise.all([
         api.teachingSubmission(itemId, submission),
@@ -369,7 +375,7 @@ function TeachingReviewSession({
     } finally {
       if (current()) setLoading(false);
     }
-  }, [api, handleFailure, itemId, submission]);
+  }, [api, drafts, handleFailure, itemId, submission]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -437,7 +443,7 @@ function TeachingReviewSession({
           submission: target.submission,
           ...(action === "comment" ? { review: draft } : {}),
         });
-        if (action === "comment") clearTeacherDraft(target.submission);
+        if (action === "comment") drafts.delete(target.submission);
         changedRef.current?.();
         if (!stillCurrent()) return;
         if (action === "comment") setComment("");
@@ -545,7 +551,8 @@ function TeachingReviewSession({
 
   function updateComment(value: string) {
     setComment(value);
-    setTeacherDraft(submission, value);
+    if (value.trim()) drafts.set(submission, value);
+    else drafts.delete(submission);
   }
 
   function locate(

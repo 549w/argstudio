@@ -8,7 +8,6 @@ export type LearningViewState = {
 };
 
 const viewPrefix = "arg.teaching.view.";
-const drafts = new Map<string, string>();
 
 function viewKey(taskId: string) {
   return viewPrefix + taskId;
@@ -72,17 +71,4 @@ export function savePanelOpen(open: boolean) {
   } catch {
     /* Best-effort layout preference only. */
   }
-}
-
-export function teacherDraft(submission: string) {
-  return drafts.get(submission) ?? "";
-}
-
-export function setTeacherDraft(submission: string, value: string) {
-  if (value.trim()) drafts.set(submission, value);
-  else drafts.delete(submission);
-}
-
-export function clearTeacherDraft(submission: string) {
-  drafts.delete(submission);
 }

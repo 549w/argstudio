@@ -46,16 +46,12 @@ import {
   teachingElementText,
   teachingLabelName,
 } from "../src/features/teaching/teachingDiff";
-import { clearTeacherDraft } from "../src/features/teaching/teachingSession";
 
 const { Response } = globalThis;
 
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
-  for (const id of ["sub-1", "sub-2", "sub-3"]) {
-    clearTeacherDraft(id);
-  }
   vi.unstubAllGlobals();
 });
 

@@ -417,7 +417,7 @@ function reviewLearningRow() {
 }
 
 function workspaceHarness(onNewTask = vi.fn()) {
-  function Harness() {
+  function Harness({ token = "teacher" }: { token?: string }) {
     const [target, setTarget] = useState({
       taskId: "t1",
       itemId: "item-1",
@@ -425,7 +425,7 @@ function workspaceHarness(onNewTask = vi.fn()) {
     });
     return (
       <TeachingReviewWorkspace
-        token="teacher"
+        token={token}
         taskId={target.taskId}
         taskTitle="审查任务"
         itemId={target.itemId}
@@ -548,7 +548,7 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
   });
   vi.stubGlobal("fetch", fetchMock);
   const { Harness } = workspaceHarness();
-  const { container } = render(<Harness />);
+  const { container, rerender } = render(<Harness />);
   await waitFor(() =>
     expect(container.querySelector(".stub-title")?.textContent).toContain(
       "小陈",
@@ -608,7 +608,21 @@ it("reviews a student submission in the workspace with diffs, drafts, comments, 
   const textarea = await waitFor(
     () => container.querySelector("textarea") as HTMLTextAreaElement,
   );
-  fireEvent.change(textarea, { target: { value: "未保存的评语" } });
+  fireEvent.change(textarea, { target: { value: "仅原教师可见" } });
+  for (const token of ["other-teacher", "teacher"]) {
+    rerender(<Harness token={token} />);
+    await waitFor(() =>
+      expect(container.querySelector(".stub-title")?.textContent).toContain(
+        "小陈",
+      ),
+    );
+    await waitFor(() =>
+      expect(container.querySelector("textarea")?.value).toBe(""),
+    );
+  }
+  fireEvent.change(container.querySelector("textarea")!, {
+    target: { value: "未保存的评语" },
+  });
   fireEvent.click(screen.getByRole("button", { name: /下一位/ }));
   await waitFor(() =>
     expect(container.querySelector(".stub-title")?.textContent).toContain(
