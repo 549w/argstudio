@@ -522,25 +522,35 @@ async function main() {
       );
     };
     const waitOwned = async (page: Page) => {
-      await waitFor(
-        "editing allowed",
-        async () => {
-          const state = await page.cdp.eval<{
-            banner: string;
-            button: boolean;
-            disabled: boolean;
-          }>(`(() => {
-            const edit = document.querySelector('button[title="修订原文"]');
-            return {
-              banner: document.querySelector(".edit-lock-banner")?.textContent || "",
-              button: Boolean(edit),
-              disabled: Boolean(edit?.disabled),
-            };
-          })()`);
-          return state.banner === "" && state.button && !state.disabled;
-        },
-        15000,
-      );
+      let last: unknown;
+      try {
+        await waitFor(
+          "editing allowed",
+          async () => {
+            const state = await page.cdp.eval<{
+              banner: string;
+              button: boolean;
+              disabled: boolean;
+              tabs: string;
+            }>(`(() => {
+              const edit = document.querySelector('button[title="修订原文"]');
+              return {
+                banner: document.querySelector(".edit-lock-banner")?.textContent || "",
+                button: Boolean(edit),
+                disabled: Boolean(edit?.disabled),
+                tabs: document.querySelector(".main")?.textContent?.slice(0, 80) || "",
+              };
+            })()`);
+            last = state;
+            return state.banner === "" && state.button && !state.disabled;
+          },
+          15000,
+        );
+      } catch (error) {
+        throw new Error(`${String(error)} last=${JSON.stringify(last)}`, {
+          cause: error,
+        });
+      }
     };
     const waitLocked = async (page: Page) => {
       await waitFor(

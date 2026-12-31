@@ -233,12 +233,16 @@ async function main() {
     await pool.query(
       "update people set display='unrelated' where id='unrelated'",
     );
+    await pool.query(
+      "update people set display='陈同学', wechat='mini:delegate' where id='delegate'",
+    );
     for (const [actor, token] of [
       ["teacher", "mp-teacher"],
       ["other", "mp-other"],
       ["demo-student", "mp-demo-student"],
       ["unrelated", "mp-unrelated"],
       ["reviewer", "mp-reviewer"],
+      ["delegate", "mp-delegate"],
     ]) {
       await pool.query(
         `insert into sessions(digest,actor,expires,channel) values($1,$2,now()+interval '2 hours','wechat')
@@ -558,10 +562,17 @@ async function main() {
           operationId: `seed-research-cut-${invitation.actor}`,
           document: {
             ...workspaceRead.document,
-            annotations: [
-              { id: "cut-a", span: [704, 719], label: null },
-              { id: "cut-b", span: [719, 738], label: null },
-            ],
+            annotations:
+              invitation.actor === "other"
+                ? [
+                    { id: "cut-a", span: [704, 719], label: null },
+                    { id: "cut-b", span: [719, 738], label: null },
+                    { id: "cut-c", span: [738, 781], label: null },
+                  ]
+                : [
+                    { id: "cut-a2", span: [704, 717], label: null },
+                    { id: "cut-c2", span: [738, 781], label: null },
+                  ],
             relations: [],
             layout: {},
           },
@@ -735,9 +746,10 @@ async function main() {
     };
     const captureSizes = async (name: string) => {
       for (const [width, height] of [
-        [1280, 800],
+        [1280, 720],
         [1440, 900],
-        [1728, 1080],
+        [1710, 980],
+        [1920, 1080],
       ] as const) {
         await cdp!.send("Emulation.setDeviceMetricsOverride", {
           width,
@@ -1210,7 +1222,7 @@ async function main() {
     assert.ok(
       await cdp.eval<boolean>(`(() => {
         const button = [...document.querySelectorAll("button")].find(
-          (item) => item.textContent.includes("接入 MCP"),
+          (item) => item.textContent.includes("连接智能体（MCP）"),
         );
         if (!button) return false;
         button.click();
@@ -1326,20 +1338,19 @@ async function main() {
     );
     console.log("4b. 粘贴原文与行内重命名");
     await cdp.eval(`document.querySelector(".fab").click()`);
-    await waitFor("create menu document", () => bodyIncludes(cdp!, "新建文书"));
+    await waitFor("create menu groups", () =>
+      cdp!.eval<boolean>(`(() => {
+        const menu = document.querySelector(".fab-menu");
+        if (!menu) return false;
+        const headings = [...menu.querySelectorAll(".create-menu-heading")].map((el) => el.textContent.trim());
+        const items = [...menu.querySelectorAll(".create-menu-item")].map((el) => el.textContent.trim());
+        return headings.includes("新建文书") && headings.includes("新建任务") &&
+          ["粘贴原文","导入文书","科研任务","教学任务"].every((label) => items.includes(label));
+      })()`),
+    );
+    await capture("04b-create-menu");
     await cdp.eval(`(() => {
       const item = [...document.querySelectorAll(".create-menu-item")].find(
-        (el) => el.textContent.includes("新建文书"),
-      );
-      item.click();
-    })()`);
-    await waitFor("new document chooser", () =>
-      cdp!.eval<boolean>(
-        `Boolean(document.querySelector(".source-option")) && document.body.innerText.includes("粘贴原文")`,
-      ),
-    );
-    await cdp.eval(`(() => {
-      const item = [...document.querySelectorAll(".source-option")].find(
         (el) => el.textContent.includes("粘贴原文"),
       );
       item.click();
@@ -1650,11 +1661,22 @@ async function main() {
     await waitFor("create menu", () => bodyIncludes(cdp!, "新建任务"));
     await cdp.eval(`(() => {
       const item = [...document.querySelectorAll(".create-menu-item")].find(
-        (el) => el.textContent.includes("新建任务"),
+        (el) => el.textContent.includes("科研任务"),
       );
       item.click();
     })()`);
     await waitFor("task dialog", () => bodyIncludes(cdp!, "新建任务"));
+    // Empty title must explain itself instead of silently disabling create.
+    assert.ok(await clickButton(cdp, "创建任务"));
+    await waitFor(
+      "task title error",
+      async () =>
+        (await bodyIncludes(cdp!, "请填写任务名称")) &&
+        (await cdp!.eval<boolean>(
+          `document.activeElement?.getAttribute("placeholder") === "任务名称"`,
+        )),
+    );
+    await capture("09a-task-title-required");
     await cdp.eval(`(() => {
       const input = document.querySelector('input[placeholder="任务名称"]');
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
@@ -1829,6 +1851,85 @@ async function main() {
         (await bodyIncludes(cdp!, "成果输出")),
     );
     await capture("09b-task-progress");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const trigger = document.querySelector(".task-head-actions .deadline-pill");
+        if (!trigger) return false;
+        trigger.click();
+        return true;
+      })()`),
+      "open deadline popover",
+    );
+    await waitFor(
+      "deadline popover menu",
+      async () =>
+        (await cdp!.eval<boolean>(
+          `Boolean(document.querySelector('[role="dialog"][aria-label="提交与截止时间"] .deadline-menu'))`,
+        )) &&
+        ((await bodyIncludes(cdp!, "设置截止时间")) ||
+          (await bodyIncludes(cdp!, "修改截止时间"))),
+    );
+    await capture("09e-deadline-popover");
+    await captureSizes("09e-deadline-popover");
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const button = document.querySelector(
+          '[role="dialog"][aria-label="提交与截止时间"] .deadline-menu-actions button',
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "open deadline calendar",
+    );
+    await waitFor("deadline calendar", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('[role="dialog"][aria-label="提交与截止时间"] .deadline-calendar'))`,
+      ),
+    );
+    await capture("09e-deadline-calendar");
+    await cdp!.eval(
+      `document.querySelector(".task-head-actions .deadline-pill").click()`,
+    );
+    await waitFor("deadline popover closed", () =>
+      cdp!.eval<boolean>(
+        `!document.querySelector('[role="dialog"][aria-label="提交与截止时间"]')`,
+      ),
+    );
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const button = document.querySelector(".doc-rows button.doc-faces");
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      "open annotator picker",
+    );
+    await waitFor("annotator picker dialog", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".doc-annotators-dialog .annotator-dialog"))`,
+      ),
+    );
+    await capture("09g-annotator-picker");
+    await captureSizes("09g-annotator-picker");
+    await cdp.eval(
+      `document.querySelector('.doc-annotators-dialog header button[aria-label="关闭"]').click()`,
+    );
+    await waitFor("annotator picker closed", () =>
+      cdp!.eval<boolean>('!document.querySelector(".doc-annotators-dialog")'),
+    );
+    const taskTabState = await cdp.eval<{
+      counts: string[];
+      progressRequests: number;
+    }>(`(() => ({
+      counts: [...document.querySelectorAll(".page-tabs button")].map((button) =>
+        (button.querySelector(".tab-count")?.textContent ?? "").trim(),
+      ),
+      progressRequests: performance
+        .getEntriesByType("resource")
+        .filter((entry) => entry.name.includes("/progress") && entry.name.includes("/tasks/"))
+        .length,
+    }))()`);
     const selectedAll = await waitFor(
       "task document list selectable",
       () =>
@@ -1881,6 +1982,29 @@ async function main() {
         `Boolean(document.querySelector(".member-row")) || !document.querySelector(".member-list") === false`,
       ),
     );
+    await capture("09h-participants-tab");
+    const switchedToParticipants = await cdp.eval<{
+      counts: string[];
+      progressRequests: number;
+    }>(`(() => ({
+      counts: [...document.querySelectorAll(".page-tabs button")].map((button) =>
+        (button.querySelector(".tab-count")?.textContent ?? "").trim(),
+      ),
+      progressRequests: performance
+        .getEntriesByType("resource")
+        .filter((entry) => entry.name.includes("/progress") && entry.name.includes("/tasks/"))
+        .length,
+    }))()`);
+    assert.deepEqual(
+      switchedToParticipants.counts,
+      taskTabState.counts,
+      "tab counts must stay stable after switching to participants",
+    );
+    assert.equal(
+      switchedToParticipants.progressRequests,
+      taskTabState.progressRequests,
+      "switching tabs must not refetch task progress",
+    );
     assert.ok(await clickButton(cdp, "邀请成员"));
     await waitFor("invite dialog without role checkboxes", () =>
       cdp!.eval<boolean>(`(() => {
@@ -1895,6 +2019,43 @@ async function main() {
     await waitFor("invite dialog closed", () =>
       cdp!.eval<boolean>('!document.querySelector(".task-invite-dialog")'),
     );
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const tab = [...document.querySelectorAll(".page-tabs button")].find(
+          (button) => button.textContent.trim().startsWith("文书"),
+        );
+        if (!tab) return false;
+        tab.click();
+        return true;
+      })()`),
+      "switch back to documents tab",
+    );
+    await waitFor("documents tab restored", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".doc-rows"))`),
+    );
+    const switchedBack = await cdp.eval<{
+      counts: string[];
+      progressRequests: number;
+    }>(`(() => ({
+      counts: [...document.querySelectorAll(".page-tabs button")].map((button) =>
+        (button.querySelector(".tab-count")?.textContent ?? "").trim(),
+      ),
+      progressRequests: performance
+        .getEntriesByType("resource")
+        .filter((entry) => entry.name.includes("/progress") && entry.name.includes("/tasks/"))
+        .length,
+    }))()`);
+    assert.deepEqual(
+      switchedBack.counts,
+      taskTabState.counts,
+      "tab counts must stay stable after switching back to documents",
+    );
+    assert.equal(
+      switchedBack.progressRequests,
+      taskTabState.progressRequests,
+      "switching back must not refetch task progress",
+    );
+    await capture("09i-documents-tab-restored");
 
     console.log("7. 学情统计与针对性练习入口");
     await cdp.eval(
@@ -2373,8 +2534,13 @@ async function main() {
       (await cdp.eval<string>(`location.hash`)).startsWith("#/tasks/created/"),
       "closing review should return to the task learning page",
     );
-    await waitFor("restored scope after review", () =>
-      bodyIncludes(cdp!, "统计范围：浏览器验收文书"),
+    await waitFor(
+      "restored scope after review",
+      async () =>
+        (await cdp!.eval<boolean>(`(() => {
+          const select = document.querySelector('[aria-label="统计范围"]');
+          return Boolean(select) && (select.textContent ?? "").includes("浏览器验收文书");
+        })()`)) && (await bodyIncludes(cdp!, "当前范围：")),
     );
     const exerciseEntry = await cdp.eval<boolean>(`(() => {
       const table = document.querySelector(".learning-table");
@@ -2728,6 +2894,238 @@ async function main() {
       30000,
     );
 
+    // 9b. Student submission success feedback (real server confirmation).
+    const submitTask = await api("/tasks", "mp-teacher", {
+      title: "浏览器提交体验练习",
+      targeted: true,
+      teaching: { feedback: "submitted", record: true },
+      materials: [
+        {
+          from: {
+            library: teacherDoc.documentId,
+            version: teacherDoc.versionId,
+          },
+        },
+      ],
+      targets: [{ actor: "other", duty: "annotator" }],
+    });
+    for (const invitation of submitTask.invitations as Array<{
+      id: string;
+      actor: string;
+    }>) {
+      await api(`/invitations/${invitation.id}/accept`, "mp-other", {});
+    }
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的任务"]').click()`,
+    );
+    await waitFor("student tasks after targeted exercise", () =>
+      bodyIncludes(cdp!, "浏览器提交体验练习"),
+    );
+    await waitFor("targeted submit task clickable", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('article.arg-task-card.clickable[aria-label="浏览器提交体验练习"]'))`,
+      ),
+    );
+    await sleep(250);
+    await cdp.eval(
+      `document.querySelector('article.arg-task-card.clickable[aria-label="浏览器提交体验练习"]').click()`,
+    );
+    await waitFor(
+      "submit exercise workspace",
+      async () =>
+        (await bodyIncludes(cdp!, "提交练习")) &&
+        (await cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".editor-grid"))`,
+        )),
+      30000,
+    );
+    assert.ok(await clickButton(cdp, "提交练习"));
+    await waitFor(
+      "submission success toast",
+      async () =>
+        (await bodyIncludes(cdp!, "练习已提交")) &&
+        (await bodyIncludes(cdp!, "第 1 次提交")),
+      30000,
+    );
+    await waitFor("submitted toolbar state", () =>
+      cdp!.eval<boolean>(`(() => {
+        const buttons = [...document.querySelectorAll("button")].filter(
+          (button) => button.textContent.trim() === "已提交",
+        );
+        const state = document.querySelector(".submission-state")?.textContent ?? "";
+        return buttons.length >= 1 && buttons.some((button) => button.disabled) && state.includes("已提交");
+      })()`),
+    );
+    await capture("15e-student-submit-success");
+    await captureSizes("15e-student-submit-success");
+    await cdp.eval(`(() => {
+      const button = [...document.querySelectorAll(".submit-success button")].find(
+        (item) => item.textContent.trim() === "返回任务",
+      );
+      button?.click();
+    })()`);
+    await waitFor("returned to tasks after submit", () =>
+      bodyIncludes(cdp!, "浏览器提交体验练习"),
+    );
+
+    // 9c. New task without personal documents, returning with a newly pasted
+    // document and preserving the form, then read-only task document workspace.
+    await cdp.eval(`document.querySelector(".side-profile").click()`);
+    await waitFor("profile to switch delegate", () =>
+      bodyIncludes(cdp!, "退出登录"),
+    );
+    assert.ok(await clickButton(cdp, "退出登录"));
+    await waitFor("landing after student logout for delegate", () =>
+      bodyIncludes(cdp!, "法律论证工作台"),
+    );
+    const beforeDelegate = await knownDeviceIds();
+    await cdp.eval(`document.querySelector(".landing-login").click()`);
+    const delegateDevice = await newDeviceRow(beforeDelegate, "web");
+    await api(`/sessions/device/${delegateDevice.id}/decision`, "mp-delegate", {
+      decision: "approve",
+    });
+    await waitFor(
+      "delegate logged in",
+      async () =>
+        (await bodyIncludes(cdp!, "陈同学")) &&
+        (await bodyIncludes(cdp!, "我的任务")),
+      30000,
+    );
+    await cdp.eval(`document.querySelector(".fab").click()`);
+    await waitFor("create menu for delegate", () =>
+      bodyIncludes(cdp!, "新建任务"),
+    );
+    await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll(".create-menu-item")].find(
+        (el) => el.textContent.includes("科研任务"),
+      );
+      item?.click();
+    })()`);
+    await waitFor(
+      "empty task dialog",
+      async () =>
+        (await bodyIncludes(cdp!, "还没有个人文书")) &&
+        (await cdp!.eval<boolean>(`(() => {
+          const dialog = document.querySelector(".task-create-dialog");
+          return Boolean(dialog) &&
+            ["粘贴原文","导入文书","新建文书"].every((label) =>
+              [...dialog.querySelectorAll("button")].some((button) => button.textContent.includes(label)),
+            );
+        })()`)),
+      15000,
+    );
+    await cdp.eval(`(() => {
+      const input = document.querySelector('.task-create-dialog input[placeholder="任务名称"]');
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      set.call(input, "无文书新建任务");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await capture("17-task-no-documents");
+    await cdp.eval(`(() => {
+      const button = [...document.querySelectorAll(".task-create-dialog button")].find(
+        (item) => item.textContent.trim() === "粘贴原文",
+      );
+      button?.click();
+    })()`);
+    await waitFor("paste dialog from task", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".paste-input"))`),
+    );
+    await cdp.eval(`(() => {
+      const input = document.querySelector(".paste-input");
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      set.call(input, "民事判决书 原告与被告买卖合同纠纷一案，本院认为，当事人应当按照约定全面履行义务。");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await waitFor("paste preview from task", () =>
+      bodyIncludes(cdp!, "将创建为"),
+    );
+    assert.ok(await clickButton(cdp, "创建并打开"));
+    await waitFor(
+      "task form preserved with new document selected",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const dialog = document.querySelector(".task-create-dialog");
+          if (!dialog) return false;
+          const input = dialog.querySelector('input[placeholder="任务名称"]');
+          const checked = dialog.querySelector(".task-doc-option input:checked");
+          return Boolean(input && input.value === "无文书新建任务" && checked);
+        })()`),
+      30000,
+    );
+    await capture("17a-task-returned-with-document");
+    assert.ok(await clickButton(cdp, "创建任务"));
+    await waitFor(
+      "task with new document created",
+      async () =>
+        (await bodyIncludes(cdp!, "无文书新建任务")) &&
+        (await bodyIncludes(cdp!, "邀请成员")),
+      30000,
+    );
+    // A task created without reviewer assignments gives the manager a real
+    // read-only task document workspace on row click.
+    const roDoc = await api("/documents", "mp-delegate", {
+      document: {
+        ...labor,
+        metadata: { ...labor.metadata, title: "只读查看文书" },
+      },
+    });
+    await api("/tasks", "mp-delegate", {
+      title: "只读任务文书查看",
+      materials: [
+        { from: { library: roDoc.documentId, version: roDoc.versionId } },
+      ],
+    });
+    await cdp.eval(
+      `document.querySelector('button[aria-label="我的任务"]').click()`,
+    );
+    await waitFor("delegate tasks page", () =>
+      bodyIncludes(cdp!, "只读任务文书查看"),
+    );
+    await waitFor("readonly task card clickable", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('article.arg-task-card.clickable[aria-label="只读任务文书查看"]'))`,
+      ),
+    );
+    await sleep(250);
+    await cdp.eval(
+      `document.querySelector('article.arg-task-card.clickable[aria-label="只读任务文书查看"]').click()`,
+    );
+    await waitFor("readonly task detail", () =>
+      bodyIncludes(cdp!, "只读查看文书"),
+    );
+    const rowButton = await waitFor("task document open button", () =>
+      cdp!.eval<boolean>(`(() => {
+        const button = [...document.querySelectorAll(".doc-rows button")].find(
+          (item) => item.textContent.includes("只读查看文书"),
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+    );
+    assert.ok(rowButton);
+    await waitFor(
+      "readonly task document workspace",
+      async () =>
+        (await cdp!.eval<boolean>(
+          `location.hash.includes("/docs/") && Boolean(document.querySelector(".task-doc-workspace"))`,
+        )) && (await bodyIncludes(cdp!, "只读")),
+      30000,
+    );
+    assert.equal(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector('.source-pane [contenteditable="true"]')) || Boolean(document.querySelector('button[title="修订原文"]'))`,
+      ),
+      false,
+      "task document workspace must be read-only",
+    );
+    await capture("17b-readonly-task-document");
+    await captureSizes("17b-readonly-task-document");
+    assert.ok(await clickButton(cdp, "返回任务"));
+    await waitFor("back to readonly task detail", () =>
+      bodyIncludes(cdp!, "只读查看文书"),
+    );
+
     // Prepare a real MCP decide_case confirmation for the reviewer account so
     // the human confirmation inbox is visually verified with a decision preview.
     const reviewConfirmDoc = await api("/documents", "mp-teacher", {
@@ -2828,7 +3226,7 @@ async function main() {
     assert.ok(confirmSummary.includes("浏览器裁定确认任务"));
     assert.ok(confirmSummary.includes("MCP 评审确认"));
 
-    console.log("10. 科研切割比对与裁定视觉验收");
+    console.log("10. 科研命题划分比对与裁定视觉验收");
     await cdp.eval(`document.querySelector(".side-profile").click()`);
     await waitFor("student profile for reviewer switch", () =>
       bodyIncludes(cdp!, "退出登录"),
@@ -2880,8 +3278,20 @@ async function main() {
     await waitFor(
       "research reviewer workspace",
       async () =>
-        (await bodyIncludes(cdp!, "确认统一切割")) &&
+        (await bodyIncludes(cdp!, "确认命题划分")) &&
         (await bodyIncludes(cdp!, "浏览器科研裁定任务")),
+      30000,
+    );
+    await waitFor(
+      "per-difference panel with real differences",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const panel = document.querySelector(".diff-panel");
+          if (!panel) return false;
+          const text = panel.innerText;
+          const position = document.querySelector(".diff-position")?.textContent ?? "";
+          return text.includes("逐处差异") && position.startsWith("差异 1 /") && panel.querySelectorAll(".diff-actions button").length === 3;
+        })()`),
       30000,
     );
     await capture("16-research-review");
@@ -2892,8 +3302,25 @@ async function main() {
         return Boolean(button) && button.disabled && document.body.innerText.includes("请采用提交版本或编辑裁定稿");
       })()`),
     );
-    assert.ok(await clickButton(cdp, "采用左侧"));
-    await sleep(300);
+    // Per-difference flow: walk every difference and adopt the left side.
+    const diffTotal = await cdp!.eval<number>(`(() => {
+      const raw = document.querySelector(".diff-position")?.textContent ?? "";
+      const total = raw.split("/")[1]?.trim() ?? "";
+      return Number(total) || 0;
+    })()`);
+    assert.ok(
+      diffTotal >= 2,
+      "expected real differences in seeded research data",
+    );
+    for (let index = 0; index < diffTotal; index += 1) {
+      assert.ok(await clickButton(cdp, "采用右侧"));
+      await sleep(220);
+      if (index + 1 < diffTotal) {
+        assert.ok(await clickButton(cdp, "下一处"));
+        await sleep(180);
+      }
+    }
+    await capture("16a-research-diff-adopted");
     assert.ok(await clickButton(cdp, "保存裁定稿"));
     await waitFor(
       "cut draft saved and confirmable",
@@ -2904,7 +3331,7 @@ async function main() {
       })()`),
       30000,
     );
-    assert.ok(await clickButton(cdp, "确认统一切割"));
+    assert.ok(await clickButton(cdp, "确认命题划分"));
     await waitFor("unified cut confirmation dialog", async () =>
       cdp!.eval<boolean>(
         `Boolean(document.querySelector(".confirm-box")) && document.body.innerText.includes("裁定说明（可选）")`,
@@ -2917,7 +3344,7 @@ async function main() {
       set.call(box, "浏览器人工比对后确认");
       box.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    assert.ok(await clickButton(cdp, "提交统一切割"));
+    assert.ok(await clickButton(cdp, "确认命题划分并进入标注"));
     await sleep(1200);
     await capture("16c-research-decided");
     await waitFor(
@@ -2933,6 +3360,398 @@ async function main() {
     );
     assert.ok(research, "research task missing after unified cut");
     await capture("16c-research-decided");
+
+    console.log("10b. 标注差异、原文批注、保存重开与定稿");
+    const otherAssignments = (await api("/assignments", "mp-other")) as Array<{
+      id: string;
+      taskId: string;
+    }>;
+    const demoAssignments = (await api(
+      "/assignments",
+      "mp-demo-student",
+    )) as Array<{ id: string; taskId: string }>;
+    const reviewerAssignments = (await api(
+      "/assignments",
+      "mp-reviewer",
+    )) as Array<{ id: string; taskId: string }>;
+    const otherResearch = otherAssignments.find(
+      (entry) => entry.taskId === researchTask.id,
+    );
+    const demoResearch = demoAssignments.find(
+      (entry) => entry.taskId === researchTask.id,
+    );
+    const reviewerResearch = reviewerAssignments.find(
+      (entry) => entry.taskId === researchTask.id,
+    );
+    assert.ok(otherResearch && demoResearch && reviewerResearch);
+    const otherCutHead = await api(
+      `/assignments/${otherResearch.id}`,
+      "mp-other",
+    );
+    const otherAnnotationDoc = {
+      ...otherCutHead.document,
+      annotations: [
+        { id: "cut-a", span: [704, 719], label: "GM-L" },
+        { id: "cut-b", span: [719, 738], label: "SM" },
+        { id: "cut-c", span: [738, 781], label: "SF" },
+        { id: "cut-d", span: [738, 760], label: "GM-L" },
+      ],
+      relations: [{ id: "o-r1", kind: "S", args: ["cut-b", "cut-a"] }],
+      layout: {},
+    };
+    const otherAnnSaved = await api(
+      `/assignments/${otherResearch.id}/versions`,
+      "mp-other",
+      {
+        operationId: "seed-ann-other",
+        document: otherAnnotationDoc,
+      },
+    );
+    const otherAnnSubmission = await api(
+      `/assignments/${otherResearch.id}/submissions`,
+      "mp-other",
+      {
+        operationId: "seed-ann-other-submit",
+        versionId: otherAnnSaved.document.versionId,
+      },
+    );
+    const demoCutHead = await api(
+      `/assignments/${demoResearch.id}`,
+      "mp-demo-student",
+    );
+    const demoAnnotationDoc = {
+      ...demoCutHead.document,
+      annotations: [
+        { id: "cut-a", span: [704, 719], label: "SM" },
+        { id: "cut-b", span: [719, 738], label: "SM" },
+        { id: "cut-c", span: [738, 781], label: "GM-L" },
+      ],
+      relations: [{ id: "d-r1", kind: "S", args: ["cut-a", "cut-b"] }],
+      layout: {},
+    };
+    const demoAnnSaved = await api(
+      `/assignments/${demoResearch.id}/versions`,
+      "mp-demo-student",
+      {
+        operationId: "seed-ann-demo",
+        document: demoAnnotationDoc,
+      },
+    );
+    const demoAnnSubmission = await api(
+      `/assignments/${demoResearch.id}/submissions`,
+      "mp-demo-student",
+      {
+        operationId: "seed-ann-demo-submit",
+        versionId: demoAnnSaved.document.versionId,
+      },
+    );
+    const comparisonBefore = await api(
+      `/assignments/${reviewerResearch.id}/comparison`,
+      "mp-reviewer",
+    );
+    const originalRows = JSON.stringify(
+      comparisonBefore.rows.map((row: { id: string; body: unknown }) => [
+        row.id,
+        row.body,
+      ]),
+    );
+    assert.equal(comparisonBefore.rows.length, 2);
+    assert.equal(comparisonBefore.stage, "annotation");
+
+    await cdp.send("Page.reload", { ignoreCache: true });
+    await waitFor(
+      "annotation review real differences",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const panel = document.querySelector(".diff-panel");
+          if (!panel) return false;
+          const position = document.querySelector(".diff-position")?.textContent ?? "";
+          const actions = [...panel.querySelectorAll(".diff-actions button")].map((button) => button.textContent.trim());
+          return position.startsWith("差异 1 / 3") &&
+            ["采用左侧","自行调整","采用右侧"].every((label) => actions.includes(label)) &&
+            Boolean(document.querySelector(".whole-adopt"));
+        })()`),
+      30000,
+    );
+    await capture("18-research-annotation-diff");
+    await captureSizes("18-research-annotation-diff");
+    // Adopt right for the label difference, then left for the one-to-many
+    // overlap, and left for the relation direction difference.
+    assert.ok(await clickButton(cdp, "采用右侧"));
+    await sleep(250);
+    assert.ok(await clickButton(cdp, "下一处"));
+    await sleep(200);
+    assert.ok(await clickButton(cdp, "采用左侧"));
+    await sleep(250);
+    assert.ok(await clickButton(cdp, "下一处"));
+    await sleep(200);
+    assert.ok(await clickButton(cdp, "采用左侧"));
+    await sleep(250);
+    await capture("18a-research-annotation-adopted");
+    // Manual adjustment enters the draft editor with a focused target.
+    assert.ok(await clickButton(cdp, "自行调整"));
+    await waitFor(
+      "draft editor entered from difference",
+      () =>
+        cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".editor-grid")) && [...document.querySelectorAll("button")].some((button) => button.textContent.includes("返回比对"))`,
+        ),
+      15000,
+    );
+    await capture("18b-research-edit-draft");
+    assert.ok(await clickButton(cdp, "返回比对"));
+    await waitFor("back to difference workspace", () =>
+      cdp!.eval<boolean>(`Boolean(document.querySelector(".diff-panel"))`),
+    );
+    assert.ok(await clickButton(cdp, "预览裁定稿"));
+    await waitFor(
+      "draft preview modal",
+      async () =>
+        (await bodyIncludes(cdp!, "处理后的裁定稿")) &&
+        Boolean(
+          await cdp!.eval<boolean>(
+            `Boolean(document.querySelector(".review-draft-preview"))`,
+          ),
+        ),
+      8000,
+    );
+    await capture("18c-research-draft-preview");
+    await cdp.eval(`(() => {
+      const button = [...document.querySelectorAll(".review-draft-preview button")].find(
+        (item) => item.textContent.trim() === "关闭",
+      );
+      button?.click();
+    })()`);
+    await waitFor("draft preview closed", () =>
+      cdp!.eval<boolean>(`!document.querySelector(".review-draft-preview")`),
+    );
+
+    // Note on the right submission proposition only.
+    const rightPaneSelector =
+      '.review-source-pane[aria-label="右侧完整原文与标注"]';
+    const leftPaneSelector =
+      '.review-source-pane[aria-label="左侧完整原文与标注"]';
+    assert.ok(
+      await cdp.eval<boolean>(`(() => {
+        const pane = document.querySelector(${JSON.stringify(rightPaneSelector)});
+        const mark = pane?.querySelector("span.marked");
+        if (!mark) return false;
+        mark.click();
+        return true;
+      })()`),
+    );
+    await waitFor("picked proposition note entry", () =>
+      cdp!.eval<boolean>(
+        `Boolean([...document.querySelectorAll(".picked-group button")].find((button) => button.textContent.trim() === "添加批注"))`,
+      ),
+    );
+    await cdp.eval(`(() => {
+      const button = [...document.querySelectorAll(".picked-group button")].find(
+        (item) => item.textContent.trim() === "添加批注",
+      );
+      button?.click();
+    })()`);
+    await waitFor("inline note composer", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector('.review-notes-panel form.note-composer'))`,
+      ),
+    );
+    await cdp.eval(`(() => {
+      const form = document.querySelector(".review-notes-panel form.note-composer");
+      const area = form.querySelector('textarea[aria-label="批注内容"]');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      set.call(area, "右侧命题标签需要复核");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      form.requestSubmit();
+    })()`);
+    await waitFor("proposition note saved", () =>
+      bodyIncludes(cdp!, "右侧命题标签需要复核"),
+    );
+    const afterPropositionNote = await api(
+      `/assignments/${reviewerResearch.id}/comparison`,
+      "mp-reviewer",
+    );
+    const propositionNote = afterPropositionNote.notes.find(
+      (note: { reason: string }) => note.reason === "右侧命题标签需要复核",
+    );
+    assert.ok(propositionNote);
+    assert.deepEqual(propositionNote.targets, [otherAnnSubmission.id]);
+    assert.equal(propositionNote.anchors.length, 1);
+    assert.equal(propositionNote.anchors[0].submission, otherAnnSubmission.id);
+    assert.equal(typeof propositionNote.anchors[0].element, "string");
+    assert.equal(propositionNote.feedback, null);
+
+    // Range note from a real text selection in the left submission stays on
+    // the left submission and records exact code point offsets.
+    const selectedQuote = await cdp!.eval<{
+      quote: string;
+      start: number;
+      end: number;
+    } | null>(`(() => {
+      const pane = document.querySelector(${JSON.stringify(leftPaneSelector)});
+      const root = pane?.querySelector(".review-source");
+      if (!root) return null;
+      const run = [...root.querySelectorAll("span[data-from]")].find((element) =>
+        [...element.textContent].length >= 4 && !element.querySelector(".source-note-marker"),
+      );
+      const node = run ? [...run.childNodes].find((item) => item.nodeType === Node.TEXT_NODE && (item.textContent ?? "").length >= 4) : null;
+      if (!run || !node) return null;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, 2);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      run.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      const quote = node.textContent.slice(0, 2);
+      return { quote, start: Number(run.dataset.from), end: Number(run.dataset.from) + 2 };
+    })()`);
+    assert.ok(selectedQuote, "could not select left source text");
+    await waitFor("selection note action", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".review-selection-action button"))`,
+      ),
+    );
+    await cdp.eval(
+      `document.querySelector(".review-selection-action button").click()`,
+    );
+    await waitFor("floating note composer", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector("form.note-composer.note-composer-floating"))`,
+      ),
+    );
+    await cdp.eval(`(() => {
+      const form = document.querySelector("form.note-composer.note-composer-floating");
+      const area = form.querySelector('textarea[aria-label="批注内容"]');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      set.call(area, "左侧原文选区批注");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      form.requestSubmit();
+    })()`);
+    await waitFor("selection note saved", () =>
+      bodyIncludes(cdp!, "左侧原文选区批注"),
+    );
+    const afterRangeNote = await api(
+      `/assignments/${reviewerResearch.id}/comparison`,
+      "mp-reviewer",
+    );
+    const rangeNote = afterRangeNote.notes.find(
+      (note: { reason: string }) => note.reason === "左侧原文选区批注",
+    );
+    assert.ok(rangeNote);
+    assert.deepEqual(rangeNote.targets, [demoAnnSubmission.id]);
+    assert.equal(rangeNote.anchors[0].submission, demoAnnSubmission.id);
+    assert.equal(rangeNote.anchors[0].quote, selectedQuote.quote);
+    assert.equal(rangeNote.anchors[0].end - rangeNote.anchors[0].start, 2);
+    assert.ok(
+      !rangeNote.anchors.some(
+        (anchor: { submission: string }) =>
+          anchor.submission === otherAnnSubmission.id,
+      ),
+      "left annotation must not attach to the right submission",
+    );
+    await capture("18d-research-inline-notes");
+    await captureSizes("18d-research-inline-notes");
+
+    // Save, close/reopen, continue and finalize with original submissions intact.
+    assert.ok(await clickButton(cdp, "保存裁定稿"));
+    await waitFor(
+      "draft saved before reload",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const button = [...document.querySelectorAll("button")].find(
+            (item) => item.textContent.trim() === "保存裁定稿",
+          );
+          return Boolean(button) && button.disabled;
+        })()`),
+      15000,
+    );
+    await cdp.send("Page.reload", { ignoreCache: true });
+    await waitFor(
+      "reopened review with saved draft and notes",
+      async () =>
+        (await bodyIncludes(cdp!, "右侧命题标签需要复核")) &&
+        (await bodyIncludes(cdp!, "左侧原文选区批注")) &&
+        (await cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".diff-panel"))`,
+        )),
+      30000,
+    );
+    assert.ok(
+      await cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".source-note-marker"))`,
+      ),
+      "saved notes should be visible on source text",
+    );
+    await cdp.eval(`document.querySelector(".whole-adopt summary")?.click()`);
+    await sleep(150);
+    assert.ok(await clickButton(cdp, "整份采用左侧"));
+    await sleep(300);
+    assert.ok(await clickButton(cdp, "保存裁定稿"));
+    await waitFor(
+      "final draft confirmable",
+      () =>
+        cdp!.eval<boolean>(`(() => {
+          const button = document.querySelector(".confirm-trigger");
+          return Boolean(button) && !button.disabled && button.textContent.includes("确认定稿");
+        })()`),
+      30000,
+    );
+    assert.ok(await clickButton(cdp, "确认定稿"));
+    await waitFor("final confirmation dialog", () =>
+      cdp!.eval<boolean>(
+        `Boolean(document.querySelector(".confirm-box")) && document.body.innerText.includes("裁定说明（可选）")`,
+      ),
+    );
+    await capture("18e-research-final-confirm");
+    await cdp.eval(`(() => {
+      const box = document.querySelector(".confirm-box textarea");
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      set.call(box, "浏览器逐处差异核对后定稿");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      const submit = [...document.querySelectorAll(".confirm-box button")].find(
+        (item) => item.textContent.trim() === "确认定稿",
+      );
+      submit?.click();
+    })()`);
+    await waitFor(
+      "final decision recorded",
+      async () =>
+        (await bodyIncludes(cdp!, "已记录裁定")) ||
+        (await cdp!.eval<boolean>(
+          `Boolean(document.querySelector(".review-closed, .review-open"))`,
+        )),
+      30000,
+    );
+    await capture("18f-research-finalized");
+    const comparisonAfter = await api(
+      `/assignments/${reviewerResearch.id}/comparison`,
+      "mp-reviewer",
+    );
+    assert.ok(comparisonAfter.current, "final decision missing");
+    assert.equal(
+      JSON.stringify(
+        comparisonAfter.rows.map((row: { id: string; body: unknown }) => [
+          row.id,
+          row.body,
+        ]),
+      ),
+      originalRows,
+      "original submissions must stay immutable after adjudication",
+    );
+    const finalResult = await api(
+      `/items/${researchTask.items[0]}/final`,
+      "mp-reviewer",
+    );
+    assert.equal(finalResult.final.method, "manual");
+    const taskDocument = await api(
+      `/items/${researchTask.items[0]}/document`,
+      "mp-teacher",
+    );
+    assert.ok(
+      taskDocument.final,
+      "manager read-only task document should include final",
+    );
     assert.ok(
       layoutRecords.length >= 12,
       `workspace layout measurements missing: ${layoutRecords.length}`,
