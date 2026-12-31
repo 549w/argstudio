@@ -697,8 +697,11 @@ export function CloudTeaching({
                   <small>已批阅</small>
                   <strong>{summary.graded}</strong>
                 </div>
-                <div className="learning-stat learning-averages">
-                  <small>班级平均</small>
+                <div
+                  className="learning-stat learning-averages"
+                  title="按样本量合并的整体指标，不是学生百分比或练习平均值的算术平均"
+                >
+                  <small>班级整体</small>
                   <strong>
                     命题边界 {percentText(summary.boundaries)} · 标签{" "}
                     {percentText(summary.labels)} · 关系{" "}
@@ -706,6 +709,11 @@ export function CloudTeaching({
                   </strong>
                 </div>
               </div>
+              {summary.missingReference > 0 ? (
+                <p className="muted small" role="status">
+                  缺少参考版本 {summary.missingReference} 份：已提交但当前参考版本无法比较，未计入已批阅和指标样本。
+                </p>
+              ) : null}
               <div className="learning-scope-line">
                 <span className="muted small">
                   统计范围：{summary.scopeLabel}
@@ -726,10 +734,19 @@ export function CloudTeaching({
                     应交提交记录按被实际分配练习的参与者计算，不含教师、管理者和未分派成员。
                   </p>
                   <p>
-                    已提交：存在当前阶段最新提交的记录；已批阅：已有自动或教师评价；待批阅：已提交但尚无评价。
-                    指标按样本量汇总：命题边界样本 {summary.boundaries.sample}
-                    ，标签样本 {summary.labels.sample}，关系样本{" "}
-                    {summary.relations.sample}。
+                    已提交：存在当前阶段最新提交的记录；已批阅：已有可计算的自动或教师评价；待批阅：已提交但尚无评价；缺少参考：已提交但当前参考版本没有可比较样本。未提交与无评价记录不计入指标样本。
+                  </p>
+                  <p>
+                    指标按样本量合并（不是学生百分比或练习平均值的算术平均）：命题边界 =
+                    2×匹配命题数 ÷（参考命题数+提交命题数），匹配{" "}
+                    {summary.boundaries.matched} · 缺少 {summary.boundaries.missing} ·
+                    多出 {summary.boundaries.extra} · 待复核 {summary.boundaries.review} ·
+                    样本 {summary.boundaries.sample}；标签 = 一致数 ÷ 已匹配命题数，一致{" "}
+                    {summary.labels.matched} · 不同 {summary.labels.different} · 样本{" "}
+                    {summary.labels.sample}；关系 = 2×匹配关系数 ÷（参考关系数+提交关系数），匹配{" "}
+                    {summary.relations.matched} · 缺少 {summary.relations.missing} ·
+                    多出 {summary.relations.extra} · 待定{" "}
+                    {summary.relations.unresolved} · 样本 {summary.relations.sample}。
                   </p>
                   <p>
                     参考答案版本：

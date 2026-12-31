@@ -364,11 +364,11 @@ export function GalleryApp() {
                 },
                 metrics: {
                   boundaries: {
-                    rate: 0.6,
+                    rate: 0.73,
                     matched: 4,
                     answerCount: 6,
                     workCount: 5,
-                    sampleSize: 6,
+                    sampleSize: 11,
                     missing: 2,
                     extra: 1,
                     review: 0,
@@ -386,7 +386,7 @@ export function GalleryApp() {
                     matched: 1,
                     answerCount: 2,
                     workCount: 2,
-                    sampleSize: 2,
+                    sampleSize: 4,
                     missing: 1,
                     extra: 0,
                     unresolved: 0,

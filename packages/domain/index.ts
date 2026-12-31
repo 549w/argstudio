@@ -1,5 +1,6 @@
 export * from "./progress.ts";
 export * from "./allocation.ts";
+export * from "./matching.ts";
 
 export type Role = "annotator" | "reviewer";
 export type Stage = "cut" | "annotation" | "review" | "graph";

@@ -1,3 +1,4 @@
+import { matchingRate, type MatchingMetricKind } from "@arg/domain";
 import type { components } from "@arg/contracts";
 import type { ApiResult } from "../../api";
 
@@ -9,6 +10,11 @@ export type LearningMetric = {
   rate: number | null;
   matched: number;
   sample: number;
+  missing: number;
+  extra: number;
+  review: number;
+  different: number;
+  unresolved: number;
 };
 
 export type LearningStudentStatus =
@@ -37,6 +43,7 @@ export type LearningSummary = {
   submitted: number;
   graded: number;
   pending: number;
+  missingReference: number;
   boundaries: LearningMetric;
   labels: LearningMetric;
   relations: LearningMetric;
@@ -54,6 +61,11 @@ const emptyMetric = (): LearningMetric => ({
   rate: null,
   matched: 0,
   sample: 0,
+  missing: 0,
+  extra: 0,
+  review: 0,
+  different: 0,
+  unresolved: 0,
 });
 
 export function learningItemTitle(
@@ -77,19 +89,46 @@ function metricsOf(report: GradeReport | null | undefined) {
     };
   return {
     boundaries: {
-      rate: metrics.boundaries.rate ?? null,
+      rate: matchingRate(
+        "boundaries",
+        metrics.boundaries.matched,
+        metrics.boundaries.sampleSize,
+      ),
       matched: metrics.boundaries.matched,
       sample: metrics.boundaries.sampleSize,
+      missing: metrics.boundaries.missing,
+      extra: metrics.boundaries.extra,
+      review: metrics.boundaries.review,
+      different: 0,
+      unresolved: 0,
     },
     labels: {
-      rate: metrics.labels.rate ?? null,
+      rate: matchingRate(
+        "labels",
+        metrics.labels.matched,
+        metrics.labels.sampleSize,
+      ),
       matched: metrics.labels.matched,
       sample: metrics.labels.sampleSize,
+      missing: 0,
+      extra: 0,
+      review: 0,
+      different: metrics.labels.different,
+      unresolved: 0,
     },
     relations: {
-      rate: metrics.relations.rate ?? null,
+      rate: matchingRate(
+        "relations",
+        metrics.relations.matched,
+        metrics.relations.sampleSize,
+      ),
       matched: metrics.relations.matched,
       sample: metrics.relations.sampleSize,
+      missing: metrics.relations.missing,
+      extra: metrics.relations.extra,
+      review: 0,
+      different: 0,
+      unresolved: metrics.relations.unresolved,
     },
   };
 }
@@ -97,6 +136,11 @@ function metricsOf(report: GradeReport | null | undefined) {
 function addMetric(target: LearningMetric, source: LearningMetric) {
   target.matched += source.matched;
   target.sample += source.sample;
+  target.missing += source.missing;
+  target.extra += source.extra;
+  target.review += source.review;
+  target.different += source.different;
+  target.unresolved += source.unresolved;
 }
 
 export function percentText(metric: LearningMetric) {
@@ -104,10 +148,13 @@ export function percentText(metric: LearningMetric) {
   return `${Math.round(metric.rate * 100)}%`;
 }
 
-function rateFromTotals(metric: LearningMetric): LearningMetric {
+function rateFromTotals(
+  kind: MatchingMetricKind,
+  metric: LearningMetric,
+): LearningMetric {
   return {
     ...metric,
-    rate: metric.sample > 0 ? metric.matched / metric.sample : null,
+    rate: matchingRate(kind, metric.matched, metric.sample),
   };
 }
 
@@ -205,26 +252,31 @@ export function buildLearningModel(
     }
     for (const [actor, entries] of actors) {
       const submitted = entries.filter((entry) => entry.submission);
-      const graded = entries.filter((entry) => entry.report);
+      const reported = entries.filter((entry) => entry.report);
+      const valid = reported.filter(
+        (entry) => entry.status !== "missing-reference",
+      );
+      const missingRef = reported.filter(
+        (entry) => entry.status === "missing-reference",
+      );
       const boundaries = emptyMetric();
       const labels = emptyMetric();
       const relations = emptyMetric();
-      for (const entry of entries) {
-        if (!entry.report) continue;
+      for (const entry of valid) {
         addMetric(boundaries, entry.boundaries);
         addMetric(labels, entry.labels);
         addMetric(relations, entry.relations);
       }
       const earliestSubmitted = submitted[0];
-      const latestGraded = graded.at(-1);
+      const latestGraded = valid.at(-1) ?? reported.at(-1);
       const status: LearningStudentStatus = !submitted.length
         ? "unsubmitted"
-        : !graded.length
-          ? "pending"
-          : graded.length === submitted.length
-            ? graded.every((entry) => entry.status === "missing-reference")
-              ? "missing-reference"
-              : "graded"
+        : !valid.length
+          ? missingRef.length === submitted.length
+            ? "missing-reference"
+            : "pending"
+          : valid.length + missingRef.length === submitted.length
+            ? "graded"
             : "partial";
       students.push({
         key: `all:${actor}`,
@@ -238,9 +290,9 @@ export function buildLearningModel(
         version: earliestSubmitted?.version ?? entries[0]!.version ?? null,
         submittedCount: submitted.length,
         totalCount: entries.length,
-        boundaries: rateFromTotals(boundaries),
-        labels: rateFromTotals(labels),
-        relations: rateFromTotals(relations),
+        boundaries: rateFromTotals("boundaries", boundaries),
+        labels: rateFromTotals("labels", labels),
+        relations: rateFromTotals("relations", relations),
         status,
         report: latestGraded?.report ?? null,
       });
@@ -261,19 +313,24 @@ export function buildLearningModel(
   let due = 0;
   let submitted = 0;
   let graded = 0;
+  let missingReference = 0;
   for (const row of scopeRows) {
     due += row.students.length;
     for (const student of row.students) {
-      if (student.submission) submitted += 1;
-      if (student.report) {
-        graded += 1;
-        const metrics = metricsOf(student.report);
-        addMetric(boundaries, metrics.boundaries);
-        addMetric(labels, metrics.labels);
-        addMetric(relations, metrics.relations);
-        if (student.report.answerVersion)
-          answerVersions.add(student.report.answerVersion);
+      if (!student.submission) continue;
+      submitted += 1;
+      if (!student.report) continue;
+      if (isMissingReference(student.report)) {
+        missingReference += 1;
+        continue;
       }
+      graded += 1;
+      const metrics = metricsOf(student.report);
+      addMetric(boundaries, metrics.boundaries);
+      addMetric(labels, metrics.labels);
+      addMetric(relations, metrics.relations);
+      if (student.report.answerVersion)
+        answerVersions.add(student.report.answerVersion);
     }
   }
   return {
@@ -283,10 +340,11 @@ export function buildLearningModel(
       due,
       submitted,
       graded,
-      pending: Math.max(0, submitted - graded),
-      boundaries: rateFromTotals(boundaries),
-      labels: rateFromTotals(labels),
-      relations: rateFromTotals(relations),
+      pending: Math.max(0, submitted - graded - missingReference),
+      missingReference,
+      boundaries: rateFromTotals("boundaries", boundaries),
+      labels: rateFromTotals("labels", labels),
+      relations: rateFromTotals("relations", relations),
       answerVersions: [...answerVersions].sort(),
       scopeLabel: all
         ? `全部练习（${rows.length} 份）`

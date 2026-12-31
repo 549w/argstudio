@@ -1,3 +1,4 @@
+import { matchingRate } from "@arg/domain";
 import type { components } from "@arg/contracts";
 
 type Differences = components["schemas"]["Differences"];
@@ -26,21 +27,35 @@ export function describeDifferences(differences: Differences | undefined) {
       comparable: false,
     };
   const boundaries: Metric = {
-    rateText: rateText(metrics.boundaries.rate),
+    rateText: rateText(
+      matchingRate(
+        "boundaries",
+        metrics.boundaries.matched,
+        metrics.boundaries.sampleSize,
+      ),
+    ),
     detail: `匹配 ${metrics.boundaries.matched} · 参考 ${metrics.boundaries.answerCount} · 提交 ${metrics.boundaries.workCount} · 缺少 ${metrics.boundaries.missing} · 多出 ${metrics.boundaries.extra} · 待复核 ${metrics.boundaries.review} · 样本 ${metrics.boundaries.sampleSize}`,
     basis: metrics.boundaries.basis,
     matched: metrics.boundaries.matched,
     sampleSize: metrics.boundaries.sampleSize,
   };
   const labels: Metric = {
-    rateText: rateText(metrics.labels.rate),
+    rateText: rateText(
+      matchingRate("labels", metrics.labels.matched, metrics.labels.sampleSize),
+    ),
     detail: `一致 ${metrics.labels.matched} · 不同 ${metrics.labels.different} · 样本 ${metrics.labels.sampleSize}`,
     basis: metrics.labels.basis,
     matched: metrics.labels.matched,
     sampleSize: metrics.labels.sampleSize,
   };
   const relations: Metric = {
-    rateText: rateText(metrics.relations.rate),
+    rateText: rateText(
+      matchingRate(
+        "relations",
+        metrics.relations.matched,
+        metrics.relations.sampleSize,
+      ),
+    ),
     detail: `匹配 ${metrics.relations.matched} · 参考 ${metrics.relations.answerCount} · 提交 ${metrics.relations.workCount} · 缺少 ${metrics.relations.missing} · 多出 ${metrics.relations.extra} · 待定 ${metrics.relations.unresolved} · 样本 ${metrics.relations.sampleSize}`,
     basis: metrics.relations.basis,
     matched: metrics.relations.matched,

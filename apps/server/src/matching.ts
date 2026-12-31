@@ -1,3 +1,4 @@
+import { matchingRate } from "@arg/domain";
 import type { Doc } from "./db.ts";
 
 // Temporary, replaceable matching definitions. They describe agreement with the
@@ -10,14 +11,6 @@ export const MATCH_ASSUMPTIONS = [
   "同一区间出现多条命题、区间重叠等歧义项计入待复核，不计为匹配；缺少命题映射的关系列为待定，不重复判错外层关系。",
   "匹配率仅表示与参考标注的吻合程度，不代表法律观点正确与否，不合成总分或排名。",
 ];
-
-function rate(matched: number, denominator: number) {
-  return denominator > 0 ? (2 * matched) / denominator : null;
-}
-
-function ratio(matched: number, denominator: number) {
-  return denominator > 0 ? matched / denominator : null;
-}
 
 // Match only unique identical anchors automatically. Ambiguous alternatives need review.
 export function compare(answer: Doc, work: Doc) {
@@ -93,7 +86,7 @@ export function compare(answer: Doc, work: Doc) {
   const relationDenominator = answer.relations.length + work.relations.length;
   const metrics = {
     boundaries: {
-      rate: rate(matched.length, boundaryDenominator),
+      rate: matchingRate("boundaries", matched.length, boundaryDenominator),
       matched: matched.length,
       answerCount: answer.annotations.length,
       workCount: work.annotations.length,
@@ -104,14 +97,14 @@ export function compare(answer: Doc, work: Doc) {
       basis: "2×精确区间匹配数/(参考命题数+提交命题数)",
     },
     labels: {
-      rate: ratio(labelMatched, matched.length),
+      rate: matchingRate("labels", labelMatched, matched.length),
       matched: labelMatched,
       different: labelsDifferent.length,
       sampleSize: matched.length,
       basis: "标签一致数/已匹配命题数",
     },
     relations: {
-      rate: rate(pairs.length, relationDenominator),
+      rate: matchingRate("relations", pairs.length, relationDenominator),
       matched: pairs.length,
       answerCount: answer.relations.length,
       workCount: work.relations.length,
