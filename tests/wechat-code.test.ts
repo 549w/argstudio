@@ -1,5 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { createDeviceCode } from "../apps/server/src/wechat-code.ts";
+import {
+  createDeviceCode,
+  createShareLink,
+} from "../apps/server/src/wechat-code.ts";
 
 const scene = "a".repeat(32);
 
@@ -101,4 +104,50 @@ test("fails closed when the token is missing or the response is not an image", a
   expect(await createDeviceCode(scene)).toBeNull();
   stubFetch(() => new Response("down", { status: 500 }));
   expect(await createDeviceCode(scene)).toBeNull();
+});
+
+test("creates a 7-day manager share URL Link with the configured mini program version", async () => {
+  vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+  vi.stubEnv("WECHAT_DEVICE_CODE_ENV", "trial");
+  const fetch = stubFetch(() =>
+    Response.json({
+      errcode: 0,
+      url_link: "https://wxaurl.cn/share-fixture",
+    }),
+  );
+  expect(
+    await createShareLink("pages/share/index", "scene=abc123"),
+  ).toBe("https://wxaurl.cn/share-fixture");
+  const [url, init] = fetch.mock.calls[0]!;
+  const parsed = new URL(url);
+  expect(parsed.origin + parsed.pathname).toBe(
+    "https://api.weixin.qq.com/wxa/generate_urllink",
+  );
+  expect(parsed.searchParams.get("access_token")).toBe("test-only");
+  expect(init).toMatchObject({ method: "POST", redirect: "error" });
+  expect(JSON.parse(String(init?.body))).toEqual({
+    path: "pages/share/index",
+    query: "scene=abc123",
+    expire_type: 1,
+    expire_interval: 7,
+    env_version: "trial",
+  });
+});
+
+test("fails closed for unexpected URL Link hosts, platform errors and missing credentials", async () => {
+  vi.stubEnv("WECHAT_ACCESS_TOKEN", "test-only");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  stubFetch(() =>
+    Response.json({ errcode: 0, url_link: "https://evil.example/share" }),
+  );
+  expect(await createShareLink("pages/share/index", "scene=abc")).toBeNull();
+  stubFetch(() => Response.json({ errcode: 40212, errmsg: "invalid" }));
+  expect(await createShareLink("pages/share/index", "scene=abc")).toBeNull();
+  stubFetch(() => new Response("down", { status: 500 }));
+  expect(await createShareLink("pages/share/index", "scene=abc")).toBeNull();
+  vi.stubEnv("WECHAT_ACCESS_TOKEN", "");
+  const unused = stubFetch(() => new Response());
+  expect(await createShareLink("pages/share/index", "scene=abc")).toBeNull();
+  expect(unused).not.toHaveBeenCalled();
+  warn.mockRestore();
 });

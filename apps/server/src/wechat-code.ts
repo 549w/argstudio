@@ -99,6 +99,7 @@ export async function createShareLink(
           query,
           expire_type: 1,
           expire_interval: 7,
+          env_version: codeVersion(),
         }),
       },
     );
