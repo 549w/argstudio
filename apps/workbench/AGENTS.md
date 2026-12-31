@@ -1,3 +1,1 @@
-先读[分工指南](../../docs/onboarding/workbench.md)和根目录协作规则。初始化 Vue 3、Vite 与 Electron，先经开发代理读取分派。具体实现由模块负责人判断，保持业务规则与平台适配可独立修改。
-
-代表 Web 和桌面端参与公共 API 设计，一次汇总读取、保存、冲突与提交需求交后端协调。用 Mock 连续完成工作台，服务可用后复测。按[接口协作](../../docs/collaboration.md#接口协作)完成本次分工，跑通首例后继续，不逐项等批。
+先读根目录 [AGENTS.md](../../AGENTS.md)、[README.md](README.md) 与 [CONTRIBUTING.md](../../CONTRIBUTING.md)。Web 与桌面共用 React 19 工作台；保持业务规则、平台适配与界面可独立修改。公共 API 通过 `packages/contracts` 与后端协作维护，避免在本端另立冲突模型或权限表。视觉与文案遵循设计基线与共享 UI 样式源。

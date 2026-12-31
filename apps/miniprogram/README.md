@@ -1,6 +1,6 @@
 # ARG 微信小程序
 
-微信内的轻量协作入口：接收好友或群聊发来的任务邀请，接受或拒绝邀请，查看我参与与我创建的任务、截止时间、提交状态与通知，从任务进入关联文书的基本信息，并在需要时回到电脑端工作台完成标注、提交与裁定。小程序不编辑文书、不提交成果，不建立好友、群组或组织体系。设计依据见[设计基线](../../docs/design/design-baseline.md)（DD-071–DD-074）与 [SDD §4.5](../../docs/design/ARG-SDD-v0.2.md)，开发依据见[小程序任务书](../../docs/onboarding/miniprogram.md)。
+微信内的轻量协作入口：接收好友或群聊发来的任务邀请，接受或拒绝邀请，查看我参与与我创建的任务、截止时间、提交状态与通知，从任务进入关联文书的基本信息，并在需要时回到电脑端工作台完成标注、提交与裁定。小程序不编辑文书、不提交成果，不建立好友、群组或组织体系。设计依据见[设计基线](../../docs/design/design-baseline.md)（DD-071–DD-074）与 [SDD §4.5](../../docs/design/ARG-SDD-v0.2.md)；开发约束见根 [CONTRIBUTING](../../CONTRIBUTING.md)。
 
 ## 目录结构
 
@@ -57,7 +57,7 @@ pnpm check
 2. 微信开发者工具导入 `apps/miniprogram`，点“工具 → 构建 npm”。命令行需先在工具中打开“设置 → 安全设置 → 服务端口”，再运行 `cli build-npm --project <apps/miniprogram 的绝对路径>`。
 3. 详情 → 本地设置勾选“不校验合法域名”（仅 Mock 调试需要）。模拟器中编译即可打开任务 Tab。
 
-环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试，不在任何用户界面展示环境名或演示身份）。无法读取宿主版本时、真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.imjhy.com/api` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌。`test` 为历史环境名，实际指向 ARG 线上地址；正式发布需在微信公众平台配置 request 合法域名 `https://arg.imjhy.com`，AppID/Secret、模板与设备登录开关由管理员核对。
+环境切换在 `miniprogram/services/env.ts`：开发者工具模拟器（`envVersion=develop` 且 `platform=devtools`）使用 `mock`，指向本机 `http://127.0.0.1:4310` 并使用固定演示身份 `demo-student`（仅开发者工具调试，不在任何用户界面展示环境名或演示身份）。无法读取宿主版本时、真机预览（开发版但非 devtools 平台）、体验版与正式版（`trial`/`release`）自动使用 `test`，即 `https://arg.example.com/api（示例占位，自托管请改为自己的服务地址）` 且 `mockToken` 为 `null`，请求携带本人微信登录会话令牌。`test` 为云端环境标识，指向部署者配置的服务地址；正式发布需在微信公众平台配置 request 合法域名，AppID/Secret、模板与设备登录开关由管理员核对。
 
 ## 产品与交互约定
 
@@ -117,7 +117,7 @@ pnpm --filter @arg/miniprogram test:e2e
 - **视觉主题**：`app.scss` 集中主题变量与 Web 对齐：主按钮/默认按钮为白底描边（不使用黑色实心块），微信语义绿色，成功 `#26835b`、等待 `#b7791f`、危险 `#c74747`，状态标签与 TDesign 主题变量统一；分享按钮同为中性描边。
 - **契约**：`packages/contracts` 已升级到 0.23.0（迁移 034）：移除 `POST /tasks/{task}/open-invitation` 与 `share-code` 的 `open`/`invitation` 字段；`share-code` 只生成管理者分享入口（小程序码 + 打开分享页的 URL Link，任一可用即可）；`GET /tasks/{task}/share` 仅返回 `privateInvitation`/`shareActive`，`GET /shares/{scene}` 不再返回 `invitation`。普通非受限邀请必须指定 `actor`，任务级私密卡片仍由 `POST /tasks/{task}/private-share` 创建并在 `GET /tasks/{task}/share` 返回；旧版非受限匿名开放邀请统一不可用并由迁移 034 撤销（保留已接受成员与历史）。此前 0.22.0 新增 `private-share`、`privateInvitation`、任务重命名与动态封面字段；0.21.0 移除名单导入并迁移 033；0.20.0 增加任务级时间/角色/批量分配/通知聚合等。小程序不接入裁定、工作流、定稿回看、学情与 ZIP 导出/回导等接口；不读取或展示 `space`。服务端升级完整契约需按顺序执行迁移 019 至 034。
 - **展示字段**：0.20.0 契约已提供通知真实发起人/聚合数量/任务标题/已解决状态与邀请范围；多文书可读名称与任务说明仍以现有 metadata/“任务文书 N”兜底，不展示内部 ID。微信头像/昵称以 `GET /me` 的显示名为准并使用首字头像占位，真实头像昵称需另行评估授权；隐私政策与用户协议为产品文案草稿，正式文本待负责人/合规审定。
-- **生产环境**：`test` 环境当前指向 `https://arg.imjhy.com/api`，真机预览、体验版与正式版均使用该地址；环境名不代表域名。正式发布配置（合法域名、AppID/Secret、订阅消息模板、电脑确认开关）由负责人和服务器管理员核对，不得把 Mock 或模拟器结果说成真实微信平台通过。
+- **生产环境**：`test` 环境当前指向 `https://arg.example.com/api（示例占位，自托管请改为自己的服务地址）`，真机预览、体验版与正式版均使用该地址；环境名不代表域名。正式发布配置（合法域名、AppID/Secret、订阅消息模板、电脑确认开关）由负责人和服务器管理员核对，不得把 Mock 或模拟器结果说成真实微信平台通过。
 - **接受与重查**：接受和重查统一返回 `Invitation`（`pending`=未接受、`waiting`=待分派、`assigned`=读 `assignments`）。网络/5xx 只重查 `GET /invitations/{id}`，已接受则复用响应，不再第二次 POST；受限邀请缺少原卡片上下文时不提交接受，返回 `PROVIDER_UNAVAILABLE` 时保留邀请与接受入口并提示稍后重试，不降级为公开接受；请求前后校验令牌与请求序号，身份切换或过期响应被丢弃。
 - **拒绝邀请**：`POST /invitations/{id}/decline` 仅允许受邀人本人拒绝待处理邀请，重复拒绝幂等；已接受返回 409 `VERSION_CONFLICT`、过期/撤销返回 410 `UNAVAILABLE`、非目标账号 403 `FORBIDDEN`；拒绝不产生新的服务端通知事件，是否告知邀请方待产品决定。
 - **放入我的文书库**：使用既有 `GET /documents` 判重与 `POST /assignments/{id}/save-as` 保存当前版本为独立云副本；放入不改变任务副本、分派、提交与裁定引用。固定版本选择、并发重复放入与正式去重语义仍待 T-37。

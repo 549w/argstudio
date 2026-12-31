@@ -1,8 +1,8 @@
 # ARG 后端
 
-NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。[验收记录](acceptance.md) 区分了实际服务、替身和未验证部分。
+NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../packages/contracts/openapi.json) 和 [TypeScript 类型](../../packages/contracts/api.d.ts)。业务职责按 [设计说明书](../../docs/design/sdd/architecture.md) 划分。历史验收记录已移出公开快照；对外说明见根 [README](../../README.md)。
 
-[最终轮接管与 017 恢复复验](final.md) · [第二阶段联调、恢复演练与验收矩阵](phase-two.md) · [契约 0.20.0](../../packages/contracts/README.md)。身份与资料在 identity.ts/profile.ts，电脑确认在 device-login.ts，分享与扫码入口在 invitations.ts，历史回执在 assignments.ts，小程序码与分享链接在 wechat-code.ts，远程 MCP 与 OAuth 在 oauth.ts/mcp.ts/agentTools.ts，自动入库判同在 autofinal.ts 与 packages/domain。
+[契约 0.20.0](../../packages/contracts/README.md)。身份与资料在 identity.ts/profile.ts，电脑确认在 device-login.ts，分享与扫码入口在 invitations.ts，历史回执在 assignments.ts，小程序码与分享链接在 wechat-code.ts，远程 MCP 与 OAuth 在 oauth.ts/mcp.ts/agentTools.ts，自动入库判同在 autofinal.ts 与 packages/domain。
 
 ## 从空库启动
 
@@ -19,7 +19,7 @@ pnpm --filter @arg/server start
 
 ## 部署交接与请求体限额
 
-契约 0.24.0 沿用迁移 021 至 034（迁移 021–033 依次补充头像、教学策略规范化、OAuth/Agent/分享场景/确认幂等、角色与任务级裁定、任务级提交与通知聚合等表结构；034 关闭公开开放邀请链路：撤销旧版非受限匿名开放邀请但保留已接受成员、分派与提交历史，删除指向旧邀请的 `share_codes` 并移除 `share_codes.invitation`/`open_invitation` 列与待激活索引）。全部为向前附加或就地规范化，历史迁移 001–033 不可改写。`POST /tasks/:task/open-invitation` 已移除，`share-code` 只生成管理者分享入口（二维码或打开小程序分享页的 URL Link，任一可用即可，皆失败 503 并清理场景），定向邀请与任务级私密卡片邀请保持可用；`POST /tasks/:task/private-share`、`POST /tasks/:task/share-code`、`GET /tasks/:task/share` 的 `privateInvitation` 为当前分享能力。MCP 工具扩展至 55 个（新增 `locate_text`；命题批注支持引文定位与歧义拒绝；`record_case_review` 支持原文范围锚点；`GET /items/:item/document` 供管理者只读查看任务文书；提交回执返回 `number`/`created`；分享设置返回头像供小程序卡片使用），协议同时支持 `2026-07-28`（无状态 `server/discover`、必需请求头与 `resultType`/`cacheScope`）及 `2025-11-25`/`2025-06-18` 握手版本，OAuth 授权响应附带 RFC 9207 `iss`；正式定稿通过 `decide_case` 准备并在 ARG 由有权裁定者本人确认后执行。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
+契约 0.24.0 沿用迁移 021 至 034（迁移 021–033 依次补充头像、教学策略规范化、OAuth/Agent/分享场景/确认幂等、角色与任务级裁定、任务级提交与通知聚合等表结构；034 关闭公开开放邀请链路：撤销旧版非受限匿名开放邀请但保留已接受成员、分派与提交历史，删除指向旧邀请的 `share_codes` 并移除 `share_codes.invitation`/`open_invitation` 列与待激活索引）。全部为向前附加或就地规范化，历史迁移 001–033 不可改写。`POST /tasks/:task/open-invitation` 已移除，`share-code` 只生成管理者分享入口（二维码或打开小程序分享页的 URL Link，任一可用即可，皆失败 503 并清理场景），定向邀请与任务级私密卡片邀请保持可用；`POST /tasks/:task/private-share`、`POST /tasks/:task/share-code`、`GET /tasks/:task/share` 的 `privateInvitation` 为当前分享能力。MCP 工具扩展至 56 个（新增 `locate_text`；命题批注支持引文定位与歧义拒绝；`record_case_review` 支持原文范围锚点；`GET /items/:item/document` 供管理者只读查看任务文书；提交回执返回 `number`/`created`；分享设置返回头像供小程序卡片使用），协议同时支持 `2026-07-28`（无状态 `server/discover`、必需请求头与 `resultType`/`cacheScope`）及 `2025-11-25`/`2025-06-18` 握手版本，OAuth 授权响应附带 RFC 9207 `iss`；正式定稿通过 `decide_case` 准备并在 ARG 由有权裁定者本人确认后执行。生产设置 NODE_ENV=production，接受与 WECHAT_APP_ID 一致且属主已核验的微信会话；启用正式电脑确认时还需 WECHAT_DEVICE_LOGIN=on，旧会话需要重新登录。部署负责人应沿实际对外路径核对各层网关、反向代理和 Nest 的请求体配置。开发代理将 /api 前缀去掉后转发。同域反向代理还需将 `/.well-known/`、`/oauth/`（含 `/oauth/authorize` 页面、设备登录辅助接口与 `/oauth/consent` 等）和 `/mcp` 原样转发到 Nest，并设置 HTTPS 与 `ARG_PUBLIC_ORIGIN`。本轮仅做本机验证，未变更生产配置。
 
 | 外部 POST 路径（开发代理）  | Nest 收到的路径 |                    JSON 请求体上限 |
 | --------------------------- | --------------- | ---------------------------------: |
@@ -30,7 +30,7 @@ pnpm --filter @arg/server start
 
 - 只给导入路径放宽限制。按字节配置时包含 JSON 包装，直接设置 32 MiB 会截断上限处的合法请求。ZIP 本身压缩前、压缩后分别不得超过 24 MiB。导入时把下载响应的 base64 原样放入 zip 字段。
 - POST /exports 创建图示包仍走普通限额。客户端按 UTF-8 序列化后的请求体字节数判断是否需要拆批。HTTP 413 可由代理或框架直接返回，优先读 HTTP 状态，不能假定错误体中有 code。不要把传输层拒绝当成已创建的 failed 任务。
-- 检查顺序为直连应用、经过实际代理、核对两边响应。用同一个大包验证导入成功且生成独立文书，再把同样大小的请求发到普通接口确认 413。边界验证与[实测字节数](acceptance.md#开发代理与应用限额)可供部署后复测。
+- 检查顺序为直连应用、经过实际代理、核对两边响应。用同一个大包验证导入成功且生成独立文书，再把同样大小的请求发到普通接口确认 413。边界验证可在部署后用同一大包复测。
 
 ## 第二轮 A 线整改（契约 0.20.0 / 迁移 032）
 
@@ -154,7 +154,7 @@ node scripts/client-scenarios.mts --restricted
 - 同源 HTTPS `/mcp` 使用 Streamable HTTP；`GET /.well-known/oauth-protected-resource` 与 `GET /.well-known/oauth-authorization-server` 发布受保护资源与 OAuth 2.1 元数据。`POST /oauth/register` 动态识别客户端（公开客户端 + PKCE S256，回调精确校验，仅允许 HTTPS、回环 HTTP 或非危险私有 scheme）。`GET /oauth/authorize` 展示应用与申请权限，沿用微信扫码电脑登录确认身份，用户在 `POST /oauth/consent` 明确同意或拒绝；`POST /oauth/token` 签发访问令牌（1 小时）与刷新令牌（30 天，轮换并使旧刷新失效）；`POST /oauth/revoke` 或 ARG“我的 → 已连接的应用”撤销后立即拒绝访问与刷新。授权码仅短时有效且一次性使用；令牌不在 URL 或日志中出现。
 - 工具按授权 scope 过滤（`arg:read` / `arg:write`）：读取账号获准的文书与版本、规范、诊断、导出、任务与进度、规则批改与学情；写入提供文书命题/嵌套关系/布局的预览（绑定对象、基础版本与操作标识）、整批原子应用（一次修订、可追溯、工作台历史可见并可一次撤销，冲突不覆盖）及任务创建、课程设置、规则批改、针对性练习。删除文书、发送邀请与发布反馈必须先在 ARG“通知 → 待确认的操作”中确认具体内容；内容变化或确认过期会要求重新确认，工具参数中的确认标志不构成授权。不提供人工定稿工具。
 - 客户端接入：在支持 Streamable HTTP 与 OAuth 2.1 的 MCP 客户端中只填写 `https://<域名>/mcp`；客户端会读取受保护资源元数据并引导浏览器扫码授权，无需安装本地服务、CLI 或配置密钥。协议与安全边界由 `tests/mcp.test.ts` 用真实 HTTP、Nest 与 PostgreSQL 验证；未对所有第三方客户端逐一实测，不声称未经测试的兼容性。
-- 工具覆盖（共 55 个；新增 `locate_text`）：账户与规范（get_account、list_notations）、文书（list_documents 支持 query/limit/offset 搜索分页、get_document、list_document_versions、diagnose_document、create_document、copy_document、rename_document、delete_document、export_document、download_export、preview/apply_document_edits 支持命题/关系/元数据/原文修订与批量操作、undo_edit_batch、list_edit_batches）、科研任务（list_tasks、get_task_progress、get_task_schedule、create_task、invite_participants、add_task_document、allocate_documents、remove_participant、change_task_schedule、set_task_role、set_task_manager、get_comparison、get_assignment_workflow、get_assignment_final、get_case_final、get_review_source、record_case_review、decide_case、submit_assignment、list_history_members、list_exports、export_case_result）、教学（list_learning、get_grade_history、get_lesson_answer、replace_lesson_answer、get_replay、get_lesson_feedback、configure_lesson、release_feedback、grade_submission、create_targeted_exercise）、通知与邀请（list_notifications、mark_notifications_read、list_pending_invitations、respond_invitation、get_confirmation_status）；`rename_task`（管理者重命名任务）。完整矩阵见 `docs/design/mcp-capability-matrix.md`。敏感发布/邀请/删除/批改/角色调整/定稿/移除成员/更换参考答案在工具注解中标记危险提示并复用正式服务端权限判断；创建任务、邀请、删除、发布、批改、定稿等在 ARG 内明确确认后由正式服务执行，智能体通过 get_confirmation_status 查询结果。
+- 工具覆盖（共 56 个；新增 `locate_text`）：账户与规范（get_account、list_notations）、文书（list_documents 支持 query/limit/offset 搜索分页、get_document、list_document_versions、diagnose_document、create_document、import_document（单份 ARG JSON）、copy_document、rename_document、delete_document、export_document、download_export、preview/apply_document_edits 支持命题/关系/元数据/原文修订与批量操作、undo_edit_batch、list_edit_batches）、科研任务（list_tasks、get_task_progress、get_task_schedule、create_task、invite_participants、add_task_document、allocate_documents、remove_participant、change_task_schedule、set_task_role、set_task_manager、get_comparison、get_assignment_workflow、get_assignment_final、get_case_final、get_review_source、record_case_review、decide_case、submit_assignment、list_history_members、list_exports、export_case_result）、教学（list_learning、get_grade_history、get_lesson_answer、replace_lesson_answer、get_replay、get_lesson_feedback、configure_lesson、release_feedback、grade_submission、create_targeted_exercise）、通知与邀请（list_notifications、mark_notifications_read、list_pending_invitations、respond_invitation、get_confirmation_status）；`rename_task`（管理者重命名任务）。完整矩阵见 `docs/design/mcp-capability-matrix.md`。敏感发布/邀请/删除/批改/角色调整/定稿/移除成员/更换参考答案在工具注解中标记危险提示并复用正式服务端权限判断；创建任务、邀请、删除、发布、批改、定稿等在 ARG 内明确确认后由正式服务执行，智能体通过 get_confirmation_status 查询结果。
 
 ## 数据归属和恢复
 
@@ -172,7 +172,7 @@ createdb arg_restore
 pg_restore --exit-on-error --no-owner -d arg_restore arg.dump
 ```
 
-恢复后检查 migrations、revisions、submissions、decisions 的引用，切到隔离端口，核对回执及当前 head，确认旧请求重放不会重复提交。正式切换前按策略作废旧会话并隔离外部通知。前期演练使用停库后的数据目录副本。第二阶段另用 pg_dump 和 pg_restore 完成了隔离实例逻辑恢复，见[复验记录](phase-two.md#数据库复验)。
+恢复后检查 migrations、revisions、submissions、decisions 的引用，切到隔离端口，核对回执及当前 head，确认旧请求重放不会重复提交。正式切换前按策略作废旧会话并隔离外部通知。前期演练使用停库后的数据目录副本。第二阶段另用 pg_dump 和 pg_restore 完成了隔离实例逻辑恢复，见 `docs/design/p2-p3/evidence/` 的设计验证记录。
 
 ## 跨事务操作
 

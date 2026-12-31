@@ -1861,12 +1861,6 @@ kbd,
   overflow: hidden;
   container-type: inline-size;
   background-color: var(--bg-graph);
-  background-image: radial-gradient(
-    circle,
-    #dfdcd4 0.75px,
-    transparent 0.85px
-  );
-  background-size: 22px 22px;
 }
 
 .graph-host {

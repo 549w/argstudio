@@ -70,4 +70,4 @@
 
 [Authing 接入文档](https://docs.authing.cn/v2/guides/wechat-ecosystem/wechat-miniprogram-qrcode/)及[开源实例](https://github.com/likeyun/Xcx_ScanLogin)说明存在实践，不能证明微信批准个人主体采用。按[平台服务条款](https://developers.weixin.qq.com/miniprogram/product/service.html)第 4.4、4.9 条核实跨端身份用途及授权。按[运营规范](https://developers.weixin.qq.com/miniprogram/product/)检查独立功能、用户告知、审核一致性和身份展示。即使只传 ARG 会话，仍需判断建立会话时使用小程序身份的目的是否获准。
 
-先按[咨询稿](../../onboarding/wechat-registration.md)向平台区分首次微信登录、已有用户确认、Web 与 Electron。优先走网站应用官方扫码登录。若主路线受阻，且设备确认获准并通过验证，则采用本节方案。若仅能使用官方 OAuth 或答复不明确，保留测试环境联调，向负责人报告微信接入阻塞点。不能以技术可运行代替平台判断。
+按微信平台规则区分首次微信登录、已有用户确认、Web 与 Electron。优先走网站应用官方扫码登录。若主路线受阻，且设备确认获准并通过验证，则采用本节方案。若仅能使用官方 OAuth 或答复不明确，保留测试环境联调，向负责人报告微信接入阻塞点。不能以技术可运行代替平台判断。

@@ -1,15 +1,26 @@
-# ARG 仓库协作入口
+# ARG 贡献者与 Agent 指引
 
-[三端开发任务书与交接](docs/onboarding/README.md) · 按当前分工阅读对应任务书全文，联调样例只用于自测。
+ARG（Argument Studio）是法律论证标注与教学支持工具。开始贡献前请阅读：
 
-开始任务、上下文恢复后和提交前，阅读 [团队协作规范](docs/collaboration.md)。设计决策以 [设计基线](docs/design/design-baseline.md) 为准。
+- [README](README.md)：架构、从零启动、演示角色、测试、构建与自托管。
+- [CONTRIBUTING](CONTRIBUTING.md)：开发流程、提交规范、契约与迁移规则。
+- [设计基线](docs/design/design-baseline.md) 与 [SDD](docs/design/sdd/README.md)：已确认的产品与领域决策。
+- [SECURITY](SECURITY.md)：漏洞与隐私问题的私密披露方式。
 
-- 在途 PR 与新开发均先核对[最新三端交接](docs/onboarding/README.md)。协作只按任务和分派处理，保留用户自己的文书和历史。
-- 开工前按[决策复用与职责边界](docs/collaboration.md#决策复用与职责边界)查相关 DD、SDD、共享实现和在途工作。沿用已确认的技术栈与业务规则。模块负责人自主决定边界内的设计，跨端先协调复用，禁止另立冲突的模型、权限规则或公共契约。
-- 后端牵头维护公共 API，工作台和小程序两位负责人共同设计、验证。按本次分工连续完成实现、自测和可用的联调。首个场景只用于串通各端，无需逐接口、逐页面或逐阶段等批准。见[接口协作](docs/collaboration.md#接口协作)。
-- 可修改性是首要工程质量属性。优先让一次调整只影响一处实现，用测试保护已有行为。不要为假想需求预建抽象层或插件系统。
-- 优先沿用已有决策。可逆的取舍由模块负责人先做原型并验收，跨端细节由相关成员协商。只有预计会造成较大且难以挽回的代价时，才在开发中提前请组长拍板。所有队友的 PR 仍须组长批准后合并。
-- 提交标题使用 `type: English imperative summary`。文档用 `docs:`，提交前检查范围和格式。
-- 主动识别需要负责人决策的事项，向当前队友提供可直接转发的消息和下一步指引。由队友联系负责人。
-- 队友的改动通过 PR 提请组长审核，批准后方可合并。当前操作者是组长时直接请本人决策。身份不明时不要凭提交署名推断。
-- 初始化协作仓库时逐项落实[自动化架构检查与契约验收](docs/collaboration.md#协作仓库初始化验收清单)，用反例确认规则生效。
+## 工程约束
+
+- **可修改性优先**：优先让一次调整只影响一处实现，用测试保护已有行为；不要为假想需求预建抽象层或插件系统。
+- **公共契约唯一来源**：`packages/contracts` 由后端牵头维护，客户端类型通过 `pnpm contracts:generate` 生成，禁止手改生成类型或另立冲突模型/权限规则。
+- **权限只在服务端判定**：`apps/server` 统一校验资源、操作与分派，客户端只根据授权结果控制入口。
+- **不要修改已执行迁移**：`apps/server/migrations` 只追加新迁移，并补充旧库升级测试。
+- **不提交真实个人数据**：示例必须为合成且可重现数据；禁止提交真实备案号、个人域名、AppID、令牌、密钥、本机路径或真实文书/成绩。运行 `pnpm run privacy:check` 验证；合成哨兵测试在 `tests/privacy-check.test.ts`。
+- **备案号隔离**：生产 Web 备案号只由私有发布配置注入；公开仓库、默认构建、测试与桌面/小程序不得硬编码真实备案号或域名。
+- **提交格式**：`type: English imperative summary`（如 `fix: ...`、`docs: ...`）；提交前运行 `pnpm check` 并检查改动范围。
+
+## 各端说明
+
+- 后端：[apps/server/README.md](apps/server/README.md)
+- 工作台与桌面：[apps/workbench/README.md](apps/workbench/README.md)、[apps/desktop/README.md](apps/desktop/README.md)
+- 小程序：[apps/miniprogram/README.md](apps/miniprogram/README.md)
+- 共享契约：[packages/contracts/README.md](packages/contracts/README.md)
+- 发布脚本与服务器私有配置：[ops/README.md](ops/README.md)
