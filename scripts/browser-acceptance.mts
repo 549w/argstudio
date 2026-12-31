@@ -753,7 +753,31 @@ async function main() {
           overflow.scroll <= overflow.inner + 1,
           `${name} horizontal overflow at ${width}x${height}: ${JSON.stringify(overflow)}`,
         );
-        const layout = await cdp!.eval<Record<string, any> | null>(`(() => {
+        const layout = await cdp!.eval<{
+          screenshot: string;
+          viewport: { width: number; height: number };
+          horizontalOverflow: boolean;
+          outerMainScrolls: boolean;
+          workspace: { width: number; height: number } | null;
+          main: { width: number; height: number } | null;
+          editor: { width: number; height: number } | null;
+          elementPane: { width: number; height: number } | null;
+          sourcePane: {
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            right: number;
+            bottom: number;
+          } | null;
+          diagramPane: { width: number; height: number } | null;
+          toolbar: { width: number; height: number } | null;
+          panel: { width: number; height: number } | null;
+          sourceReadableWidth: number;
+          hasProgressStrip: boolean;
+          hasNestedTaskPage: boolean;
+          controlsInViewport: boolean;
+        } | null>(`(() => {
           if (!document.querySelector(".teaching-review-workspace")) return null;
           const box = (selector) => {
             const el = document.querySelector(selector);
