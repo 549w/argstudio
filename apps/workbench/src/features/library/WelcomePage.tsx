@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@arg/ui";
+import { NEW_ACTION_GROUPS, type NewActionKey } from "@arg/workbench-ui";
 import type { LocalEntry } from "../../library";
 import type { ApiResult } from "../../api";
 import { workbenchApi } from "../../api";
@@ -59,10 +60,7 @@ export function WelcomePage({
   onOpen,
   onGoLibrary,
   onGoTasks,
-  onPaste,
-  onImport,
-  onCreateResearch,
-  onCreateTeaching,
+  onNewAction,
   onOpenAssignment,
   onOpenManagedTask,
   onOpenMcpGuide,
@@ -74,10 +72,7 @@ export function WelcomePage({
   onOpen: (entry: LocalEntry) => void;
   onGoLibrary: () => void;
   onGoTasks: () => void;
-  onPaste: () => void;
-  onImport: () => void;
-  onCreateResearch: () => void;
-  onCreateTeaching: () => void;
+  onNewAction: (key: NewActionKey) => void;
   onOpenAssignment: (assignment: Assignment) => void;
   onOpenManagedTask: (task: TaskListItem) => void;
   onOpenMcpGuide: () => void;
@@ -258,43 +253,32 @@ export function WelcomePage({
       <div className="welcome-grid">
         <section className="welcome-section welcome-start" aria-label="开始">
           <h2>开始</h2>
-          <div className="welcome-actions">
-            <button type="button" onClick={onPaste}>
-              <span className="welcome-action-icon">
-                <Icon name="file-text" size={16} />
-              </span>
-              <span>
-                <strong>粘贴原文</strong>
-                <small>直接粘贴裁判文书，自动识别标题与理由范围</small>
-              </span>
-            </button>
-            <button type="button" onClick={onImport}>
-              <span className="welcome-action-icon">
-                <Icon name="upload" size={16} />
-              </span>
-              <span>
-                <strong>导入文书</strong>
-                <small>导入 JSON 或打包格式的文书成果</small>
-              </span>
-            </button>
-            <button type="button" onClick={onCreateResearch}>
-              <span className="welcome-action-icon">
-                <Icon name="layers" size={16} />
-              </span>
-              <span>
-                <strong>新建科研任务</strong>
-                <small>组织文书标注、独立提交与裁定定稿</small>
-              </span>
-            </button>
-            <button type="button" onClick={onCreateTeaching}>
-              <span className="welcome-action-icon">
-                <Icon name="graduation-cap" size={16} />
-              </span>
-              <span>
-                <strong>新建教学任务</strong>
-                <small>发布练习、自动批改并查看学情</small>
-              </span>
-            </button>
+          <div className="welcome-groups">
+            {NEW_ACTION_GROUPS.map((group) => (
+              <div
+                key={group.key}
+                className={`welcome-action-group kind-${group.key}`}
+                role="group"
+                aria-label={group.title}
+              >
+                <h3>{group.title}</h3>
+                <div className="welcome-actions">
+                  {group.items.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={`kind-${item.kind} key-${item.key}`}
+                      onClick={() => onNewAction(item.key)}
+                    >
+                      <span className="welcome-action-icon">
+                        <Icon name={item.icon} size={16} />
+                      </span>
+                      <strong>{item.label}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -310,11 +294,11 @@ export function WelcomePage({
             </button>
           </div>
           {!recent.length ? (
-            <p className="empty-message">
-              还没有打开过文书。可以从左侧开始粘贴原文或导入文书。
-            </p>
+            <div className="welcome-empty">
+              <p className="empty-message">还没有打开过文书</p>
+            </div>
           ) : (
-            <div className="list-rows">
+            <div className="list-rows welcome-list">
               {recent.map((entry) => (
                 <button
                   key={entry.id}
@@ -326,7 +310,7 @@ export function WelcomePage({
                     <Icon name="file-text" size={16} />
                   </span>
                   <span className="resource-main">
-                    <strong>{entry.title}</strong>
+                    <strong title={entry.title}>{entry.title}</strong>
                     <small>
                       {entry.document.annotations.length} 命题 ·{" "}
                       {entry.document.relations.length} 关系 · 更新于{" "}
@@ -354,51 +338,47 @@ export function WelcomePage({
             </button>
           </div>
           {!visibleTasks.length ? (
-            <p className="empty-message">
-              还没有与你有关的任务。可以新建科研任务或教学任务开始协作。
-            </p>
+            <div className="welcome-empty">
+              <p className="empty-message">还没有与你有关的任务</p>
+            </div>
           ) : (
-            <div className="list-rows">
+            <div className="list-rows welcome-list">
               {visibleTasks.map((entry) => (
                 <div
                   key={entry.task.id}
                   className={`welcome-task${entry.completed ? " completed" : ""}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openTaskEntry(entry)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      openTaskEntry(entry);
-                    }
-                  }}
                 >
-                  <div className="welcome-task-main">
-                    <div className="welcome-task-title">
-                      <strong>{entry.task.title}</strong>
+                  <button
+                    type="button"
+                    className="welcome-task-open"
+                    onClick={() => openTaskEntry(entry)}
+                  >
+                    <span className="welcome-task-title">
+                      <strong title={entry.task.title}>
+                        {entry.task.title}
+                      </strong>
                       <span
                         className={`welcome-task-state ${entry.completed ? "muted" : "success"}`}
                       >
                         {entry.completed ? "已完成" : "进行中"}
                       </span>
-                    </div>
-                    <small className="muted">{entry.meta}</small>
+                    </span>
                     {entry.workText ? (
-                      <small
+                      <span
                         className={`welcome-task-work tone-${entry.workTone}`}
                       >
                         {entry.workText}
-                      </small>
+                      </span>
                     ) : null}
-                  </div>
+                    <small className="muted welcome-task-meta">
+                      {entry.meta}
+                    </small>
+                  </button>
                   {entry.nextLabel ? (
                     <button
                       type="button"
                       className="quiet btn-sm welcome-task-next"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openTaskEntry(entry);
-                      }}
+                      onClick={() => openTaskEntry(entry)}
                     >
                       {entry.nextLabel}
                       <Icon name="arrow-right" size={14} />
@@ -422,8 +402,8 @@ export function WelcomePage({
                 <Icon name="link" size={16} />
               </span>
               <span className="resource-main">
-                <strong>接入 MCP</strong>
-                <small>在 Claude、Cursor、VS Code 等客户端中授权使用 ARG</small>
+                <strong>连接智能体（MCP）</strong>
+                <small>在 Codex 等智能体中授权使用 ARG</small>
               </span>
               <span className="row-arrow">
                 <Icon name="arrow-right" size={15} />

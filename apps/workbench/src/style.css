@@ -29,17 +29,26 @@
   --border-soft: #efeff1;
   --border-strong: #d9d9de;
 
-  --accent: #161616;
-  --accent-hover: #111111;
-  --accent-active: #000000;
-  --accent-soft: #eeeeee;
-  --accent-soft-strong: #e5e5e5;
-  --accent-border: #cccccc;
-  --accent-ring: rgba(0, 0, 0, 0.18);
-  --link: #161616;
-  --user: #161616;
-  --user-soft: #eeeeee;
-  --user-border: #dcdcdc;
+  --accent: #2d4a77;
+  --accent-hover: #25406a;
+  --accent-active: #1c3254;
+  --accent-soft: #edf2f9;
+  --accent-soft-strong: #dfe8f4;
+  --accent-border: #b5c6de;
+  --accent-ring: rgba(45, 74, 119, 0.24);
+  --link: #2d4a77;
+  --user: #6b4c9a;
+  --user-soft: #f1ecf9;
+  --user-border: #d8ccea;
+  --kind-document: #2d4a77;
+  --kind-document-soft: #edf2f9;
+  --kind-document-border: #c3d2e6;
+  --kind-research: #2d4a77;
+  --kind-research-soft: #edf2f9;
+  --kind-research-border: #c3d2e6;
+  --kind-teaching: #2b6e5c;
+  --kind-teaching-soft: #e8f3ef;
+  --kind-teaching-border: #bcd9cf;
 
   --success: #26835b;
   --success-soft: #e8f4ee;
@@ -343,27 +352,29 @@
 
 @layer components {
   button.primary {
-    background: #fff;
-    border-color: var(--border-strong);
-    color: var(--accent);
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
     font-weight: 600;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-shadow: var(--shadow-xs);
   }
 
   button.primary:hover:not(:disabled) {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: #fff;
   }
 
   button.primary:active:not(:disabled) {
-    background: var(--accent-soft-strong);
-    border-color: var(--accent-border);
+    background: var(--accent-active);
+    border-color: var(--accent-active);
+    color: #fff;
   }
 
   button.primary:disabled {
-    background: #f5f5f5;
-    border-color: var(--border);
-    color: #a4a4a4;
+    background: #e7edf6;
+    border-color: #d6e0ee;
+    color: #97a7bd;
     box-shadow: none;
   }
 
@@ -4632,22 +4643,38 @@
 
 .create-menu {
   z-index: 92;
-  padding: 5px;
+  padding: 6px;
+}
+.create-menu-group {
+  display: grid;
+  gap: 2px;
+}
+.create-menu-group + .create-menu-group {
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-soft);
+}
+.create-menu-heading {
+  padding: 4px 9px 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .create-menu-item {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  height: auto;
-  padding: 8px 9px;
+  height: 36px;
+  padding: 0 9px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   text-align: left;
-  white-space: normal;
-  font-weight: 450;
+  white-space: nowrap;
+  font-weight: 500;
 }
 .create-menu-item:hover:not(:disabled),
 .create-menu-item:focus-visible {
@@ -4656,25 +4683,37 @@
   outline: none;
 }
 .create-menu-icon {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-radius: 7px;
+  background: var(--kind-document-soft);
+  color: var(--kind-document);
+}
+.create-menu-item.kind-task .create-menu-icon {
+  background: var(--kind-teaching-soft);
+  color: var(--kind-teaching);
+}
+.create-menu-item.key-research .create-menu-icon {
+  background: var(--kind-research-soft);
+  color: var(--kind-research);
+}
+.create-menu-item.key-teaching .create-menu-icon {
+  background: var(--kind-teaching-soft);
+  color: var(--kind-teaching);
 }
 .create-menu-copy {
   flex: 1;
   min-width: 0;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: center;
 }
 .create-menu-copy strong {
   color: var(--text);
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
 }
 .create-menu-copy small {
   color: var(--text-3);
@@ -5541,30 +5580,38 @@
 .task-type-picker {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  gap: 6px;
   padding: 4px;
-  border-radius: 14px;
-  background: #ebebeb;
+  border-radius: 12px;
+  background: var(--bg-hover);
 }
 .task-type-picker label.check {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   cursor: pointer;
   min-height: 38px;
-  border-radius: 10px;
-  font-size: 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text-2);
 }
-.task-type-picker label:has(:checked) {
-  color: var(--accent);
-  background: white;
-  box-shadow: 0 1px 5px #25252521;
+.task-type-picker label:has(input[value="research"]:checked) {
+  color: var(--kind-research);
+  background: var(--kind-research-soft);
+  border-color: var(--kind-research-border);
+}
+.task-type-picker label:has(input[value="teaching"]:checked) {
+  color: var(--kind-teaching);
+  background: var(--kind-teaching-soft);
+  border-color: var(--kind-teaching-border);
 }
 .task-type-picker label:has(:focus-visible) {
-  outline: 2px solid #888;
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
 }
 .task-type-picker input {
   position: absolute;
@@ -5875,10 +5922,15 @@
 }
 .task-form-scroll {
   display: grid;
-  gap: 16px;
-  max-height: 58dvh;
+  gap: 12px;
+  max-height: 60dvh;
   overflow-y: auto;
   padding-right: 4px;
+}
+.field-error {
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 500;
 }
 .task-documents {
   display: grid;
@@ -5891,6 +5943,28 @@
   gap: 8px;
   font-weight: 600;
   font-size: 12.5px;
+}
+.task-doc-new {
+  font-size: 12px;
+}
+.task-doc-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.task-doc-empty p {
+  margin: 0;
+}
+.task-doc-empty-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .task-doc-options {
   display: grid;
@@ -5932,7 +6006,8 @@
   gap: 4px;
 }
 .task-advanced {
-  min-height: 92px;
+  padding: 10px 12px;
+  gap: 8px;
 }
 .task-create-hint {
   margin: 0;
@@ -6487,4 +6562,11 @@
 }
 .task-page-head .compact-actions {
   align-items: center;
+}
+
+.profile-name-form {
+  flex-wrap: wrap;
+}
+.profile-name-error {
+  flex: 1 0 100%;
 }

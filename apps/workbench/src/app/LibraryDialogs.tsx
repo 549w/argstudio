@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import type { ArgumentDocument } from "@arg/annotation-engine";
 import { notationVersionLabel } from "@arg/annotation-engine";
 import { Select, Icon, Modal } from "@arg/ui";
@@ -111,6 +112,16 @@ export function PasteDialog({
 }) {
   const hints = extractDocumentHints(paste);
   const canSubmit = paste.trim().length > 0;
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  function submit() {
+    if (!canSubmit) {
+      setError("请粘贴裁判文书原文");
+      inputRef.current?.focus();
+      return;
+    }
+    onSubmit();
+  }
   return (
     <Modal
       className="dialog-paste"
@@ -123,29 +134,36 @@ export function PasteDialog({
         className="stack paste-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSubmit) onSubmit();
+          submit();
         }}
       >
         <textarea
+          ref={inputRef}
           className="paste-input"
           value={paste}
           rows={16}
           autoFocus
           required
           aria-label="裁判文书原文"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? "paste-error" : undefined}
           placeholder="粘贴裁判文书原文，创建后可直接补充文书信息"
-          onChange={(event) => onPasteChange(event.target.value)}
+          onChange={(event) => {
+            onPasteChange(event.target.value);
+            if (error && event.target.value.trim()) setError("");
+          }}
           onKeyDown={(event) => {
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.key === "Enter" &&
-              canSubmit
-            ) {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
-              onSubmit();
+              submit();
             }
           }}
         />
+        {error ? (
+          <p id="paste-error" className="field-error" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="paste-footer">
           <span className="muted small">
             {canSubmit
@@ -158,7 +176,7 @@ export function PasteDialog({
                 返回
               </button>
             ) : null}
-            <button type="submit" className="primary" disabled={!canSubmit}>
+            <button type="submit" className="primary">
               创建并打开
             </button>
           </div>

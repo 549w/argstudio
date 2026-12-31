@@ -209,44 +209,45 @@ it("shows a real profile entry, quiet status and a minimal new document chooser"
   expect(container.textContent).toContain("退出登录");
   expect(window.location.hash).toBe("#/me");
 
-  // New document chooser lists only import and paste, without subtitles or cancel.
+  // Sidebar new menu mirrors the overview start groups.
   fireEvent.click(buttonByLabel("新建", container)!);
   await waitFor(() => expect(container.textContent).toContain("新建任务"));
-  const docItem = [...container.querySelectorAll(".fab-menu button")].find(
-    (element) => element.textContent?.includes("新建文书"),
+  const menu = container.querySelector(".fab-menu") as HTMLElement;
+  const groups = [...menu.querySelectorAll(".create-menu-group")].map(
+    (group) => ({
+      title: group.querySelector(".create-menu-heading")?.textContent,
+      items: [...group.querySelectorAll(".create-menu-item")].map((item) =>
+        item.textContent?.trim(),
+      ),
+    }),
+  );
+  expect(groups).toEqual([
+    { title: "新建文书", items: ["粘贴原文", "导入文书"] },
+    { title: "新建任务", items: ["科研任务", "教学任务"] },
+  ]);
+  const pasteItem = [...menu.querySelectorAll(".create-menu-item")].find(
+    (element) => element.textContent?.includes("粘贴原文"),
   )!;
-  fireEvent.click(docItem);
+  fireEvent.click(pasteItem);
   await waitFor(() =>
-    expect(container.querySelector(".source-grid")).not.toBeNull(),
+    expect(
+      container.querySelector('.dialog[aria-label="粘贴原文"]'),
+    ).not.toBeNull(),
   );
-  const dialog = container.querySelector(
-    '.dialog[aria-label="新建文书"]',
+  const pasteDialog = container.querySelector(
+    '.dialog[aria-label="粘贴原文"]',
   ) as HTMLElement;
-  expect(dialog).not.toBeNull();
-  const labels = [...dialog.querySelectorAll(".source-option")].map((item) =>
-    item.textContent?.trim(),
-  );
-  expect(labels).toEqual(["导入文件", "粘贴原文"]);
-  expect(dialog.textContent).not.toContain("派生");
-  expect(dialog.textContent).not.toContain("说明");
-  expect(buttonByText("取消", dialog)).toBeUndefined();
+  expect(pasteDialog.textContent).not.toContain("派生");
   expect(
     (document.activeElement as HTMLElement).closest('[aria-modal="true"]'),
   ).toBeTruthy();
   document.activeElement!.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      isComposing: true,
-    }),
-  );
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(container.querySelector(".source-grid")).toBeTruthy();
-  document.activeElement!.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   await waitFor(() =>
-    expect(container.querySelector(".source-grid")).toBeNull(),
+    expect(
+      container.querySelector('.dialog[aria-label="粘贴原文"]'),
+    ).toBeNull(),
   );
 });
 
@@ -421,6 +422,9 @@ it("validates teaching references in the task create form and creates directly w
       onOpenDocument={(id) => opened.push(id)}
       onRefreshed={() => undefined}
       onUnauthorized={() => undefined}
+      onPaste={() => undefined}
+      onImport={() => undefined}
+      onNewDocument={() => undefined}
     />,
   );
   // Shared controls stay in place when switching task types.
@@ -462,14 +466,21 @@ it("validates teaching references in the task create form and creates directly w
   expect(container.querySelector(".task-advanced")?.textContent).not.toContain(
     "使用切割",
   );
-  // Choose an unannotated document under teaching: inline hint and go-to-annotate.
+  // Choose an unannotated document under teaching: inline hint, no silent disable.
   const docCheckboxes = () =>
     [
       ...container.querySelectorAll(".task-doc-option input"),
     ] as HTMLInputElement[];
   fireEvent.click(docCheckboxes()[1]!);
   await waitFor(() => expect(container.textContent).toContain("需先完成标注"));
-  expect(buttonByText("创建任务", container)!.disabled).toBe(true);
+  expect(buttonByText("创建任务", container)!.disabled).toBe(false);
+  fireEvent.click(buttonByText("创建任务", container)!);
+  await waitFor(() =>
+    expect(
+      container.querySelector(".task-create-notice")?.textContent,
+    ).toContain("先完成标注"),
+  );
+  expect(requests.filter((r) => r.url === "/api/tasks")).toHaveLength(0);
   fireEvent.click(buttonByText("去标注", container)!);
   expect(opened).toEqual(["doc-clean"]);
   // Replace with the annotated reference and create directly.

@@ -26,19 +26,19 @@ body {
   color: var(--accent);
 }
 
-/* Create entry: quiet outlined button, never a solid black block. */
+/* Create entry: the single clear primary action in the sidebar. */
 .fab {
-  background: #ffffff;
-  border: 1px solid var(--border-strong);
-  color: var(--text);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: #ffffff;
   box-shadow: var(--shadow-xs);
 }
 
 .fab:hover:not(:disabled),
 .fab.active {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
-  color: var(--text);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #ffffff;
 }
 
 .side-login {
@@ -313,7 +313,7 @@ button.wechat-login:disabled {
   max-width: 1120px;
   margin: 0 auto;
   display: grid;
-  gap: 20px;
+  gap: 22px;
 }
 
 .welcome-head h1 {
@@ -325,11 +325,11 @@ button.wechat-login:disabled {
 
 .welcome-grid {
   display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  grid-template-columns: minmax(248px, 304px) minmax(0, 1fr);
   grid-template-areas:
     "start recent"
     "guide tasks";
-  gap: 24px 32px;
+  gap: 26px 36px;
   align-items: start;
 }
 
@@ -348,22 +348,54 @@ button.wechat-login:disabled {
 
 .welcome-section {
   display: grid;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .welcome-section > h2,
 .welcome-section .section-heading h2 {
   margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+.welcome-section .section-heading {
+  margin: 0;
+}
+
+.welcome-section .section-heading .link-action {
+  font-size: 12px;
+  font-weight: 550;
   color: var(--text-2);
-  letter-spacing: 0.02em;
+}
+
+.welcome-section .section-heading .link-action:hover {
+  color: var(--accent);
+}
+
+.welcome-groups {
+  display: grid;
+  gap: 13px;
+}
+
+.welcome-action-group {
+  display: grid;
+  gap: 5px;
+}
+
+.welcome-action-group h3 {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .welcome-actions {
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
 
 .welcome-actions button {
@@ -371,13 +403,15 @@ button.wechat-login:disabled {
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 48px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: #fff;
   text-align: left;
   color: var(--text);
+  font-weight: 500;
 }
 
 .welcome-actions button:hover,
@@ -387,64 +421,130 @@ button.wechat-login:disabled {
 }
 
 .welcome-action-icon {
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #fff;
-  color: var(--text-2);
+  background: var(--kind-document-soft);
+  color: var(--kind-document);
 }
 
-.welcome-actions button > span:last-child {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
+.welcome-actions button.key-research .welcome-action-icon {
+  background: var(--kind-research-soft);
+  color: var(--kind-research);
+}
+
+.welcome-actions button.key-teaching .welcome-action-icon {
+  background: var(--kind-teaching-soft);
+  color: var(--kind-teaching);
 }
 
 .welcome-actions strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
 }
 
-.welcome-actions small {
-  color: var(--text-2);
-  font-size: 11.5px;
-  line-height: 1.4;
+.welcome-list {
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.welcome-list > * + * {
+  border-top: 1px solid var(--border-soft);
+}
+
+.welcome-page .welcome-list .resource-row {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 12px;
+  background: #fff;
+  box-shadow: none;
+}
+
+.welcome-page .welcome-list .resource-row:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 
 .welcome-page .resource-row {
   width: 100%;
 }
 
+.welcome-page .resource-icon {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+}
+
+.welcome-empty {
+  display: grid;
+  place-items: center;
+  padding: 18px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 11px;
+  background: var(--bg-subtle);
+}
+
+.welcome-empty .empty-message {
+  margin: 0;
+  font-size: 12.5px;
+}
+
 .welcome-task {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
   cursor: pointer;
-  border: 1px solid transparent;
 }
 
 .welcome-task:hover,
-.welcome-task:focus-visible {
+.welcome-task:focus-within {
   background: var(--bg-hover);
-  border-color: var(--border);
-  outline: none;
 }
 
 .welcome-task.completed {
+  background: var(--bg-subtle);
+}
+
+.welcome-task.completed .welcome-task-open {
   opacity: 0.78;
 }
 
-.welcome-task-main {
-  display: grid;
-  gap: 2px;
+.welcome-task-open {
+  flex: 1;
   min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.welcome-task-open:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
 }
 
 .welcome-task-title {
@@ -452,30 +552,39 @@ button.wechat-login:disabled {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .welcome-task-title strong {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .welcome-task-state {
   flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
   font-size: 11px;
   font-weight: 600;
 }
 
-.welcome-task-state.success {
-  color: var(--success);
-}
-
 .welcome-task-state.muted {
+  background: var(--bg-hover);
   color: var(--text-3);
 }
 
 .welcome-task-work {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -487,18 +596,39 @@ button.wechat-login:disabled {
   color: var(--success);
 }
 
+.welcome-task-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
 .welcome-task-next {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text);
+  height: 28px;
+  padding: 0 9px;
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
+}
+
+.welcome-task-next:hover:not(:disabled) {
+  background: var(--accent-soft-strong);
+  border-color: transparent;
+  color: var(--accent-hover);
 }
 
 .welcome-guide .resource-row {
   border: 1px solid var(--border);
   background: #fff;
+  border-radius: 11px;
+}
+
+.welcome-guide .resource-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
 }
 
 @media (max-width: 860px) {

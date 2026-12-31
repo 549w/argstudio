@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BrandMark, BrandWordmark, Icon, Avatar } from "@arg/ui";
+import { NEW_ACTION_GROUPS, type NewActionKey } from "./newMenu";
 
 export type SidebarPage =
   "welcome" | "library" | "tasks" | "notifications" | "me";
@@ -18,8 +19,7 @@ export type SidebarProps = {
   busy?: boolean;
   onBrand: () => void;
   onNavigate: (page: SidebarPage) => void;
-  onCreateDocument: () => void;
-  onCreateTask: () => void;
+  onNewAction: (key: NewActionKey) => void;
   onProfile: () => void;
   onLogin: () => void;
 };
@@ -45,8 +45,7 @@ export function Sidebar({
   busy = false,
   onBrand,
   onNavigate,
-  onCreateDocument,
-  onCreateTask,
+  onNewAction,
   onProfile,
   onLogin,
 }: SidebarProps) {
@@ -125,40 +124,37 @@ export function Sidebar({
             aria-label="新建"
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <button
-              type="button"
-              className="create-menu-item"
-              role="menuitem"
-              onClick={() => {
-                closeMenu();
-                onCreateDocument();
-              }}
-            >
-              <span className="create-menu-icon">
-                <Icon name="file-text" size={17} />
-              </span>
-              <span className="create-menu-copy">
-                <strong>新建文书</strong>
-              </span>
-              <Icon name="chevron-right" size={14} className="menu-chevron" />
-            </button>
-            <button
-              type="button"
-              className="create-menu-item"
-              role="menuitem"
-              onClick={() => {
-                closeMenu();
-                onCreateTask();
-              }}
-            >
-              <span className="create-menu-icon">
-                <Icon name="layers" size={17} />
-              </span>
-              <span className="create-menu-copy">
-                <strong>新建任务</strong>
-              </span>
-              <Icon name="chevron-right" size={14} className="menu-chevron" />
-            </button>
+            {NEW_ACTION_GROUPS.map((group) => (
+              <div
+                key={group.key}
+                className="create-menu-group"
+                role="group"
+                aria-label={group.title}
+              >
+                <span className="create-menu-heading" aria-hidden="true">
+                  {group.title}
+                </span>
+                {group.items.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`create-menu-item kind-${item.kind} key-${item.key}`}
+                    role="menuitem"
+                    onClick={() => {
+                      closeMenu();
+                      onNewAction(item.key);
+                    }}
+                  >
+                    <span className="create-menu-icon">
+                      <Icon name={item.icon} size={16} />
+                    </span>
+                    <span className="create-menu-copy">
+                      <strong>{item.label}</strong>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ))}
           </div>
         ) : null}
       </div>

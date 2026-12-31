@@ -377,8 +377,10 @@ it("shows the floating create button on main workspace pages with document and t
   fireEvent.click(buttonByLabel("新建", container)!);
   await waitFor(() => expect(container.textContent).toContain("新建文书"));
   expect(container.textContent).toContain("新建任务");
+  for (const label of ["粘贴原文", "导入文书", "科研任务", "教学任务"])
+    expect(container.querySelector(".fab-menu")?.textContent).toContain(label);
   const taskItem = [...container.querySelectorAll(".fab-menu button")].find(
-    (element) => element.textContent?.includes("新建任务"),
+    (element) => element.textContent?.includes("科研任务"),
   )!;
   fireEvent.click(taskItem);
   await waitFor(() =>

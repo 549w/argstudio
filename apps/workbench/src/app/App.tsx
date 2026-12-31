@@ -7,7 +7,11 @@ import {
 } from "react";
 import { diagnose, type ArgumentDocument } from "@arg/annotation-engine";
 import { Icon } from "@arg/ui";
-import { Sidebar, type SidebarPage } from "@arg/workbench-ui";
+import {
+  Sidebar,
+  type NewActionKey,
+  type SidebarPage,
+} from "@arg/workbench-ui";
 import { ApiError, workbenchApi, type ApiResult } from "../api";
 import { cloneDocument, originSummary } from "../cloudDocuments";
 import {
@@ -559,6 +563,13 @@ export function App() {
   function openPasteDialog() {
     if (!requireLogin({ mode: "document" })) return;
     setDialog("paste");
+  }
+
+  function handleNewAction(key: NewActionKey) {
+    if (key === "paste") openPasteDialog();
+    else if (key === "import") importDocuments();
+    else if (key === "research") requestCreateTask({ type: "research" });
+    else requestCreateTask({ type: "teaching" });
   }
 
   function quickCopy(entry: LocalEntry) {
@@ -1857,8 +1868,7 @@ export function App() {
           busy={requestBusy}
           onBrand={() => go("welcome")}
           onNavigate={navigateSidebar}
-          onCreateDocument={startCreateDocument}
-          onCreateTask={() => requestCreateTask()}
+          onNewAction={handleNewAction}
           onProfile={() => go("me")}
           onLogin={() => openLogin()}
         />
@@ -2491,14 +2501,7 @@ export function App() {
                   onOpen={openDoc}
                   onGoLibrary={() => go("library")}
                   onGoTasks={goTasks}
-                  onPaste={openPasteDialog}
-                  onImport={importDocuments}
-                  onCreateResearch={() =>
-                    requestCreateTask({ type: "research" })
-                  }
-                  onCreateTeaching={() =>
-                    requestCreateTask({ type: "teaching" })
-                  }
+                  onNewAction={handleNewAction}
                   onOpenAssignment={openTaskAssignment}
                   onOpenManagedTask={(task) => {
                     setTaskView("created");
@@ -2758,6 +2761,9 @@ export function App() {
           }}
           onCreated={(task) => void onTaskCreated(task)}
           onOpenDocument={openTaskDocument}
+          onPaste={openPasteDialog}
+          onImport={importDocuments}
+          onNewDocument={startCreateDocument}
           onRefreshed={() => void workbench.refreshTasks()}
           onUnauthorized={(failure) => {
             setTaskCreateOpen(false);

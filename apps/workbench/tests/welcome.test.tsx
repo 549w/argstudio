@@ -24,10 +24,7 @@ const baseProps = {
   onOpen: () => undefined,
   onGoLibrary: () => undefined,
   onGoTasks: () => undefined,
-  onPaste: () => undefined,
-  onImport: () => undefined,
-  onCreateResearch: () => undefined,
-  onCreateTeaching: () => undefined,
+  onNewAction: () => undefined,
   onOpenAssignment: () => undefined,
   onOpenManagedTask: () => undefined,
   onOpenMcpGuide: () => undefined,
@@ -38,10 +35,7 @@ it("presents a quiet welcome overview with real start actions instead of a hero 
   const { container } = render(
     <WelcomePage
       {...baseProps}
-      onPaste={() => calls.push("paste")}
-      onImport={() => calls.push("import")}
-      onCreateResearch={() => calls.push("research")}
-      onCreateTeaching={() => calls.push("teaching")}
+      onNewAction={(key) => calls.push(key)}
       onOpenMcpGuide={() => calls.push("mcp")}
     />,
   );
@@ -52,9 +46,12 @@ it("presents a quiet welcome overview with real start actions instead of a hero 
   ).toBeDefined();
   for (const label of ["开始", "最近打开", "进行中的任务", "指南"])
     expect(container.textContent).toContain(label);
-  for (const label of ["粘贴原文", "导入文书", "新建科研任务", "新建教学任务"])
+  const start = screen.getByRole("region", { name: "开始" });
+  for (const label of ["新建文书", "新建任务"])
+    expect(start.textContent).toContain(label);
+  for (const label of ["粘贴原文", "导入文书", "科研任务", "教学任务"])
     fireEvent.click(screen.getByText(label));
-  fireEvent.click(screen.getByText("接入 MCP"));
+  fireEvent.click(screen.getByText("连接智能体（MCP）"));
   expect(calls).toEqual(["paste", "import", "research", "teaching", "mcp"]);
   expect(container.textContent).toContain("还没有打开过文书");
   expect(container.textContent).toContain("还没有与你有关的任务");

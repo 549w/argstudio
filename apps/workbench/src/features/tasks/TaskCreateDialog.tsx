@@ -10,6 +10,7 @@ import {
 } from "react";
 import { notationVersionLabel } from "@arg/annotation-engine";
 import { Select, Icon, useModalFocus } from "@arg/ui";
+import { NEW_ACTION_GROUPS } from "@arg/workbench-ui";
 import {
   ApiError,
   workbenchApi,
@@ -41,6 +42,9 @@ export type TaskCreateDialogProps = {
   onRefreshed: () => void;
   onUnauthorized: (failure: ApiError) => void;
   onOpenDocument: (id: string) => void;
+  onPaste: () => void;
+  onImport: () => void;
+  onNewDocument: () => void;
 };
 
 function useSyncedState<T>(initial: T) {
@@ -113,6 +117,9 @@ export const TaskCreateDialog = forwardRef<
     onRefreshed,
     onUnauthorized,
     onOpenDocument,
+    onPaste,
+    onImport,
+    onNewDocument,
   },
   ref,
 ): ReactNode {
@@ -121,6 +128,8 @@ export const TaskCreateDialog = forwardRef<
     preset?.type ?? "research",
   );
   const [title, setTitle] = useState(preset?.title ?? "");
+  const [titleError, setTitleError] = useState("");
+  const titleRef = useRef<HTMLInputElement | null>(null);
   const [selected, , setSelected] = useSyncedState<string[]>(
     preset?.material ? [preset.material] : [],
   );
@@ -147,7 +156,10 @@ export const TaskCreateDialog = forwardRef<
   useEffect(() => {
     if (!preset) return;
     if (preset.type) setType(preset.type);
-    if (preset.title !== undefined) setTitle(preset.title);
+    if (preset.title !== undefined) {
+      setTitle(preset.title);
+      if (preset.title.trim()) setTitleError("");
+    }
     const material = preset.material;
     if (material) {
       setSelected((current) =>
@@ -168,8 +180,7 @@ export const TaskCreateDialog = forwardRef<
     type === "teaching" &&
     chosen.some((entry) => entry.document.annotations.length === 0);
 
-  const canCreate =
-    Boolean(title.trim()) &&
+  const documentsReady =
     chosen.length === selected.length &&
     chosen.every((entry) => Boolean(entry.cloud)) &&
     !missingAnnotation;
@@ -202,7 +213,20 @@ export const TaskCreateDialog = forwardRef<
 
   async function publish() {
     if (busyRef.current || unknownRef.current) return;
-    if (!canCreate) return;
+    if (!title.trim()) {
+      setTitleError("请填写任务名称");
+      setNotice("");
+      titleRef.current?.focus();
+      return;
+    }
+    if (!documentsReady) {
+      setNotice(
+        missingAnnotation
+          ? "所选文书需先完成标注，才能作为参考答案发布。"
+          : "所选文书暂不可用，请重新选择。",
+      );
+      return;
+    }
     setBusy(true);
     setNotice("");
     const iso = deadlineIso;
@@ -311,7 +335,8 @@ export const TaskCreateDialog = forwardRef<
                 disabled={busy}
                 onChange={() => setType("research")}
               />
-              科研
+              <Icon name="layers" size={15} />
+              科研任务
             </label>
             <label className="check">
               <input
@@ -322,26 +347,62 @@ export const TaskCreateDialog = forwardRef<
                 disabled={busy}
                 onChange={() => setType("teaching")}
               />
-              教学
+              <Icon name="graduation-cap" size={15} />
+              教学任务
             </label>
           </div>
           <label className="field">
             任务名称
             <input
+              ref={titleRef}
               value={title}
               maxLength={200}
               placeholder="任务名称"
-              required
+              aria-required="true"
+              aria-invalid={Boolean(titleError)}
+              aria-describedby={titleError ? "task-title-error" : undefined}
               disabled={busy}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setTitle(next);
+                if (titleError && next.trim()) setTitleError("");
+              }}
             />
+            {titleError ? (
+              <span id="task-title-error" className="field-error" role="alert">
+                {titleError}
+              </span>
+            ) : null}
           </label>
           <div className="field task-documents">
             <div className="task-documents-head">
-              <span>我的文书 · 可稍后添加</span>
+              <span>使用已有文书</span>
+              <button
+                type="button"
+                className="link-action task-doc-new"
+                disabled={busy}
+                onClick={onNewDocument}
+              >
+                新建文书
+              </button>
             </div>
             {!documents.length && !busy ? (
-              <p className="muted small">还没有文书</p>
+              <div className="task-doc-empty">
+                <p className="muted small">还没有个人文书</p>
+                <div className="task-doc-empty-actions">
+                  {NEW_ACTION_GROUPS[0]!.items.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className="quiet btn-sm"
+                      onClick={item.key === "paste" ? onPaste : onImport}
+                    >
+                      <Icon name={item.icon} size={14} />
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : null}
             {documents.length ? (
               <div className="task-doc-options">
@@ -449,9 +510,6 @@ export const TaskCreateDialog = forwardRef<
             如果尚未在任务列表中看到新任务，可刷新列表核对后再尝试。
           </p>
         ) : null}
-        <p className="muted small task-create-hint">
-          创建后进入任务管理页，可继续邀请成员、添加文书并分配工作。你将担任管理者和裁定者，可随时调整分工。
-        </p>
         <div className="dialog-actions">
           {unknown ? (
             <button
@@ -466,11 +524,7 @@ export const TaskCreateDialog = forwardRef<
           <button type="button" disabled={busy} onClick={close}>
             取消
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || unknown || !canCreate}
-          >
+          <button type="submit" className="primary" disabled={busy || unknown}>
             {busy ? "正在创建…" : "创建任务"}
           </button>
         </div>

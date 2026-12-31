@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Icon, UserName } from "@arg/ui";
 import type { ApiError, ApiResult } from "../../api";
 import { ConnectedApps } from "./ConnectedApps";
@@ -21,6 +21,20 @@ export function ProfilePage({
   onLogout,
 }: ProfilePageProps): ReactNode {
   const [draft, setDraft] = useState<string | undefined>(undefined);
+  const [nameError, setNameError] = useState("");
+  const nameRef = useRef<HTMLInputElement | null>(null);
+
+  function submitName() {
+    const next = (draft ?? "").trim();
+    if (!next) {
+      setNameError("请填写显示名称");
+      nameRef.current?.focus();
+      return;
+    }
+    setNameError("");
+    onRename(next);
+    setDraft(undefined);
+  }
 
   return (
     <section className="panel stack profile-page">
@@ -34,32 +48,46 @@ export function ProfilePage({
         </div>
         {draft !== undefined ? (
           <form
-            className="compact-actions"
+            className="compact-actions profile-name-form"
             onSubmit={(event) => {
               event.preventDefault();
-              const next = draft.trim();
-              if (!next) return;
-              onRename(next);
-              setDraft(undefined);
+              submitName();
             }}
           >
             <input
+              ref={nameRef}
               aria-label="昵称"
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? "profile-name-error" : undefined}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                if (nameError && event.target.value.trim()) setNameError("");
+              }}
               maxLength={80}
-              required
             />
-            <button type="submit" disabled={busy || !draft.trim()}>
+            <button type="submit" disabled={busy}>
               保存
             </button>
             <button
               type="button"
               className="quiet"
-              onClick={() => setDraft(undefined)}
+              onClick={() => {
+                setDraft(undefined);
+                setNameError("");
+              }}
             >
               取消
             </button>
+            {nameError ? (
+              <span
+                id="profile-name-error"
+                className="field-error profile-name-error"
+                role="alert"
+              >
+                {nameError}
+              </span>
+            ) : null}
           </form>
         ) : (
           <>
@@ -69,7 +97,10 @@ export function ProfilePage({
             <button
               type="button"
               className="quiet"
-              onClick={() => setDraft(identity.displayName)}
+              onClick={() => {
+                setDraft(identity.displayName);
+                setNameError("");
+              }}
             >
               修改昵称
             </button>

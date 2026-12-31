@@ -313,6 +313,9 @@ it("creates targeted teaching exercises with invitations at creation", async () 
       onRefreshed={() => undefined}
       onUnauthorized={() => undefined}
       onOpenDocument={() => undefined}
+      onPaste={() => undefined}
+      onImport={() => undefined}
+      onNewDocument={() => undefined}
     />,
   );
   fireEvent.click(requireButton("创建任务"));
@@ -373,6 +376,9 @@ it("creates research tasks directly without share or confirmation screens", asyn
       onRefreshed={() => undefined}
       onUnauthorized={() => undefined}
       onOpenDocument={() => undefined}
+      onPaste={() => undefined}
+      onImport={() => undefined}
+      onNewDocument={() => undefined}
     />,
   );
   fireEvent.click(requireButton("创建任务"));

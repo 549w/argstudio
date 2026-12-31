@@ -165,8 +165,7 @@ export function GalleryApp() {
                   user={sampleUser}
                   onBrand={() => setPage("welcome")}
                   onNavigate={setPage}
-                  onCreateDocument={() => undefined}
-                  onCreateTask={() => undefined}
+                  onNewAction={() => undefined}
                   onProfile={() => undefined}
                   onLogin={() => undefined}
                 />
@@ -184,8 +183,7 @@ export function GalleryApp() {
                   user={sampleUser}
                   onBrand={() => setPage("welcome")}
                   onNavigate={setPage}
-                  onCreateDocument={() => undefined}
-                  onCreateTask={() => undefined}
+                  onNewAction={() => undefined}
                   onProfile={() => undefined}
                   onLogin={() => undefined}
                 />

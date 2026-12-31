@@ -4,6 +4,12 @@ export {
   type SidebarProps,
   type SidebarUser,
 } from "./Sidebar";
+export {
+  NEW_ACTION_GROUPS,
+  type NewActionGroup,
+  type NewActionItem,
+  type NewActionKey,
+} from "./newMenu";
 export { ArgumentDiagram, type ArgumentDiagramProps } from "./ArgumentDiagram";
 export { AnnotatedText, type AnnotatedTextProps } from "./AnnotatedText";
 export { PropositionList, type PropositionListProps } from "./PropositionList";
