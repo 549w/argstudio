@@ -324,9 +324,16 @@ function sessionPath(event) {
   return join(app.getPath("userData"), "session.bin");
 }
 
+function desktopApiBase() {
+  return (
+    process.env.ARG_DESKTOP_API_BASE ||
+    (app.isPackaged ? "https://arg.imjhy.com/api" : null)
+  );
+}
+
 ipcMain.handle("arg:api-base", async (event) => {
   if (!fromRenderer(event)) throw new Error("Invalid desktop request");
-  const raw = process.env.ARG_DESKTOP_API_BASE;
+  const raw = desktopApiBase();
   if (!raw) return null;
   try {
     const url = new URL(raw);
@@ -487,7 +494,7 @@ void app.whenReady().then(() => {
     const url = new URL(request.url);
     if (url.host !== "workbench") return new Response(null, { status: 404 });
     if (url.pathname.startsWith("/api/")) {
-      const base = process.env.ARG_DESKTOP_API_BASE;
+      const base = desktopApiBase();
       if (!base) return new Response(null, { status: 503 });
       const target = new URL(base);
       if (

@@ -1,7 +1,7 @@
 import { env } from "./env";
 import { wxTransport } from "./transport";
 
-export const candidate = "1.1.0";
+export const candidate = "1.2.0";
 
 export function releaseLabel(version: string, records: unknown) {
   if (!records || typeof records !== "object") return "";

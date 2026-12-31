@@ -1,7 +1,7 @@
 {
   "name": "@arg/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.2.0",
   "description": "ARG Argument Studio desktop host",
   "author": "ARG contributors",
   "main": "main.cjs",
