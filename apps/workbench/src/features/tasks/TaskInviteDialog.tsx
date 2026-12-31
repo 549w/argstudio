@@ -63,9 +63,7 @@ export function TaskInviteDialog({
   const [share, setShare] = useState<ShareCode | null>(null);
   const [loading, setLoading] = useState(true);
   const [shareError, setShareError] = useState("");
-  const [copyStatus, setCopyStatus] = useState<
-    "" | "copied" | "failed"
-  >("");
+  const [copyStatus, setCopyStatus] = useState<"" | "copied" | "failed">("");
   const [inviteError, setInviteError] = useState("");
   const [message, setMessage] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
