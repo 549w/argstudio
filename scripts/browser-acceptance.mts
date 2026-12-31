@@ -1919,6 +1919,23 @@ async function main() {
       })()`),
       30000,
     );
+    const learningForLock = await api(
+      `/tasks/${teachingTask.id}/learning/query`,
+      "mp-teacher",
+      { actor: "other" },
+    );
+    const lockedRow = learningForLock.find(
+      (row: { item: string }) => row.item === itemOne,
+    );
+    const lockedSubmission = lockedRow.students.find(
+      (row: { actor: string; submission: string | null }) =>
+        row.actor === "other" && row.submission,
+    );
+    assert.ok(lockedSubmission?.submission, "student submission missing");
+    const originalSubmission = await api(
+      `/items/${itemOne}/submissions/${lockedSubmission.submission}`,
+      "mp-teacher",
+    );
     await capture("11i-teaching-learning-all");
     await captureSizes("11i-teaching-learning-all");
     assert.ok(
@@ -2300,6 +2317,30 @@ async function main() {
       "diff locate item missing",
     );
     await capture("11h-teaching-diff-located");
+    // Teacher review never enables editing or saving over the student's work.
+    assert.equal(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector('.source-pane [contenteditable="true"]')) || Boolean(document.querySelector('button[title="修订原文"]'))`,
+      ),
+      false,
+      "teacher review must stay read-only",
+    );
+    await cdp.eval(
+      `document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true }))`,
+    );
+    await sleep(250);
+    assert.ok(
+      (await cdp.eval<string>(`location.hash`)).includes("/review/"),
+      "review shortcut must not leave the workspace",
+    );
+    assert.deepEqual(
+      await api(
+        `/items/${itemOne}/submissions/${lockedSubmission.submission}`,
+        "mp-teacher",
+      ),
+      originalSubmission,
+      "teacher review must not modify the original submission",
+    );
     assert.ok(await clickButton(cdp, "返回学情"));
     await waitFor("back to learning", () =>
       cdp!.eval<boolean>(`Boolean(document.querySelector(".learning-table"))`),
@@ -2566,6 +2607,13 @@ async function main() {
       await cdp.eval<boolean>(
         `Boolean(document.querySelector(".teaching-review-document .editor-grid"))`,
       ),
+    );
+    assert.equal(
+      await cdp.eval<boolean>(
+        `Boolean(document.querySelector('.source-pane [contenteditable="true"]')) || Boolean(document.querySelector('button[title="修订原文"]'))`,
+      ),
+      false,
+      "student feedback workspace must stay read-only",
     );
     const studentFeedbackRoute = await cdp.eval<string>(`location.hash`);
     await capture("15-student-feedback");
