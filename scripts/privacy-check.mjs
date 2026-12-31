@@ -1416,7 +1416,8 @@ function scanRepo(root, ctx) {
       }
       stat = lstatSync(full);
     } catch (error) {
-      if (error.code !== "ENOENT") throw new Error("worktree-unreadable");
+      if (error.code !== "ENOENT")
+        throw new Error("worktree-unreadable", { cause: error });
       continue;
     }
     let buffer;
