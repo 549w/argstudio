@@ -215,13 +215,14 @@ export function CloudExports({
 
   useEffect(() => {
     aliveRef.current = true;
+    const timers = pendingTimers.current;
     return () => {
       aliveRef.current = false;
-      for (const entry of pendingTimers.current) {
+      for (const entry of timers) {
         window.clearTimeout(entry.id);
         entry.resolve();
       }
-      pendingTimers.current.clear();
+      timers.clear();
     };
   }, []);
 

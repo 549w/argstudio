@@ -26,21 +26,6 @@ body {
   color: var(--accent);
 }
 
-/* Create entry: the single clear primary action in the sidebar. */
-.fab {
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  color: #ffffff;
-  box-shadow: var(--shadow-xs);
-}
-
-.fab:hover:not(:disabled),
-.fab.active {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: #ffffff;
-}
-
 .side-login {
   background: #ffffff;
   border-color: var(--border-strong);
@@ -309,9 +294,15 @@ button.wechat-login:disabled {
 }
 
 /* Overview welcome page */
+.welcome-page,
+.library-page,
+.tasks-page,
+.notifications-page {
+  max-width: 1040px;
+  margin-inline: auto;
+}
+
 .welcome-page {
-  max-width: 1120px;
-  margin: 0 auto;
   display: grid;
   gap: 22px;
 }
@@ -342,14 +333,20 @@ button.wechat-login:disabled {
 .welcome-tasks {
   grid-area: tasks;
 }
-.welcome-guide {
+.welcome-section.welcome-guide {
   grid-area: guide;
 }
 
 .welcome-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 30px auto;
   gap: 9px;
   min-width: 0;
+}
+
+.welcome-section > h2 {
+  align-self: center;
 }
 
 .welcome-section > h2,
@@ -399,6 +396,7 @@ button.wechat-login:disabled {
 }
 
 .welcome-actions button {
+  justify-content: flex-start;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -452,6 +450,7 @@ button.wechat-login:disabled {
 
 .welcome-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   border: 1px solid var(--border);
   border-radius: 11px;
@@ -470,6 +469,10 @@ button.wechat-login:disabled {
   padding: 10px 12px;
   background: #fff;
   box-shadow: none;
+}
+
+.welcome-page .welcome-list .resource-row + .resource-row {
+  border-top: 1px solid var(--border-soft);
 }
 
 .welcome-page .welcome-list .resource-row:hover:not(:disabled) {
@@ -496,6 +499,9 @@ button.wechat-login:disabled {
 }
 
 .welcome-empty .empty-message {
+  padding: 0;
+  border: 0;
+  background: transparent;
   margin: 0;
   font-size: 12.5px;
 }
@@ -526,6 +532,8 @@ button.wechat-login:disabled {
 }
 
 .welcome-task-open {
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: start;
   flex: 1;
   min-width: 0;
   height: auto;
@@ -605,6 +613,7 @@ button.wechat-login:disabled {
 }
 
 .welcome-task-next {
+  min-width: 94px;
   flex: 0 0 auto;
   height: 28px;
   padding: 0 9px;
@@ -621,6 +630,8 @@ button.wechat-login:disabled {
 }
 
 .welcome-guide .resource-row {
+  padding: 10px 12px;
+  gap: 10px;
   border: 1px solid var(--border);
   background: #fff;
   border-radius: 11px;

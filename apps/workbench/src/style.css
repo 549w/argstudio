@@ -1666,10 +1666,6 @@
     top: 68%;
   }
 
-  .welcome-list {
-    margin-top: 28px;
-  }
-
   .list-rows {
     display: grid;
     gap: 7px;
@@ -4203,7 +4199,7 @@
 /* Document center rows and menus */
 .list-heading-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin: 14px 0 8px;
@@ -5351,16 +5347,17 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 0;
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
-  background: var(--accent);
-  color: white;
+  background: #fff;
+  color: var(--text);
   font-weight: 600;
 }
 .fab:hover:not(:disabled),
 .fab.active {
-  background: var(--accent-hover);
-  color: white;
+  background: var(--bg-hover);
+  border-color: var(--text-3);
+  color: var(--text);
 }
 .fab-menu {
   position: fixed;

@@ -176,13 +176,18 @@ it("offers copyable real client configurations and reports layered MCP status", 
   );
   expect(container.textContent).toContain(origin + "/mcp");
   expect(container.textContent).not.toContain("<ARG 域名>");
+  expect(container.textContent).not.toMatch(/本机已|本机未|不伪造/);
   expect(container.textContent).toContain("可以这样对智能体说");
   expect(container.textContent).toContain("帮我查看最近的科研任务");
   fireEvent.click(screen.getByRole("tab", { name: "WorkBuddy" }));
   expect(container.textContent).toContain("~/.workbuddy/mcp.json");
-  expect(container.textContent).toContain("未在 WorkBuddy 内完成真实账号验证");
+  expect(container.textContent).toContain(
+    "请选择支持远程 HTTP MCP 和 OAuth 授权的版本",
+  );
   fireEvent.click(screen.getByRole("tab", { name: "豆包" }));
-  expect(container.textContent).toContain("豆包仅支持远程 MCP");
+  expect(container.textContent).toContain(
+    "需要支持远程 MCP 和 OAuth 动态注册的版本",
+  );
   fireEvent.click(screen.getByRole("tab", { name: "Cursor" }));
   expect(container.textContent).toContain('"mcpServers"');
   expect(container.textContent).toContain('"url"');

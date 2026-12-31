@@ -71,10 +71,6 @@ export function wrapShareTitle(
   return lines.slice(0, maxLines);
 }
 
-type GradientLike = {
-  addColorStop(offset: number, color: string): void;
-};
-
 type CoverContext = {
   font: string;
   fillStyle: string;
@@ -108,12 +104,6 @@ type CoverContext = {
     width: number,
     height: number,
   ): void;
-  createLinearGradient?(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-  ): GradientLike;
 };
 
 const FONT_SANS =
@@ -242,21 +232,8 @@ export function drawShareCover(
       ? "创建者"
       : "任务邀请";
 
-  // Background with a purposeful brand gradient when the canvas supports it.
   ctx.fillStyle = palette.to;
   ctx.fillRect(0, 0, W, H);
-  if (typeof ctx.createLinearGradient === "function") {
-    try {
-      const gradient = ctx.createLinearGradient(0, 0, W, H);
-      gradient.addColorStop(0, palette.from);
-      gradient.addColorStop(1, palette.to);
-      ctx.fillStyle = gradient as unknown as string;
-      ctx.fillRect(0, 0, W, H);
-    } catch {
-      ctx.fillStyle = palette.to;
-      ctx.fillRect(0, 0, W, H);
-    }
-  }
   ctx.fillStyle = palette.glow;
   fillCircle(ctx, W - 44, 46, 132);
   ctx.fillStyle = palette.glyph;

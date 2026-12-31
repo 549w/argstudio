@@ -455,6 +455,7 @@ export function diffChoice(
   item: DiffItem,
   draft: Doc,
   isCut: boolean,
+  omitted?: ReadonlySet<string>,
 ): DiffChoice {
   if (item.kind.startsWith("relation")) {
     const { signature } = semanticCache(draft);
@@ -467,6 +468,12 @@ export function diffChoice(
       )
         draftRelevant.push(value);
     }
+    if (
+      !draftRelevant.length &&
+      (!item.leftSignatures.length || !item.rightSignatures.length) &&
+      !omitted?.has(item.id)
+    )
+      return "pending";
     if (sameKeys(draftRelevant, item.leftSignatures)) return "left";
     if (sameKeys(draftRelevant, item.rightSignatures)) return "right";
     if (draftRelevant.length) return "custom";
@@ -476,6 +483,7 @@ export function diffChoice(
     return customRoot ? "custom" : "pending";
   }
   const marks = draftMarksInRegion(draft, item.region);
+  if (!marks.length && !omitted?.has(item.id)) return "pending";
   const draftKeys = marks.map((mark) => markKey(mark, isCut));
   const leftKeys = item.leftMarks.map((mark) => markKey(mark, isCut));
   const rightKeys = item.rightMarks.map((mark) => markKey(mark, isCut));
@@ -507,6 +515,13 @@ function applyAnnotationDiff(
     (annotation) =>
       annotation.span[0] < region[1] && annotation.span[1] > region[0],
   );
+  if (
+    overlapping.some(({ span }) => span[0] < region[0] || span[1] > region[1])
+  )
+    return {
+      ok: false,
+      error: "裁定稿中有命题跨出当前差异范围，请先手动调整命题边界。",
+    };
   const remaining = next.annotations.filter(
     (annotation) => !overlapping.includes(annotation),
   );
@@ -779,13 +794,18 @@ export function diffFocusTarget(item: DiffItem, draft: Doc) {
   return undefined;
 }
 
-export function diffSummary(items: DiffItem[], draft: Doc, isCut: boolean) {
+export function diffSummary(
+  items: DiffItem[],
+  draft: Doc,
+  isCut: boolean,
+  omitted?: ReadonlySet<string>,
+) {
   let pending = 0;
   let left = 0;
   let right = 0;
   let custom = 0;
   for (const item of items) {
-    const choice = diffChoice(item, draft, isCut);
+    const choice = diffChoice(item, draft, isCut, omitted);
     if (choice === "pending") pending += 1;
     else if (choice === "left") left += 1;
     else if (choice === "right") right += 1;

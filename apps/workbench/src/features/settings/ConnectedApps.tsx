@@ -73,7 +73,6 @@ export function ConnectedApps({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   async function revokeConnection(id: string) {

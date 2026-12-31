@@ -64,7 +64,7 @@ function guidesFor(endpoint: string): ClientGuide[] {
       summary: "在终端添加远程服务器并登录，浏览器完成微信授权后可对话使用。",
       format: "command",
       build: () => `codex mcp add arg --url ${endpoint}\ncodex mcp login arg`,
-      note: "已核对 Codex 官方 MCP 命令与配置格式（~/.codex/config.toml）；本机已用隔离配置验证配置写入，真实账号授权需你本人扫码完成。",
+      note: "首次连接时，请在浏览器中扫码授权。",
     },
     {
       id: "workbuddy",
@@ -74,7 +74,7 @@ function guidesFor(endpoint: string): ClientGuide[] {
       format: "json",
       file: "~/.workbuddy/mcp.json",
       build: () => workbuddy,
-      note: "适用条件：客户端需支持自定义远程 HTTP MCP 与 OAuth 授权；本机未在 WorkBuddy 内完成真实账号验证，若当前版本不支持远程 OAuth，请改用 Codex 等支持 OAuth 的客户端。",
+      note: "请选择支持远程 HTTP MCP 和 OAuth 授权的版本。",
     },
     {
       id: "doubao",
@@ -83,7 +83,7 @@ function guidesFor(endpoint: string): ClientGuide[] {
         "在豆包工作/电脑版的“连接器”或“MCP 服务”中添加自定义远程 MCP，填写地址并按提示完成微信授权。",
       format: "command",
       build: () => endpoint,
-      note: "豆包仅支持远程 MCP；本机未在豆包内完成真实账号验证。豆包自定义接入需要客户端支持远程 HTTP MCP 与 OAuth 动态客户端注册（ARG 已支持），若当前版本不满足请使用 Codex。",
+      note: "需要支持远程 MCP 和 OAuth 动态注册的版本。",
     },
     {
       id: "claude-code",
@@ -389,49 +389,51 @@ export function McpGuide({
                 {copied === "endpoint" ? "已复制" : "复制地址"}
               </button>
             </div>
-            <ul className="mcp-checks" aria-label="接入检查">
-              <li data-state={pi(metadata)}>
-                <span className="mcp-check-label">服务端可达</span>
-                <span className="mcp-check-detail">
-                  {metadata.state === "checking"
-                    ? "正在检查…"
-                    : metadata.detail}
-                </span>
-              </li>
-              <li data-state={pi(protocol)}>
-                <span className="mcp-check-label">MCP 协议端点</span>
-                <span className="mcp-check-detail">
-                  {protocol.state === "checking"
-                    ? "正在检查…"
-                    : protocol.detail}
-                </span>
-              </li>
-              <li data-state={configCopied ? "ok" : "checking"}>
-                <span className="mcp-check-label">客户端配置</span>
-                <span className="mcp-check-detail">
-                  {configCopied
-                    ? "配置已复制，请在客户端中确认连接；尚未检测到客户端已连接"
-                    : "尚未复制配置，选择客户端后复制到对应设置"}
-                </span>
-              </li>
-              <li data-state={connections ? "ok" : "checking"}>
-                <span className="mcp-check-label">账号授权</span>
-                <span className="mcp-check-detail">
-                  {connections === null
-                    ? "暂时无法读取已连接应用，可在“管理已连接的应用”查看"
-                    : connections > 0
-                      ? `已有 ${connections} 个已授权应用，可随时撤销`
-                      : "尚未授权应用；请在客户端连接时于浏览器完成微信授权"}
-                </span>
-              </li>
-              <li data-state="checking">
-                <span className="mcp-check-label">工具列表与调用</span>
-                <span className="mcp-check-detail">
-                  需授权后在客户端中查看工具并试调用
-                  get_account，本页不伪造客户端结果
-                </span>
-              </li>
-            </ul>
+            <details>
+              <summary>连接检查</summary>
+              <ul className="mcp-checks" aria-label="接入检查">
+                <li data-state={pi(metadata)}>
+                  <span className="mcp-check-label">服务端可达</span>
+                  <span className="mcp-check-detail">
+                    {metadata.state === "checking"
+                      ? "正在检查…"
+                      : metadata.detail}
+                  </span>
+                </li>
+                <li data-state={pi(protocol)}>
+                  <span className="mcp-check-label">MCP 协议端点</span>
+                  <span className="mcp-check-detail">
+                    {protocol.state === "checking"
+                      ? "正在检查…"
+                      : protocol.detail}
+                  </span>
+                </li>
+                <li data-state={configCopied ? "ok" : "checking"}>
+                  <span className="mcp-check-label">客户端配置</span>
+                  <span className="mcp-check-detail">
+                    {configCopied
+                      ? "配置已复制，请在客户端中确认连接"
+                      : "尚未复制配置，选择客户端后复制到对应设置"}
+                  </span>
+                </li>
+                <li data-state={connections ? "ok" : "checking"}>
+                  <span className="mcp-check-label">账号授权</span>
+                  <span className="mcp-check-detail">
+                    {connections === null
+                      ? "暂时无法读取已连接应用，可在“管理已连接的应用”查看"
+                      : connections > 0
+                        ? `已有 ${connections} 个已授权应用，可随时撤销`
+                        : "尚未授权应用；请在客户端连接时于浏览器完成微信授权"}
+                  </span>
+                </li>
+                <li data-state="checking">
+                  <span className="mcp-check-label">工具列表与调用</span>
+                  <span className="mcp-check-detail">
+                    授权后，请让智能体查看你的 ARG 账号。
+                  </span>
+                </li>
+              </ul>
+            </details>
           </>
         ) : endpointState.state === "resolving" ? (
           <p className="muted small">正在确定 ARG 服务地址…</p>

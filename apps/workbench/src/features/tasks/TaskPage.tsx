@@ -128,7 +128,7 @@ export function TaskPage({
       if (requestId === requestRef.current) setLoadingRows(false);
     }
     if (progressFailure) throw progressFailure;
-  }, [task.id, token]);
+  }, [task.id]);
 
   useEffect(() => {
     void loadData().catch(() => {});

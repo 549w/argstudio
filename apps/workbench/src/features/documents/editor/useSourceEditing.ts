@@ -188,8 +188,33 @@ export function useSourceEditing({
     setEditing(true);
   }
 
+  const editInitRef = useRef({
+    sourceText,
+    contextPrefix,
+    contextSuffix,
+    fullText,
+    reasoningSpan,
+    paperRef,
+  });
+  editInitRef.current = {
+    sourceText,
+    contextPrefix,
+    contextSuffix,
+    fullText,
+    reasoningSpan,
+    paperRef,
+  };
+
   useEffect(() => {
     if (!editing) return;
+    const {
+      sourceText,
+      contextPrefix,
+      contextSuffix,
+      fullText,
+      reasoningSpan,
+      paperRef,
+    } = editInitRef.current;
     const el = editingElRef.current;
     if (!el) return;
     const text = sourceText;

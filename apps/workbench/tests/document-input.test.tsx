@@ -9,13 +9,13 @@ afterEach(cleanup);
 
 it("extracts a provisional title and reliable metadata without rewriting the source", () => {
   const judgment =
-    "江苏省南京市鼓楼区人民法院\n民事判决书\n（2023）苏0106民初18909号\n原告甲与被告乙劳务合同纠纷一案，本院认为，依法成立的合同受法律保护。";
+    "江南省云州市清和区人民法院\n民事判决书\n（2023）苏0106民初18909号\n原告甲与被告乙劳务合同纠纷一案，本院认为，依法成立的合同受法律保护。";
   const hints = extractDocumentHints(judgment);
-  expect(hints.title).toBe("江苏省南京市鼓楼区人民法院民事判决书");
+  expect(hints.title).toBe("江南省云州市清和区人民法院民事判决书");
   expect(hints.metadata).toEqual({
     kind: "原始判决书",
     caseNumber: "（2023）苏0106民初18909号",
-    court: "江苏省南京市鼓楼区人民法院",
+    court: "江南省云州市清和区人民法院",
   });
   expect(judgment).toContain("本院认为");
 });

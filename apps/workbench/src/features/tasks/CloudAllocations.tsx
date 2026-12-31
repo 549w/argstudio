@@ -181,7 +181,7 @@ export function CloudAllocations({
       }
     }
     setLoading(false);
-  }, [task.id, token]);
+  }, [task.id]);
 
   useEffect(() => {
     void loadRoster();

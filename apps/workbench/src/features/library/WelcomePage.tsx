@@ -392,24 +392,22 @@ export function WelcomePage({
 
         <section className="welcome-section welcome-guide" aria-label="指南">
           <h2>指南</h2>
-          <div className="welcome-guide">
-            <button
-              type="button"
-              className="resource-row"
-              onClick={onOpenMcpGuide}
-            >
-              <span className="resource-icon">
-                <Icon name="link" size={16} />
-              </span>
-              <span className="resource-main">
-                <strong>连接智能体（MCP）</strong>
-                <small>授权 Codex 等智能体使用</small>
-              </span>
-              <span className="row-arrow">
-                <Icon name="arrow-right" size={15} />
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="resource-row"
+            onClick={onOpenMcpGuide}
+          >
+            <span className="resource-icon">
+              <Icon name="link" size={16} />
+            </span>
+            <span className="resource-main">
+              <strong>连接智能体（MCP）</strong>
+              <small>授权 Codex 等智能体使用</small>
+            </span>
+            <span className="row-arrow">
+              <Icon name="arrow-right" size={15} />
+            </span>
+          </button>
         </section>
       </div>
     </div>

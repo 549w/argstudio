@@ -1364,19 +1364,23 @@ export function createWorkbenchStore() {
       }
       if (owner.value !== account) {
         releaseEditLock(documentId);
+        if (editLocks.get(entry.id) === "checking") editLocks.delete(entry.id);
         return false;
       }
       try {
-        await prepareOwnedEntry(entry, account, refreshLatest);
+        const current =
+          library.value.find((item) => item.id === entry.id) ?? entry;
+        await prepareOwnedEntry(current, account, refreshLatest);
       } catch {
         /* Keep editing available; save still rechecks server authorization. */
       }
-      if (
-        owner.value !== account ||
-        !library.value.includes(entry) ||
-        !tabs.value.includes(entry.id)
-      ) {
+      const current =
+        owner.value === account
+          ? library.value.find((item) => item.id === entry.id)
+          : undefined;
+      if (!current || !tabs.value.includes(entry.id)) {
         releaseEditLock(documentId);
+        if (editLocks.get(entry.id) === "checking") editLocks.delete(entry.id);
         return false;
       }
       editLocks.set(entry.id, "owned");
@@ -1479,9 +1483,9 @@ export function createWorkbenchStore() {
     });
   }
 
-  function signInDemo(credential = "demo-student") {
-    if (demoEnabled) return connect(credential);
-    return Promise.resolve();
+  function signInDemo(credential?: string) {
+    if (!demoEnabled) return Promise.resolve();
+    return connect(credential ?? "demo-student");
   }
 
   function signInDevice(

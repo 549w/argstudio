@@ -265,6 +265,10 @@ describe("reviewDiff", () => {
     const items = buildDiffItems(left, right, false);
     expect(items).toHaveLength(1);
     expect(items[0]!.kind).toBe("relation-missing-right");
+    expect(diffChoice(items[0]!, right, false)).toBe("pending");
+    expect(diffChoice(items[0]!, right, false, new Set([items[0]!.id]))).toBe(
+      "right",
+    );
     const withoutMarks = doc(text, [], []);
     const blocked = applyDiffChoice(
       withoutMarks,
@@ -305,9 +309,30 @@ describe("reviewDiff", () => {
     expect(items).toHaveLength(2);
     const emptyDraft = doc(text, []);
     const summaryEmpty = diffSummary(items, emptyDraft, false);
-    expect(summaryEmpty).toMatchObject({ pending: 1, left: 1, right: 0 });
+    expect(summaryEmpty).toMatchObject({ pending: 2, left: 0, right: 0 });
     const draft = doc(text, [{ id: "d1", span: [0, 2], label: "SM" }]);
     const summary = diffSummary(items, draft, false);
-    expect(summary).toMatchObject({ pending: 0, left: 1, right: 1 });
+    expect(summary).toMatchObject({ pending: 1, left: 0, right: 1 });
+    expect(
+      diffSummary(items, draft, false, new Set([items[1]!.id])),
+    ).toMatchObject({ pending: 0, left: 1, right: 1 });
+  });
+  it("protects manual marks spanning two differences", () => {
+    const left = doc(text, [
+      { id: "a", span: [0, 3], label: null },
+      { id: "b", span: [5, 8], label: null },
+    ]);
+    const right = doc(text, [
+      { id: "c", span: [0, 2], label: null },
+      { id: "d", span: [5, 7], label: null },
+    ]);
+    const draft = doc(text, [{ id: "manual", span: [0, 8], label: null }]);
+    const items = buildDiffItems(left, right, true);
+    expect(items).toHaveLength(2);
+    for (const item of items)
+      expect(applyDiffChoice(draft, item, "left", true, left)).toMatchObject({
+        ok: false,
+      });
+    expect(draft.annotations[0]!.span).toEqual([0, 8]);
   });
 });

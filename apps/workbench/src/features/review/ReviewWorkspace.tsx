@@ -457,7 +457,10 @@ export function ReviewWorkspace({
   const pendingNoteFocusRef = useRef<{ side: Side; start: number } | null>(
     null,
   );
-  const diffHistoryRef = useRef<ArgumentDocument[]>([]);
+  const [omitted, setOmitted] = useState<ReadonlySet<string>>(new Set());
+  const diffHistoryRef = useRef<
+    { doc: ArgumentDocument; omitted: ReadonlySet<string> }[]
+  >([]);
   const composerRef = useRef(composer);
   composerRef.current = composer;
   const activeNoteRef = useRef(activeNote);
@@ -720,6 +723,9 @@ export function ReviewWorkspace({
 
   useEffect(() => {
     setDiffIndex(0);
+    setOmitted(new Set());
+    diffHistoryRef.current = [];
+    setHistoryCount(0);
   }, [leftKey, rightKey, results?.stage, results?.epoch]);
 
   useEffect(() => {
@@ -728,12 +734,12 @@ export function ReviewWorkspace({
 
   const currentDiff = diffItems[diffIndex];
   const diffChoices = useMemo<DiffChoice[]>(
-    () => diffItems.map((item) => diffChoice(item, draft, isCut)),
-    [diffItems, draft, isCut],
+    () => diffItems.map((item) => diffChoice(item, draft, isCut, omitted)),
+    [diffItems, draft, isCut, omitted],
   );
   const diffStats = useMemo(
-    () => diffSummary(diffItems, draft, isCut),
-    [diffItems, draft, isCut],
+    () => diffSummary(diffItems, draft, isCut, omitted),
+    [diffItems, draft, isCut, omitted],
   );
   const showLoading = useDelayedFlag(busy && !results && !message, 280);
 
@@ -1190,6 +1196,9 @@ export function ReviewWorkspace({
       next,
       isCut ? "采用完整命题划分版本" : "采用完整标注版本",
     );
+    setOmitted(new Set(diffItems.map((item) => item.id)));
+    diffHistoryRef.current = [];
+    setHistoryCount(0);
     setMessage(`已采用${option.label}作为裁定稿基础，可继续调整后保存。`);
   };
 
@@ -1324,7 +1333,6 @@ export function ReviewWorkspace({
     if (!pending) return;
     pendingNoteFocusRef.current = null;
     scrollPaneTo(pending.side, pending.start);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leftKey, rightKey, activeNote?.noteId]);
 
   useEffect(() => {
@@ -1624,9 +1632,15 @@ export function ReviewWorkspace({
       setMessage(result.error);
       return;
     }
-    diffHistoryRef.current.push(
-      JSON.parse(JSON.stringify(propsRef.current.draft)) as ArgumentDocument,
-    );
+    diffHistoryRef.current.push({
+      doc: clone(propsRef.current.draft),
+      omitted,
+    });
+    const updated = new Set(omitted);
+    if (diffChoice(currentDiff, result.doc, isCut) === "pending")
+      updated.add(currentDiff.id);
+    else updated.delete(currentDiff.id);
+    setOmitted(updated);
     setHistoryCount(diffHistoryRef.current.length);
     propsRef.current.onEditDraft?.(
       result.doc,
@@ -1641,7 +1655,8 @@ export function ReviewWorkspace({
     const previous = diffHistoryRef.current.pop();
     if (!previous) return;
     setHistoryCount(diffHistoryRef.current.length);
-    propsRef.current.onEditDraft?.(previous, "撤销差异采用");
+    setOmitted(previous.omitted);
+    propsRef.current.onEditDraft?.(previous.doc, "撤销差异采用");
     setMessage("已撤销上一步差异采用");
   }
 
@@ -2021,9 +2036,7 @@ export function ReviewWorkspace({
                 </button>
               </div>
             </header>
-            <p className="draft-origin-note">
-              以下命题与关系始终来自当前裁定稿，切换左右版本不会修改它。
-            </p>
+
             {!draftMarks.length ? (
               <p className="muted small">
                 裁定稿还没有命题，可从右侧采用版本或在编辑裁定稿中标注。
@@ -2171,9 +2184,7 @@ export function ReviewWorkspace({
                     </p>
                   </div>
                 )}
-                <p className="action-hint">
-                  裁定操作只修改当前裁定稿，保存后才写入云端；原始提交与定稿只读。
-                </p>
+                <p className="action-hint">保存裁定稿不会改动原始提交。</p>
                 {results && rows.length > 1 ? (
                   <section
                     className="action-group diff-panel"
@@ -2379,7 +2390,7 @@ export function ReviewWorkspace({
                   </section>
                 ) : null}
                 <details className="review-disclosure whole-adopt">
-                  <summary>整份采用版本（辅助）</summary>
+                  <summary>采用整份版本</summary>
                   <div className="action-group stack">
                     <p className="muted small">
                       将所选提交的命题、标签与关系整体替换为裁定稿基础。
@@ -2576,9 +2587,7 @@ export function ReviewWorkspace({
                     <Icon name="pen-line" size={14} />
                     编辑裁定稿
                   </button>
-                  <p className="muted small">
-                    进入编辑器手动调整裁定稿（会修改当前裁定稿）。
-                  </p>
+
                   <button
                     type="button"
                     className="quiet"
@@ -2633,9 +2642,7 @@ export function ReviewWorkspace({
                       {readinessReason}
                     </p>
                   ) : (
-                    <p className="muted small">
-                      已满足确认条件；顶部主操作或此处均可展开确认框，确认前可核对全部依据版本。
-                    </p>
+                    <p className="muted small">可确认定稿。</p>
                   )}
                   {confirmOpen && (
                     <div className="confirm-box stack">

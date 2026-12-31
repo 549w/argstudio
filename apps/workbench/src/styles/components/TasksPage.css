@@ -1,7 +1,5 @@
 .tasks-page {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 4px 4px 60px;
+  padding-bottom: 60px;
 }
 
 .tasks-page-head {

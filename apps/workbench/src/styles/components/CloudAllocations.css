@@ -536,26 +536,12 @@
   height: 12px;
   width: 100%;
   border-radius: 6px;
-  background: linear-gradient(
-    90deg,
-    var(--bg-hover) 0%,
-    var(--bg-active) 50%,
-    var(--bg-hover) 100%
-  );
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  background: var(--bg-hover);
 }
 .skeleton-line.short {
   width: 58%;
 }
-@keyframes skeleton-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
+
 .doc-empty-state {
   display: grid;
   place-items: center;

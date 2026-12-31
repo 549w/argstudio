@@ -959,6 +959,48 @@ it("coordinates editing across windows and recovers staged edits after takeover"
   );
 }, 20000);
 
+it("keeps editing available when refresh replaces the entry while acquiring the lock", async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  const grants: Array<() => void> = [];
+  vi.stubGlobal("document", {});
+  vi.stubGlobal("navigator", {
+    locks: {
+      request(
+        name: string,
+        options: { ifAvailable?: boolean; mode?: string } | undefined,
+        callback: (lock: { name: string; mode: string } | null) => unknown,
+      ) {
+        let release!: () => void;
+        const done = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        grants.push(() => {
+          Promise.resolve(
+            callback({ name, mode: options?.mode ?? "exclusive" }),
+          )
+            .then(
+              () => undefined,
+              () => undefined,
+            )
+            .finally(() => release());
+        });
+        return done;
+      },
+    },
+  });
+  const server = fakeWorkspace();
+  vi.stubGlobal("fetch", server.fetchMock);
+  const workbench = createWorkbenchStore();
+  await workbench.signInDevice({ id: "student", token: "s1" });
+  const created = await workbench.createDocument("刷新竞态文书", laborDoc);
+  const opening = workbench.open(created.id);
+  expect(workbench.editAccess(created.id)).toBe("checking");
+  await workbench.refresh();
+  grants.shift()!();
+  await expect(opening).resolves.toBe(true);
+  expect(workbench.editAccess(created.id)).toBe("owned");
+}, 10000);
+
 it("stores pending writes per operation, migrates v1 IndexedDB records and scopes cleanup by window", async () => {
   const factory = new IDBFactory();
   vi.stubGlobal("indexedDB", factory);

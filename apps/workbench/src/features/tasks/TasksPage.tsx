@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@arg/ui";
 import { TaskCard, type PhaseStep } from "@arg/workbench-ui";
 import { ApiError, workbenchApi, type ApiResult } from "../../api";
-import { useDelayedFlag } from "../../hooks/useDelayedFlag";
 import type { Assignment } from "../../taskParticipation";
 import {
   describeCreatorTask,
@@ -84,10 +83,6 @@ export function TasksPage({
   const tokenRef = useRef(token);
   tokenRef.current = token;
   const loadsTokenRef = useRef(token);
-  const showLoadingMeta = useDelayedFlag(
-    Object.values(loads).some((load) => load.state === "loading"),
-    320,
-  );
 
   useEffect(() => {
     aliveRef.current = true;
@@ -373,8 +368,7 @@ export function TasksPage({
             ? `已有 ${participantsCount} 人参与`
             : "还没有成员接受邀请",
         );
-      } else if (load?.state === "loading" && showLoadingMeta)
-        meta.push("正在读取进度…");
+      }
       if (apiView) {
         const brief = phaseBrief(apiView.phases);
         if (brief) meta.push(brief);

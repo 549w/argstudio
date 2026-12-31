@@ -104,7 +104,7 @@ describe("miniprogram dynamic share cover", () => {
     expect(texts).toContain("林");
   });
 
-  it("uses a teaching palette, gradient and avatar image when supported", () => {
+  it("uses a flat teaching background and avatar even on gradient-capable devices", () => {
     const drawn: string[] = [];
     const stops: string[] = [];
     const drawImage = vi.fn();
@@ -157,8 +157,7 @@ describe("miniprogram dynamic share cover", () => {
     expect(drawn).toContain("教学任务");
     expect(drawn).toContain("李同学");
     expect(drawn).toContain("不限期");
-    expect(stops).toContain("0:#145043");
-    expect(stops).toContain("1:#2b6e5c");
+    expect(stops).toEqual([]);
     expect(drawImage).toHaveBeenCalledTimes(1);
   });
 

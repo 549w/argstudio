@@ -135,6 +135,11 @@ export function DocumentEditor({
     undefined,
   );
   const handlersRef = useRef<GlobalHandlers | null>(null);
+  const closeActionsRef = useRef<{
+    closeQuickEditor: () => void;
+    closeCanvasRelationMenu: (focusBack?: boolean) => void;
+    closeSelectionOverlays: () => void;
+  } | null>(null);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const docKeyRef = useRef(docKey);
@@ -326,6 +331,12 @@ export function DocumentEditor({
     closeQuickEditor();
     closeCanvasRelationMenu();
   }
+
+  closeActionsRef.current = {
+    closeQuickEditor,
+    closeCanvasRelationMenu,
+    closeSelectionOverlays,
+  };
 
   function clearObjectSelection() {
     setSelected(null);
@@ -915,7 +926,7 @@ export function DocumentEditor({
   }, []);
 
   useEffect(() => {
-    if (canvasRelationMenu) closeCanvasRelationMenu();
+    if (canvasRelationMenu) closeActionsRef.current?.closeCanvasRelationMenu();
     const ids = new Set<string>([
       ...doc.annotations.map(({ id }) => id),
       ...doc.relations.map(({ id }) => id),
@@ -925,8 +936,9 @@ export function DocumentEditor({
     const finalSelected = validSelected ?? nextMulti.at(-1) ?? null;
     if (finalSelected !== selected) setSelected(finalSelected);
     if (nextMulti.length !== multiSelected.length) setMultiSelected(nextMulti);
-    if (quickEditor && !ids.has(quickEditor.id)) closeQuickEditor();
-  }, [doc]);
+    if (quickEditor && !ids.has(quickEditor.id))
+      closeActionsRef.current?.closeQuickEditor();
+  }, [doc, canvasRelationMenu, multiSelected, quickEditor, selected]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -939,11 +951,18 @@ export function DocumentEditor({
     const previous = previousReadonlyRef.current;
     previousReadonlyRef.current = readonly;
     if (previous === readonly || !readonly) return;
-    closeSelectionOverlays();
+    closeActionsRef.current?.closeSelectionOverlays();
     if (relationComposer) commands.closeRelationComposer();
     clearSourceSelection();
     if (editing) sourceEditing.exitEdit();
-  }, [readonly]);
+  }, [
+    readonly,
+    clearSourceSelection,
+    commands,
+    editing,
+    relationComposer,
+    sourceEditing,
+  ]);
 
   useEffect(() => {
     const previous = previousEditingRef.current;
@@ -992,36 +1011,35 @@ export function DocumentEditor({
     return () => window.cancelAnimationFrame(frame);
   }, [fullText]);
 
-  const menuItems = useMemo(() => {
-    if (!menu) return [];
-    return buildMenuItems({
-      doc,
-      menu,
-      readonly,
-      selected,
-      multiSelected,
-      relationIds,
-      layoutBusy,
-      elementName,
-      arrange: () => {
-        void commands.arrange();
-      },
-      fitGraph: () => graphRef.current?.fit(),
-      resetZoom: () => graphRef.current?.resetZoom(),
-      clearAllSelection,
-      revealInGraph,
-      revealInSource,
-      revealInList,
-      revealElement,
-      openLabelEditor,
-      openRelationComposer: (kind, operands, point) =>
-        commands.openRelationComposer(kind, operands, point),
-      deleteElements: commands.deleteElements,
-      selectForEdit,
-      openRelationEditor,
-      focusRelationArgument,
-    });
-  }, [menu, doc, readonly, selected, multiSelected, layoutBusy]);
+  const menuItems = menu
+    ? buildMenuItems({
+        doc,
+        menu,
+        readonly,
+        selected,
+        multiSelected,
+        relationIds,
+        layoutBusy,
+        elementName,
+        arrange: () => {
+          void commands.arrange();
+        },
+        fitGraph: () => graphRef.current?.fit(),
+        resetZoom: () => graphRef.current?.resetZoom(),
+        clearAllSelection,
+        revealInGraph,
+        revealInSource,
+        revealInList,
+        revealElement,
+        openLabelEditor,
+        openRelationComposer: (kind, operands, point) =>
+          commands.openRelationComposer(kind, operands, point),
+        deleteElements: commands.deleteElements,
+        selectForEdit,
+        openRelationEditor,
+        focusRelationArgument,
+      })
+    : [];
 
   const canvasRelationChoices = canvasRelationMenu
     ? relationTypeChoices(doc, canvasRelationMenu.operands)
