@@ -115,9 +115,9 @@ test("creates a 7-day manager share URL Link with the configured mini program ve
       url_link: "https://wxaurl.cn/share-fixture",
     }),
   );
-  expect(
-    await createShareLink("pages/share/index", "scene=abc123"),
-  ).toBe("https://wxaurl.cn/share-fixture");
+  expect(await createShareLink("pages/share/index", "scene=abc123")).toBe(
+    "https://wxaurl.cn/share-fixture",
+  );
   const [url, init] = fetch.mock.calls[0]!;
   const parsed = new URL(url);
   expect(parsed.origin + parsed.pathname).toBe(

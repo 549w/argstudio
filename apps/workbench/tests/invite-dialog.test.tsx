@@ -157,9 +157,9 @@ it("shows share generation errors only in the share area and keeps member invite
   );
   const shareSection = container.querySelector(".invite-share")!;
   expect(shareSection.textContent).toContain("分享入口暂不可用");
-  expect(container.querySelectorAll(".invite-share .invite-error")).toHaveLength(
-    1,
-  );
+  expect(
+    container.querySelectorAll(".invite-share .invite-error"),
+  ).toHaveLength(1);
   expect(container.querySelector(".invite-recent")?.textContent).not.toContain(
     "分享入口暂不可用",
   );
@@ -205,8 +205,9 @@ it("offers the manager share-entry link whenever the code is unavailable and exp
     linkView.container.querySelector('img[alt="ARG 小程序分享码"]'),
   ).toBeNull();
   expect(linkView.container.querySelector("p.invite-partial-note")).toBeNull();
-  expect(linkView.container.querySelector("p.invite-scope-note")?.textContent)
-    .toContain("管理者本人");
+  expect(
+    linkView.container.querySelector("p.invite-scope-note")?.textContent,
+  ).toContain("管理者本人");
   expect(linkView.container.textContent).not.toContain("邀请链接");
   cleanup();
 
@@ -238,7 +239,9 @@ it("shows both the QR code and a copyable manager share-entry link with accurate
   });
   const { container } = renderDialog(fetchMock);
   await waitFor(() =>
-    expect(container.querySelector('img[alt="ARG 小程序分享码"]')).not.toBeNull(),
+    expect(
+      container.querySelector('img[alt="ARG 小程序分享码"]'),
+    ).not.toBeNull(),
   );
   const copy = [...container.querySelectorAll("button")].find(
     (button) => button.textContent?.trim() === "复制分享入口链接",
