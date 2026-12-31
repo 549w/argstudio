@@ -17,8 +17,7 @@ export function matchingRate(
     sampleSize <= 0
   )
     return null;
-  const rate =
-    (kind === "labels" ? matched : 2 * matched) / sampleSize;
+  const rate = (kind === "labels" ? matched : 2 * matched) / sampleSize;
   if (!Number.isFinite(rate) || rate < 0 || rate > 1) return null;
   return rate;
 }

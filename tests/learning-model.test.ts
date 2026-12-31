@@ -51,7 +51,10 @@ function report(
       relations: { matched: [], missing: [], extra: [], unresolved: [] },
       metrics: {
         boundaries: {
-          rate: boundarySample > 0 ? (2 * boundaries.matched) / boundarySample : null,
+          rate:
+            boundarySample > 0
+              ? (2 * boundaries.matched) / boundarySample
+              : null,
           matched: boundaries.matched,
           answerCount: boundaries.answer,
           workCount: boundaries.work,
@@ -69,7 +72,10 @@ function report(
           basis: "标签一致数/已匹配命题数",
         },
         relations: {
-          rate: relationSample > 0 ? (2 * relations.matched) / relationSample : null,
+          rate:
+            relationSample > 0
+              ? (2 * relations.matched) / relationSample
+              : null,
           matched: relations.matched,
           answerCount: relations.answer,
           workCount: relations.work,
@@ -110,10 +116,14 @@ function itemRow(
       copy: `copy-${item}-${student.actor}`,
       submission: student.unsubmitted
         ? null
-        : (student.noSubmission ? null : `sub-${item}-${student.actor}`),
+        : student.noSubmission
+          ? null
+          : `sub-${item}-${student.actor}`,
       version: student.unsubmitted
         ? null
-        : (student.noSubmission ? null : `work-${item}-${student.actor}`),
+        : student.noSubmission
+          ? null
+          : `work-${item}-${student.actor}`,
       report: student.report ?? null,
     })),
   } as never;
@@ -173,7 +183,9 @@ describe("teaching learning model", () => {
       { matched: 0, sample: 0 },
       { matched: 0, answer: 10, work: 8, missing: 10, extra: 8 },
     );
-    const rows = [itemRow("item-1", "练习一", [{ actor: "u1", report: wrong }])];
+    const rows = [
+      itemRow("item-1", "练习一", [{ actor: "u1", report: wrong }]),
+    ];
     for (const scope of ["item-1", "__all__"]) {
       const model = buildLearningModel(rows, scope, names);
       expect(percentText(model.summary.boundaries)).toBe("0%");
@@ -269,8 +281,12 @@ describe("teaching learning model", () => {
     expect(percentText(model.summary.labels)).toBe("52%");
     // Relations: 2×6/(2+20) = 54.55%.
     expect(percentText(model.summary.relations)).toBe("55%");
-    expect(percentText(model.students.find((s) => s.actor === "u1")!.boundaries)).toBe("100%");
-    expect(percentText(model.students.find((s) => s.actor === "u2")!.boundaries)).toBe("50%");
+    expect(
+      percentText(model.students.find((s) => s.actor === "u1")!.boundaries),
+    ).toBe("100%");
+    expect(
+      percentText(model.students.find((s) => s.actor === "u2")!.boundaries),
+    ).toBe("50%");
   });
 
   it("weights relation rates by sample size when students have very different relation counts", () => {
@@ -456,8 +472,12 @@ describe("teaching learning model", () => {
 
   it("switches between a single exercise and all exercises with consistent rates", () => {
     const rows = [
-      itemRow("item-1", "练习一", [{ actor: "u1", report: perfect("answer-1") }]),
-      itemRow("item-2", "练习二", [{ actor: "u1", report: perfect("answer-2") }]),
+      itemRow("item-1", "练习一", [
+        { actor: "u1", report: perfect("answer-1") },
+      ]),
+      itemRow("item-2", "练习二", [
+        { actor: "u1", report: perfect("answer-2") },
+      ]),
     ];
     const item1 = buildLearningModel(rows, "item-1", names);
     const item2 = buildLearningModel(rows, "item-2", names);
@@ -614,9 +634,7 @@ describe("teaching learning model", () => {
       { matched: 0, answer: 3, work: 0, missing: 3 },
     );
     const rows = [
-      itemRow("item-1", "练习一", [
-        { actor: "u1", report: partialBoundaries },
-      ]),
+      itemRow("item-1", "练习一", [{ actor: "u1", report: partialBoundaries }]),
     ];
     for (const scope of ["item-1", "__all__"]) {
       const model = buildLearningModel(rows, scope, names);
@@ -662,7 +680,9 @@ describe("teaching learning model", () => {
     expect(percentText(model.summary.labels)).toBe("100%");
     // Relations: 2×(2+2+1)/(4+4+2)=10/10=100%.
     expect(percentText(model.summary.relations)).toBe("100%");
-    expect(model.students.find((s) => s.actor === "u1")!.boundaries.sample).toBe(12);
+    expect(
+      model.students.find((s) => s.actor === "u1")!.boundaries.sample,
+    ).toBe(12);
   });
 
   it("uses the latest regrade result without accumulating superseded metrics", () => {
@@ -693,9 +713,7 @@ describe("teaching learning model", () => {
 
   it("ignores revoked or duplicate entries that are absent from the effective progress snapshot", () => {
     const rows = [
-      itemRow("item-1", "练习一", [
-        { actor: "u1", report: perfect() },
-      ]),
+      itemRow("item-1", "练习一", [{ actor: "u1", report: perfect() }]),
     ];
     const model = buildLearningModel(rows, "item-1", names);
     expect(model.students).toHaveLength(1);
@@ -719,7 +737,11 @@ describe("teaching learning model", () => {
             { matched, answer, work },
           );
           const model = buildLearningModel(
-            [itemRow("item-1", "练习一", [{ actor: "u1", report: sampleReport }])],
+            [
+              itemRow("item-1", "练习一", [
+                { actor: "u1", report: sampleReport },
+              ]),
+            ],
             "__all__",
             names,
           );
