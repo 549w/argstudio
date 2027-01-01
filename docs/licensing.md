@@ -49,3 +49,9 @@
 - `elkjs@0.12.2` 为双许可证；`jszip@3.10.2` 为 MIT 或 GPL 双许可；`lightningcss` 为 MPL-2.0；`caniuse-lite` 为 CC-BY-4.0；`sanitize-filename`/`truncate-utf8-bytes`/`utf8-byte-length` 为 WTFPL 或 ISC/MIT 组合。发布二进制/生产包/Electron 应用时需按所选许可证附带对应声明与版权文本。
 - 传递依赖与各包内 LICENSE 全文尚未生成最终 NOTICE，需在正式发布前从锁文件安装结果本地生成、人工复核并补充到 [NOTICE 草案](NOTICE.draft.md)；本清单不虚构已完成完整法务审核。
 - 依赖安全审计应在本地离线/授权环境进行，记录时间与数据库时效，不把私有锁文件或包清单上传到未授权第三方服务；本轮未运行联网漏洞数据库审计。
+
+## 已核对的第三方文件
+
+- `apps/miniprogram/typings/types/wx/` 中的八份声明保留了 Tencent 2021 年版权与 MIT 许可全文。应随源码保留原声明。项目使用这些声明进行编译，已安装的 npm 类型包接口有差异。
+- `exif-parser@0.1.12` 的包元数据缺失许可字段，安装包内的 `LICENSE.md` 包含 MIT 许可及版权声明。分发该依赖时保留原文。
+- `buffers@0.1.1` 的本地安装包缺少明确许可文本。服务端依赖链为 `exceljs → unzipper → binary → buffers`。发布前需确认上游授权或替代路径，并核查具体制品是否包含该包。

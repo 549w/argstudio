@@ -36,3 +36,9 @@
 - 功能/文档问题可使用仓库 Issue 模板（含复现步骤、预期/实际结果、环境与合成样例）。
 - 安全与隐私问题不要在公开 issue 中描述可利用细节或粘贴真实数据，请按 [SECURITY.md](SECURITY.md) 私密披露。
 - 行为交流遵循 [行为规范](CODE_OF_CONDUCT.md)。
+
+### 提交身份与历史检查
+
+首次贡献前用 `git var GIT_AUTHOR_IDENT` 和 `git var GIT_COMMITTER_IDENT` 在本机核对两个身份。希望隐藏邮箱时，在 GitHub 的 Emails 设置复制本人完整的 noreply 地址，再用 `git config --local user.email "<地址>"` 配置。配置只影响后续提交。不要把身份输出贴到 issue。
+
+提交前运行 `pnpm run privacy:check`。推送前运行 `node scripts/privacy-check.mjs --since "$(git merge-base origin/main HEAD)"`，检查当前文件、增量提交署名、消息及中间版本，包括添加后又删除的文件。手机号格式的邮箱会阻止通过。旧版同一路径已有的备案号只在增量历史中提示复核，当前文件和完整历史检查仍会阻断。首次公开前另做全历史和远端审查，不能用增量通过代替。已推送的历史请与维护者协调处理。
