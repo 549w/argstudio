@@ -223,6 +223,34 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             r.served_files(self.new, lambda path: comment_only[path], FIXTURE_FILING)
 
+    def test_changed_bundle_is_rejected_before_build(self):
+        sha = "a" * 40
+        (self.root / "approved-commit").write_text(sha)
+        (self.root / "approved-bundle").write_text(sha + " " + "b" * 64)
+        package = self.root / "source.tar.gz"
+        package.write_bytes(b"replaced after approval")
+        with patch.object(r, "build") as build, patch.object(r, "site_filing"), \
+                patch.object(r, "release_settings"), patch.object(r.signal, "signal"), \
+                patch.object(r.signal, "alarm"), patch.object(r.shutil, "disk_usage") as disk:
+            disk.return_value.free = 10**11
+            with self.assertRaisesRegex(RuntimeError, "Digest mismatch"):
+                r.deploy_local(package, sha)
+            build.assert_not_called()
+
+    def test_local_deployment_binds_approval_to_bundle(self):
+        sha, digest = "a" * 40, "b" * 64
+        (self.root / "approved-commit").write_text(sha)
+        approval = self.root / "approved-bundle"
+        with patch.object(r, "publish") as publish:
+            for value in ("", sha, "c" * 40 + " " + digest, sha + " " + "z" * 64):
+                approval.write_text(value)
+                with self.assertRaises(RuntimeError):
+                    r.deploy_local("bundle", sha)
+            publish.assert_not_called()
+            approval.write_text(sha + " " + digest)
+            r.deploy_local("bundle", sha)
+            publish.assert_called_once_with(sha, 1, digest, bundle_path="bundle")
+
     def test_approved_commit_and_migration_guards(self):
         sha = "a" * 40
         with self.assertRaises(RuntimeError):

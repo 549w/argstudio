@@ -970,3 +970,47 @@ describe("release gate regressions", () => {
     expect(runScanner(["--all", root]).status).toBe(1);
   });
 });
+
+it("checks new commits including deleted secrets and phone emails without printing them", () => {
+  const repo = initRepo();
+  const base = runGit(repo, "rev-parse", "HEAD").trim();
+  const check = (sha: string) =>
+    runScanner(["--repo", repo, "--since", sha, "--json"]);
+  expect(check(base).status).toBe(0);
+  expect(check("f".repeat(40)).status).not.toBe(0);
+  const email = ["138", "00000000", "@example.invalid"].join("");
+  runGit(repo, "config", "user.email", email);
+  writeFileSync(join(repo, "past.txt"), fakeGithubToken());
+  runGit(repo, "add", "past.txt");
+  runGit(repo, "commit", "-qm", "test: transient");
+  runGit(repo, "rm", "past.txt");
+  runGit(repo, "commit", "-qm", "test: remove");
+  const result = check(base);
+  expect(result.status).not.toBe(0);
+  expect(result.stdout).toContain("phone-email");
+  expect(result.stdout).toContain("past.txt");
+  expect(result.stdout + result.stderr).not.toContain(email);
+  expect(result.stdout + result.stderr).not.toContain(fakeGithubToken());
+  expect(check(runGit(repo, "rev-parse", "HEAD").trim()).status).toBe(0);
+});
+
+it("only treats unchanged legacy filing values in intermediate revisions as review notes", () => {
+  const repo = initRepo();
+  const file = join(repo, "footer.txt");
+  writeFileSync(file, fakeIcp());
+  commitAll(repo, "test: old");
+  const base = runGit(repo, "rev-parse", "HEAD").trim();
+  const check = () => runScanner(["--repo", repo, "--since", base, "--json"]);
+  writeFileSync(file, "old " + fakeIcp());
+  commitAll(repo, "test: interim");
+  expect(check().status).toBe(1);
+  rmSync(file);
+  commitAll(repo, "test: remove");
+  expect(check().status).toBe(0);
+  expect(runScanner(["--repo", repo, "--history"]).status).toBe(1);
+  writeFileSync(file, fakeIcp().replace("1234", "4321"));
+  commitAll(repo, "test: changed");
+  rmSync(file);
+  commitAll(repo, "test: remove again");
+  expect(check().status).toBe(1);
+});

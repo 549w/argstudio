@@ -1,6 +1,6 @@
 # ARG 运维与发布脚本
 
-公开仓库的 CI（`.github/workflows/check.yml`）只运行隔离 PostgreSQL 上的通用检查 `pnpm check`，权限为 `contents: read`，不持有部署密钥、不上传制品、不发布、不引用 Secrets。生产发布改由受控私有环境或服务器侧按**已核验提交**执行，权限与配置全部位于仓库外；本目录的 `source.sh`、`deploy-from-checkout.sh`、`build-production.sh`、`site-config.mjs`、`release.py` 供管理员复用。公开仓库不含部署工作流、SSH 主机信息、上传密钥或真实域名。
+公开仓库的 CI（`.github/workflows/check.yml`）运行增量历史检查、隔离 PostgreSQL 上的 `pnpm check`、运维测试和小程序类型检查，权限为 `contents: read`，不持有部署密钥、不上传制品、不发布、不引用 Secrets。生产发布改由受控私有环境或服务器侧按**已核验提交**执行，权限与配置全部位于仓库外；本目录的 `source.sh`、`deploy-from-checkout.sh`、`build-production.sh`、`site-config.mjs`、`release.py` 供管理员复用。公开仓库不含部署工作流、SSH 主机信息、上传密钥或真实域名。
 
 ## 隐私放行门禁（仓库外本地规则）
 
@@ -22,12 +22,13 @@
 
 ## 发布脚本
 
-- `ops/deploy-from-checkout.sh <verified-sha> <out.tar.gz>`：在受控构建主机上运行。校验检出 `HEAD` 等于已核验提交且工作树干净，运行通用 + 仓库外本地规则的隐私检查，按 `ops/source.sh` 白名单打包，再扫描实际发布包。公开 CI 不调用。
+- `ops/deploy-from-checkout.sh <verified-sha> <out.tar.gz>`：在受控构建主机上运行。要求 GitHub CLI 具备只读代码与 Actions 读取权限。校验检出 `HEAD` 等于已核验提交且工作树干净，打包前后两次确认该提交仍为指定仓库 main 最新版本且最近一次 push 检查成功，运行通用 + 仓库外本地规则的隐私检查，按 `ops/source.sh` 白名单打包，再扫描实际发布包。公开 CI 不调用。
 - `ops/source.sh <bundle.tar.gz>`：只打包构建所需源码、清单和锁文件（不含测试记录、文档草稿、私有配置）。
 - `ops/build-production.sh`：在独立构建目录运行，构建服务端与 Web，并产出可切换的生产包。默认使用 `/var/cache/arg-build/store` 离线/缓存依赖，可用 `ARG_BUILD_STORE_DIR` 指向构建账号持有、权限 `0700` 的私有 pnpm store。**国内自有生产 Web 构建强制要求站点备案配置**：默认读取 `/opt/arg/site-config.json`（可用 `ARG_SITE_CONFIG_FILE` 指定路径），格式只允许公共字段 `{"icp": "省份+ICP备+数字+号"}`，不接受空白、非法、占位值或额外字段。校验发生在安装依赖和写入输出之前；失败时不会产出新包，旧服务不受影响。`apps/workbench/vite.config.ts` 在 `ARG_RELEASE=1` 时再次强制校验注入值，直接绕过脚本也不会产出无备案或非法备案的构建。构建后由 `ops/site-config.mjs --verify-dist` 校验产物。该配置只向访客展示备案文本，禁止放入任何密钥或环境文件。
 - `ops/site-config.mjs`：`<config.json>` 输出已校验备案号；`--verify-dist <dir> <icp>` 解析 `index.html`，要求存在应用挂载点与入口脚本，只递归跟踪实际引用的 JS/CSS 模块（含动态导入与 CSS `@import`），剥离注释后要求可执行 JS 中命中配置备案号，拒绝仅注释、空白首页、未引用脚本/陈旧文件、混合或错误备案号、缺失资源与目录逃逸；`--verify-absent <dir>` 要求默认构建所有文本资产不含任何备案号。
 - `ops/release.py`：管理员安装到应用发布树外（例如 `/usr/local/sbin/arg-release`）。它从服务器私有 `release-config.json`（默认 `/opt/arg/release-config.json`，可用 `ARG_RELEASE_CONFIG` 指定）读取部署参数：`repository`、`repository_id`、`ref`、`workflow_path`、`site_host`；不含任何个人域名或账号默认值。支持服务器侧 `deploy-local <bundle> <sha>`（以及保留的受控上传模式）。两者都必须满足：
   - `/opt/arg/approved-commit` 内容严格等于待部署的 40 位完整 SHA（管理员审核 CI 结果与提交后写入）；旧提交、旧工作流重跑或其他提交一律拒绝。
+  - 两条入口均需独立批准的 `approved-bundle`，缺失、提交号不符、包摘要不符均拒绝。完成或撤销批准后由管理员移走审批文件，避免重复使用。
   - 上传/本地运行序号严格递增（`/opt/arg/last-run`），重复运行号被拒绝。
   - 构建脚本与提交前校验一致；`verify_web_filing` 解析首页并递归核对实际引用的可执行模块；切换后探针逐字节核对线上首页、全部递归引用资源与构建产物一致，并核对线上脚本包含站点备案号，同时检查 API 未登录返回 401。任一步失败都会恢复旧版本链接并重启旧服务。
   - 迁移只追加：前后迁移哈希必须满足旧集合为子集；新增迁移需管理员审核兼容性后把完整 SHA 写入 `/opt/arg/approved-migrations`，切换前通过 `pg_dump` 备份并校验备份；应用回滚不恢复数据库。
@@ -41,8 +42,8 @@
 1. 合并顺序：正常合并本分支到原仓库 `main` 时，合并提交采用候选版 `check.yml`（仅只读检查、无部署任务），因此合并本身不会触发自动部署。不要先合并单独的“只删部署任务”中间提交再去掉保护，也不要通过空提交或强制推送改写旧工作流历史。
 2. 旧工作流重跑：历史提交仍保留旧部署任务，具备权限者可能重跑旧运行。服务器侧现在要求 `/opt/arg/approved-commit` 精确匹配待部署 SHA 且运行序号严格递增，旧运行无法在新流程下自动发布；上线切换前仍建议负责人按决策清单撤销旧的 `ARG_UPLOAD_KEY`、清理旧 Actions Secret 与旧制品（本轮不修改 GitHub 配置）。
 3. 生产发布步骤（全部由管理员在授权后执行，本轮不执行线上操作）：
-   - 在受控构建主机检出同一原仓库的已核验提交（干净工作树），设置仓库外 `ARG_PRIVACY_LOCAL_RULES`（`0600`），运行 `ops/deploy-from-checkout.sh <sha> /secure/arg.tar.gz`，记录退出码与包摘要。
-   - 将包与 SHA 交给服务器管理员；核对公开只读 CI 全绿与人工评审，写入 `/opt/arg/approved-commit`（及必要时 `/opt/arg/approved-migrations`）。
+   - 在受控构建主机检出同一原仓库的已核验提交（干净工作树），设置 `ARG_RELEASE_REPOSITORY=owner/repo` 和仓库外 `ARG_PRIVACY_LOCAL_RULES`（`0600`），运行 `ops/deploy-from-checkout.sh <sha> /secure/arg.tar.gz`，记录退出码与包摘要。
+   - 通过可信独立渠道核对打包端打印的提交号和包 SHA-256，在服务器用 `sha256sum /secure/arg.tar.gz` 再验一次。核对 CI、主线版本与人工评审后，将打包端输出的 `<完整提交号> <包 SHA-256>` 一行写入 `/opt/arg/approved-bundle`。不得仅根据收到的文件自行生成批准记录。另写入 `/opt/arg/approved-commit`（及必要时 `/opt/arg/approved-migrations`）。
    - 在服务器以 root 运行 `sudo /usr/bin/python3 -I /usr/local/sbin/arg-release deploy-local /secure/arg.tar.gz <sha>`；检查输出与 `/opt/arg/deploy.log`、`readlink /opt/arg/current`、`arg-release check`。
    - 若失败或需回退：运行 `sudo /usr/bin/python3 -I /usr/local/sbin/arg-release rollback`，再执行 `arg-release check` 并在隔离预览验证真实 DOM；保留 `/opt/arg/deploy.log`、`pending` 标记与备份，不删除现场。
 4. 回滚演练（离线）：`python3 ops/test_release.py` 覆盖失败切换恢复、异常中断恢复、手动回滚、备案结构反例、审批门禁与迁移备份；正式发布前在服务器用虚构配置重复演练并记录结果。不得以删除部署能力代替上述流程。
@@ -66,6 +67,7 @@
 ```
 
 ```text
+/opt/arg/approved-bundle      # 完整提交号和包 SHA-256，空格分隔，root 所有，0600
 /opt/arg/approved-commit      # 管理员审核后写入的 40 位提交 SHA，root 可读写，0600
 /opt/arg/approved-migrations  # 仅含新增迁移且已审核时写入同一 SHA，0600
 /opt/arg/deploy.log           # 发布审计日志，root 0600

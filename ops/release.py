@@ -680,9 +680,12 @@ def publish(sha, number, expected_digest, bundle_path=None, stream=None):
             require(source.is_file() and not source.is_symlink(), "Missing bundle")
             require(source.stat().st_size <= 80 * 1024**2, "Bundle too large")
             shutil.copyfile(source, archive)
-        digest = hashlib.file_digest(archive.open("rb"), "sha256").hexdigest()
-        if expected_digest is not None:
-            require(digest == expected_digest, "Digest mismatch")
+        checksum = hashlib.sha256()
+        with archive.open("rb") as source_file:
+            while chunk := source_file.read(65536):
+                checksum.update(chunk)
+        digest = checksum.hexdigest()
+        require(digest == expected_digest, "Digest mismatch")
         archive.chmod(0o644)
         output = build(temp)
         folder = temp / "release"
@@ -719,6 +722,15 @@ def publish(sha, number, expected_digest, bundle_path=None, stream=None):
                 shutil.rmtree(old)
 
 
+def approved_digest(sha):
+    approval = ROOT / "approved-bundle"
+    require(approval.is_file() and not approval.is_symlink(), "Missing bundle approval")
+    fields = approval.read_text().split()
+    require(len(fields) == 2 and fields[0] == sha and re.fullmatch(r"[0-9a-f]{64}", fields[1]),
+            "Invalid bundle approval")
+    return fields[1]
+
+
 def receive():
     signal.alarm(1200)
     stream = sys.stdin.buffer
@@ -726,6 +738,7 @@ def receive():
     digest, token = header.split()
     require(re.fullmatch("[0-9a-f]{64}", digest), "Bad digest")
     sha, number = authenticate(token, digest)
+    require(approved_digest(sha) == digest, "Upload does not match approved bundle")
     publish(sha, number, digest, stream=stream)
 
 
@@ -734,7 +747,7 @@ def deploy_local(bundle_path, sha):
     require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid revision")
     counter = ROOT / "last-run"
     number = int(counter.read_text()) + 1 if counter.exists() else 1
-    publish(sha, number, None, bundle_path=bundle_path)
+    publish(sha, number, approved_digest(sha), bundle_path=bundle_path)
     audit("local-deploy sha=" + sha + " run=" + str(number))
 
 

@@ -416,6 +416,23 @@ function addFinding(ctx, finding) {
   }
 }
 
+// Only a filing already present at this exact base path can be inherited.
+// Current files, new values, full history and other rules always retain their severity.
+function inheritedFiling(ctx, path, value) {
+  if (
+    !ctx.since ||
+    !path.startsWith("history:") ||
+    !/@[a-f0-9]{12}$/.test(path) ||
+    path.includes("!")
+  )
+    return false;
+  const file = rulePath(path);
+  const before = git(ctx.root, ["cat-file", "blob", ctx.since + ":" + file], {
+    optional: true,
+  });
+  return before?.match(new RegExp(ICP, "g"))?.includes(value) ?? false;
+}
+
 function scanTextRules(text, path, ctx, variant = "") {
   checkDeadline(ctx);
   const isWorkflow = /^\.github\/workflows\/[^/]+\.ya?ml$/.test(rulePath(path));
@@ -435,6 +452,10 @@ function scanTextRules(text, path, ctx, variant = "") {
       if (match[0].length === 0) re.lastIndex += 1;
       addFinding(ctx, {
         rule: rule.id,
+        severity:
+          rule.id === "icp-filing" && inheritedFiling(ctx, path, match[0])
+            ? "review"
+            : "block",
         path,
         line: variant ? 1 : computeLine(text, match.index),
         risk: rule.risk ?? "命中私有本地规则",
@@ -1260,8 +1281,9 @@ function parseNulList(output) {
 function scanHistory(root, ctx) {
   if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() !== "false")
     throw new Error("history-shallow");
-  const objects = git(root, ["rev-list", "--objects", "--all"]);
-  if (!objects.trim()) throw new Error("history-empty");
+  const revisions = ctx.since ? ctx.since + "..HEAD" : "--all";
+  const objects = git(root, ["rev-list", "--objects", revisions]);
+  if (!objects.trim() && !ctx.since) throw new Error("history-empty");
   const blobs = new Map();
   for (const line of objects.split("\n")) {
     const match = /^([0-9a-f]{40,64})(?: (.+))?$/.exec(line.trim());
@@ -1285,7 +1307,7 @@ function scanHistory(root, ctx) {
   }
   const commits = git(root, [
     "log",
-    "--all",
+    revisions,
     "--format=%H%x00%B%x00%an <%ae>%x00%cn <%ce>%x00",
   ]);
   if (commits) {
@@ -1297,6 +1319,17 @@ function scanHistory(root, ctx) {
       const author = parts[index++] ?? "";
       const committer = parts[index++] ?? "";
       if (!sha) break;
+      if (
+        /(?:^|[^0-9])1[3-9]\d{9}@/.test([message, author, committer].join("\n"))
+      ) {
+        addFinding(ctx, {
+          rule: "phone-email",
+          path: "history:commit:" + sha.slice(0, 12),
+          line: 1,
+          risk: "提交信息含手机号格式邮箱",
+          action: "请改用隐私邮箱",
+        });
+      }
       scanText(
         `${message}\n${author}\n${committer}`,
         `history:commit:${sha.slice(0, 12)}`,
@@ -1304,6 +1337,7 @@ function scanHistory(root, ctx) {
       );
     }
   }
+  if (ctx.since) return;
   const tags = git(root, [
     "for-each-ref",
     "refs/tags",
@@ -1642,7 +1676,13 @@ function parseArgs(argv) {
       const next = args[0];
       if (next !== undefined && !next.startsWith("--"))
         options.root = resolve(args.shift());
+    } else if (arg === "--since") {
+      options.since = args.shift();
+      if (options.history || !/^[a-f0-9]{40}$/.test(options.since ?? ""))
+        throw new Error("invalid-history-base");
+      options.history = true;
     } else if (arg === "--history") {
+      if (options.since) throw new Error("conflicting-history-options");
       options.history = true;
     } else if (arg === "--local-rules") {
       options.localRules = resolve(args.shift() ?? "");
@@ -1668,7 +1708,7 @@ function parseArgs(argv) {
 function usage() {
   return [
     "usage: privacy-check.mjs [--repo [dir] | --all <dir> | --archive <file|dir> | --git-archive [dir]]",
-    "       [--history] [--local-rules <file>] [--require-local-rules]",
+    "       [--history | --since <base-sha>] [--local-rules <file>] [--require-local-rules]",
     "       [--review-manifest <file>] [--timeout-ms <n>] [--json]",
   ].join("\n");
 }
