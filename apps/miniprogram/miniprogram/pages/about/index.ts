@@ -1,7 +1,8 @@
+import { notices } from "./notices";
 import { currentBuild, readRelease } from "../../services/release";
 import { setNavigationTitle } from "../../services/ui";
 
-type Section = "about" | "privacy" | "terms";
+type Section = "licenses" | "about" | "privacy" | "terms";
 
 interface Block {
   heading: string;
@@ -39,6 +40,12 @@ const PAGES: Record<
         ],
       },
     ],
+  },
+  licenses: {
+    title: "开源许可",
+    eyebrow: "ARG",
+    intro: "Apache License 2.0",
+    blocks: [{ heading: "ARG 与第三方组件", paragraphs: [notices] }],
   },
   privacy: {
     title: "隐私政策",
@@ -123,7 +130,9 @@ const PAGES: Record<
 };
 
 function resolveSection(value: string | undefined): Section {
-  return value === "privacy" || value === "terms" ? value : "about";
+  return value === "licenses" || value === "privacy" || value === "terms"
+    ? value
+    : "about";
 }
 
 Page({
@@ -158,7 +167,12 @@ Page({
   },
   switchDoc(event: WechatMiniprogram.BaseEvent) {
     const section = event.currentTarget.dataset.section as Section | undefined;
-    if (section !== "about" && section !== "privacy" && section !== "terms")
+    if (
+      section !== "licenses" &&
+      section !== "about" &&
+      section !== "privacy" &&
+      section !== "terms"
+    )
       return;
     const page = PAGES[section];
     setNavigationTitle(page.title);

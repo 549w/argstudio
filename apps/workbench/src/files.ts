@@ -186,8 +186,9 @@ export async function readFile(
     const { default: worker } =
       await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
     GlobalWorkerOptions.workerSrc = worker;
-    const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
+    const loading = getDocument({ data: await file.arrayBuffer() });
     try {
+      const pdf = await loading.promise;
       const pages = [];
       for (let i = 1; i <= pdf.numPages; i++) {
         const content = await (await pdf.getPage(i)).getTextContent();
@@ -201,7 +202,7 @@ export async function readFile(
       }
       text = pages.join("\n\n");
     } finally {
-      await pdf.destroy();
+      await loading.destroy();
     }
   } else if (extension === "txt") text = await file.text();
   else throw new Error("请选择 PDF、DOCX、TXT、JSON 或 ZIP");

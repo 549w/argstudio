@@ -1,14 +1,15 @@
 {
   "name": "@arg/desktop",
   "private": true,
+  "license": "Apache-2.0",
   "version": "1.2.0",
   "description": "ARG Argument Studio desktop host",
   "author": "ARG contributors",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "pack": "pnpm --filter @arg/workbench build && electron-builder --dir",
-    "dist": "pnpm --filter @arg/workbench build && electron-builder"
+    "pack": "pnpm --filter @arg/workbench build --mode desktop && electron-builder --dir",
+    "dist": "pnpm --filter @arg/workbench build --mode desktop && electron-builder"
   },
   "devDependencies": {
     "electron": "^42.0.0",
@@ -16,6 +17,7 @@
   },
   "build": {
     "appId": "dev.argstudio.workbench",
+    "icon": "icon.png",
     "productName": "Argument Studio",
     "directories": {
       "output": "release"
@@ -34,6 +36,16 @@
       "target": "nsis"
     },
     "mac": {
+      "extraResources": [
+        {
+          "from": "node_modules/electron/dist",
+          "to": "electron-licenses",
+          "filter": [
+            "LICENSE",
+            "LICENSES.chromium.html"
+          ]
+        }
+      ],
       "target": "dmg"
     }
   }

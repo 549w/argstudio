@@ -40,7 +40,7 @@ apps/miniprogram
 
 ## 安装与检查
 
-在仓库根目录使用 Node 24.14+（24 系列）或 26、pnpm 12.4.2：
+在仓库根目录使用 Node 24.14+（24 系列）或 26、pnpm 12.31.0：
 
 ```sh
 pnpm install --frozen-lockfile

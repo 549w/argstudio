@@ -1,6 +1,7 @@
 {
   "name": "@arg/server",
   "private": true,
+  "license": "Apache-2.0",
   "dependencies": {
     "@arg/annotation-engine": "workspace:*",
     "@arg/contracts": "workspace:*",
@@ -25,7 +26,7 @@
   },
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node ../../ops/notices.mjs server dist",
     "start": "node dist/main.js",
     "dev": "node src/main.ts",
     "migrate": "node src/migrate.ts",

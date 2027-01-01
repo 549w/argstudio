@@ -37,6 +37,10 @@
     >
       用户协议
     </view>
+    <view class="about-link-sep">·</view>
+    <view aria-role="button" hover-class="touch-feedback" hover-stay-time="80"
+      class="link-action {{section === 'licenses' ? 'about-link-active' : ''}}"
+      data-section="licenses" bind:tap="switchDoc">开源许可</view>
   </view>
 
   <view class="card" wx:for="{{blocks}}" wx:key="heading">

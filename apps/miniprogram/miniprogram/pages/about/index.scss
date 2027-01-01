@@ -20,16 +20,21 @@
 }
 
 .about-paragraph {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--arg-text-2);
   font-size: 28rpx;
   line-height: 1.8;
 }
 
 .about-paragraph + .about-paragraph {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin-top: 14rpx;
 }
 
 .about-links {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1,11 +1,11 @@
 # 贡献指南
 
-感谢你关注 ARG（Argument Studio）。本项目目前在为公开审查做准备，尚未选定开源许可证；提交贡献前请先确认 [docs/licensing.md](docs/licensing.md) 中的授权状态。
+感谢你关注 ARG。除非你明确另作说明，提交给项目并有意纳入的贡献按 [Apache License 2.0 第 5 条](LICENSE) 处理。请仅提交你有权贡献的内容，第三方代码保留原始声明并记录来源。如发现署名、授权或素材问题，请联系项目维护者，涉及隐私时请参照 [安全策略](SECURITY.md)。
 
 ## 开始之前
 
 1. 阅读 [README](README.md)、[设计基线](docs/design/design-baseline.md) 与 [SDD](docs/design/sdd/README.md)，沿用已确认的产品与领域规则。
-2. 使用 Node 24.14+/26 与 pnpm 12.4.2，运行 `pnpm install --frozen-lockfile` 与 `pnpm check`。
+2. 使用 Node 24.14+/26 与 pnpm 12.31.0，运行 `pnpm install --frozen-lockfile` 与 `pnpm check`。
 3. 只使用合成数据、本机隔离 PostgreSQL（`arg_test` 与独立 schema）与虚构账号；不要使用真实文书、真实微信账号、线上令牌或生产数据库。
 
 ## 开发约束

@@ -2,7 +2,12 @@
 
 本文件记录面向使用者和贡献者的重要变更。版本号以各包 `package.json` 与桌面端版本为准（当前桌面 `1.2.0`）。
 
-## [未发布] 公开审查准备（基于 feature/public-release）
+## [未发布]
+
+### 许可与分发
+
+- 原创软件和随附文档采用 [Apache License 2.0](LICENSE)，新增 [NOTICE](NOTICE) 与[品牌使用说明](TRADEMARKS.md)。
+- 工作台和服务端构建时生成第三方许可声明，桌面端随包附带，小程序从「关于 ARG」查看。依赖声明的复核方式见[许可说明](docs/licensing.md)。
 
 ### 隐私、安全与部署分离
 
@@ -19,10 +24,10 @@
 ### 文档与工程
 
 - 重写根 README，补齐用途、脱敏示意、支持范围、架构、先决条件、启动、演示角色、测试、构建、自托管、配置、MCP、限制与排障；明确沿用同一原仓库与历史，不另建“干净快照”仓库。
-- 新增 CONTRIBUTING、SECURITY、行为规范、变更记录、Issue/PR 模板、[许可证与来源清单](docs/licensing.md) 与 [NOTICE 草案](docs/NOTICE.draft.md)；保留根包 `private: true`，未选择或添加 `LICENSE`。
+- 新增 CONTRIBUTING、SECURITY、行为规范、变更记录、Issue/PR 模板、[许可证与来源清单](docs/licensing.md) 与 [NOTICE](NOTICE)；保留根包 `private: true`，未选择或添加 `LICENSE`。
 - 修复打开云文书时文库异步刷新替换条目导致编辑锁停在“正在准备编辑…”的竞态（按条目 ID 重新解析，并补充回归测试）。
 - `scripts/privacy-check.mjs` 在无 Git 元数据的源码归档中回退为文件系统扫描，保证从源码包运行 `pnpm check` 可复现。
-- 离线盘点本地锁文件依赖许可（直接 50 项；传递树 889 个包实例，含 2 个缺少许可字段的传递包与需特别核对的宽松/copyleft 组合），未联网上传私有清单，正式 NOTICE 仍待补齐。
+- 离线盘点本地锁文件依赖许可（直接 50 项；传递树 889 个包实例，含 2 个缺少许可字段的传递包与需特别核对的宽松/copyleft 组合），未联网上传私有清单，后续补齐来源记录和构建声明。
 
 ## [1.2.0] 早期交付版本
 

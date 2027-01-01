@@ -1,6 +1,7 @@
 import react from "@vitejs/plugin-react";
 import Ajv from "ajv/dist/2020";
 import standaloneCode from "ajv/dist/standalone";
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import schema from "../../packages/contracts/document.schema.json";
@@ -26,6 +27,18 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      {
+        name: "arg-distribution-notices",
+        apply: "build",
+        writeBundle({ dir }) {
+          if (!dir) throw new Error("Missing distribution directory");
+          execFileSync(
+            process.execPath,
+            [resolve(__dirname, "../../ops/notices.mjs"), "workbench", dir],
+            { stdio: "inherit" },
+          );
+        },
+      },
       {
         name: "arg-document-validator",
         resolveId(id) {
@@ -56,7 +69,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           main: resolve(__dirname, "index.html"),
-          ...(process.env.ARG_RELEASE === "1"
+          ...(process.env.ARG_RELEASE === "1" || mode === "desktop"
             ? {}
             : { gallery: resolve(__dirname, "gallery.html") }),
         },

@@ -55,6 +55,11 @@
       "kind": "image",
       "status": "reviewed",
       "reason": "项目自有支持关系设计示意图；PNG 无附加元数据，画面仅模型符号与合成劳务案示例"
+    },
+    "703a3cdd2a0af82a04ae81ce26d115fda574095b52250f9fd083f838fb7982c8": {
+      "kind": "image",
+      "status": "reviewed",
+      "reason": "桌面图标由工作台 favicon 生成，仅为项目标志；PNG 无文本、EXIF 或个人信息。"
     }
   }
 }

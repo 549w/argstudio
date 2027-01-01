@@ -6,7 +6,7 @@ NestJS 和 PostgreSQL 提供一套 HTTP API。接口入口见 [OpenAPI](../../pa
 
 ## 从空库启动
 
-在仓库根目录运行命令。使用 Node 24.14 以上的 24 系列或 26、pnpm 12.4.2、PostgreSQL 17 及以上。用独立数据库账号和已创建的空数据库，迁移账号需要建表权限。配置项见 [.env.example](.env.example)。通过进程环境或 Node 的 `--env-file` 注入，启动命令不会自动读取文件。
+在仓库根目录运行命令。使用 Node 24.14 以上的 24 系列或 26、pnpm 12.31.0、PostgreSQL 17 及以上。用独立数据库账号和已创建的空数据库，迁移账号需要建表权限。配置项见 [.env.example](.env.example)。通过进程环境或 Node 的 `--env-file` 注入，启动命令不会自动读取文件。
 
 ```sh
 pnpm install --frozen-lockfile

@@ -1,0 +1,10 @@
+ARG (Argument Studio)
+Copyright 2026-2027 ARG contributors
+
+Original project software and accompanying documentation are provided under
+the Apache License, Version 2.0. See LICENSE.
+
+The WeChat Mini Program type declarations in apps/miniprogram/typings/types/wx
+are Copyright (c) 2021 Tencent, Inc. They retain their original MIT notices.
+Other third-party components retain their own licenses. See docs/licensing.md
+in the source tree and the third-party notices distributed with each build.

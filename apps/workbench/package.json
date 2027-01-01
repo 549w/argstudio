@@ -1,6 +1,7 @@
 {
   "name": "@arg/workbench",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -20,7 +21,7 @@
     "fflate": "^0.8.2",
     "lucide-react": "^1.97.0",
     "mammoth": "^1.11.0",
-    "pdfjs-dist": "^5.4.624",
+    "pdfjs-dist": "^6.5.438",
     "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",

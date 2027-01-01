@@ -2153,6 +2153,9 @@ test("about page shows about, privacy and terms content without internal ids", a
   expect(text).toContain("微信登录");
   await callPage(page, "switchDoc", tapEvent({ section: "unknown" }));
   expect(page.data.title).toBe("用户协议");
+  await callPage(page, "switchDoc", tapEvent({ section: "licenses" }));
+  expect(JSON.stringify(page.data)).toContain("tdesign-miniprogram@");
+  expect(JSON.stringify(page.data)).toContain("Apache License");
   const fallback = await getPage("about");
   await callPage(fallback, "onLoad", {});
   expect(fallback.data.section).toBe("about");

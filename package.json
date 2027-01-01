@@ -1,7 +1,8 @@
 {
   "name": "argstudio",
   "private": true,
-  "packageManager": "pnpm@12.4.2",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": "^24.14.0 || ^26.0.0"
   },
@@ -10,7 +11,8 @@
     "lint": "eslint eslint.config.mjs \"{scripts,apps,packages,tests}/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "pnpm run contracts:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm --filter @arg/workbench typecheck && pnpm run check:deps && pnpm run privacy:check && pnpm run test",
+    "notices:check": "node ops/notices.mjs server && node ops/notices.mjs workbench && node ops/notices.mjs miniprogram",
+    "check": "pnpm run notices:check && pnpm run contracts:check && pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm --filter @arg/workbench typecheck && pnpm run check:deps && pnpm run privacy:check && pnpm run test",
     "privacy:check": "node scripts/privacy-check.mjs",
     "contracts:generate": "openapi-typescript packages/contracts/openapi.json -o packages/contracts/api.d.ts --array-length",
     "contracts:check": "pnpm run contracts:generate --check",
